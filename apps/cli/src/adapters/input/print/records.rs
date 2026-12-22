@@ -21,6 +21,8 @@ use std::thread;
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use super::{
     cli, debug, error_result, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
@@ -35,8 +37,8 @@ use crate::application::hooks::{Approval, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
-    self, agent, bash, monitor, structured_output, Actions, Background, Effects, Notification,
-    Report, ShellRun, Told,
+    self, agent, bash, messaging, monitor, structured_output, Actions, Background, Effects,
+    Notification, Report, ShellRun, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -47,6 +49,56 @@ use crate::domain::turn::{
     is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
 };
 use crate::domain::vcs;
+
+/// The message cells SendMessage's input shows its observers.
+const SENT_CONTENT: usize = 50;
+
+/// A call's input as the records show it. SendMessage's also says for its observers what it
+/// sends and to whom: the recipient, its kind, an agent ID, the main conversation or a name, and
+/// the message cut to [`SENT_CONTENT`] cells (send-message-delivery-print.json, streamInput;
+/// chunk-nkgzbsyw.js `backfillObservableInput`).
+fn observed_input(call: &ToolUse) -> Value {
+    let mut input = call.input.clone();
+    let to = call
+        .text("to")
+        .filter(|_| call.name == messaging::SEND.name);
+    let message = call.input.get("message").map_or(Some(""), Value::as_str);
+    let (Some(to), Some(message)) = (to, message) else {
+        return Value::Object(input);
+    };
+    let agent = |id: &str| {
+        let hex = |digits: &str| {
+            digits
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        };
+        (id.strip_prefix('a')).is_some_and(|digits| digits.len() == 16 && hex(digits))
+    };
+    let kind = match to {
+        messaging::MAIN => messaging::MAIN,
+        to if agent(to) => "agent",
+        _ => "name",
+    };
+    input.insert("type".to_owned(), "message".into());
+    input.insert("recipient".to_owned(), to.into());
+    input.insert("recipient_kind".to_owned(), kind.into());
+    input.insert("content".to_owned(), cut(message, SENT_CONTENT).into());
+    Value::Object(input)
+}
+
+/// `text`, or its start and an ellipsis in `cells` when it takes more.
+fn cut(text: &str, cells: usize) -> String {
+    if text.width() <= cells {
+        return text.to_owned();
+    }
+    let mut left = cells - 1;
+    let start = text.graphemes(true).take_while(|g| {
+        let fits = g.width() <= left;
+        left = left.saturating_sub(g.width());
+        fits
+    });
+    format!("{}\u{2026}", start.collect::<String>())
+}
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
 /// the plugins it loaded and those that failed, the results written or held so far with their
@@ -83,6 +135,9 @@ pub struct Records {
     /// The usage of the background sub-agents whose ends were told since the last Turn's usage
     /// was counted.
     agent_usage: RefCell<Vec<Usage>>,
+    /// What the records keep of each SendMessage call that ran its recipient within itself, by
+    /// the call's ID ([`agent::Launched::handed_back`]).
+    handed_back: RefCell<Vec<(String, Value)>>,
     /// The ends of workflow runs that were taken up and whose agents are not counted yet: no
     /// request has told them.
     untold_workflows: RefCell<Vec<Notification>>,
@@ -126,6 +181,7 @@ impl Records {
             agent: RefCell::default(),
             agent_denials: RefCell::default(),
             agent_usage: RefCell::default(),
+            handed_back: RefCell::default(),
             untold_workflows: RefCell::default(),
             workflow_calls: RefCell::default(),
         }
@@ -294,6 +350,9 @@ impl Records {
         let mut summary_usage = Vec::new();
         let mut aborted = None;
         let original = run.model.id.clone();
+        // The run of the task whose end started the Turn, before a send of the Turn can give a
+        // resumed sub-agent a new one (agent-resume-print.json, p-done, result origins).
+        let notified_run = notified.map(|notified| self.run_id(&notified.ended.task.id));
         let outcome = run.finish(pending, &mut |event| match event {
             driver::Event::Part(event) => match event {
                 Event::Block(part) => self.part(&part, false, None),
@@ -372,9 +431,12 @@ impl Records {
         // command has no task records, so its Turn's result has none, as before it had them. A
         // monitor's event, and the notice of its stop, name no run
         // (fixtures/background/bg-monitor-print.json, resultRecords).
+        let report = notified.filter(|notified| notified.told == Told::Report);
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
-            let run = (notified.told == Told::Ended)
-                .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
+            let run = (notified_run
+                .as_ref()
+                .filter(|_| notified.told == Told::Ended))
+            .map(|run| ("runId", string(run)));
             let members = [
                 Some(("kind", string("task-notification"))),
                 Some(("producer", string("session-task"))),
@@ -382,6 +444,8 @@ impl Records {
             ];
             object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
+        // A Turn an observer's report started names that observer.
+        let origin = origin.or_else(|| report.map(super::report_origin));
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
                 &turn.reply.usage,
@@ -446,6 +510,9 @@ impl Records {
         }
         // With the ends told just now.
         self.count_agents(model);
+        for used in actions.take_observer_usage() {
+            self.count(model, &used);
+        }
         // The conversation used its Model before the first summary request.
         for (helper, usage) in summary_usage {
             self.count(&helper, &usage);
@@ -596,6 +663,10 @@ impl Records {
             }
             (self.agent_denials.borrow_mut()).extend(launched.denials.iter().cloned());
             self.agent_usage.borrow_mut().push(launched.usage.clone());
+            if let Some(record) = &launched.handed_back {
+                let kept = (notification.ended.call.clone(), record.clone());
+                self.handed_back.borrow_mut().push(kept);
+            }
         }
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
@@ -606,6 +677,12 @@ impl Records {
             ),
         };
         self.task_ended(&notification.ended, status, &notification.summary);
+        // A run that went on at once with a waiting message starts after that end
+        // (agent-resume-print.json, p-race).
+        let launched = notification.ended.launched.as_ref();
+        if let Some(continued) = launched.and_then(|launched| launched.continued.as_ref()) {
+            self.began(continued);
+        }
     }
 
     /// Counts the agents of the workflow runs whose ends the requests of the Turn just run
@@ -792,6 +869,14 @@ impl Records {
         // A tool server's moved call's task records are F01's shapes, not written yet (R36's gap).
         if began.mcp.is_some() {
             return;
+        }
+        // A sub-agent a message resumed starts its task anew: a run ID of its own, and an end
+        // to tell again (agent-resume-print.json, p-done, taskRecords).
+        if (began.launched.as_ref()).is_some_and(|launched| launched.resumed.is_some()) {
+            let task = &began.task.id;
+            self.ended.borrow_mut().retain(|ended| ended != task);
+            let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+            runs.retain(|(known, _)| known != task);
         }
         self.began.borrow_mut().push(began.clone());
         if began.shell.moved_at_timeout.is_some() {
@@ -997,6 +1082,17 @@ impl Records {
                     None if result.content.starts_with(agent::TERMINATED) => {
                         string(&format!("Error: {}", result.content))
                     }
+                    // A queued send's is its answer with the flag: print mode says nothing was
+                    // moved, so every queued send has it (send-message-delivery-print.json).
+                    // One that resumed its recipient adds revivedAgentId, and one that ran it
+                    // within itself has the report apart (agent-resume-print.json, p-nobg).
+                    None if call.name == messaging::SEND.name => {
+                        let handed = self.handed_back.borrow();
+                        (handed.iter().find(|(sent, _)| *sent == call.id))
+                            .map(|(_, record)| record.clone())
+                            .or_else(|| messaging::sent_record(&result.content, false))
+                            .map_or_else(|| string(&result.content), |used| used.to_string())
+                    }
                     // A stop's result is its object, as the journal keeps it.
                     None if call.name == bash::STOP.name => {
                         bash::stop_record(&result.content, true)
@@ -1072,8 +1168,14 @@ impl Records {
                 )
             }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
-            // meta (name-space and already-and-switch).
-            Report::Refused if tools::worktree::is_tool(&call.name) => {
+            // meta (name-space and already-and-switch; the Cron tools' refusals in
+            // fixtures/background/cron-print.json, main; Workflow's in
+            // fixtures/background/workflow-paths-print.json, refused).
+            Report::Refused
+                if tools::worktree::is_tool(&call.name)
+                    || tools::cron::is_tool(&call.name)
+                    || call.name == tools::workflow::SPEC.name =>
+            {
                 let text = result
                     .content
                     .strip_prefix("<tool_use_error>")
@@ -1388,7 +1490,7 @@ impl Records {
                     ("type", string("tool_use")),
                     ("id", string(&call.id)),
                     ("name", string(&call.name)),
-                    ("input", Value::Object(call.input.clone()).to_string()),
+                    ("input", observed_input(call).to_string()),
                 ]),
                 vec![],
             ),
@@ -1782,13 +1884,15 @@ fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>
 /// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line reports
 /// the configuration's rule (fixtures/context/tool-input-key-order-print.json and
 /// fixtures/extensions/tool-use-hooks-print.json); a Session grant is temporary; the mode or
-/// the workspace is the configuration's.
+/// the workspace is the configuration's, and so is the leave to change a saved workflow script,
+/// for a reason of its own (fixtures/background/workflow-paths-print.json, own).
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
         Grant::Rule(Source::CliArg) => ("config", "rule"),
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
+        Grant::SavedScript => ("config", "other"),
     };
     accepted(source, reason)
 }
@@ -2776,6 +2880,46 @@ mod tests {
         );
     }
 
+    /// SendMessage's input gains, for the records' observers, what it sends and to whom
+    /// (send-message-delivery-print.json, streamInput: p-byid's recipient_kind `agent`, p-send's
+    /// `name` and p-long's content cut to 50 cells); any other input is as the Model gave it.
+    #[test]
+    fn a_sent_messages_input_says_its_recipient_and_a_cut_of_it() {
+        let call = |name: &str, input: Value| ToolUse {
+            id: "t".into(),
+            name: name.into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let shown = |to: &str, message: &str| {
+            let sent = json!({"to": to, "message": message});
+            let shown = observed_input(&call("SendMessage", sent));
+            (
+                shown["type"].as_str().map(str::to_owned),
+                shown["recipient"].as_str().map(str::to_owned),
+                shown["recipient_kind"].as_str().map(str::to_owned),
+                shown["content"].as_str().map(str::to_owned),
+            )
+        };
+        let of = |to: &str, kind: &str, content: &str| {
+            let text = |text: &str| Some(text.to_owned());
+            (text("message"), text(to), text(kind), text(content))
+        };
+        let id = "a727560d17dca8f04";
+        assert_eq!(shown(id, "Go."), of(id, "agent", "Go."));
+        assert_eq!(shown("alpha", "Go."), of("alpha", "name", "Go."));
+        assert_eq!(shown("main", "Go."), of("main", "main", "Go."));
+        let long = "x".repeat(51);
+        let cut = format!("{}…", "x".repeat(49));
+        assert_eq!(shown("alpha", &long), of("alpha", "name", &cut));
+        assert_eq!(shown("alpha", &long[1..]), of("alpha", "name", &long[1..]));
+        // A wide character takes two cells.
+        let wide = "界".repeat(26);
+        let cut = format!("{}…", "界".repeat(24));
+        assert_eq!(shown("alpha", &wide), of("alpha", "name", &cut));
+        let other = json!({"to": "alpha", "message": "Go."});
+        assert_eq!(observed_input(&call("Read", other.clone())), other);
+    }
+
     #[test]
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {
         let user = r#"{"type":"user","message":{"role":"user","content":"Say hello."}}"#;
@@ -3076,6 +3220,7 @@ mod tests {
             (Grant::Mode, "config", "mode"),
             (Grant::PlanFile, "config", "mode"),
             (Grant::Workspace, "config", "mode"),
+            (Grant::SavedScript, "config", "other"),
         ] {
             assert_eq!(decision(grant), expected(source, reason));
         }

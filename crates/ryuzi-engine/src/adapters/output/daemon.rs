@@ -9,6 +9,7 @@ mod client;
 mod console;
 #[cfg(windows)]
 mod detached;
+mod grid;
 #[cfg(windows)]
 mod inbox;
 mod modes;
@@ -29,7 +30,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{files, history, process};
+use super::{files, history, journal, process};
 use crate::domain::{background, peer};
 
 #[cfg(windows)]
@@ -37,7 +38,7 @@ pub use client::{attach, wake};
 #[cfg(windows)]
 pub use inbox::{pid_domain, send, Inbox};
 #[cfg(windows)]
-pub use windows::{dispatch, host, running, start, supervise};
+pub use windows::{dispatch, host, running, screen, start, supervise};
 #[cfg(windows)]
 use windows::{held, kill};
 
@@ -231,11 +232,14 @@ impl Profile {
         live
     }
 
+    fn roster_record(&self) -> Option<Value> {
+        (fs::read(self.roster()).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    }
+
     /// The jobs whose worker the roster names as a running process, read when no service
     /// answers (chunk-yw9syv6a.js `GLo`).
     fn roster_workers(&self) -> BTreeSet<String> {
-        let roster: Option<Value> =
-            (fs::read(self.roster()).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let roster = self.roster_record();
         let workers = roster
             .as_ref()
             .and_then(|roster| roster["workers"].as_object());
@@ -291,6 +295,28 @@ pub fn sessions(profile: &Profile, filter: Option<&Path>) -> Vec<(Value, Value)>
             Some((entry, job))
         })
         .collect()
+}
+
+/// What `--bg --resume value` does with the conversation `value` names
+/// (domain::background::resumption), from the profile's live registrations, the job of its short
+/// id, the workers the service or else the roster holds and the journal's lock.
+pub fn resumption(profile: &Profile, value: &str) -> background::Resumption {
+    // Only a whole id names files of the profile.
+    let holding = if background::is_session_id(value) {
+        let short = background::short_id(value);
+        let recorded = profile.job(short).join("state.json").exists();
+        background::Holding {
+            registrations: profile.live_registrations(),
+            job: recorded.then(|| profile.job_record(short)),
+            worker: held(profile)
+                .unwrap_or_else(|| profile.roster_workers())
+                .contains(short),
+            writer: journal::find(&profile.root, value).is_some_and(|path| journal::held(&path)),
+        }
+    } else {
+        background::Holding::default()
+    };
+    background::resumption(value, holding)
 }
 
 /// The profile's other Sessions that take messages from local peers: each live registration of
@@ -556,11 +582,31 @@ impl Log {
     }
 }
 
+/// The name the Session of the job `job` registers under: the job's name, else the prompt of the
+/// launch that started it, which the roster keeps for a restart (chunk-dmyq58fg.js,
+/// `CLAUDE_CODE_SESSION_NAME`), else the job's first task.
+pub fn job_name(job: &str) -> Option<String> {
+    let profile = Profile::current()?;
+    let record = profile.job_record(job)?;
+    let roster = profile.roster_record().unwrap_or_default();
+    let launched = &roster["workers"][job]["dispatch"]["seed"]["intent"];
+    let name = ([&record["name"], launched, &record["intent"]].into_iter())
+        .filter_map(Value::as_str)
+        .find(|text| !text.is_empty());
+    name.map(str::to_owned)
+}
+
+/// Why the service gave up the Session of `short`, when its job says it did.
+pub fn failure(profile: &Profile, short: &str) -> Option<String> {
+    background::failure(&profile.job_record(short)?)
+}
+
 /// Records on the job `job` of the Session `session_id` the worktree that Session's process
 /// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
 /// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
-/// The process writes this once, at its start: the service wrote the job before it let the
-/// process run, and writes it again only once the process has ended (ADR 0089, "One writer").
+/// The process writes this once, at its start and before it registers: the service wrote the job
+/// before it let the process run, and writes it again only once a restarted Session has registered
+/// or the process has ended (ADR 0089, "One writer").
 /// A missing, invalid or unrelated job is left untouched.
 pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
@@ -590,6 +636,20 @@ pub struct Registration {
 }
 
 impl Registration {
+    /// Registers this process as the Session of the job `job` before its shell opens: `waiting`
+    /// when it asks a question, else with no status, and with no inbox yet.
+    pub fn before_shell(
+        job: &str,
+        session_id: &str,
+        workspace: &Path,
+        name: &str,
+        asking: bool,
+    ) -> Option<Registration> {
+        let session = (session_id, workspace);
+        let status = asking.then_some("waiting");
+        Registration::write("bg", Some(job), session, name, status, None)
+    }
+
     /// Registers this process as the Session `session_id` of the job `job`, working in
     /// `workspace` under `name`, `busy` or idle, with its `inbox`.
     pub fn start(
@@ -601,7 +661,8 @@ impl Registration {
         inbox: Option<Inbox>,
     ) -> Option<Registration> {
         let session = (session_id, workspace);
-        Registration::write("bg", Some(job), session, name, busy, inbox)
+        let status = Some(status(busy));
+        Registration::write("bg", Some(job), session, name, status, inbox)
     }
 
     /// Registers this process as the interactive shell of the Session `session_id`, working in
@@ -614,7 +675,8 @@ impl Registration {
     ) -> Option<Registration> {
         let name = derived_name(workspace, &random_hex(1).ok()?);
         let session = (session_id, workspace);
-        Registration::write("interactive", None, session, &name, busy, inbox)
+        let status = Some(status(busy));
+        Registration::write("interactive", None, session, &name, status, inbox)
     }
 
     fn write(
@@ -622,7 +684,7 @@ impl Registration {
         job: Option<&str>,
         (session_id, workspace): (&str, &Path),
         name: &str,
-        busy: bool,
+        status: Option<&str>,
         inbox: Option<Inbox>,
     ) -> Option<Registration> {
         let pid = std::process::id();
@@ -642,8 +704,10 @@ impl Registration {
             "pidDomain": pid_domain(),
             "jobId": job,
             "name": name,
-            "status": status(busy),
         });
+        if let Some(status) = status {
+            record["status"] = status.into();
+        }
         if job.is_some() {
             // The worker starts the background Session without an attached Client.
             record["unwatched"] = true.into();
@@ -652,7 +716,7 @@ impl Registration {
         }
         if let Some(inbox) = &inbox {
             record["messagingSocketPath"] = inbox.path().into();
-            inbox.update(busy, session_id);
+            inbox.update(status == Some("busy"), session_id);
         }
         publish(&path, &record).ok()?;
         Some(Registration {
@@ -813,11 +877,15 @@ mod elsewhere {
         1
     }
 
+    pub fn screen(_: &Profile, _: &str) -> Result<String, String> {
+        Err("background sessions are not available on this platform".into())
+    }
+
     pub fn host(_: &str, _: u16, _: u16, _: &[String]) -> u8 {
         1
     }
 
-    pub fn attach(_: &Profile, _: &str) -> super::Attached {
+    pub fn attach(_: &Profile, _: &str, _: bool) -> super::Attached {
         super::Attached::Failed("background sessions are not available on this platform".into())
     }
 
@@ -828,7 +896,7 @@ mod elsewhere {
 
 #[cfg(not(windows))]
 pub use elsewhere::{
-    attach, dispatch, host, pid_domain, running, send, start, supervise, wake, Inbox,
+    attach, dispatch, host, pid_domain, running, screen, send, start, supervise, wake, Inbox,
 };
 #[cfg(not(windows))]
 use elsewhere::{held, kill};

@@ -66,6 +66,8 @@ pub(super) struct Running {
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
     pub(super) keep_prompt: bool,
+    /// Whether a Cron job's prompt started the Turn, which the user did not type.
+    pub(super) scheduled: bool,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -307,7 +309,6 @@ impl McpTool {
 pub(super) struct CallContext<'a> {
     pub(super) model: Option<&'a str>,
     pub(super) places: Option<&'a Places>,
-    pub(super) mode: Mode,
     pub(super) mcp: &'a McpTools,
     /// The screen-reader mode draws the Turn ([`Call::flat`]).
     pub(super) flat: bool,
@@ -345,7 +346,7 @@ impl Running {
                     .call
                     .take_if(|call| call.phase == Phase::Streaming)
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
-                shown.describe(&call, context.places, context.mode);
+                shown.describe(&call, context.places);
                 shown.flat = context.flat;
                 if call.name == "Agent" {
                     let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
@@ -547,6 +548,38 @@ impl Running {
         if call.tool == "ToolSearch" {
             search_error(content, transcript);
             self.call = None;
+            return;
+        }
+        // A Cron call that ran shows its call and what it did at once: CronCreate's job and next
+        // run, CronList's jobs (fixtures/background/cron-fire-120x40.json, schedule and list), or
+        // why it failed (not measured).
+        if let (Some(title), Report::Worktree { record, .. }) = (&call.scheduling, report) {
+            let title = format!("● {}", web_permission_text(title, false));
+            if let Some(error) = record.as_str() {
+                transcript.push(Entry::Answered {
+                    row: title,
+                    result: vec![error.to_owned()],
+                });
+            } else {
+                let now = process::now_ms() as i64;
+                let zone = &process::local_offset_ms;
+                let shown = tools::cron::shown_rows(&call.tool, record, now, zone);
+                let mut rows = vec![title];
+                for (index, row) in shown.iter().enumerate() {
+                    let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+                    rows.push(format!("{lead}{}", web_permission_text(row, false)));
+                }
+                transcript.push(Entry::SuccessfulCall(rows));
+            }
+            self.call = None;
+            // The words added to its Yes, where a rule asked, follow its rows as a prompt row, as
+            // under a search.
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
+            }
             return;
         }
         // A monitor that started shows its call and its task with the timeout in force at once
@@ -846,6 +879,8 @@ pub(super) struct Call {
     web_target: Option<String>,
     /// A Monitor call's timeout in force in the shell, as its start row shows it.
     timeout: Option<String>,
+    /// A Cron call's row, as it shows once it ran.
+    scheduling: Option<String>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -965,6 +1000,7 @@ impl Call {
             cell_id: None,
             web_target: None,
             timeout: None,
+            scheduling: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -984,7 +1020,7 @@ impl Call {
         self.execution_started = Some(now);
     }
 
-    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
+    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>) {
         self.id.clone_from(&call.id);
         self.tool.clone_from(&call.name);
         if self.tool.starts_with("mcp__") {
@@ -1007,12 +1043,15 @@ impl Call {
         }
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
+        self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
         self.timeout = (call.name == tools::monitor::SPEC.name)
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()
             .map(|input| tools::monitor::shown(input.timeout_ms));
-        self.pattern = match (mode, call.name.as_str()) {
-            (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
+        // A search shows its pattern, and groups as one, in every permission mode: the comparator
+        // groups calls by tool (chunk-xghz0rbr.js, `isSearchOrReadCommand`).
+        self.pattern = match call.name.as_str() {
+            "Grep" | "Glob" => call
                 .text("pattern")
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,

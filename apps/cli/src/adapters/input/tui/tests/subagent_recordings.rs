@@ -138,6 +138,25 @@ fn result(request: &Request, id: &str) -> String {
     result.content.clone()
 }
 
+/// The request that carries the result of the call `id`. A background sub-agent starts at its
+/// call, so its first request and its launching conversation's next one go out in either order.
+fn follow_up<'a>(requests: &'a [Request], id: &str) -> &'a Request {
+    (requests.iter())
+        .find(|request| {
+            matches!(request.messages.last(), Some(Message::UserBlocks(blocks))
+                if matches!(blocks.first(), Some(Content::ToolResult(result))
+                    if result.tool_use_id == id))
+        })
+        .unwrap_or_else(|| panic!("no request carries the result of {id}: {requests:?}"))
+}
+
+/// The first request of the sub-agent launched with `prompt`.
+fn opened<'a>(requests: &'a [Request], prompt: &str) -> &'a Request {
+    (requests.iter())
+        .find(|request| request.messages == [user(prompt)])
+        .unwrap_or_else(|| panic!("no sub-agent was sent {prompt}: {requests:?}"))
+}
+
 fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
     background_shell_with(boot, provider, false)
 }
@@ -169,12 +188,12 @@ fn background_run(index: usize) {
     let queue = &run["queue"];
     let agent = &queue[0]["queuedToolUse"];
     let model = fixture["argv"][1].as_str().unwrap();
-    let (provider, gate) = Recording::new("anthropic", "Anthropic", &[model], Some(model))
-        .turns(vec![
-            queued(agent),
-            text(queue[1]["text"].as_str().unwrap()),
-        ])
-        .gated(&[queue[2]["text"].as_str().unwrap()]);
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(vec![
+        queued(agent),
+        text(queue[1]["text"].as_str().unwrap()),
+        vec![],
+    ]);
+    let release = provider.hold_prompt(agent["input"]["prompt"].as_str().unwrap());
     let mut boot = Boot::default();
     let (mut shell, record) = background_shell(&mut boot, provider);
     let steps = &run["steps"];
@@ -200,17 +219,20 @@ fn background_run(index: usize) {
             assert_eq!(value[field], expected["properties"][key][field]);
         }
     }
-    let launch = result(&requests[1], agent["id"].as_str().unwrap());
+    let id = agent["id"].as_str().unwrap();
+    let launch = result(follow_up(&requests, id), id);
     assert!(launch.starts_with("Async agent launched successfully."));
     assert!(launch.contains(".output"));
-    assert_eq!(requests[2].messages, [user("Say BG_ALPHA.")]);
+    opened(&requests, "Say BG_ALPHA.");
     let screen = shell.screen();
     let rows = &steps[7]["rows"];
     for row in [6, 8, 9, 11, 13, 34, 36, 38] {
         assert_eq!(screen[row], rows[row.to_string()]);
     }
     assert!(screen[39].starts_with("  ◯ general-purpose  BG task"));
-    drop(gate);
+    release
+        .send(text(queue[2]["text"].as_str().unwrap()))
+        .unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
 }
 
@@ -284,10 +306,7 @@ fn navigation(index: usize) {
         record.provider.requests().len(),
         if released { 4 } else { 3 }
     );
-    assert_eq!(
-        record.provider.requests()[2].messages,
-        [user("Say SUB_DOWN.")]
-    );
+    opened(&record.provider.requests(), "Say SUB_DOWN.");
     if !released {
         assert_eq!(shell.conversation.agent_count(), 0);
         assert!(shell.key(Key::CtrlC).contains(&Effect::Exit));
@@ -309,7 +328,8 @@ fn subagent_tasks_run_1_task_stop() {
     let (mut shell, record) = background_shell(&mut boot, provider);
     shell.enter(run["steps"][0]["input"][0]["text"].as_str().unwrap());
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
-    let launch = result(&record.provider.requests()[1], "toolu_ag_tasks_1");
+    let requests = record.provider.requests();
+    let launch = result(follow_up(&requests, "toolu_ag_tasks_1"), "toolu_ag_tasks_1");
     let id = launch
         .lines()
         .nth(1)
@@ -401,12 +421,12 @@ fn subagent_tasks_run_1() {
     }
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 4);
-    assert_eq!(requests[2].messages, [user("Say SUB_TASKS.")]);
+    opened(&requests, "Say SUB_TASKS.");
     assert!(
         matches!(requests[3].messages.last(), Some(Message::User(note))
         if note.contains("toolu_ag_tasks_1") && note.contains("SUB_TASKS done"))
     );
-    let launch = result(&requests[1], "toolu_ag_tasks_1");
+    let launch = result(follow_up(&requests, "toolu_ag_tasks_1"), "toolu_ag_tasks_1");
     let id = launch
         .lines()
         .nth(1)
@@ -470,10 +490,13 @@ fn subagents_parallel_run_1() {
         assert_eq!(screen[row], rows[row.to_string()]);
     }
     let requests = record.provider.requests();
-    assert_eq!(requests[2].tools, requests[3].tools);
+    let prompt = |agent: &Value| agent["input"]["prompt"].as_str().unwrap().to_owned();
+    assert_eq!(
+        opened(&requests, &prompt(&agents[0])).tools,
+        opened(&requests, &prompt(&agents[1])).tools
+    );
     for (i, agent) in agents.iter().enumerate() {
-        let prompt = agent["input"]["prompt"].as_str().unwrap();
-        assert!(requests[2..].iter().any(|r| r.messages == [user(prompt)]));
+        opened(&requests, &prompt(agent));
         assert!(screen[38 + i].starts_with(
             rows[(38 + i).to_string()]
                 .as_str()
@@ -549,7 +572,10 @@ fn subagent_bash_prompt_background_run_1() {
         let (mut shell, record) = background_shell(&mut boot, provider);
         shell.enter(steps[0]["input"]["text"].as_str().unwrap());
         shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
-        assert!(result(&record.provider.requests()[1], "toolu_pm_aa_1").contains("Async agent"));
+        let requests = record.provider.requests();
+        assert!(
+            result(follow_up(&requests, "toolu_pm_aa_1"), "toolu_pm_aa_1").contains("Async agent")
+        );
         if deny {
             tools::judged(&record.judgement).cycle_to(Mode::DontAsk);
         }
@@ -673,7 +699,8 @@ fn subagent_detailed_transcript_run_1() {
     shell.key(Key::CtrlC);
     assert_eq!(shell.screen()[15], steps[3]["rows"]["15"]);
     assert!(shell.screen()[39].contains("stopped · "));
-    let launch = result(&record.provider.requests()[1], "toolu_ag_exp_1");
+    let requests = record.provider.requests();
+    let launch = result(follow_up(&requests, "toolu_ag_exp_1"), "toolu_ag_exp_1");
     let id = launch
         .lines()
         .nth(1)
@@ -997,12 +1024,12 @@ fn subagent_detailed_transcript() {
     let run = &fixture["launches"][0];
     let scripts = &run["provider"]["scripts"];
     let model = fixture["argv"][1].as_str().unwrap();
-    let (provider, gate) = Recording::new("anthropic", "Anthropic", &[model], Some(model))
-        .turns(vec![
-            queued(&scripts[0]["toolUse"]),
-            text(scripts[1]["text"].as_str().unwrap()),
-        ])
-        .gated(&[scripts[2]["text"].as_str().unwrap()]);
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(vec![
+        queued(&scripts[0]["toolUse"]),
+        text(scripts[1]["text"].as_str().unwrap()),
+        vec![],
+    ]);
+    let release = provider.hold_prompt(scripts[0]["toolUse"]["input"]["prompt"].as_str().unwrap());
     let mut boot = Boot::default();
     let (mut shell, record) = background_shell(&mut boot, provider);
     let steps = &run["steps"];
@@ -1010,8 +1037,9 @@ fn subagent_detailed_transcript() {
     shell.wait(|_| record.provider.requests().len() == 3);
     shell.tick(Instant::now());
     let requests = record.provider.requests();
-    assert!(result(&requests[1], "toolu_ag_exp_1").contains("Async agent launched"));
-    assert_eq!(requests[2].messages, [user("Say SUB_EXPAND.")]);
+    let launch = result(follow_up(&requests, "toolu_ag_exp_1"), "toolu_ag_exp_1");
+    assert!(launch.contains("Async agent launched"));
+    opened(&requests, "Say SUB_EXPAND.");
     for step in [0, 1, 2] {
         if step > 0 {
             shell.key(Key::CtrlO);
@@ -1034,7 +1062,9 @@ fn subagent_detailed_transcript() {
             assert_eq!(screen[11], rows["11"]);
         }
     }
-    drop(gate);
+    release
+        .send(text(scripts[2]["text"].as_str().unwrap()))
+        .unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
     let requests = record.provider.requests();
     assert!(

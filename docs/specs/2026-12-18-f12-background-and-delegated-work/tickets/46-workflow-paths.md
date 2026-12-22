@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/46
 type: story
 title: "Persist workflow scripts and run a readable scriptPath"
-status: ready-for-agent
+status: done
 blocked_by: [43, 45]
 covers: [R66]
 areas: [workflow-paths]

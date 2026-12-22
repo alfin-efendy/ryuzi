@@ -682,13 +682,29 @@ impl<E: Effects> Actions<E> {
         self.safety_check = false;
         let name = call.name.as_str();
         if !self.callable(name, &judged, model) {
+            // A deny rule leaves a workflow agent its StructuredOutput and refuses the calls
+            // (fixtures/background/workflow-schema-print.json, deny).
+            if name == structured_output::NAME && judged.structured_for_agent() {
+                let text = format!("Permission to use {name} has been denied.");
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            }
             // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
             // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
             let withheld = judged.withheld_by_agent(name);
+            let kept = judged.kept_from_coordinator(name);
+            let hands_over = kept && self.callable(agent::SPEC.name, &judged, model);
             judged.agent_tools = None;
             judged.agent_exclusions.clear();
-            let undeclared =
-                withheld && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            judged.coordinator = None;
+            let undeclared = (withheld || kept)
+                && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            // A worker's tool that coordinator mode alone keeps from the coordinator, while the
+            // coordinator can start a worker (fixtures/background/coordinator-print.json,
+            // coord-direct and coord-direct-more).
+            if undeclared && hands_over && coordinator::is_workers(name) {
+                let result = ToolResult::not_run(&call.id, coordinator::refused(name));
+                return Check::Refuse(result, Report::Refused);
+            }
             // So is Monitor where only a deny rule for the whole Bash tool takes it away.
             let undeclared = undeclared
                 || (name == monitor::SPEC.name
@@ -767,9 +783,28 @@ impl<E: Effects> Actions<E> {
                 return refused(text);
             }
         }
+        // ObserverReport takes one report that says something, and nothing else
+        // (fixtures/background/observer-print.json, report-bad).
+        if name == agent::observers::SPEC.name {
+            let Some(report) = call.input.get("report").and_then(Value::as_str) else {
+                return invalid();
+            };
+            if let Some(parameter) = call.input.keys().find(|key| *key != "report") {
+                return refused(format!(
+                    "InputValidationError: {name} failed due to the following issue:\nAn \
+                     unexpected parameter `{parameter}` was provided"
+                ));
+            }
+            if report.is_empty() {
+                return refused(EMPTY_REPORT.into());
+            }
+        }
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
+            if (call.input.get("message")).is_some_and(|message| !message.is_string()) {
+                return invalid();
+            }
             if let Some(text) = messaging::refusal(call) {
                 return refused(text);
             }
@@ -793,6 +828,16 @@ impl<E: Effects> Actions<E> {
                 && !self.stoppable_run(id)
             {
                 return refused(bash::no_task(id));
+            }
+        }
+        // The Cron tools check their input, the expression and what it names before any
+        // permission decision, so a refusal lists no denial and has no meta
+        // (fixtures/background/cron-print.json, main and fifty-one).
+        if cron::is_tool(name) {
+            match self.cron_check(call) {
+                Ok(()) => {}
+                Err(Some(text)) => return refused(text),
+                Err(None) => return invalid(),
             }
         }
         let denied = |denial| {
@@ -820,9 +865,20 @@ impl<E: Effects> Actions<E> {
             let print = judged.entrypoint == Entrypoint::Print;
             let found = self.effects.workflows(&self.cwd(), print);
             let catalog = workflow::catalog(found, runner.as_ref());
-            if let Err(text) = workflow::validate(&input, runner.as_ref(), &catalog) {
+            let reader = self.script_reader(&judged);
+            if let Err(text) =
+                workflow::validate(&input, runner.as_ref(), &catalog, reader.as_ref())
+            {
                 return refused(text);
             }
+            // The decision is made with a scriptPath's file read again, and what it read is
+            // what runs. A file that cannot be loaded now refuses the call as a rule does.
+            let script = match workflow::review(&input, reader.as_ref()) {
+                Ok(script) => script,
+                Err(text) => {
+                    return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
+                }
+            };
             if one_call {
                 let whole = Rule {
                     tool: name.into(),
@@ -830,7 +886,13 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
-            self.reviewed = Some((call.id.clone(), catalog));
+            let reviewed = workflow::Reviewed {
+                catalog,
+                reader,
+                script,
+                mask: None,
+            };
+            self.reviewed = Some((call.id.clone(), reviewed));
             let call_name = workflow::rule_name(&input);
             return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
             {
@@ -918,9 +980,15 @@ impl<E: Effects> Actions<E> {
                 expand(command, call.text("args").unwrap_or_default())
                     .map(|prompt| (command, prompt))
             });
+            // The coordinator's load only reads: it runs nothing and grants nothing, so the tools
+            // a skill declares ask nothing of it. A deny or an ask rule still holds
+            // (fixtures/background/coordinator-print.json, coord-skill-call; chunk-zd8df33b.js,
+            // `checkPermissions`, where only the last step lets it through).
+            let coordinating = judged.coordinating();
             let (error, disabled) = match loaded {
                 Ok((command, prompt)) => {
-                    if one_call && !prompt.declares_tools {
+                    let declares_tools = prompt.declares_tools && !coordinating;
+                    if one_call && !declares_tools {
                         judged.policy.allow(
                             Rule {
                                 tool: name.into(),
@@ -933,7 +1001,7 @@ impl<E: Effects> Actions<E> {
                         Call::Skill {
                             name: &command.name,
                             description: &command.description,
-                            declares_tools: prompt.declares_tools,
+                            declares_tools,
                         },
                         &judged.places,
                     );
@@ -943,7 +1011,10 @@ impl<E: Effects> Actions<E> {
                         Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
                     };
                     drop(judged);
-                    self.skill_body = Some(prompt.body);
+                    self.skill_body = Some(match coordinating {
+                        true => coordinator::read_only(&prompt.body),
+                        false => prompt.body,
+                    });
                     return check;
                 }
                 Err(SkillError::Unknown) => (format!("Unknown skill: {skill}"), false),
@@ -1047,6 +1118,13 @@ impl<E: Effects> Actions<E> {
                 own.extend(path.parent().map(Path::to_path_buf));
             }
         }
+        // And a Read of a script a Session of this project saved gets that Session's scripts
+        // folder, so that the Model can edit what a launch named (F12 R66, ticket 46).
+        let saved = match (name, path.as_deref()) {
+            ("Read", Some(path)) => self.saved_scripts_holding(path),
+            _ => None,
+        };
+        own.extend(saved.clone());
         let (decision, blocked) = loop {
             let decide = |call: Call| judged.policy.decide(call, &judged.places);
             let decision = match (name, call.text("command"), path.as_deref()) {
@@ -1054,6 +1132,7 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
+                (name, ..) if cron::is_tool(name) => cron::decision(&judged.policy, name),
                 (name, ..)
                     if judged
                         .structured_spec()
@@ -1069,6 +1148,7 @@ impl<E: Effects> Actions<E> {
                 },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
                 (name, ..) if messaging::is_tool(name) => Decision::Allow(Grant::Mode),
+                (name, ..) if name == agent::observers::SPEC.name => Decision::Allow(Grant::Mode),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);
@@ -1113,7 +1193,8 @@ impl<E: Effects> Actions<E> {
                     decision
                 }
                 ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
-                    match decide(Call::Edit { tool: name, path }) {
+                    let saved = name != "NotebookEdit" && self.writes_saved_script(path);
+                    match (judged.policy).decide_own_edit(name, path, &judged.places, saved) {
                         Decision::Ask(Ask::Edit(_))
                             if name != "NotebookEdit"
                                 && self.plan_file(&judged.plan, path, true) =>
@@ -1124,7 +1205,14 @@ impl<E: Effects> Actions<E> {
                     }
                 }
                 ("Read", _, Some(path)) => {
-                    let decision = self.file_read(&judged, path, &own);
+                    let decision = match self.file_read(&judged, path, &own) {
+                        Decision::Allow(Grant::Workspace)
+                            if saved.is_some() && judged.places.holding(path).is_none() =>
+                        {
+                            Decision::Allow(Grant::SavedScript)
+                        }
+                        decision => decision,
+                    };
                     // validateInput honors a deny rule before rejecting a binary suffix.
                     // No other permission decision may turn this refusal into a question.
                     if decision != Decision::Deny(Denial::Path) {
@@ -1253,6 +1341,34 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// The folder of saved scripts of a Session of this project that holds `path`, when
+    /// Windows reads its names as the rules do.
+    fn saved_scripts_holding(&self, path: &Path) -> Option<PathBuf> {
+        let folder = self.session_folder()?;
+        let folder = workflow::paths::saved_scripts(path, folder.parent()?)?;
+        (!workflow::paths::misread(path)).then_some(folder)
+    }
+
+    /// Whether `path` is a script a Write or an Edit changes without a question: a `.js` file
+    /// among the scripts this Session saved, where no link below the profile's project leads it
+    /// elsewhere and no second name of it lies elsewhere
+    /// (chunk-jr8btpsj.js `om`; fixtures/background/workflow-paths-print.json, own).
+    fn writes_saved_script(&self, path: &Path) -> bool {
+        let script = || -> Option<bool> {
+            let own = self.session_folder()?.join("workflows").join("scripts");
+            let folder = self.saved_scripts_holding(path)?;
+            let below = path.strip_prefix(&folder).ok()?;
+            if !permission::same_spelling(&folder, &own) || !path.to_str()?.ends_with(".js") {
+                return Some(false);
+            }
+            let (reached, exists) = self.reached(path)?;
+            let there = self.own_place(&folder, exists)?.join(below);
+            let alone = || matches!(self.effects.plan_entry(path), Some(PlanEntry::File { .. }));
+            Some(permission::same_path(&reached, &there) && (!exists || alone()))
+        };
+        script() == Some(true)
+    }
+
     pub(super) fn file_read(&self, judged: &Judgement, path: &Path, own: &[PathBuf]) -> Decision {
         match self.read_decision(judged, path, own) {
             Decision::Ask(Ask::Read(_)) if self.plan_file(&judged.plan, path, false) => {
@@ -1363,6 +1479,20 @@ pub(super) fn read_aliases(call: &ToolUse) -> (ToolUse, Option<String>) {
         None => (call.clone(), None),
     }
 }
+
+/// The comparator's refusal of an empty report (observer-print.json, report-bad).
+const EMPTY_REPORT: &str = r#"InputValidationError: [
+  {
+    "origin": "string",
+    "code": "too_small",
+    "minimum": 1,
+    "inclusive": true,
+    "path": [
+      "report"
+    ],
+    "message": "Too small: expected string to have >=1 characters"
+  }
+]"#;
 
 /// Bash's command refinement (chunk-apeq4vjx.js, "command contains control characters")
 /// rejects C0 except tab and LF, DEL and C1 (chunk-aesextkh.js, iH). TW in

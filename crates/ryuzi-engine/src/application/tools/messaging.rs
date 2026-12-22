@@ -3,14 +3,28 @@
 //! (F12 R18, R19; fixtures/background/list-agents-and-send-message-120x40.json,
 //! list-agents-command-120x40.json and list-agents-command-print.json; the comparator's
 //! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js). A message to a
-//! teammate, or from one, reaches its inbox ([`super::team`]). Other Sessions (ticket 10) and the
-//! delivery to a sub-agent (56) or its resumption (57) are not built: a sub-agent the lookup
-//! finds is not sent to.
-use super::team::{self, Sender};
-use super::{Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
-use serde_json::{json, Value};
+//! teammate, or from one, reaches its inbox ([`super::team`]) once no sub-agent took it. Other
+//! Sessions (ticket 10) are not built.
+//!
+//! A message the main conversation sends to a sub-agent that runs waits in that sub-agent's
+//! [`Inbox`] for its next tool round (fixtures/background/send-message-delivery-print.json and
+//! send-message-delivery-120x40.json; chunk-nkgzbsyw.js `agent-live` and chunk-apeq4vjx.js
+//! `jDe`). In the interactive shell the send also moves the sub-agent's running command to the
+//! background, so that the round comes sooner (chunk-nkgzbsyw.js `Fs`), and while the message
+//! waits, one that runs later. A sub-agent that has ended, or whose run ends with a message still
+//! waiting, is resumed with it (`agent::resume`; fixtures/background/agent-resume-print.json and
+//! agent-resume-120x40.json).
+use super::agent::Kept;
+use super::team::{self, Sender as From};
+use super::{
+    bash, Actions, Cancel, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse,
+};
+use crate::domain::turn::is_blank;
+use serde_json::{json, Map, Value};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// ListAgents, offered directly to the main conversation alone (list-agents-command-120x40.json,
@@ -42,6 +56,12 @@ pub fn is_tool(name: &str) -> bool {
     name == LIST.name || name == SEND.name
 }
 
+/// How often a message that waits looks for a command to move (chunk-debmregp.js `te`).
+const LOOK: Duration = Duration::from_secs(1);
+
+/// The name of the main conversation as a recipient, which no sub-agent takes.
+pub const MAIN: &str = "main";
+
 /// A sub-agent's state as a listing names it (the comparator's task statuses).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -66,9 +86,179 @@ impl Status {
     }
 }
 
-/// A background sub-agent of the main conversation, kept from its launch on, after its end too,
-/// for listing and lookup, or a teammate of its roster: its agent ID, the name its call gave, its
-/// type, when its call started it and its state.
+/// What a sub-agent and the main conversation share for messages: those sent that no tool round
+/// of the sub-agent has taken yet, its running command that a message may move to the
+/// background, and what its ended run left for a message to resume it. Every clone is the same
+/// inbox.
+#[derive(Debug, Default, Clone)]
+pub struct Inbox(Arc<Shared>);
+
+#[derive(Debug, Default)]
+struct Shared {
+    mail: Mutex<Mail>,
+    /// Signalled when a run ends.
+    ended: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct Mail {
+    waiting: Vec<String>,
+    /// The sub-agent's Bash call that runs now and that a message may move.
+    movable: Option<String>,
+    /// The call a message asked to move.
+    moving: Option<String>,
+    /// The sub-agent's run has ended.
+    closed: bool,
+    /// A message came after that end, before the main conversation took the end up.
+    late: bool,
+    /// The person stopped it: it is not resumed.
+    stopped_by_person: bool,
+    /// What its ended run left for a message to resume it.
+    kept: Option<Box<Kept>>,
+}
+
+impl PartialEq for Inbox {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Inbox {}
+
+impl Inbox {
+    fn mail(&self) -> MutexGuard<'_, Mail> {
+        self.0.mail.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How many messages wait for the sub-agent's next tool round.
+    pub fn waiting(&self) -> usize {
+        self.mail().waiting.len()
+    }
+
+    /// Keeps `message` for the next tool round or, when the run ends first, for the run that
+    /// resumes it.
+    fn post(&self, message: &str) {
+        let mut mail = self.mail();
+        mail.late |= mail.closed;
+        mail.waiting.push(message.to_owned());
+    }
+
+    /// The sub-agent's run ended.
+    pub(super) fn close(&self) {
+        self.mail().closed = true;
+        self.0.ended.notify_all();
+    }
+
+    /// The sub-agent runs again.
+    pub(super) fn reopen(&self) {
+        let mut mail = self.mail();
+        mail.closed = false;
+        mail.late = false;
+        mail.movable = None;
+        mail.moving = None;
+    }
+
+    /// The person stopped the sub-agent: what waits is not delivered, and no message resumes it
+    /// (agent-resume-120x40.json, t-userstop).
+    pub fn stop_by_person(&self) {
+        let mut mail = self.mail();
+        mail.stopped_by_person = true;
+        mail.waiting.clear();
+    }
+
+    pub(super) fn stopped_by_person(&self) -> bool {
+        self.mail().stopped_by_person
+    }
+
+    /// Whether a message that waits came once the run had ended.
+    pub(super) fn reached_late(&self) -> bool {
+        self.mail().late
+    }
+
+    /// Takes the first message that waits, which a run resumed for it starts with.
+    pub(super) fn next_waiting(&self) -> Option<String> {
+        let mut mail = self.mail();
+        (!mail.waiting.is_empty()).then(|| mail.waiting.remove(0))
+    }
+
+    /// Puts `message` back as the first that waits.
+    pub(super) fn wait_on(&self, message: String) {
+        self.mail().waiting.insert(0, message);
+    }
+
+    /// Drops the messages that waited for a run that was stopped.
+    pub(super) fn discard_waiting(&self) {
+        self.mail().waiting.clear();
+    }
+
+    /// Keeps what the ended run leaves for a message to resume the sub-agent.
+    pub(super) fn keep(&self, kept: Box<Kept>) {
+        self.mail().kept = Some(kept);
+    }
+
+    /// What the last run left, once it has ended: a stopped run is waited for, at most `wait`.
+    pub(super) fn take_kept(&self, wait: Duration) -> Option<Box<Kept>> {
+        let ended = (self.0.ended).wait_timeout_while(self.mail(), wait, |mail| !mail.closed);
+        ended.unwrap_or_else(PoisonError::into_inner).0.kept.take()
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut self.mail().waiting)
+    }
+
+    /// Runs the sub-agent's command of the Bash call `call` with `run`, which a message may move
+    /// to the background through `cancel` meanwhile: one sent while it runs, or one that waits
+    /// already, which looks for a command every second (chunk-debmregp.js `oZt`). What `run`
+    /// gave, and whether a message asked to move the command.
+    pub(super) fn while_running<R>(
+        &self,
+        call: &str,
+        cancel: &Cancel,
+        run: impl FnOnce() -> R,
+    ) -> (R, bool) {
+        self.mail().movable = Some(call.to_owned());
+        let ran = thread::scope(|scope| {
+            let (running, ended) = channel::<()>();
+            scope.spawn(move || {
+                while ended.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+                    if self.waiting() > 0 {
+                        self.move_command(cancel);
+                    }
+                }
+            });
+            let ran = run();
+            drop(running);
+            ran
+        });
+        let mut mail = self.mail();
+        mail.movable = None;
+        let moved = mail.moving.take().is_some_and(|moving| moving == call);
+        (ran, moved)
+    }
+
+    /// Moves the command that runs to the background through the sub-agent's `cancel`, if one
+    /// that may move has run for two seconds: whether it was asked to.
+    fn move_command(&self, cancel: &Cancel) -> bool {
+        let mut mail = self.mail();
+        let Some(call) = mail.movable.clone() else {
+            return false;
+        };
+        // The comparator can move a command once it shows its progress (chunk-apeq4vjx.js `ori`
+        // after `Jnr`): a short one is left to end by itself.
+        let shows = (cancel.foreground().as_ref())
+            .is_some_and(|shell| shell.progress(Instant::now()).is_some());
+        if !shows || !cancel.try_background(&call, bash::AfterMove::Continue) {
+            return false;
+        }
+        mail.movable = None;
+        mail.moving = Some(call);
+        true
+    }
+}
+
+/// A sub-agent of the main conversation, kept from its launch on, after its end too, for listing
+/// and lookup, or a teammate of its roster: its agent ID, the name its call gave, its type, when
+/// its call started it, its state and where messages to it wait.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub id: String,
@@ -79,22 +269,40 @@ pub struct Listed {
     /// Whether it is a teammate, listed apart from the sub-agents.
     pub teammate: bool,
     ended: Option<Instant>,
+    inbox: Inbox,
+    /// Whether ListAgents and /list-agents show it: one that ran within its call is kept for
+    /// messages alone until one resumes it.
+    shown: bool,
+    /// An observer, which takes no message.
+    observer: bool,
 }
 
 impl Listed {
-    /// The sub-agent `id` of type `kind` that the Agent `call` launched at `started`, running.
-    pub(super) fn launched(call: &ToolUse, id: &str, kind: &str, started: Instant) -> Listed {
+    /// The sub-agent `id` of type `kind` that the Agent `call` launched at `started`, running,
+    /// which takes its messages from `inbox`.
+    pub(super) fn launched(
+        call: &ToolUse,
+        id: &str,
+        kind: &str,
+        started: Instant,
+        inbox: Inbox,
+    ) -> Listed {
         Listed {
             id: id.to_owned(),
+            // `main` addresses the main conversation (chunk-g998fret.js `registerName`,
+            // skipped for chunk-9pnpynvy.js `Lv`).
             name: call
                 .text("name")
-                .filter(|name| !name.is_empty())
+                .filter(|name| !name.is_empty() && *name != MAIN)
                 .map(str::to_owned),
             kind: kind.to_owned(),
             started,
             status: Status::Running,
             teammate: false,
             ended: None,
+            inbox,
+            shown: true,
+            observer: false,
         }
     }
 
@@ -111,7 +319,60 @@ impl Listed {
             },
             teammate: true,
             ended: None,
+            // Its mail waits on the roster, not here.
+            inbox: Default::default(),
+            shown: true,
+            observer: false,
         }
+    }
+
+    /// The observer `id` of type `kind` set up at `started`, running until it `ended`.
+    pub(super) fn observer(
+        id: &str,
+        kind: &str,
+        started: Instant,
+        ended: Option<Instant>,
+    ) -> Listed {
+        Listed {
+            id: id.to_owned(),
+            name: None,
+            kind: kind.to_owned(),
+            started,
+            status: match ended {
+                Some(_) => Status::Completed,
+                None => Status::Running,
+            },
+            teammate: false,
+            ended,
+            inbox: Default::default(),
+            shown: true,
+            observer: true,
+        }
+    }
+
+    /// The sub-agent once it has ended within its Agent call, with `status`: no listing shows it.
+    pub(super) fn ended_within(mut self, status: Status) -> Listed {
+        self.shown = false;
+        self.finish(status);
+        self
+    }
+
+    pub(super) fn inbox(&self) -> &Inbox {
+        &self.inbox
+    }
+
+    /// Whether its run goes on, or ended with that end still to be taken up: a message waits for
+    /// it then.
+    fn takes_messages(&self) -> bool {
+        !self.observer && self.status == Status::Running
+    }
+
+    /// It runs again from `started`, as the listings count it.
+    pub(super) fn resume(&mut self, started: Instant) {
+        self.status = Status::Running;
+        self.started = started;
+        self.ended = None;
+        self.shown = true;
     }
 
     pub(super) fn finish(&mut self, status: Status) {
@@ -119,9 +380,9 @@ impl Listed {
         self.ended = Some(Instant::now());
     }
 
-    /// Ordinary ended tasks expire after 30 seconds (chunk-apeq4vjx.js EYr,
-    /// chunk-s8tbmrxs.js yW and B). Check on launch as well as on lookup so
-    /// a Session that never asks for a listing also releases old recipients.
+    /// Ordinary ended tasks leave the listings after 30 seconds (chunk-apeq4vjx.js EYr,
+    /// chunk-s8tbmrxs.js yW and B). A message still resumes one (agent-resume-print.json,
+    /// p-late).
     pub(super) fn retained(&self, now: Instant) -> bool {
         self.ended
             .is_none_or(|end| now.saturating_duration_since(end) < Duration::from_secs(30))
@@ -164,10 +425,10 @@ fn session_identity(root: &Path, seed: &str) -> Identity {
     }
 }
 
-/// The first hexadecimal digits of the SHA-256 of `text`, lowercase.
+/// The first 16 hexadecimal digits of the SHA-256 of `text`, lowercase.
 fn digest(text: &str) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
-    digest.as_ref()[..6]
+    digest.as_ref()[..8]
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -290,7 +551,8 @@ fn tool_text(identity: &Identity, agents: &[Listed], now: Instant) -> String {
 
 /// The refusal of a SendMessage input before any lookup, in the comparator's words, which a
 /// program parses (chunk-nkgzbsyw.js `validateInput`): a broadcast (list-agents-command-120x40.json,
-/// sends) and an address with an at sign (list-agents-and-send-message-120x40.json, run 3).
+/// sends), an address with an at sign (list-agents-and-send-message-120x40.json, run 3) and an
+/// empty message (read from source, unmeasured).
 pub(super) fn refusal(call: &ToolUse) -> Option<String> {
     let to = call.text("to")?;
     if to == "*" {
@@ -298,8 +560,11 @@ pub(super) fn refusal(call: &ToolUse) -> Option<String> {
             r#"broadcast (to: "*") is no longer supported — send a message per recipient"#.into(),
         );
     }
-    to.contains('@')
-        .then(|| "to must be a bare teammate name — there is only one team per session".to_owned())
+    if to.contains('@') {
+        return Some("to must be a bare teammate name — there is only one team per session".into());
+    }
+    (is_blank(call.text("message").unwrap_or_default()) && !asks_of_idle(call))
+        .then(|| "message must not be empty".to_owned())
 }
 
 /// The sub-agent `to` names among `agents`: by its agent ID, or by the name its call gave.
@@ -316,15 +581,178 @@ fn unreachable(to: &str) -> String {
     format!("No agent named '{to}' is reachable.")
 }
 
-/// SendMessage's answer to `call`, for a caller that `lists`, whose tools hold ListAgents: a
-/// JSON object with `success` and `message`. A recipient the lookup does not find is not
-/// reachable, with Ryuzi's guidance after the first sentence (ADR 0025; facts: ListAgents lists
-/// everyone the caller can message, or, for a caller without it, check the spelling or use the
-/// agent ID of a background agent's launch result). A sub-agent it finds is not sent to: that
-/// delivery is ticket 56's and 57's.
-fn answer(agents: &[Listed], call: &ToolUse, lists: bool) -> String {
+/// The answer to a send to a background observer, in the comparator's words
+/// (observer-print.json, send-id and send-id-ended; chunk-nkgzbsyw.js).
+const UNREACHABLE_OBSERVER: &str = "That agent cannot receive messages (it is a background \
+                                    observer, or its status could not be verified).";
+
+/// The answer to a send an observer makes, which it is offered no tool for: read from source,
+/// unmeasured (chunk-nkgzbsyw.js).
+const FROM_OBSERVER: &str = "Observers report via ObserverReport, not SendMessage. SendMessage is \
+                             not available from an observer.";
+
+/// What the text of a queued send's answer starts with, which a program parses
+/// (send-message-delivery-print.json, toolResult).
+const QUEUED: &str = "Message queued for delivery to ";
+
+/// The message of the answer to a send that was queued for `to`: the recorded first sentence,
+/// then Ryuzi's words (ADR 0025). `moved` is None where a send moves nothing, else whether it
+/// moved the recipient's running command (send-message-delivery-120x40.json, t-send and
+/// t-ping). Facts: what was moved to the background, so whether the round waits, which a later
+/// move can change, and that a recipient that finishes first is resumed with the message and notifies
+/// again, so that the sender waits for that notification before sending it again
+/// (agent-resume-print.json, p-race).
+fn queued(to: &str, moved: Option<bool>) -> String {
+    let notice = match moved {
+        None => "",
+        Some(false) => {
+            " Nothing it is running was moved to the background for this now, so the message \
+             waits for that round, unless a command it runs is moved sooner."
+        }
+        Some(true) => {
+            " The command it is running was moved to the background and not stopped, so that \
+             round does not wait for it."
+        }
+    };
+    format!(
+        "{QUEUED}{to} at its next tool round.{notice} If {to} finishes before that round, it is \
+         resumed with the message and sends another notification when it ends again: wait for \
+         that notification before you send it again."
+    )
+}
+
+/// What the first line of the answer to a send ends with whose name reached another sub-agent
+/// before.
+const CHANGED_HANDS: &str = "now means a different agent than it did earlier in this conversation";
+
+/// The answer to a send whose name `to` reached the sub-agent `before` and now names `now`: it is
+/// sent to neither (chunk-debmregp.js `h2l`; read from source, unmeasured). Ryuzi's words (ADR
+/// 0025; facts: where earlier messages went, and that each of the two takes one by its agent ID).
+fn changed_hands(to: &str, before: &str, now: &str) -> String {
+    let message = format!(
+        "Not sent: '{to}' {CHANGED_HANDS}.\nEarlier messages to '{to}' went to the agent \
+         {before}. Send it again to the agent ID of the one you mean: {now} has the name now, \
+         and {before} takes a message only while it runs."
+    );
+    json!({"success": false, "message": message}).to_string()
+}
+
+/// The first words of the answer to a send that resumed its recipient, which a program parses
+/// (agent-resume-print.json, p-done).
+const RESUMING: &str = "Resuming agent ";
+
+/// The sub-agent `id` as the answer to a send to `to` names it: as it was named, an agent ID by
+/// its first seven characters (chunk-nkgzbsyw.js `At`).
+fn displayed<'a>(to: &'a str, id: &str) -> &'a str {
+    match to == id {
+        true => to.get(..7).unwrap_or(to),
+        false => to,
+    }
+}
+
+fn pin(to: &str, id: &str) -> Value {
+    json!({"id": id, "name": to, "ref": reference(id)})
+}
+
+/// The answer to a send to `to` that resumed the sub-agent `id`: the recorded members
+/// (agent-resume-print.json, p-done and p-byid; chunk-nkgzbsyw.js `$s`).
+fn resumed(to: &str, id: &str) -> String {
+    let message = format!("{RESUMING}{}", displayed(to, id));
+    json!({"success": true, "message": message, "resumedAgentId": id, "pin": pin(to, id)})
+        .to_string()
+}
+
+/// What the records keep of a send to `to` that ran the sub-agent `id` within itself, which
+/// handed `report` back and used `tools` in its runs: the comparator's object, the report apart
+/// from the answer (agent-resume-print.json, p-nobg, toolUseResult; chunk-nkgzbsyw.js `Es`). The
+/// counts are of the comparator's own notes around a report, which Ryuzi writes none of; the hash
+/// is of the report's blocks (chunk-hqqbswma.js `FIt`).
+pub(super) fn handed_back(to: &str, id: &str, report: &str, tools: &[&str]) -> Value {
+    let (content, hashed) = match report {
+        "" => (json!([]), "0".to_owned()),
+        text => {
+            let hashed = format!("1:{}:{text}", text.encode_utf16().count());
+            (json!([{"type": "text", "text": text}]), hashed)
+        }
+    };
+    let mut handback = json!({"adviceNotes": [], "displayName": displayed(to, id),
+        "content": content, "harnessNoteCount": 0, "harnessTailCount": 0,
+        "harnessSectionHash": digest(&hashed)});
+    if !tools.is_empty() {
+        handback["toolsUsed"] = json!(tools);
+    }
+    json!({"success": true, "message": "Resumed agent. Its final report is not in this message.",
+        "inlineHandback": handback, "pin": pin(to, id)})
+}
+
+/// The first sentence of the refusal of a send to a sub-agent the person stopped ends with this,
+/// which a program parses (agent-resume-120x40.json, t-userstop).
+const NOT_RESUMED: &str = "\" was stopped and was not resumed.";
+
+/// The answer to a send to `to`, which the person stopped: the recorded first sentence, then
+/// Ryuzi's words (ADR 0025; facts: treat its work as cancelled, start a new agent only if the
+/// user asks for it).
+fn stopped_by_person(to: &str) -> String {
+    let message = format!(
+        "Agent \"{to}{NOT_RESUMED} Its work is cancelled: start a new agent for it only if the \
+         user asks for that."
+    );
+    json!({"success": false, "message": message}).to_string()
+}
+
+/// A message as the recipient's next request carries it: as written, framed in Ryuzi's words
+/// (send-message-delivery-print.json, delivery; facts: from the conversation that started the
+/// sub-agent, while it worked, to be dealt with before the task is done).
+pub(super) fn framed(message: &str) -> String {
+    format!(
+        "The conversation that started you sent you a message while you worked:\n{message}\n\n\
+         Deal with it before you finish your current task."
+    )
+}
+
+/// What the records keep of a send's answer `content` that queued its message or resumed its
+/// recipient: the answer's members, with `queuedForAgent` after a queued send's message unless
+/// the answer is `noticed`, saying what the send moved, and with `revivedAgentId` after a
+/// resume's `resumedAgentId` (agent-resume-print.json, toolUseResult). The Model is sent the
+/// answer without them (chunk-nkgzbsyw.js, `mapToolResultToToolResultBlockParam`). None for any
+/// other answer.
+pub fn sent_record(content: &str, noticed: bool) -> Option<Value> {
+    let Value::Object(answer) = serde_json::from_str(content).ok()? else {
+        return None;
+    };
+    let message = answer.get("message")?.as_str()?;
+    let queued = message.starts_with(QUEUED);
+    let resumed = message.starts_with(RESUMING) && answer.contains_key("resumedAgentId");
+    if answer.get("success") != Some(&Value::Bool(true)) || !(queued || resumed) {
+        return None;
+    }
+    let mut record = Map::new();
+    for (key, value) in answer {
+        let message = key == "message";
+        let id = (key == "resumedAgentId").then(|| value.clone());
+        record.insert(key, value);
+        if message && queued && !noticed {
+            record.insert("queuedForAgent".to_owned(), Value::Bool(true));
+        }
+        if let Some(id) = id {
+            record.insert("revivedAgentId".to_owned(), id);
+        }
+    }
+    Some(record.into())
+}
+
+/// SendMessage's answer to a `call` that queued nothing and resumed nothing, for a caller that
+/// `lists`, whose tools hold ListAgents: a JSON object with `success` and `message`. A recipient
+/// the lookup does not find is not reachable, with Ryuzi's guidance after the first sentence (ADR
+/// 0025; facts: ListAgents lists everyone the caller can message, or, for a caller without it,
+/// check the spelling or use the agent ID of a background agent's launch result). A sub-agent it
+/// finds is not sent to: the send asks to hear of it idle, a sub-agent sends, or it cannot be
+/// resumed. An `observer` sends nothing, and no observer takes a message.
+fn answer(agents: &[Listed], call: &ToolUse, lists: bool, observer: bool) -> String {
     let to = call.text("to").unwrap_or_default();
     let message = match lookup(agents, to) {
+        _ if observer => FROM_OBSERVER.to_owned(),
+        Some(agent) if agent.observer => UNREACHABLE_OBSERVER.to_owned(),
         None if lists => format!(
             "{}\nCall ListAgents for everyone you can message.",
             unreachable(to)
@@ -334,55 +762,87 @@ fn answer(agents: &[Listed], call: &ToolUse, lists: bool) -> String {
              gave.",
             unreachable(to)
         ),
-        Some(agent) => format!(
+        Some(agent) if asks_of_idle(call) => format!(
+            "Not sent: {} is a sub-agent of this session, and only a session on this machine \
+             takes notify_when_idle.\nYour message was not sent; send it again without it to \
+             deliver it.",
+            agent.name.as_deref().unwrap_or(&agent.id)
+        ),
+        Some(agent) if agent.takes_messages() => format!(
             "Not sent: {} is a sub-agent of this session, and Ryuzi cannot deliver a message \
-             to a sub-agent yet.",
+             from one sub-agent to another yet.",
+            agent.name.as_deref().unwrap_or(&agent.id)
+        ),
+        Some(agent) => format!(
+            "Not sent: {} is a sub-agent of this session that has ended, and only the main \
+             conversation can resume it.",
             agent.name.as_deref().unwrap_or(&agent.id)
         ),
     };
     json!({"success": false, "message": message}).to_string()
 }
 
-/// The row the shell shows under a SendMessage call for its result `content`, or None for none
-/// (list-agents-command-120x40.json, sends: `Not sent — no agent named 'nobody' is reachable.`).
-/// A refusal shows as any tool's error.
+/// Whether `call` asks to be told when its recipient is idle, which no sub-agent takes: such a
+/// send delivers nothing (chunk-nkgzbsyw.js `Ce` and `as`).
+fn asks_of_idle(call: &ToolUse) -> bool {
+    call.input.get("notify_when_idle") == Some(&Value::Bool(true))
+}
+
+/// The row the shell shows under a SendMessage call for its result `content`, or None for none:
+/// the message of a send that was queued or resumed its recipient (send-message-delivery-120x40.json,
+/// t-send; agent-resume-120x40.json, t-done), the whole refusal of one to a sub-agent the person
+/// stopped (t-userstop), and why another was not sent (list-agents-command-120x40.json, sends: `Not sent — no agent named
+/// 'nobody' is reachable.`; a name that changed hands, chunk-nkgzbsyw.js `rebound`, read from
+/// source). A refusal shows as any tool's error. A send to the team, whose answer tells its
+/// routing, draws no row (team-in-process-120x40.json, t-life `again`).
 pub fn shown(content: &str) -> Option<String> {
     let answer: Value = serde_json::from_str(content).ok()?;
     let message = answer["message"].as_str()?;
     if answer["success"] != false {
-        return None;
+        return answer.get("routing").is_none().then(|| message.to_owned());
     }
     let first = message.lines().next().unwrap_or_default();
+    if first.starts_with("Agent \"") && first.contains(NOT_RESUMED) {
+        return Some(first.to_owned());
+    }
     match first.strip_prefix("No agent named ") {
         Some(rest) if first.ends_with(" is reachable.") => {
             Some(format!("Not sent — no agent named {rest}"))
         }
-        _ => Some(format!(
-            "Not sent — {}",
-            first.strip_prefix("Not sent: ").unwrap_or(first)
-        )),
+        _ => {
+            let reason = first.strip_prefix("Not sent: ").unwrap_or(first);
+            Some(match reason.strip_suffix('.') {
+                Some(changed) if changed.ends_with(CHANGED_HANDS) => {
+                    format!("Not sent — {changed}; asked Ryuzi to confirm which one it wants.")
+                }
+                _ => format!("Not sent — {reason}"),
+            })
+        }
     }
 }
 
 impl<E: Effects> Actions<E> {
     fn listed_agents_at(&mut self, now: Instant) -> Vec<Listed> {
-        self.agents.listed.retain(|agent| agent.retained(now));
-        let mut agents = self.agents.listed.clone();
+        let observers = (self.agents.observing.iter())
+            .flat_map(|observing| observing.listed())
+            .filter(|observer| observer.retained(now));
+        let listed = self.agents.listed.iter();
+        let shown = listed.filter(|agent| agent.shown && agent.retained(now));
         let members = self.agents.team.members();
-        agents.extend(members.into_iter().map(Listed::teammate));
-        agents
+        let members = members.into_iter().map(Listed::teammate);
+        shown.cloned().chain(observers).chain(members).collect()
     }
 
     /// Delivers the SendMessage `call` to the teammate or, from a teammate or its sub-agent, the
     /// lead it names: the answer, or None when it names nobody on the team. The first sentence is
     /// the comparator's, which a program parses; the rest is Ryuzi's own
     /// (team-in-process-120x40.json, t-life and t-message).
-    fn deliver(&mut self, call: &ToolUse) -> Option<String> {
+    fn deliver_to_team(&mut self, call: &ToolUse) -> Option<String> {
         let teammate = self.judged().teammate.clone();
         let from = match (&self.agent_owner, &teammate) {
-            (None, _) => Sender::Lead,
-            (Some(own), Some(name)) if self.agents.team.is(&own.id, name) => Sender::Teammate(name),
-            (Some(own), of) => Sender::SubAgent(&own.id, of.as_deref()),
+            (None, _) => From::Lead,
+            (Some(own), Some(name)) if self.agents.team.is(&own.id, name) => From::Teammate(name),
+            (Some(own), of) => From::SubAgent(&own.id, of.as_deref()),
         };
         let to = call.text("to")?;
         let (summary, text) = (
@@ -429,13 +889,129 @@ impl<E: Effects> Actions<E> {
         command_text(&self.identity(), &agents, Instant::now())
     }
 
-    /// Runs a ListAgents or SendMessage `call`, allowed under `grant`.
-    pub(super) fn run_messaging(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+    /// The inbox of the background sub-agent whose own Turn these Actions run.
+    pub(super) fn inbox(&self) -> Option<&Inbox> {
+        let (id, inbox) = self.agents.mail.as_ref()?;
+        let own = (self.agent_owner.as_ref()).is_some_and(|owner| owner.id == *id);
+        own.then_some(inbox)
+    }
+
+    /// The messages the running sub-agent's tool round takes, each as its next request carries
+    /// it, in the order sent.
+    pub(super) fn take_messages(&mut self) -> Vec<String> {
+        let waiting = self.inbox().map(Inbox::take).unwrap_or_default();
+        waiting.iter().map(|message| framed(message)).collect()
+    }
+
+    /// Sends the message of `call` when the main conversation sends it to a sub-agent among
+    /// `agents`: one that runs takes it at its next tool round, one that has ended is resumed
+    /// with it, and one the person stopped is not. The answer, and whether it says what the send
+    /// moved to the background. A name that reached another sub-agent before reaches neither, and
+    /// its answer says so. None for every other send.
+    fn deliver(&mut self, agents: &[Listed], call: &ToolUse) -> Option<(String, bool)> {
+        if self.agent_owner.is_some() || self.agents.watching.is_some() || asks_of_idle(call) {
+            return None;
+        }
+        let to = call.text("to")?;
+        let agent = lookup(agents, to)?;
+        if agent.inbox.stopped_by_person() {
+            return Some((stopped_by_person(to), false));
+        }
+        let reached = self.agents.reached.entry(to.to_owned());
+        let before = reached.or_insert_with(|| agent.id.clone());
+        if *before != agent.id {
+            return Some((changed_hands(to, before, &agent.id), false));
+        }
+        let message = call.text("message").unwrap_or_default();
+        if !agent.takes_messages() {
+            // What waited for a run that was stopped is not delivered.
+            if agent.status == Status::Killed {
+                agent.inbox.discard_waiting();
+            }
+            return Some((self.resume(to, &agent.id, message, &call.id), false));
+        }
+        agent.inbox.post(message);
+        // The interactive shell moves the recipient's running command to the background
+        // (send-message-delivery-120x40.json, t-ping); print mode never does
+        // (send-message-delivery-print.json, p-ping), and nothing moves with background tasks
+        // off.
+        let moves = {
+            let judged = self.judged();
+            judged.entrypoint == Entrypoint::Shell && !judged.no_background
+        };
+        let moved = moves.then(|| {
+            (self.agents.cancel_of(&agent.id))
+                .is_some_and(|cancel| agent.inbox.move_command(cancel))
+        });
+        let pin = json!({"id": agent.id, "name": to, "ref": reference(&agent.id)});
+        let answer = json!({"success": true, "message": queued(to, moved), "pin": pin});
+        Some((answer.to_string(), moved.is_some()))
+    }
+
+    /// Resumes the ended sub-agent `id`, named `to`, with `message` for the SendMessage call
+    /// `call`: it is queued and, for a Client that starts sub-agents at their calls, started.
+    /// What the send answers. With background tasks off it is to run within the call, which
+    /// answers once it has ([`super::agent::run_within`]).
+    fn resume(&mut self, to: &str, id: &str, message: &str, call: &str) -> String {
+        match self.resumption(id, message, Some(call)) {
+            Ok(queued) if self.agents.foreground => {
+                self.agents.within = Some(queued);
+                String::new()
+            }
+            Ok(queued) => {
+                self.agents.resumed.push_back(queued);
+                self.start_agents();
+                resumed(to, id)
+            }
+            Err(why) => {
+                let message = format!("Not sent: {to} cannot be resumed, as {why}.");
+                json!({"success": false, "message": message}).to_string()
+            }
+        }
+    }
+
+    /// Runs a ListAgents or SendMessage `call`, allowed under `grant`: its result, how it is
+    /// reported, and what the records keep of a send that queued its message or resumed its
+    /// recipient.
+    pub(super) fn run_messaging(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+    ) -> (ToolResult, Report, Option<Value>) {
         let agents = self.listed_agents();
+        let mut record = None;
         let text = match call.name == LIST.name {
             true => tool_text(&self.identity(), &agents, Instant::now()),
-            false => (self.deliver(call))
-                .unwrap_or_else(|| answer(&agents, call, self.available(LIST.name))),
+            // A message reaches every sub-agent of the conversation, listed or not.
+            false => match self.deliver(&self.agents.listed.clone(), call) {
+                Some((text, noticed)) => {
+                    record = sent_record(&text, noticed);
+                    text
+                }
+                None => {
+                    let observer = self.agents.watching.is_some();
+                    // An observer is refused by its ID, running or ended, and no listing need
+                    // hold it: it is never resumed (chunk-nkgzbsyw.js, ahead of its resume).
+                    let to = call.text("to").unwrap_or_default();
+                    let to_observer = (self.agents.observing.as_ref())
+                        .is_some_and(|observing| observing.is_observer(to));
+                    match to_observer && !observer {
+                        true => {
+                            json!({"success": false, "message": UNREACHABLE_OBSERVER}).to_string()
+                        }
+                        false => {
+                            // Then the team, unless a sub-agent has the name, and what is left
+                            // is nobody to reach.
+                            let free = lookup(&self.agents.listed, to).is_none();
+                            let team = free.then(|| self.deliver_to_team(call)).flatten();
+                            team.unwrap_or_else(|| {
+                                let lists = self.available(LIST.name);
+                                answer(&self.agents.listed, call, lists, observer)
+                            })
+                        }
+                    }
+                }
+            },
         };
         let report = Report::Ran {
             grant,
@@ -446,7 +1022,7 @@ impl<E: Effects> Actions<E> {
             text_block: call.name == SEND.name,
             ..ToolResult::ran(&call.id, text, None)
         };
-        (result, report)
+        (result, report, record)
     }
 }
 

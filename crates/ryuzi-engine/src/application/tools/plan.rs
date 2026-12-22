@@ -1085,7 +1085,9 @@ mod exit_plan_tests {
             ToolSpec {
                 name: "Bash",
                 description: "Runs a shell command in the workspace with Git Bash and returns what it \
-                              printed. Describe what the command does in a few words.",
+                              printed. Describe what the command does in a few words. Do not read, \
+                              search or edit files through it with cat, head, tail, sed, awk, find, \
+                              grep or echo: Read, Edit, Write, Glob and Grep do that.",
                 schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000. In print mode, with run_in_background, how long it may run in the background: 600000 when left out, at most 7200000; at that limit it is stopped and its notification says so"},"run_in_background":{"type":"boolean","description":"Run the command in the background: the result comes at once, and a notification when it ends"}},"required":["command"],"additionalProperties":false}"#,
             },
             ToolSpec {
@@ -1132,7 +1134,7 @@ mod exit_plan_tests {
             },
         ];
         assert_eq!(actions.judged().offered(true), expected);
-        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterWorktree\nExitWorktree\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch");
+        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch");
         let Check::Refuse(result, Report::Refused) =
             actions.check(&call("e", "ExitPlanMode", json!({})))
         else {
@@ -1432,7 +1434,7 @@ mod exit_plan_tests {
             .iter()
             .any(|t| t.name == ENTER.name || t.name == SPEC.name));
         assert!(judged.announcement().unwrap().ends_with(
-            ":\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            ":\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
         ));
         let search = |query: &str| {
             let call = call("s", "ToolSearch", json!({ "query": query }));

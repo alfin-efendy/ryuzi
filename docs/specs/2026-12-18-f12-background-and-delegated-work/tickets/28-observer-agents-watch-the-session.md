@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/28
 type: story
 title: "Observer agents watch the Session"
-status: ready-for-agent
+status: done
 blocked_by: [05, 09]
 covers: [R64]
 areas: [agent-observers]

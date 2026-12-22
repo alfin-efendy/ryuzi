@@ -199,6 +199,87 @@ fn a_wide_bash_call_refused_at_its_prompt_wraps_as_recorded() {
     assert_eq!(capture.exit_code(), 0);
 }
 
+/// A Glob and a Grep that ran collapse to the group row of searches in every permission mode, as
+/// the comparator groups them by tool (chunk-xghz0rbr.js, `isSearchOrReadCommand`): in acceptEdits
+/// and in bypassPermissions (--yolo) as in the default mode (grep-glob-default-mode-120x40.json)
+/// and as a Grep in acceptEdits (turn-keys-120x40.json, s-grep-accept), not as 'Ran 1 call'
+/// (dogfood finding 2026-12-22 22:05).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn searches_collapse_to_their_group_in_every_mode() {
+    let accept = ["--permission-mode", "acceptEdits"];
+    let yolo = ["--yolo"];
+    for (args, mode) in [
+        (&accept[..], "accept edits on"),
+        (&yolo[..], "bypass permissions on"),
+    ] {
+        let probe = Probe::new();
+        let ws = workspace(&probe);
+        fs::write(ws.join("notes.txt"), "alpha\n").unwrap();
+        let glob = queue(
+            &probe,
+            "glob",
+            tool_use_script("msg_s1", "toolu_s1", "Glob", r#"{"pattern":"*.txt"}"#),
+        );
+        let grep = queue(
+            &probe,
+            "grep",
+            tool_use_script("msg_s2", "toolu_s2", "Grep", r#"{"pattern":"alpha"}"#),
+        );
+        let done = queue(&probe, "done", text_script("msg_s3", "SEARCH-DONE"));
+        let mock = MockProvider::start_with(
+            &probe.dir("mock"),
+            &[
+                "--target-model",
+                MODEL,
+                "--queue-events",
+                &glob,
+                "--queue-events",
+                &grep,
+                "--queue-events",
+                &done,
+            ],
+        );
+        let mut steps = match mode {
+            "bypass permissions on" => vec![
+                wait_for("warning", "Yes, I accept"),
+                keys("down", &["Down"]),
+                wait_for("focus", "❯ Yes, I accept"),
+                keys("yes", &["Enter"]),
+            ],
+            _ => Vec::new(),
+        };
+        steps.extend([
+            wait_for("composer", mode),
+            text("prompt", "Search."),
+            keys("send", &["Enter"]),
+            wait_for("done", "SEARCH-DONE"),
+        ]);
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(
+            args,
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", MODEL.into()),
+            ],
+        );
+        let done = capture.screen("done");
+        let screen = (0..40)
+            .map(|at| row(done, at))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            screen.contains("  Searched for 2 patterns"),
+            "{mode}:\n{screen}"
+        );
+        assert!(!screen.contains("Ran 1 call"), "{mode}:\n{screen}");
+        assert_eq!(capture.exit_code(), 0);
+    }
+}
+
 const GROUPED: &str = "terminal/grouped-bash-120x40.json";
 
 /// One prompt of a grouped-bash variant: its text, how many tool calls answer it, the title its
@@ -1375,7 +1456,17 @@ mod result_kinds {
         let fixture = common::fixture("terminal/result-kinds-120x40.json");
         let case = clicks_case(&fixture, name);
         let probe = Probe::new();
-        let ws = workspace(&probe);
+        // The recorded run's folder put the Workspace path of the missing file's error on a
+        // row of its own ("missing", rows 9 and 10). A shorter test root keeps the path on the
+        // row before, so the Workspace stands in a folder that makes its path 80 characters
+        // long, which wraps as recorded. Rows read that folder as <run>.
+        let run = match 76usize.checked_sub(probe.home.display().to_string().chars().count()) {
+            Some(pad) if pad > 0 => probe.home.join("p".repeat(pad)),
+            _ => probe.home.clone(),
+        };
+        let ws = run.join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        probe.seed_profile(&[&ws]);
         let path = ws.join("note.txt");
         if matches!(name, "over" | "edit" | "long" | "huge" | "error") {
             fs::write(&path, "old\n").unwrap();
@@ -1578,7 +1669,7 @@ mod result_kinds {
                 {
                     continue;
                 }
-                let actual = row(screen, at).replace(&probe.home.display().to_string(), "<run>");
+                let actual = row(screen, at).replace(&run.display().to_string(), "<run>");
                 assert_eq!(actual, want, "{name} {label} row {at}");
                 checked += 1;
             }

@@ -68,6 +68,15 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         Some(Ok(entries)) => (tools, entries),
         Some(Err(text)) => (Tools::Invalid(text), Vec::new()),
     };
+    // A plugin's agent keeps only observeToolResults of the observer members, as the comparator
+    // reads it (chunk-a99e5qr0.js, the members it ignores for plugin agents).
+    let text = |key| {
+        let value = field(key).filter(|value| !value.trim().is_empty());
+        value
+            .filter(|_| source != Source::Plugin)
+            .map(str::to_owned)
+    };
+    let off = |key| field(key) == Some("false");
     Some(Agent {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
@@ -75,7 +84,13 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         tools,
         disallowed_tools,
         source,
-        definition: Default::default(),
+        definition: Box::new(Definition {
+            observer: text("observer"),
+            observer_message: text("observerMessage"),
+            skips_subagents: source != Source::Plugin && off("observeSubagents"),
+            skips_results: off("observeToolResults"),
+            ..Definition::default()
+        }),
     })
 }
 
@@ -219,6 +234,15 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
         Value::String(mode) => mode.clone(),
         other => other.to_string(),
     });
+    let said = |member: &str| {
+        let text = members.get(member).and_then(Value::as_str);
+        text.filter(|text| !text.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let off = |member: &str| members.get(member).and_then(Value::as_bool) == Some(false);
+    let observer = said("observer");
+    let observer_message = said("observerMessage");
+    let (skips_subagents, skips_results) = (off("observeSubagents"), off("observeToolResults"));
     let hooks = match members.get("hooks") {
         None | Some(Value::Null) => false,
         Some(Value::Object(events)) => !events.is_empty(),
@@ -242,6 +266,10 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
                 background,
                 permission_mode,
                 hooks,
+                observer,
+                observer_message,
+                skips_subagents,
+                skips_results,
             }),
         }),
         _ => Err(checked.issues),
@@ -445,6 +473,42 @@ mod tests {
         assert_eq!(reviewer.source, Source::Flag);
         assert_eq!(reviewer.definition.model.as_deref(), Some("haiku"));
         assert_eq!(reviewer.definition.effort.as_deref(), Some("low"));
+    }
+
+    /// The observer members of an agent file and of a `--agents` definition
+    /// (fixtures/background/observer-print.json, files.agents and the flag case). A blank value
+    /// is none, and a plugin's agent keeps observeToolResults alone (chunk-a99e5qr0.js).
+    #[test]
+    fn an_agent_keeps_its_observer_members() {
+        let file = "---\nname: a\ndescription: d\nobserver: w1, w2\nobserverMessage: Look\n\
+                    observeSubagents: false\nobserveToolResults: false\n---\nBody.\n";
+        let read = |source| super::agent(file, source).unwrap().definition;
+        let mine = read(Source::Project);
+        assert_eq!(mine.observer.as_deref(), Some("w1, w2"));
+        assert_eq!(mine.observer_message.as_deref(), Some("Look"));
+        assert!(mine.skips_subagents && mine.skips_results);
+        let plugin = read(Source::Plugin);
+        assert_eq!((&plugin.observer, &plugin.observer_message), (&None, &None));
+        assert!(!plugin.skips_subagents && plugin.skips_results);
+        let blank =
+            agent("---\nname: a\ndescription: d\nobserver: \"  \"\nobserveSubagents: true\n---\n")
+                .unwrap();
+        assert_eq!(blank.definition.observer, None);
+        assert!(!blank.definition.skips_subagents);
+
+        let json = r#"{"flagged": {"description": "d", "prompt": "p", "observer": "flagwatch",
+            "observerMessage": " ", "observeSubagents": false},
+            "flagwatch": {"description": "d", "prompt": "p", "observeToolResults": false}}"#;
+        let agents = from_option(json, Path::new(".")).unwrap();
+        let named = |name: &str| {
+            let found = agents.iter().find(|agent| agent.name == name).unwrap();
+            found.definition.clone()
+        };
+        let flagged = named("flagged");
+        assert_eq!(flagged.observer.as_deref(), Some("flagwatch"));
+        assert_eq!(flagged.observer_message, None);
+        assert!(flagged.skips_subagents && !flagged.skips_results);
+        assert!(named("flagwatch").skips_results);
     }
 
     /// The recorded schema refusal of a definition without a prompt (schema-bad).

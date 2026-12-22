@@ -2,7 +2,7 @@
 //! and description, a call's input as its schema orders it and as the history keeps it, and the
 //! results a refused, cancelled or unanswered call gets.
 use super::{
-    agent, bash, messaging, monitor, plan, question, tasks, tool_search, workflow, worktree,
+    agent, bash, cron, messaging, monitor, plan, question, tasks, tool_search, workflow, worktree,
 };
 use crate::domain::action::ToolUse;
 use serde_json::{Map, Value};
@@ -18,11 +18,13 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 26] = [
+pub const TOOLS: [ToolSpec; 29] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
-                      printed. Describe what the command does in a few words.",
+                      printed. Describe what the command does in a few words. Do not read, \
+                      search or edit files through it with cat, head, tail, sed, awk, find, grep \
+                      or echo: Read, Edit, Write, Glob and Grep do that.",
         schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000. In print mode, with run_in_background, how long it may run in the background: 600000 when left out, at most 7200000; at that limit it is stopped and its notification says so"},"run_in_background":{"type":"boolean","description":"Run the command in the background: the result comes at once, and a notification when it ends"}},"required":["command"],"additionalProperties":false}"#,
     },
     ToolSpec {
@@ -100,6 +102,9 @@ pub const TOOLS: [ToolSpec; 26] = [
     monitor::SPEC,
     worktree::ENTER,
     worktree::EXIT,
+    cron::CREATE,
+    cron::DELETE,
+    cron::LIST,
     messaging::LIST,
     messaging::SEND,
     workflow::SPEC,
@@ -203,6 +208,24 @@ pub(super) const DONT_ASK_GUIDANCE: &str =
 mod tests {
     use super::super::tests::call;
     use super::*;
+
+    /// The Bash description keeps its first sentence and sends file reads, searches and edits to
+    /// the file tools, naming the commands it is not for, as the comparator's Bash description
+    /// does (chunk-apeq4vjx.js). Compared by its facts (ADR 0079); dogfood finding 2026-12-22
+    /// 22:05: the Model read and edited files through Bash.
+    #[test]
+    fn the_bash_description_sends_file_work_to_the_file_tools() {
+        let bash = TOOLS.iter().find(|tool| tool.name == "Bash").unwrap();
+        assert!(bash.description.starts_with(
+            "Runs a shell command in the workspace with Git Bash and returns what it printed."
+        ));
+        for named in [
+            "cat", "head", "tail", "sed", "awk", "find", "grep", "echo", "Read", "Edit", "Write",
+            "Glob", "Grep",
+        ] {
+            assert!(bash.description.contains(named), "{named}");
+        }
+    }
 
     /// The input is put in its schema's order with the schema's defaults, other members after it
     /// as streamed; a tool Ryuzi does not run is left alone.

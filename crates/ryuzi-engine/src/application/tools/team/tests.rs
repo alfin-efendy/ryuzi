@@ -3,6 +3,7 @@
 //! (chunk-azkw7jhh.js `it`, behind a flag that is off) and a failed Turn's notice.
 
 use super::super::agent::{self, Switches};
+use super::super::messaging;
 use super::super::tests::{call, places, reply, Memory};
 use super::super::{Actions, Answer, ClientCapabilities, Entrypoint, Grant, Policy, TurnRequest};
 use super::*;
@@ -373,6 +374,9 @@ fn a_teammate_is_told_what_its_own_tools_do() {
     let announced: Vec<&str> = environment.lines().collect();
     assert!(announced.contains(&"TaskStop"), "{environment}");
     assert!(!announced.contains(&"SendMessage"), "{environment}");
+    // A teammate is offered no Cron tool, as a background sub-agent is (ledger R62).
+    assert!(!announced.contains(&"CronCreate"), "{environment}");
+    assert!(!tools.contains(&"CronCreate"), "{tools:?}");
     let agent = request.tools.iter().find(|tool| tool.name == "Agent");
     let description = agent.unwrap().description;
     for fact in ["waits for its sub-agent", "name", "run_in_background"] {
@@ -494,8 +498,10 @@ fn a_sub_agents_message_carries_its_own_id() {
     };
     let from = |handed: &str| {
         let id = handed.lines().find_map(|l| l.strip_prefix("agentId: "));
-        let id = id.unwrap_or_else(|| panic!("no agent ID: {handed}"));
-        id.to_owned()
+        // The line goes on to say how a message continues the sub-agent.
+        let id = id.and_then(|line| line.split(' ').next());
+        id.unwrap_or_else(|| panic!("no agent ID: {handed}"))
+            .to_owned()
     };
     let head = |id: &str| format!("<teammate-message teammate_id=\"{id}\"");
     let rest = " summary=\"a note\">\nFROM_CHILD\n";
@@ -537,6 +543,75 @@ fn a_sub_agents_message_carries_its_own_id() {
     // It has its teammate's colour (chunk-5vzx66w2.js, `nj`).
     let message = format!("{} color=\"blue\"{rest}", head(&from(&handed.content)));
     assert!(mail.contains(&message), "{mail}");
+}
+
+/// The lead's SendMessage with `input`: its answer.
+fn lead_sends(actions: &mut Actions<&mut Memory>, input: &str) -> String {
+    let send = call("toolu_m", "SendMessage", input);
+    actions.run_messaging(&send, Grant::Mode).0.content
+}
+
+/// A sub-agent of the conversation has a name before a teammate of the same one, also for a send
+/// it does not take.
+#[test]
+fn a_sub_agent_takes_a_name_before_a_teammate_does() {
+    // A call that names a folder starts no teammate, so both can be called alpha.
+    let apart = r#"{"description":"Check","prompt":"Check it.","name":"alpha","cwd":"."}"#;
+    let mut memory = Memory::default();
+    let mut actions = lead(&mut memory, Vec::new(), true);
+    let launched = launch(&mut actions, apart, Vec::new());
+    assert!(launched.contains("agentId: "), "{launched}");
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let id = team.members()[0].id.clone();
+
+    let queued = lead_sends(&mut actions, r#"{"to":"alpha","message":"WHOSE"}"#);
+    assert!(
+        queued.contains("Message queued for delivery to alpha"),
+        "{queued}"
+    );
+    let idle = r#"{"to":"alpha","message":"WHOSE","notify_when_idle":true}"#;
+    let refused = lead_sends(&mut actions, idle);
+    assert!(
+        refused.contains("is a sub-agent of this session"),
+        "{refused}"
+    );
+    assert_eq!(team.next(&id), Next::Wait);
+}
+
+/// The shell draws nothing for a send to the team (team-in-process-120x40.json, t-life `again`:
+/// the prompt, then the reply).
+#[test]
+fn a_send_to_a_teammate_draws_no_row() {
+    let mut memory = Memory::default();
+    let mut actions = lead(&mut memory, Vec::new(), true);
+    launch(&mut actions, SPAWN, Vec::new());
+    let sent = lead_sends(&mut actions, r#"{"to":"alpha","message":"NEXT"}"#);
+    assert!(sent.contains("\"success\":true"), "{sent}");
+    assert_eq!(messaging::shown(&sent), None);
+}
+
+/// A teammate goes on by its mail: unlike a sub-agent's, its stopped run is not kept for a
+/// message to resume it.
+#[test]
+fn a_stopped_teammate_leaves_no_run_to_resume() {
+    let (mut main, mut own) = (Memory::default(), Memory::default());
+    let mut actions = lead(&mut main, Vec::new(), true);
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let (mut worker, task, cancel) = actions.next_teammate(|| &mut own).expect("a teammate");
+    worker.run_agent(
+        &cancel,
+        &mut |_, _, _| {
+            team.stop("alpha");
+            Ok(says("ALPHA-ONE"))
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::Unanswerable,
+        &mut |_, _, _| None,
+    );
+    let inbox = task.launched.expect("an agent").inbox;
+    assert!(inbox.take_kept(Duration::ZERO).is_none());
 }
 
 /// Without teams the Turn keeps nothing for a teammate's launch.

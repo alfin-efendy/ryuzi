@@ -549,7 +549,18 @@ fn stream_reply(
         Some(script) => script
             .iter()
             .map(|event| {
-                let event = event.replace("{{model}}", stream.model);
+                let mut event = event.replace("{{model}}", stream.model);
+                // A queued SendMessage or TaskStop names the sub-agent the last launch result
+                // gave.
+                if event.contains("{{agent_id}}") {
+                    if let Some((_, rest)) = stream.body.rsplit_once("agentId: ") {
+                        let id: String = rest
+                            .chars()
+                            .take_while(char::is_ascii_alphanumeric)
+                            .collect();
+                        event = event.replace("{{agent_id}}", &id);
+                    }
+                }
                 // A queued Read needs the random path from Bash's preceding tool result.
                 // The request already escaped it once. partial_json adds a second layer.
                 if event.contains("{{task_output}}") {
@@ -559,6 +570,12 @@ fn stream_reply(
                         .and_then(|(_, rest)| rest.split_once(". You will"))
                     {
                         return event.replace("{{task_output}}", &escape(path));
+                    }
+                }
+                // A queued SendMessage can name the sub-agent a ListAgents result listed by ID.
+                if event.contains("{{listed_agent}}") {
+                    if let Some(id) = listed_agent(stream.body) {
+                        return event.replace("{{listed_agent}}", id);
                     }
                 }
                 event
@@ -635,6 +652,16 @@ struct Answer {
     gate: Option<String>,
     delay: Option<u64>,
     status: Option<(u16, Vec<(String, String)>, Option<String>)>,
+}
+
+/// The ID of the last sub-agent a ListAgents result of the request `body` lists by its ID: a row
+/// of two spaces, `a` and 16 hexadecimal digits, after an escaped line end.
+fn listed_agent(body: &str) -> Option<&str> {
+    body.rsplit(r"\n  ").find_map(|rest| {
+        let id = rest.split_once("  ")?.0;
+        let hex = id.strip_prefix('a')?;
+        (hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
+    })
 }
 
 /// Takes the first queued script whose directives accept a request with `body`, and gives its

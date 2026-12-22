@@ -60,7 +60,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, Source, TitleRequests, USER_INTERRUPT,
+    Outgoing, PromptCompaction, Source, TitleRequests, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -130,6 +130,8 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
+/// The longest wait between two looks at the clock while a Cron job waits for its time.
+const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How long the spinner says how long the thinking took once the next block starts, and how
 /// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
 /// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
@@ -301,7 +303,15 @@ struct Operation {
     status: String,
     interrupt: Interrupt,
     result: Receiver<Result<OperationResult, String>>,
-    automatic: Option<Box<AutomaticSubmission>>,
+    automatic: Option<Waiting>,
+}
+
+/// What an automatic compaction goes before.
+enum Waiting {
+    /// A prompt the user sent.
+    Prompt(Box<AutomaticSubmission>),
+    /// The prompt of a Cron job that came due, whose row is the transcript's entry `row`.
+    Job { prompt: String, row: usize },
 }
 
 struct AutomaticSubmission {
@@ -341,7 +351,6 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
-    mode: Mode,
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
@@ -474,7 +483,7 @@ fn transcript(
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
-                            shown.describe(call, places, mode);
+                            shown.describe(call, places);
                             shown.phase = Phase::Running;
                             shown.change = points
                                 .last()
@@ -664,14 +673,7 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
 /// Render saved records without installing a journal or restoring history into a live chat.
 pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(
-        records,
-        None,
-        Mode::Default,
-        &McpTools::new(),
-        &recorder,
-        &mut Vec::new(),
-    )
+    transcript(records, None, &McpTools::new(), &recorder, &mut Vec::new())
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -1470,13 +1472,18 @@ impl Conversation {
                     }
                 }
             }
-            self.submit_prepared(
-                pending.submission,
-                pending.invocation,
-                pending.mentioned,
-                pending.now,
-                transcript,
-            );
+            match pending {
+                Waiting::Prompt(pending) => self.submit_prepared(
+                    pending.submission,
+                    pending.invocation,
+                    pending.mentioned,
+                    pending.now,
+                    transcript,
+                ),
+                Waiting::Job { prompt, row } => {
+                    self.send_scheduled(prompt, row, op.started, transcript);
+                }
+            }
             return;
         }
         let result = match response {
@@ -1990,7 +1997,6 @@ impl Conversation {
         let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
-            self.mode(),
             &self.mcp,
             &recorder,
             &mut points,
@@ -2276,6 +2282,11 @@ impl Conversation {
             _ => None,
         };
         self.theme.colours(preview)
+    }
+
+    /// A background Session's own screen has true colours (Theme::of_background_session).
+    pub(super) fn draw_as_background_session(&mut self) {
+        self.theme = std::mem::take(&mut self.theme).of_background_session();
     }
 
     /// Draws the frame in `theme`.
@@ -2747,6 +2758,7 @@ impl Conversation {
             .filter(|until| *until > now)
             .into_iter()
             .chain(demo)
+            .chain(self.scheduled_deadline(now))
             .min()
     }
 
@@ -3841,7 +3853,7 @@ mod tests {
             name: "Bash".into(),
             input,
         };
-        call.describe(&use_, None, Mode::Default);
+        call.describe(&use_, None);
         let cancel = Cancel::default();
         let row = |call: &Call, hosted| {
             let now = start + Duration::from_secs(3);

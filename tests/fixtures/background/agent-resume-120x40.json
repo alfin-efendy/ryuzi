@@ -1,0 +1,999 @@
+{
+  "case": "agent-resume-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "fc9d977f-daba-4748-8473-d4ac2e312f90",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run on the host with a loopback mock Provider and a dead proxy; nothing but 127.0.0.1 was contacted and no process was left.",
+    "Fresh home, profile, app data and temporary directories per run. PATH contains only Windows system directories. The working directory is {ws}, with note.txt (NOTE_CONTENT_57) and other.txt (OTHER_CONTENT_57) seeded.",
+    "Local settings {ws}\\.claude\\settings.local.json allow Read.",
+    "The mock keeps one queue for the main conversation and one for each sub-agent, chosen by a marker (CHILD_ALPHA, CHILD_BETA) in a request's first message; a prompt-suggestion request gets the fixed reply. An entry with heldMs is answered that long after its request arrived, one with status with that HTTP status.",
+    "User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Wait up to 90000 ms for the composer. t-done and t-race type the prompt and wait for the main conversation's text, then for the next notification's; t-done presses Ctrl+O twice. t-userstop waits for LAUNCHED_DONE, presses Down, Down, x and Escape, then types a second prompt. Each snapshot follows 1500 ms of sleep."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "summary": "In the shell the send that resumes shows its message under the finished row, the agent's panel row returns and counts from the launch, and the second finished row gives the time since the launch. The sub-agent's journal gets the message as a meta user record from the coordinator. A sub-agent the person stopped is not resumed, by name or ID, and its metadata says stoppedByUser.",
+  "launches": [
+    {
+      "label": "t-done",
+      "note": "p-done's first send in the interactive shell, then Ctrl+O: the answer's message shows under the notification, and the resumed agent's row and completion row count from its launch.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1257_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_57: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED_FINAL"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          },
+          {
+            "text": "MAIN_TAIL_3"
+          },
+          {
+            "text": "MAIN_TAIL_4"
+          },
+          {
+            "text": "MAIN_TAIL_5"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            }
+          },
+          {
+            "text": "ALPHA_REPORT_1",
+            "heldMs": 4000
+          },
+          {
+            "text": "ALPHA_REPORT_2",
+            "heldMs": 6000
+          },
+          {
+            "text": "ALPHA_REPORT_3",
+            "heldMs": 6000
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" finished · 4s",
+            "16": "  ⎿  Resuming agent alpha",
+            "18": "● SENT_DONE",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                               7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" finished · 4s",
+            "16": "  ⎿  Resuming agent alpha",
+            "18": "● SENT_DONE",
+            "20": "● Agent \"Worker Alpha\" finished · 10s",
+            "22": "● NOTED_FINAL",
+            "24": "✻ Worked for 10s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "expanded",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent",
+            "10": "  ⎿  Prompt:",
+            "11": "       CHILD_ALPHA: read note.txt, then report.",
+            "13": "                                                                                               {clock} claude-opus-5-5",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Churned for 0s · done {clock}",
+            "18": "● Agent \"Worker Alpha\" finished · 4s",
+            "19": "  ⎿  Resuming agent alpha",
+            "21": "                                                                                               {clock} claude-opus-5-5",
+            "22": "● SENT_DONE",
+            "24": "✻ Brewed for 0s · done {clock}",
+            "26": "● Agent \"Worker Alpha\" finished · 10s",
+            "28": "                                                                                               {clock} claude-opus-5-5",
+            "29": "● NOTED_FINAL",
+            "31": "✻ Worked for 10s · done {clock}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1257_sm",
+          "text": "{\"success\":true,\"message\":\"Resuming agent alpha\",\"resumedAgentId\":\"{agentId}\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+        }
+      ],
+      "children": {
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            }
+          ],
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_read",
+                  "content": "1\tNOTE_CONTENT_57\n2\t"
+                }
+              ]
+            },
+            {
+              "role": "system"
+            }
+          ],
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_read",
+                  "content": "1\tNOTE_CONTENT_57\n2\t"
+                }
+              ]
+            },
+            {
+              "role": "system"
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_57: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "notifications": [
+        {
+          "tool-use-id": "toolu_f1257_ag",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished",
+          "result": "ALPHA_REPORT_1",
+          "usage": "<subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>4422</duration_ms>"
+        },
+        {
+          "tool-use-id": "toolu_f1257_sm",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished",
+          "result": "ALPHA_REPORT_2",
+          "usage": "<subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>10621</duration_ms>"
+        }
+      ],
+      "transcript": {
+        "records": [
+          {
+            "type": "user",
+            "content": "CHILD_ALPHA: read note.txt, then report."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              "Read"
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              "1\tNOTE_CONTENT_57\n2\t"
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              "ALPHA_REPORT_1"
+            ]
+          },
+          {
+            "type": "user",
+            "isMeta": true,
+            "origin": {
+              "kind": "coordinator"
+            },
+            "content": "The coordinator sent a message while you were working:\nMARKER_57: also report other.txt.\n\nAddress this before completing your current task."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              "ALPHA_REPORT_2"
+            ]
+          }
+        ],
+        "metadata": {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Worker Alpha",
+          "name": "alpha",
+          "toolUseId": "toolu_f1257_ag",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "pickedEffortModel": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "finished": true
+        }
+      }
+    },
+    {
+      "label": "t-race",
+      "note": "p-race in the interactive shell.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1257_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_57: also report other.txt."
+              }
+            },
+            "heldMs": 3000
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "NOTED_ONE"
+          },
+          {
+            "text": "NOTED_TWO"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          },
+          {
+            "text": "MAIN_TAIL_3"
+          },
+          {
+            "text": "MAIN_TAIL_4"
+          },
+          {
+            "text": "MAIN_TAIL_5"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            }
+          },
+          {
+            "text": "ALPHA_REPORT_1",
+            "heldMs": 8000
+          },
+          {
+            "text": "ALPHA_REPORT_2",
+            "heldMs": 5000
+          },
+          {
+            "text": "ALPHA_REPORT_3",
+            "heldMs": 5000
+          },
+          {
+            "text": "ALPHA_SPARE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                    6s · ↓ 17 tokens · 1 queued"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "18": "● Agent \"Worker Alpha\" finished · 8s",
+            "20": "● NOTED_ONE",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                              10s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "settled",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "11": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "12": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "14": "● SENT_DONE",
+            "16": "✻ Waiting for 1 background agent to finish",
+            "18": "● Agent \"Worker Alpha\" finished · 8s",
+            "20": "● NOTED_ONE",
+            "22": "● Agent \"Worker Alpha\" finished · 13s",
+            "24": "● NOTED_TWO",
+            "26": "✻ Baked for 14s · done {clock}",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "expanded",
+          "rows": {
+            "6": "❯ Start a worker and message it.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent",
+            "10": "  ⎿  Prompt:",
+            "11": "       CHILD_ALPHA: read note.txt, then report.",
+            "12": "  ⎿  Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the",
+            "13": "     background just now, so the message waits for that round unless something moves sooner. If it finishes first,",
+            "14": "     it is resumed with the message and notifies again, so wait for that notification before resending.",
+            "16": "                                                                                               {clock} claude-opus-5-5",
+            "17": "● SENT_DONE",
+            "19": "✻ Crunched for 3s · done {clock}",
+            "21": "● Agent \"Worker Alpha\" finished · 8s",
+            "23": "                                                                                               {clock} claude-opus-5-5",
+            "24": "● NOTED_ONE",
+            "26": "✻ Cooked for 0s · done {clock}",
+            "28": "● Agent \"Worker Alpha\" finished · 13s",
+            "30": "                                                                                               {clock} claude-opus-5-5",
+            "31": "● NOTED_TWO",
+            "33": "✻ Baked for 14s · done {clock}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1257_sm",
+          "text": "{\"success\":true,\"message\":\"Message queued for delivery to alpha at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"alpha\",\"ref\":\"{ref}\"}}"
+        }
+      ],
+      "children": {
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            }
+          ],
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_read",
+                  "content": "1\tNOTE_CONTENT_57\n2\t"
+                }
+              ]
+            },
+            {
+              "role": "system"
+            }
+          ],
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_read",
+                  "content": "1\tNOTE_CONTENT_57\n2\t"
+                }
+              ]
+            },
+            {
+              "role": "system"
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "ALPHA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "text": "The coordinator sent a message while you were working:\nMARKER_57: also report other.txt.\n\nAddress this before completing your current task."
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "notifications": [
+        {
+          "tool-use-id": "toolu_f1257_ag",
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished",
+          "result": "ALPHA_REPORT_1",
+          "usage": "<subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>8437</duration_ms>"
+        },
+        {
+          "status": "completed",
+          "summary": "Agent \"Worker Alpha\" finished",
+          "result": "ALPHA_REPORT_2",
+          "usage": "<subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>13626</duration_ms>"
+        }
+      ],
+      "transcript": {
+        "records": [
+          {
+            "type": "user",
+            "content": "CHILD_ALPHA: read note.txt, then report."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              "Read"
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              "1\tNOTE_CONTENT_57\n2\t"
+            ]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              "ALPHA_REPORT_1"
+            ]
+          },
+          {
+            "type": "user",
+            "isMeta": true,
+            "origin": {
+              "kind": "coordinator"
+            },
+            "content": "The coordinator sent a message while you were working:\nMARKER_57: also report other.txt.\n\nAddress this before completing your current task."
+          },
+          {
+            "type": "assistant",
+            "content": [
+              "ALPHA_REPORT_2"
+            ]
+          }
+        ],
+        "metadata": {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Worker Alpha",
+          "name": "alpha",
+          "toolUseId": "toolu_f1257_ag",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "pickedEffortModel": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "finished": true
+        }
+      }
+    },
+    {
+      "label": "t-userstop",
+      "note": "The person stops alpha in the agents panel (Down, Down, x). The sends the stop's notification Turn makes, by name and by agent ID, are refused.",
+      "env": {},
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1257_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_sm",
+              "name": "SendMessage",
+              "input": {
+                "to": "alpha",
+                "message": "MARKER_57: also report other.txt."
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1257_sm2",
+              "name": "SendMessage",
+              "input": {
+                "to": "{agentId}",
+                "message": "MARKER_57: also report other.txt."
+              }
+            }
+          },
+          {
+            "text": "SENT_DONE"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          },
+          {
+            "text": "MAIN_TAIL_3"
+          },
+          {
+            "text": "MAIN_TAIL_4"
+          },
+          {
+            "text": "MAIN_TAIL_5"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            },
+            "heldMs": 60000
+          },
+          {
+            "text": "ALPHA_REPORT_1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Start a worker.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "                                                                                                    ◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                             3s"
+          }
+        },
+        {
+          "label": "row",
+          "rows": {
+            "6": "❯ Start a worker.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "34": "❯",
+            "36": "  enter to view · x to stop",
+            "38": "  ● main",
+            "39": "❯ ◯ alpha  Worker Alpha                                                                                             9s"
+          }
+        },
+        {
+          "label": "stopped",
+          "rows": {
+            "6": "❯ Start a worker.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "16": "  ⎿  Agent \"alpha\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if",
+            "17": "     the user explicitly asks.",
+            "18": "  ⎿  Agent \"{agentId}\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent",
+            "19": "     for it if the user explicitly asks.",
+            "21": "● SENT_DONE",
+            "23": "✻ Crunched for 10s · done {clock}",
+            "34": "❯",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ alpha  Worker Alpha                                                                                   stopped · 9s"
+          }
+        },
+        {
+          "label": "sent",
+          "rows": {
+            "6": "❯ Start a worker.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "16": "  ⎿  Agent \"alpha\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if",
+            "17": "     the user explicitly asks.",
+            "18": "  ⎿  Agent \"{agentId}\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent",
+            "19": "     for it if the user explicitly asks.",
+            "21": "● SENT_DONE",
+            "23": "✻ Crunched for 10s · done {clock}",
+            "25": "❯ Message it.",
+            "27": "● MAIN_TAIL_1",
+            "29": "✻ Sautéed for 0s · done {clock}",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                                   stopped · 9s"
+          }
+        }
+      ],
+      "toolResult": [
+        {
+          "tool_use_id": "toolu_f1257_sm",
+          "text": "{\"success\":false,\"message\":\"Agent \\\"alpha\\\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks.\"}"
+        },
+        {
+          "tool_use_id": "toolu_f1257_sm2",
+          "text": "{\"success\":false,\"message\":\"Agent \\\"{agentId}\\\" was stopped and was not resumed. Treat its work as cancelled; only start a new agent for it if the user explicitly asks.\"}"
+        }
+      ],
+      "children": {
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "text": "CHILD_ALPHA: read note.txt, then report."
+                }
+              ]
+            },
+            {
+              "role": "system"
+            }
+          ]
+        ]
+      },
+      "notifications": [
+        {
+          "tool-use-id": "toolu_f1257_ag",
+          "status": "killed",
+          "summary": "Agent \"Worker Alpha\" was stopped by user"
+        }
+      ],
+      "transcript": {
+        "records": [
+          {
+            "type": "user",
+            "content": "CHILD_ALPHA: read note.txt, then report."
+          },
+          {
+            "type": "user",
+            "content": [
+              "[Request interrupted by user]"
+            ]
+          }
+        ],
+        "metadata": {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Worker Alpha",
+          "name": "alpha",
+          "toolUseId": "toolu_f1257_ag",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "pickedEffortModel": "claude-opus-5-5",
+          "stoppedByUser": true
+        }
+      }
+    }
+  ],
+  "normalizations": [
+    "{home} is the run directory and {ws} its ws subdirectory. {agentId} (or {agentId1}, {agentId2}) replaces a sub-agent's ID, {agentId:7} its first seven characters, {ref} its six-character ref, {outputFile} its output file and {clock} the displayed time.",
+    "Times, durations, ages, token counts and spinner verbs are observations.",
+    "A sub-agent's request is given as its messages: reminders and system messages, the comparator's prose, are named and not copied.",
+    "Rows are those of the snapshot from row 6 on that are not blank and not composer rules, trailing spaces removed; row numbers start at 0."
+  ],
+  "coverage": "One run of each launch. The panel's 'x to clear' and 'resume subagent' rows and the notification a panel stop sends the Model belong to the stop, recorded as observed. Not recorded: a send while a Turn runs in which the sub-agent ends, the stop chord and /tasks as stops by the person."
+}

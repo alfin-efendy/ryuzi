@@ -15,9 +15,9 @@ use std::process::{Child, Command, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const MODEL: &str = "claude-opus-5-5";
+pub(super) const MODEL: &str = "claude-opus-5-5";
 /// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
-const CHILD: &str = "You are a sub-agent:";
+pub(super) const CHILD: &str = "You are a sub-agent:";
 /// The longest a case waits for what it holds a reply for: a request, a response, a marker.
 const BOUND: Duration = Duration::from_secs(60);
 /// The recording this file replays.
@@ -93,13 +93,13 @@ fn text(id: &str, words: &str) -> String {
 
 /// A case's folders, mock and gates: the replies of `queue`, in order, each for the first
 /// request its rules accept.
-struct Case {
-    dirs: FreshDirs,
+pub(super) struct Case {
+    pub(super) dirs: FreshDirs,
     mock: MockProvider,
 }
 
 impl Case {
-    fn new(dirs: FreshDirs, queue: &[String]) -> Case {
+    pub(super) fn new(dirs: FreshDirs, queue: &[String]) -> Case {
         let mut args = Vec::new();
         for (n, script) in queue.iter().enumerate() {
             let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
@@ -112,16 +112,16 @@ impl Case {
         Case { dirs, mock }
     }
 
-    fn gate(dirs: &FreshDirs, name: &str) -> PathBuf {
+    pub(super) fn gate(dirs: &FreshDirs, name: &str) -> PathBuf {
         dirs.harness().join(format!("{name}.gate"))
     }
 
-    fn open(&self, name: &str) {
+    pub(super) fn open(&self, name: &str) {
         fs::write(Case::gate(&self.dirs, name), "").unwrap();
     }
 
     /// The mock's log records so far.
-    fn log(&self) -> Vec<Value> {
+    pub(super) fn log(&self) -> Vec<Value> {
         let log = fs::read_to_string(self.dirs.harness().join("mock.jsonl")).unwrap_or_default();
         log.lines()
             .filter_map(|line| serde_json::from_str(line).ok())
@@ -130,7 +130,7 @@ impl Case {
 
     /// The sequence number of each request whose body holds every one of `marks`, in arrival
     /// order.
-    fn requests(&self, marks: &[&str]) -> Vec<u64> {
+    pub(super) fn requests(&self, marks: &[&str]) -> Vec<u64> {
         let log = self.log();
         let holds = |record: &&Value| {
             let body = record["bodyUtf8"].as_str().unwrap_or_default();
@@ -143,14 +143,14 @@ impl Case {
     }
 
     /// The time in ms of the mock's record of `kind` for request `seq`.
-    fn at(&self, kind: &str, seq: u64) -> Option<u64> {
+    pub(super) fn at(&self, kind: &str, seq: u64) -> Option<u64> {
         let log = self.log();
         let found = log.iter().find(|r| r["type"] == kind && r["seq"] == seq);
         found.map(|record| record["tMs"].as_u64().unwrap())
     }
 
     /// Waits until `ready` holds, at most [`BOUND`]; `what` names it when it never does.
-    fn until(&self, what: &str, ready: impl Fn(&Case) -> bool) {
+    pub(super) fn until(&self, what: &str, ready: impl Fn(&Case) -> bool) {
         let started = Instant::now();
         while !ready(self) {
             assert!(started.elapsed() < BOUND, "never: {what}");
@@ -186,7 +186,7 @@ impl Case {
         self.run_with(argv, stdin, true, settings, |_| {})
     }
 
-    fn run_with(
+    pub(super) fn run_with(
         &self,
         argv: &[&str],
         stdin: &str,
@@ -222,7 +222,7 @@ impl Case {
 
 /// The packaged binary running: its process and the readers of its streams. Dropped before it
 /// ended, it opens every gate of its case and ends the process.
-struct Running {
+pub(super) struct Running {
     child: Option<Child>,
     out: Option<JoinHandle<Vec<u8>>>,
     err: Option<JoinHandle<Vec<u8>>>,
@@ -230,10 +230,10 @@ struct Running {
 }
 
 /// What a run wrote and how it ended.
-struct Ran {
-    records: Vec<Value>,
-    stderr: String,
-    code: Option<i32>,
+pub(super) struct Ran {
+    pub(super) records: Vec<Value>,
+    pub(super) stderr: String,
+    pub(super) code: Option<i32>,
 }
 
 impl Running {
@@ -267,8 +267,13 @@ impl Running {
         }
     }
 
+    /// Ends the stdin of a run that was started with it left open.
+    pub(super) fn end_input(&mut self) {
+        drop(self.child.as_mut().unwrap().stdin.take());
+    }
+
     /// Waits for the run's end, at most [`BOUND`].
-    fn finish(mut self) -> Ran {
+    pub(super) fn finish(mut self) -> Ran {
         let mut child = self.child.take().unwrap();
         let started = Instant::now();
         let status = loop {

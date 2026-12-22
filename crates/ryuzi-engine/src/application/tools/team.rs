@@ -263,6 +263,12 @@ impl Teammate {
                 depth: 1,
                 parent: None,
                 stats: Default::default(),
+                // Its mail waits on the roster, and no message resumes it.
+                inbox: Default::default(),
+                resumable: false,
+                handed_back: None,
+                resumed: None,
+                continued: None,
             }),
             owner: None,
             mcp: None,
