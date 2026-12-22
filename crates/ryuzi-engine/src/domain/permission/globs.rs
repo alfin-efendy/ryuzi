@@ -168,6 +168,12 @@ pub fn same_path(one: &Path, other: &Path) -> bool {
     key(one) == key(other)
 }
 
+/// Whether two paths are written in the same letters, `.` and `..` taken away. Two names that
+/// [`same_path`] takes for one file may be two folders, where the file system tells case apart.
+pub fn same_spelling(one: &Path, other: &Path) -> bool {
+    normalize(one) == normalize(other)
+}
+
 /// `path` with `.` removed and `..` taken back, without touching the filesystem.
 pub(super) fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();

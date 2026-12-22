@@ -59,6 +59,11 @@ pub(super) fn owner(lock: &Path) -> Option<Owner> {
     })
 }
 
+/// Whether a live process holds the journal at `journal` for writing.
+pub fn held(journal: &Path) -> bool {
+    owner(&journal.with_extension("lock")).is_some_and(|owner| owner.alive())
+}
+
 /// Takes the lock at `lock` for this process with `nonce`: creates it, or, when it exists, takes
 /// it over once its owner is verified dead. A live owner keeps it.
 pub(super) fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {

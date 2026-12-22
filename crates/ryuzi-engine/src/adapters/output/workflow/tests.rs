@@ -512,6 +512,15 @@ fn errors_cannot_capture_stack_traces() {
     );
 }
 
+#[test]
+fn a_script_queues_no_job_outside_its_promises() {
+    // The reference deletes both from a workflow's context (chunk-t2cfn2f4.js `uFi`).
+    assert_eq!(
+        returned("return [typeof queueMicrotask, typeof FinalizationRegistry];"),
+        json!(["undefined", "undefined"])
+    );
+}
+
 /// What the random number refusal says, compared by its facts: it names `Math.random()`, says a
 /// resumed run would differ, and offers an index in the agent's label or prompt instead.
 fn random_refusal(result: &Value) -> bool {
