@@ -180,18 +180,20 @@ pub fn decoded(encoded: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| encoded.to_owned())
 }
 
+/// Whether `from` is spelled as the address of an inbox (chunk-sgwgm3b0.js `SHe`).
+pub fn is_address(from: &str) -> bool {
+    from.strip_prefix("uds:").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.chars().count() <= 200
+            && rest.chars().all(|c| c == '%' || address_character(c))
+    })
+}
+
 /// The pipe a notice for the requester at the address `from` goes to, as the inbox at `own`
 /// vets it: a `uds:` address of a default inbox's pipe (chunk-nve6b5rm.js `dzs` and
 /// chunk-sgwgm3b0.js `_sl`).
 pub fn reply_target(from: &str, own: &str) -> Option<String> {
-    let rest = from.strip_prefix("uds:")?;
-    if rest.is_empty()
-        || rest.chars().count() > 200
-        || !rest.chars().all(|c| c == '%' || address_character(c))
-    {
-        return None;
-    }
-    let target = decoded(rest);
+    let target = decoded(from.strip_prefix("uds:").filter(|_| is_address(from))?);
     (pipe_name(own).is_some() && in_namespace(&target)).then_some(target)
 }
 
@@ -257,6 +259,24 @@ pub fn unpublished(path: &str, cause: &str) -> String {
          peers could not authenticate, so the inbox was closed. Check that the session registry \
          directory is writable by you."
     )
+}
+
+/// Why a frame was not sent to another Session's inbox (chunk-cappy2yf.js `dht`), with the
+/// error's own text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unsent {
+    /// No live Session serves the inbox.
+    Gone(String),
+    /// The Session may live, but its inbox could not be reached in time.
+    Busy(String),
+    Other(String),
+}
+
+impl Unsent {
+    pub fn why(&self) -> &str {
+        let (Unsent::Gone(why) | Unsent::Busy(why) | Unsent::Other(why)) = self;
+        why
+    }
 }
 
 /// Which of the Session's two tokens a connection presented (chunk-48dbct1s.js `$Jd`): the one

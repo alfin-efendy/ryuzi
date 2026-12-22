@@ -13,6 +13,7 @@ pub use local::{sessions, Own, Peers, SharedPeers};
 use super::agent::Scope;
 use super::{Actions, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse};
 use crate::domain::cross_session::{Class, PeerSession};
+use crate::domain::peer;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -299,13 +300,27 @@ fn wants_notice(call: &ToolUse) -> bool {
 /// The refusal of a SendMessage input before any lookup, in the comparator's words, which a
 /// program parses (chunk-nkgzbsyw.js `validateInput`): a broadcast (list-agents-command-120x40.json,
 /// sends) and an address with an at sign (list-agents-and-send-message-120x40.json, run 3); an
-/// empty message without a subscription; and, from a sub-agent, `child`, a subscription alone.
+/// empty recipient, or an address of no pipe of this machine (chunk-sgwgm3b0.js `Vks`); an empty
+/// message without a subscription; and, from a sub-agent, `child`, a subscription alone.
 pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
     let to = call.text("to")?;
     if to == "*" {
         return Some(
             r#"broadcast (to: "*") is no longer supported — send a message per recipient"#.into(),
         );
+    }
+    if to.trim().is_empty() {
+        return Some("to must not be empty".into());
+    }
+    if let Some(path) = to.strip_prefix("uds:").map(peer::decoded) {
+        if path.trim().is_empty() {
+            return Some("address target must not be empty".into());
+        }
+        if !peer::local(&path) {
+            return Some(format!(
+                "'{to}' is not a local socket address. Use an address from ListAgents."
+            ));
+        }
     }
     if to.contains('@') {
         return Some("to must be a bare teammate name — there is only one team per session".into());

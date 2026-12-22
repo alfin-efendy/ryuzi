@@ -31,7 +31,8 @@ use serde_json::Value;
 
 use super::{files, history, process};
 use crate::application::tools::messaging::{Own, Peers};
-use crate::domain::cross_session::{self, PeerSession};
+use crate::domain::cross_session::{self, Inbound, PeerSession};
+use crate::domain::peer::Unsent;
 use crate::domain::{background, peer};
 
 #[cfg(windows)]
@@ -331,13 +332,19 @@ fn peer_session(record: &Value) -> Option<PeerSession> {
         name: cross_session::listed_name(record["name"].as_str(), &cwd),
         reference: String::new(),
         path: text("messagingSocketPath")?,
-        kind: text("kind"),
+        // The known kinds (chunk-xpddsh3c.js `Sec`).
+        kind: text("kind").filter(|kind| {
+            matches!(
+                kind.as_str(),
+                "interactive" | "bg" | "daemon" | "daemon-worker"
+            )
+        }),
         status: text("status"),
         started_ms: record["startedAt"].as_u64().unwrap_or_default(),
         idle_notices: record["peerFeatures"]
             .as_array()
             .is_some_and(|features| features.iter().any(|feature| feature == "notify_idle")),
-        cwd,
+        cwd: cross_session::plain(&cwd),
     })
 }
 
@@ -365,8 +372,13 @@ impl Peers for LocalPeers {
         })
     }
 
-    fn send(&self, path: &str, frame: &Value) -> Result<(), String> {
-        let profile = Profile::current().ok_or("no profile directory")?;
+    fn inbound(&self) -> Option<Inbound> {
+        self.own.as_ref()?.1.inbound()
+    }
+
+    fn send(&self, path: &str, frame: &Value) -> Result<(), Unsent> {
+        let profile =
+            Profile::current().ok_or_else(|| Unsent::Other("no profile directory".into()))?;
         send(&profile.sessions(), path, frame)
     }
 
@@ -733,11 +745,13 @@ impl Registration {
         self.inbox.as_ref()
     }
 
-    /// The profile's other Sessions as this Session reaches them.
+    /// The profile's other Sessions as this Session reaches them, with the name they list it
+    /// under.
     pub fn peers(&self) -> LocalPeers {
-        let name = self.record["name"].as_str().unwrap_or_default();
+        let text = |key: &str| self.record[key].as_str();
+        let name = cross_session::listed_name(text("name"), text("cwd").unwrap_or_default());
         LocalPeers {
-            own: (self.inbox.as_deref()).map(|inbox| (name.to_owned(), inbox.clone())),
+            own: (self.inbox.as_deref()).map(|inbox| (name, inbox.clone())),
         }
     }
 
@@ -873,7 +887,14 @@ mod elsewhere {
         pub fn set_waiting(&self, _: bool) {}
         pub fn set_class(&self, _: crate::domain::cross_session::Class) {}
         pub fn on_arrival(&self, _: impl Fn() + Send + 'static) {}
-        pub fn refuse_when(&self, _: impl Fn() -> bool + Send + 'static) {}
+        pub fn follow_setting(
+            &self,
+            _: impl Fn() -> crate::domain::cross_session::Setting + Send + 'static,
+        ) {
+        }
+        pub fn inbound(&self) -> Option<crate::domain::cross_session::Inbound> {
+            None
+        }
     }
 
     impl Inbox {
@@ -882,8 +903,10 @@ mod elsewhere {
         }
     }
 
-    pub fn send(_: &Path, _: &str, _: &Value) -> Result<(), String> {
-        Err("no inbox for local peers on this platform".into())
+    pub fn send(_: &Path, _: &str, _: &Value) -> Result<(), crate::domain::peer::Unsent> {
+        Err(crate::domain::peer::Unsent::Other(
+            "no inbox for local peers on this platform".into(),
+        ))
     }
 
     pub fn pid_domain() -> String {
@@ -1076,6 +1099,41 @@ mod tests {
         }
         drop(other);
         assert!(process::gone(pid));
+    }
+
+    /// A Session knows itself by the name its peers list it under: a background Session's
+    /// registration holds its whole prompt (chunk-z91079e9.js `J9o` and `R0e`).
+    #[cfg(windows)]
+    #[test]
+    fn a_session_names_itself_as_its_peers_list_it() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("own-name");
+        let sessions = scratch.0.join("sessions");
+        let registration = Registration {
+            path: sessions.join("1.json"),
+            record: serde_json::json!({
+                "name": "Read @src/x\nand  fix it", "cwd": r"C:\w", "messagingSocketPath": "p",
+            }),
+            inbox: Inbox::bind_in(&sessions, None).unwrap(),
+        };
+        let own = registration.peers().own().unwrap();
+        assert_eq!(own.name, "Read (at)src/x and fix it");
+        let listed = peer_session(&registration.record).unwrap();
+        assert_eq!(listed.name, own.name);
+    }
+
+    /// A listed kind and folder are one of the known kinds and plain text (chunk-xpddsh3c.js
+    /// `Sec`, chunk-wyfs82a7.js `P`).
+    #[test]
+    fn a_registrations_odd_fields_do_not_reach_a_listing() {
+        let record = |kind: &str| {
+            serde_json::json!({"name": "a", "kind": kind, "cwd": "C:\\w\u{1b}[2J\nx",
+                "messagingSocketPath": "p"})
+        };
+        let listed = peer_session(&record("bg")).unwrap();
+        assert_eq!(listed.kind.as_deref(), Some("bg"));
+        assert_eq!(listed.cwd, "C:\\w[2J x");
+        assert_eq!(peer_session(&record("other")).unwrap().kind, None);
     }
 
     #[cfg(windows)]

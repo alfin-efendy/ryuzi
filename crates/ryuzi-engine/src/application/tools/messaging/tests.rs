@@ -138,6 +138,18 @@ fn a_broadcast_and_a_team_address_are_refused() {
         "to must be a bare teammate name — there is only one team per session"
     );
     assert_eq!(refusal(&send("nobody"), false), None);
+    // chunk-sgwgm3b0.js `Vks`: a recipient or an address with nothing in it, and an address of
+    // no pipe of this machine.
+    assert_eq!(refusal(&send(" "), false).unwrap(), "to must not be empty");
+    assert_eq!(
+        refusal(&send("uds: "), false).unwrap(),
+        "address target must not be empty"
+    );
+    assert_eq!(
+        refusal(&send(r"uds:\\server\pipe\x"), false).unwrap(),
+        r"'uds:\\server\pipe\x' is not a local socket address. Use an address from ListAgents."
+    );
+    assert_eq!(refusal(&send(r"uds:\\.\pipe\LOCAL\x"), false), None);
 }
 
 /// A recipient nobody answers to: the recorded JSON's members and first sentence, Ryuzi's

@@ -83,11 +83,11 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
-pub(super) use permission_rows::web_permission_text;
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
     preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT, DIFF_INDENT,
 };
+pub(super) use permission_rows::{command_rows, web_permission_text};
 pub(super) use running::MOVE_HINT;
 use running::{
     message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
@@ -2093,6 +2093,9 @@ impl Conversation {
         }
         self.usage = SessionUsage::new();
         self.previous = None;
+        if let Some(desk) = &mut self.peers {
+            desk.forget_notices();
+        }
         self.chat.restore(Vec::new());
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());

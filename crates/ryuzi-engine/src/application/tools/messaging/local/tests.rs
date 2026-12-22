@@ -11,7 +11,8 @@ const BETA: &str = r"\\.\pipe\LOCAL\ryuzi-msg-beta";
 struct Fake {
     inbox: bool,
     refusing: bool,
-    fails: Option<&'static str>,
+    fails: Option<(&'static str, Unsent)>,
+    inbound: Option<Inbound>,
     sent: Mutex<Vec<(String, Value)>>,
     expected: Mutex<Vec<String>>,
     ids: AtomicUsize,
@@ -43,9 +44,15 @@ impl Peers for Fake {
         })
     }
 
-    fn send(&self, path: &str, frame: &Value) -> Result<(), String> {
-        if self.fails == frame["type"].as_str() {
-            return Err("gone".into());
+    fn inbound(&self) -> Option<Inbound> {
+        self.inbound
+    }
+
+    fn send(&self, path: &str, frame: &Value) -> Result<(), Unsent> {
+        if let Some((kind, why)) = &self.fails {
+            if frame["type"] == *kind {
+                return Err(why.clone());
+            }
         }
         let sent = (path.to_owned(), frame.clone());
         self.sent.lock().unwrap().push(sent);
@@ -203,25 +210,80 @@ fn no_subscription_is_made_where_no_notice_could_come() {
     assert!(rows.starts_with("The idle subscription for"), "{rows}");
 }
 
+/// chunk-nkgzbsyw.js's local-session branch, its catch, and `st`. The facts of a failed send: the
+/// recipient; a Session that is gone may have exited, and ListAgents shows who is left; one that
+/// is busy lives, so the same name is tried again; any other failure in its own words; and that
+/// nothing was subscribed beside it.
 #[test]
-fn a_send_that_fails_is_not_done_and_a_failed_subscription_is_withdrawn() {
-    let port = Fake {
-        fails: Some("user"),
+fn a_send_that_fails_says_why_and_a_failed_subscription_is_withdrawn() {
+    let failing = |kind, why| Fake {
+        fails: Some((kind, why)),
         ..Fake::with_inbox()
     };
-    let (answer, rows) = outcome(&port, &beta(), &request("Hello", true));
-    assert_eq!(answer["success"], false);
-    assert_eq!(answer["message"], "Failed to send to beta: gone");
-    assert_eq!(rows, "Failed to send to beta: gone");
-    assert!(port.sent().is_empty() && port.expected.lock().unwrap().is_empty());
+    let cases = [
+        (
+            Unsent::Gone("os error 2".into()),
+            ["may have just exited", "ListAgents"],
+        ),
+        (Unsent::Busy("os error 231".into()), ["busy", "same name"]),
+        (Unsent::Other("too long".into()), ["too long", "beta"]),
+    ];
+    for (why, facts) in cases {
+        let port = failing("user", why);
+        let (answer, rows) = outcome(&port, &beta(), &request("Hello", true));
+        assert_eq!(answer["success"], false);
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with("Failed to send to beta"), "{message}");
+        for fact in facts {
+            assert!(message.contains(fact), "{fact}: {message}");
+        }
+        assert!(!message.contains("os error"), "{message}");
+        assert!(message.contains("Nothing was subscribed"), "{message}");
+        assert_eq!(rows, message.lines().next().unwrap());
+        assert!(port.sent().is_empty() && port.expected.lock().unwrap().is_empty());
+        let (answer, _) = outcome(&port, &beta(), &request("Hello", false));
+        let message = answer["message"].as_str().unwrap();
+        assert!(!message.contains("subscribed"), "{message}");
+    }
 
-    let port = Fake {
-        fails: Some("control"),
-        ..Fake::with_inbox()
-    };
+    let port = failing("control", Unsent::Other("broken".into()));
     let (answer, _) = outcome(&port, &beta(), &request("Hello", true));
     assert_eq!(answer["success"], true);
     assert!(port.expected.lock().unwrap().is_empty());
+
+    let port = failing("control", Unsent::Gone("os error 2".into()));
+    let (answer, rows) = outcome(&port, &beta(), &request("", true));
+    assert_eq!(answer["success"], false);
+    assert_eq!(
+        rows,
+        "No session is listening at beta's address any more; no idle subscription."
+    );
+}
+
+/// chunk-p71w9t4m.js `_`: who is told of the notice follows this Session's `crossSessionInbound`.
+/// The facts: `hold` shows it to the user only; without a value the sender's permission class
+/// decides; `accept` always tells the Model.
+#[test]
+fn a_subscription_says_who_will_read_the_notice() {
+    let told = |inbound| {
+        let port = Fake {
+            inbound,
+            ..Fake::with_inbox()
+        };
+        let (answer, rows) = outcome(&port, &beta(), &request("", true));
+        assert!(
+            rows.starts_with("You will be told here when beta is next idle."),
+            "{rows}"
+        );
+        answer["message"].as_str().unwrap().to_owned()
+    };
+    let held = told(Some(Inbound::Hold));
+    assert!(held.contains("crossSessionInbound"), "{held}");
+    assert!(held.contains("not you"), "{held}");
+    let unset = told(None);
+    assert!(unset.contains("permission class"), "{unset}");
+    let accepted = told(Some(Inbound::Accept));
+    assert!(!accepted.contains("your user"), "{accepted}");
 }
 
 #[test]
@@ -324,14 +386,17 @@ fn a_listing_names_each_peer_with_its_state_and_age() {
         command_section(&peers),
         "Other Ryuzi sessions (1):\n  [idle]  ·  beta  ·  C:\\work  ·  started 5s ago"
     );
-    let unknown = PeerSession {
-        status: None,
-        cwd: "?".into(),
-        ..listed("beta", BETA)
-    };
-    assert_eq!(
-        command_section(&[unknown]),
-        "Other Ryuzi sessions (1):\n  [unknown]  ·  beta  ·  (unknown directory)  ·  started 5s \
-         ago"
-    );
+    for (cwd, shown) in [("", "(unknown directory)"), ("?", "?")] {
+        let unknown = PeerSession {
+            status: None,
+            cwd: cwd.into(),
+            ..listed("beta", BETA)
+        };
+        assert_eq!(
+            command_section(&[unknown]),
+            format!(
+                "Other Ryuzi sessions (1):\n  [unknown]  ·  beta  ·  {shown}  ·  started 5s ago"
+            )
+        );
+    }
 }

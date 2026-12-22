@@ -9,17 +9,26 @@
 //! A message joins a running Turn after its tool results, or starts one of its own.
 
 use std::collections::VecDeque;
+use std::sync::LazyLock;
 
-use super::super::peer_review::Review;
+use regex::Regex;
+
+use super::super::peer_review::{Body, Review};
+use super::super::wrap;
 use super::*;
 use crate::adapters::output::daemon::{InboxHandle, LocalPeers};
 use crate::adapters::output::settings;
 use crate::application::tools::WaitingPrompt;
 use crate::domain::cross_session::{self, Cause, Class, Verdict};
-use crate::domain::peer::{Identity, IdleNotice};
+use crate::domain::peer::{self, Identity, IdleNotice};
 
 /// How many messages wait for review; a further one drops the oldest (chunk-cktbc012.js `E`).
 const HELD: usize = 100;
+/// The widest preview of a held message in its row (chunk-sgwgm3b0.js `psl`).
+const PREVIEW: usize = 120;
+/// The most lines of a held message its review shows, and the most cells of each.
+const BODY: usize = 8;
+const BODY_CELLS: usize = 72;
 /// How often the shell looks again at what still waits.
 const RECHECK: Duration = Duration::from_millis(500);
 
@@ -42,33 +51,27 @@ pub(super) struct Desk {
     notices: Vec<String>,
     held: VecDeque<Held>,
     next: u64,
+    /// The Session's class when the held messages were last judged.
+    class: Class,
 }
 
-/// A received message's sender as a row names it: its claimed name, else the last part of the
-/// address it came from (chunk-9pcrr9y5.js `Bxr`).
-fn sender(name: Option<&str>, from: Option<&str>) -> String {
-    let address = from
-        .filter(|from| *from != "unknown")
-        .and_then(|from| from.rsplit(['\\', '/']).next());
-    name.or(address)
-        .filter(|name| !name.is_empty())
-        .unwrap_or("peer")
-        .to_owned()
-}
-
-/// The row and the body of the received message `content`, from the wrapper it carries.
+/// The row and the body of the received message `content`, from the wrapper it carries. Its
+/// sender is the claimed name, else the last part of the address (chunk-9pcrr9y5.js `Bxr`).
 pub(super) fn message_entry(content: &str) -> Entry {
     let envelope = cross_session::unwrap(content);
-    let (name, body) = match &envelope {
-        Some(envelope) => (
-            sender(envelope.name.as_deref(), envelope.from.as_deref()),
-            envelope.body.as_str(),
-        ),
-        None => (sender(None, None), content),
-    };
+    let from = envelope.as_ref().and_then(|envelope| {
+        let address = envelope.from.as_deref();
+        let address = address.and_then(|from| from.rsplit(['\\', '/']).next());
+        [envelope.name.as_deref(), address]
+            .into_iter()
+            .flatten()
+            .map(cross_session::called)
+            .find(|name| !name.is_empty())
+    });
+    let body = envelope.map(|envelope| envelope.body);
     Entry::PeerMessage {
-        name: web_permission_text(&name, false).into_owned(),
-        body: web_permission_text(body, false).into_owned(),
+        name: from.unwrap_or_else(|| "peer".into()),
+        body: legible(body.as_deref().unwrap_or(content)),
     }
 }
 
@@ -109,6 +112,16 @@ fn held_reason(cause: Cause) -> &'static str {
     }
 }
 
+/// The row that says the message `held`, one of `count`, was held (chunk-7efwbsvy.js `Ent`).
+fn held_row(held: &Held, count: usize) -> Entry {
+    Entry::Notice(format!(
+        "Held peer message — from {}{} — not delivered to Ryuzi ({count} held). {}",
+        shown_sender(held),
+        preview(&held.content).0,
+        held_reason(held.cause)
+    ))
+}
+
 /// Why a review asks, under its first line (chunk-7efwbsvy.js `yVt`); None for a message a
 /// setting holds, which is not reviewed.
 fn review_reason(cause: Cause) -> Option<&'static str> {
@@ -125,21 +138,82 @@ fn review_reason(cause: Cause) -> Option<&'static str> {
     }
 }
 
-/// The address and claimed name a held message is shown with.
-fn shown_sender(held: &Held) -> (String, String) {
-    let address = match held.from.as_str() {
-        "unknown" | "" => "an unidentified session".to_owned(),
-        from => web_permission_text(from, false).into_owned(),
+/// The address and claimed name a held message is shown with: only an inbox's address is.
+fn shown_sender(held: &Held) -> String {
+    let address = match peer::is_address(&held.from) {
+        true => held.from.as_str(),
+        false => "an unidentified session",
     };
     let claimed = cross_session::unwrap(&held.content)
         .and_then(|envelope| envelope.name)
-        .map(|name| format!(" (peer claims name: {})", web_permission_text(&name, false)));
-    (address, claimed.unwrap_or_default())
+        .map(|name| unmarked(&cross_session::called(&name)))
+        .filter(|name| !name.is_empty())
+        .map(|name| format!(" (peer claims name: {name})"));
+    format!("{address}{}", claimed.unwrap_or_default())
 }
 
-fn body_of(content: &str) -> String {
+/// `text` without what could pass for the shell's own words around it: brackets, quotes and
+/// dashes other than a hyphen, with characters that draw nothing as spaces (chunk-7efwbsvy.js
+/// `aCe`).
+fn unmarked(text: &str) -> String {
+    static HIDDEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+").expect("a valid pattern"));
+    static MARKS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r#"[\p{Ps}\p{Pe}\p{Pi}\p{Pf}"'\u{2212}\u{2F9}-\u{2FC}\u{230C}-\u{230F}"#,
+            r"\u{231C}-\u{231F}\u{239B}-\u{23CC}\u{23DC}-\u{23E1}\u{2E00}-\u{2E0D}\u{2E1C}",
+            r"\u{2E1D}\u{2500}-\u{257F}[\p{Pd}--\-]]"
+        ))
+        .expect("a valid pattern")
+    });
+    MARKS
+        .replace_all(&HIDDEN.replace_all(text, " "), "")
+        .into_owned()
+}
+
+/// The start of `text` that fits in `cells` cells.
+fn within(text: &str, cells: usize) -> String {
+    wrap::graphemes(text, cells).swap_remove(0)
+}
+
+/// What a held message's row shows of the text of `content`, its first line with something in
+/// it, and what its review shows, the first eight lines (chunk-7efwbsvy.js `xko`).
+fn preview(content: &str) -> (String, Body) {
     let body = cross_session::unwrap(content).map(|envelope| envelope.body);
-    web_permission_text(body.as_deref().unwrap_or(content), false).into_owned()
+    let body = body.as_deref().unwrap_or(content);
+    let lines: Vec<String> = body.split('\n').map(unmarked).collect();
+    let altered = body.split('\n').ne(lines.iter().map(String::as_str));
+    let noun = if lines.len() == 1 { "line" } else { "lines" };
+    let characters = body.encode_utf16().count();
+    let size = format!("…[{} {noun}, {characters} chars total", lines.len());
+    let first = lines
+        .iter()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    let shown = within(&first, PREVIEW);
+    let more = match lines.len() > 1 || altered || shown != first {
+        true => format!(" {size} — expand to review before approving]"),
+        false => String::new(),
+    };
+    let rows: Vec<String> = (lines.iter().take(BODY))
+        .map(|line| within(line, BODY_CELLS))
+        .collect();
+    let review = Body {
+        cut: altered || rows != lines,
+        lines: rows,
+        totals: format!("{size} — full body will be delivered on approve]"),
+    };
+    let row = match shown.is_empty() && more.is_empty() {
+        true => String::new(),
+        false => format!("; preview: «{shown}»{more}"),
+    };
+    (row, review)
+}
+
+/// `text` with its lines and tabs kept and every other control character spelled out.
+fn legible(text: &str) -> String {
+    web_permission_text(&text.replace('\t', "    "), true).into_owned()
 }
 
 /// The row of an idle notice (chunk-ee1znnv6.js `IQi`).
@@ -191,7 +265,7 @@ impl Conversation {
         };
         inbox.on_arrival(waker);
         let workspace = workspace.to_path_buf();
-        inbox.refuse_when(move || settings::cross_session_inbound(&workspace).refuses());
+        inbox.follow_setting(move || settings::cross_session_inbound(&workspace));
         inbox.set_class(self.class());
         self.peers = Some(Desk {
             inbox,
@@ -199,6 +273,7 @@ impl Conversation {
             notices: Vec::new(),
             held: VecDeque::new(),
             next: 0,
+            class: self.class(),
         });
     }
 
@@ -225,7 +300,8 @@ impl Conversation {
         changed |= self.admit_notices(class, transcript);
         changed |= self.judge_held(class, transcript);
         changed |= self.open_review();
-        if let Some(desk) = &self.peers {
+        if let Some(desk) = &mut self.peers {
+            desk.class = class;
             desk.inbox.set_class(class);
             desk.inbox.set_waiting(desk.waiting());
         }
@@ -236,6 +312,10 @@ impl Conversation {
         let Some(desk) = &self.peers else {
             return false;
         };
+        // The rest waits in the inbox, which keeps as many again.
+        if desk.messages.len() >= peer::QUEUED {
+            return false;
+        }
         let deliveries = desk.inbox.take_deliveries();
         if deliveries.is_empty() {
             return false;
@@ -264,17 +344,8 @@ impl Conversation {
                         own_child,
                         cause,
                     };
-                    let (address, claimed) = shown_sender(&held);
-                    let preview = body_of(&held.content);
-                    let preview = preview.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let preview: String = preview.chars().take(120).collect();
+                    transcript.push(held_row(&held, desk.held.len() + 1));
                     desk.held.push_back(held);
-                    transcript.push(Entry::Notice(format!(
-                        "Held peer message — from {address}{claimed}; preview: «{preview}» — not \
-                         delivered to Ryuzi ({} held). {}",
-                        desk.held.len(),
-                        held_reason(cause)
-                    )));
                     changed = true;
                 }
                 Verdict::Refuse => {}
@@ -322,8 +393,8 @@ impl Conversation {
         changed
     }
 
-    /// Releases the held messages the setting or the mode now delivers, and drops those now
-    /// refused (chunk-cktbc012.js `x`).
+    /// Releases the held messages the setting or the mode now delivers, drops those now refused
+    /// and announces again those now held for another reason (chunk-cktbc012.js `x`).
     fn judge_held(&mut self, class: Class, transcript: &mut Vec<Entry>) -> bool {
         if self.peers.as_ref().is_none_or(|desk| desk.held.is_empty()) {
             return false;
@@ -332,36 +403,44 @@ impl Conversation {
         let Some(desk) = &mut self.peers else {
             return false;
         };
-        let (mut released, mut by_setting, before) = (0, false, desk.held.len());
+        let before = desk.held.len();
+        let (mut released, mut again) = (0, Vec::new());
         let mut kept = VecDeque::new();
-        for held in desk.held.drain(..) {
+        for mut held in desk.held.drain(..) {
             match setting.admit(class, held.class, held.own_child) {
                 Verdict::Accept => {
                     released += 1;
-                    by_setting |= setting.admit(class, None, false) == Verdict::Accept
-                        && setting != cross_session::Setting::default();
                     desk.messages.push_back(held.content);
                 }
-                Verdict::Hold(_) => kept.push_back(held),
+                Verdict::Hold(cause) => {
+                    if held.cause != cause {
+                        held.cause = cause;
+                        again.push(held.id);
+                    }
+                    kept.push_back(held);
+                }
                 Verdict::Refuse => {}
             }
         }
         desk.held = kept;
-        let changed = desk.held.len() != before;
+        let changed = desk.held.len() != before || !again.is_empty();
+        let count = desk.held.len();
+        let announced = desk.held.iter().filter(|held| again.contains(&held.id));
+        transcript.extend(announced.map(|held| held_row(held, count)));
         if released > 0 {
-            let why = if by_setting {
-                "crossSessionInbound now accepts"
-            } else {
-                "permissions are prompting again"
+            let why = match desk.class == class {
+                true => "crossSessionInbound now accepts",
+                false => "permissions are prompting again",
             };
             transcript.push(Entry::Notice(format!(
                 "Released {released} held cross-session {} to Ryuzi's queue ({why}).",
                 plural(released)
             )));
         }
-        // A review of a message that is no longer held has nothing left to decide.
+        // A review of a message no longer held, or held for another reason, is over.
         if let Some(Panel::PeerReview(review)) = &self.panel {
-            if !desk.held.iter().any(|held| held.id == review.id) {
+            let held = desk.held.iter().any(|held| held.id == review.id);
+            if !held || again.contains(&review.id) {
                 self.panel = None;
             }
         }
@@ -378,13 +457,8 @@ impl Conversation {
         };
         let review = desk.held.iter().find_map(|held| {
             let reason = review_reason(held.cause)?;
-            let (address, claimed) = shown_sender(held);
-            Some(Review::new(
-                held.id,
-                format!("Another Ryuzi session sent a message: from {address}{claimed}"),
-                reason,
-                body_of(&held.content),
-            ))
+            let body = preview(&held.content).1;
+            Some(Review::new(held.id, shown_sender(held), reason, body))
         });
         match review {
             Some(review) => {
@@ -396,13 +470,17 @@ impl Conversation {
     }
 
     /// Takes the answer to the open review: `deliver` gives the Model the message, else it is
-    /// dropped.
+    /// dropped. A setting that decides by now comes before an approval (chunk-cktbc012.js `JZt`).
     pub(super) fn reviewed(&mut self, id: u64, deliver: bool, transcript: &mut Vec<Entry>) {
+        if deliver {
+            self.judge_held(self.class(), transcript);
+        }
         self.panel = None;
         let Some(desk) = &mut self.peers else {
             return;
         };
-        let Some(at) = desk.held.iter().position(|held| held.id == id) else {
+        let asked = |held: &Held| held.id == id && review_reason(held.cause).is_some();
+        let Some(at) = desk.held.iter().position(asked) else {
             return;
         };
         let held = desk.held.remove(at).expect("a held message");
@@ -462,6 +540,11 @@ impl Desk {
         !(self.held.is_empty() && self.messages.is_empty() && self.notices.is_empty())
     }
 
+    /// Drops the notices the conversation that ends asked for (chunk-7efwbsvy.js `lKe`).
+    pub(super) fn forget_notices(&mut self) {
+        self.notices.clear();
+    }
+
     /// The messages that join the running Turn's next request, after its tool results.
     pub(super) fn messages(&self) -> Vec<String> {
         self.messages.iter().cloned().collect()
@@ -483,3 +566,6 @@ pub(super) fn waiting_message_blocks(messages: &[String]) -> Vec<WaitingPrompt> 
         })
         .collect()
 }
+
+#[cfg(all(test, windows))]
+mod tests;

@@ -4,6 +4,9 @@
 //! permission classes), the wrapper that carries a message's sender, the frame the Model reads
 //! it in and the frames a sender writes.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde_json::{json, Value};
 
 use super::permission::Mode;
@@ -97,8 +100,10 @@ impl Setting {
             invalid |= parsed.is_none();
             parsed
         };
-        let mut set = (own.iter().flatten())
-            .find_map(&mut parsed)
+        // Every source is read, so that a value none recognizes counts beside a valid one.
+        let own: Vec<Option<Inbound>> = own.iter().flatten().map(&mut parsed).collect();
+        let mut set = (own.into_iter().flatten())
+            .next()
             .map(|value| (value, Cause::ExplicitSetting));
         for value in repo.iter().flatten().filter_map(&mut parsed) {
             let held = set.map_or(Inbound::Accept, |(held, _)| held);
@@ -116,6 +121,11 @@ impl Setting {
     /// Whether the Session takes no messages and no idle subscriptions at all.
     pub fn refuses(self) -> bool {
         matches!(self.0, Some((Inbound::Refuse, _)))
+    }
+
+    /// The value in force, or None when the permission classes decide.
+    pub fn explicit(self) -> Option<Inbound> {
+        self.0.map(|(value, _)| value)
     }
 
     /// What a Session of class `own` does with a message of a sender of class `sender`, or one
@@ -156,18 +166,44 @@ pub fn wrap(from: Option<&str>, name: Option<&str>, mode: Class, body: &str) -> 
     if let Some(from) = from {
         header.push_str(&format!(" from=\"{from}\""));
     }
-    let name = name.map(|name| {
-        let kept: String = name
-            .chars()
-            .filter(|c| !matches!(c, '"' | '<' | '>') && !c.is_control())
-            .collect();
-        one_line(&kept)
-    });
+    let name = name.map(|name| called(&name.replace(['"', '<', '>'], "")));
     if let Some(name) = name.filter(|name| !name.is_empty()) {
         header.push_str(&format!(" from-name=\"{name}\""));
     }
     header.push_str(&format!(" from-mode=\"{}\">", mode.word()));
     format!("{header}\n{}\n</{TAG}>", escaped(body))
+}
+
+/// The characters that draw nothing or move what does.
+static HIDDEN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("a valid pattern"));
+
+/// The most characters of a sender's name.
+const SENDER: usize = 64;
+
+/// `name` as a wrapper and a received message's row give it (chunk-sgwgm3b0.js `_C`).
+pub fn called(name: &str) -> String {
+    let kept = HIDDEN.replace_all(name, "");
+    let kept = kept.trim();
+    match kept.char_indices().nth(SENDER) {
+        Some((end, _)) => format!("{}…", &kept[..end]),
+        None => kept.to_owned(),
+    }
+}
+
+/// `text` on one line, without the characters that draw nothing.
+fn visible(text: &str) -> String {
+    let spaced: String = (text.chars())
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    one_line(&HIDDEN.replace_all(&spaced, ""))
+}
+
+/// `text` as a listing shows it: on one line, cut at [`NAME`] characters (chunk-z91079e9.js
+/// `R0e`).
+pub fn plain(text: &str) -> String {
+    let cut: String = visible(text).chars().take(NAME).collect();
+    cut.trim_end().to_owned()
 }
 
 /// `text` with each run of whitespace as one space, trimmed.
@@ -299,20 +335,14 @@ pub struct PeerSession {
 }
 
 /// The name a registration's `name` is listed under, or else its folder's (chunk-z91079e9.js
-/// `R0e` and `phe`).
+/// `R0e` and `phe`). An at sign is spelled out, since a message to a name with one is refused.
 pub fn listed_name(name: Option<&str>, cwd: &str) -> String {
-    let clean = |text: &str| {
-        let kept: String = text
-            .chars()
-            .filter(|c| c.is_whitespace() || !c.is_control())
-            .collect();
-        one_line(&kept).chars().take(NAME).collect::<String>()
-    };
     let folder = cwd.rsplit(['\\', '/']).find(|part| !part.is_empty());
-    let name = match name.map(clean).filter(|name| !name.is_empty()) {
+    let name = match name.map(plain).filter(|name| !name.is_empty()) {
         Some(name) => name,
-        None => clean(folder.unwrap_or_default()),
+        None => plain(folder.unwrap_or_default()),
     };
+    let name = plain(&name.replace('@', "(at)"));
     match name.is_empty() {
         true => "untitled session".to_owned(),
         false => name,
@@ -330,11 +360,7 @@ const PREFIX: usize = 3;
 /// A name as it is matched: without control characters, trimmed, in lowercase, its spaces as
 /// dashes (chunk-48dbct1s.js `ci`).
 fn matched(name: &str) -> String {
-    let kept: String = name
-        .chars()
-        .filter(|c| c.is_whitespace() || !c.is_control())
-        .collect();
-    one_line(&kept.to_lowercase()).replace(' ', "-")
+    visible(name).to_lowercase().replace(' ', "-")
 }
 
 /// The name and ref of a `to` written `name [ref]` (chunk-z91079e9.js `uQ`).
@@ -581,6 +607,7 @@ mod tests {
         assert_eq!(admit(&[Some("open")], &[]), held);
         assert_eq!(admit(&[Some("accept")], &[Some("open")]), held);
         assert_eq!(admit(&[Some("open"), Some("accept")], &[]), held);
+        assert_eq!(admit(&[Some("accept"), Some("open")], &[]), held);
         assert_eq!(admit(&[Some("refuse")], &[Some("open")]), Verdict::Refuse);
         let number = Setting::read(&[Some(json!(1))], &[]);
         assert_eq!(number.admit(Class::Prompting, None, false), held);
@@ -607,6 +634,12 @@ mod tests {
                 mode: Some(Class::Prompting),
                 body: "Hello\nthere".into(),
             })
+        );
+        // chunk-sgwgm3b0.js `_C`: a name of more than 64 characters is cut.
+        let long = wrap(None, Some(&"n".repeat(65)), Class::Bypass, "Hi");
+        assert_eq!(
+            unwrap(&long).unwrap().name,
+            Some(format!("{}…", "n".repeat(64)))
         );
         let bare = wrap(None, None, Class::Bypass, "Hi");
         assert_eq!(
@@ -728,6 +761,10 @@ mod tests {
             "fix the bug"
         );
         assert_eq!(listed_name(None, "C:\\work\\beta"), "beta");
+        // A name with an at sign is listed so that a message can name it, and characters that
+        // draw nothing are left out (chunk-z91079e9.js `phe` and `R0e`).
+        assert_eq!(listed_name(Some("fix @a/b"), ""), "fix (at)a/b");
+        assert_eq!(listed_name(Some("a\u{202e}b\u{200b}c"), ""), "abc");
         assert_eq!(listed_name(Some("  "), "?"), "?");
         assert_eq!(listed_name(Some("\u{1b}"), ""), "untitled session");
     }

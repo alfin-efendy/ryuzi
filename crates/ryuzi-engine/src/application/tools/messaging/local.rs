@@ -12,8 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use super::{age, digest, Identity};
-use crate::domain::cross_session::{self, Class, PeerSession, Recipient};
-use crate::domain::peer;
+use crate::domain::cross_session::{self, Class, Inbound, PeerSession, Recipient};
+use crate::domain::peer::{self, Unsent};
 
 /// How many characters of a message stand for the summary it was sent without
 /// (chunk-nkgzbsyw.js, `zi(e.message,50)`).
@@ -25,8 +25,10 @@ pub trait Peers: Send + Sync {
     fn sessions(&self) -> Vec<PeerSession>;
     /// This Session's registered name and inbox pipe, when it has an inbox.
     fn own(&self) -> Option<Own>;
+    /// This Session's explicit `crossSessionInbound` value, which decides who reads a notice.
+    fn inbound(&self) -> Option<Inbound>;
     /// Sends `frame` to the inbox at `path`.
-    fn send(&self, path: &str, frame: &Value) -> Result<(), String>;
+    fn send(&self, path: &str, frame: &Value) -> Result<(), Unsent>;
     /// Records this Session's request `msg_id` to be told when the Session `label` at `path` is
     /// next idle. `refused` when this Session takes no inbound traffic, `cap` when it waits for
     /// as many as it can.
@@ -99,7 +101,7 @@ pub(super) fn command_section(peers: &[PeerSession]) -> String {
         .iter()
         .map(|peer| {
             let folder = match peer.cwd.as_str() {
-                "" | "?" => "(unknown directory)",
+                "" => "(unknown directory)",
                 folder => folder,
             };
             format!(
@@ -125,11 +127,11 @@ pub(super) struct Target {
 }
 
 /// Whom `to` names on this machine: a `uds:` address, which a received message's sender is
-/// replied to at, a peer, or the answer that says which peers could be meant; None when it
-/// names none.
+/// replied to at, or the pipe it names (chunk-sgwgm3b0.js `Ok`), a peer, or the answer that says
+/// which peers could be meant; None when it names none.
 pub(super) fn target(peers: &[PeerSession], to: &str) -> Option<Result<Target, String>> {
-    if let Some(address) = to.strip_prefix("uds:") {
-        let path = peer::decoded(address);
+    let address = to.strip_prefix("uds:").map(peer::decoded);
+    if let Some(path) = address.or_else(|| peer::pipe_name(to).map(|_| to.to_owned())) {
         let idle_notices = (peers.iter())
             .find(|listed| listed.path == path)
             .is_none_or(|listed| listed.idle_notices);
@@ -205,6 +207,9 @@ fn summary(given: Option<&str>, message: &str) -> String {
     }
 }
 
+/// How the answer to a subscription alone ends, after the Session's name.
+const HERE: &str = " is another Ryuzi session on this machine)";
+
 /// What SendMessage asked of a peer.
 pub(super) struct Request<'a> {
     pub(super) message: &'a str,
@@ -246,6 +251,11 @@ fn unsubscribed(reason: &str, label: &str) -> (String, String) {
              it a message and wait for its reply instead.",
             format!("{label} runs a version without idle notices; no idle subscription."),
         ),
+        "gone" => (
+            "notify_when_idle: no session is listening at that address any more: nothing was \
+             subscribed.",
+            format!("No session is listening at {label}'s address any more; no idle subscription."),
+        ),
         "cap" => (
             "notify_when_idle: this session already waits for as many idle notices as it can \
              hold: nothing was subscribed.",
@@ -274,10 +284,56 @@ fn subscribe(port: &dyn Peers, target: &Target, request: &Request) -> Result<(),
     let msg_id = port.message_id();
     port.expect_idle(&msg_id, &target.label, &target.path)?;
     let frame = cross_session::idle_frame(&msg_id, &peer::address(&own.path), request.class);
-    port.send(&target.path, &frame).map_err(|_| {
+    port.send(&target.path, &frame).map_err(|unsent| {
         port.forget_idle(&msg_id);
-        "send"
+        match unsent {
+            Unsent::Gone(_) => "gone",
+            _ => "send",
+        }
     })
+}
+
+/// What is said of the subscription to the Session `label` that was made: who will read its
+/// notice, as this Session's `crossSessionInbound` decides (chunk-p71w9t4m.js `_`).
+fn subscribed(label: &str, inbound: Option<Inbound>) -> String {
+    let reader = match inbound {
+        Some(Inbound::Accept) => "",
+        Some(_) => {
+            ", but this session holds what other sessions send (crossSessionInbound is hold), so \
+             your user is shown it, not you"
+        }
+        None => {
+            ", if that session runs in this session's permission class; otherwise your user is \
+             shown it, not you"
+        }
+    };
+    format!(
+        "Subscribed: one notice comes here when \"{label}\" is next idle or exits{reader}. Do not \
+         poll or wait for it; carry on."
+    )
+}
+
+/// Why the message to the Session `label` was not sent, and that the subscription asked for with
+/// it (`notify`) was not made either (chunk-nkgzbsyw.js's local-session branch and `st`).
+fn unsent(label: &str, why: &Unsent, notify: bool) -> String {
+    let mut text = match why {
+        Unsent::Gone(_) => format!(
+            "Failed to send to {label}: that session may have just exited. Call ListAgents to see \
+             who is reachable now."
+        ),
+        Unsent::Busy(_) => format!(
+            "Failed to send to {label}: that session is busy or could not be checked just now. \
+             Send to the same name again shortly."
+        ),
+        Unsent::Other(why) => format!("Failed to send to {label}: {why}"),
+    };
+    if notify {
+        text.push_str(
+            "\nNothing was subscribed either: the idle subscription is only made once the message \
+             is sent.",
+        );
+    }
+    text
 }
 
 /// Sends what `request` asks to `target` and gives the SendMessage answer: whether anything was
@@ -303,7 +359,7 @@ pub(super) fn send(port: &dyn Peers, target: &Target, request: &Request) -> Stri
         let content = cross_session::wrap(from.as_deref(), name, request.class, request.message);
         let frame = cross_session::message_frame(&msg_id, from.as_deref(), &content);
         if let Err(error) = port.send(&target.path, &frame) {
-            return failed(&format!("Failed to send to {label}: {error}"));
+            return failed(&unsent(label, &error, request.notify));
         }
         sent = Some(msg_id);
         let mut line = format!(
@@ -325,16 +381,11 @@ pub(super) fn send(port: &dyn Peers, target: &Target, request: &Request) -> Stri
         match subscribe(port, target, request) {
             Ok(()) => {
                 success = true;
-                let mut line = format!(
-                    "Subscribed: one notice comes here when \"{label}\" is next idle or exits. \
-                     Do not poll or wait for it; carry on."
-                );
-                if sent.is_none() {
-                    line.push_str(&format!(
-                        " ({label} is another Ryuzi session on this machine)"
-                    ));
-                }
-                lines.push(line);
+                let line = subscribed(label, port.inbound());
+                lines.push(match sent {
+                    Some(_) => line,
+                    None => format!("{line} ({label}{HERE}"),
+                });
             }
             Err(reason) => {
                 let (model, _) = unsubscribed(reason, label);
@@ -342,7 +393,7 @@ pub(super) fn send(port: &dyn Peers, target: &Target, request: &Request) -> Stri
                     Some(_) => {
                         format!("The message was sent, but no idle subscription was made: {model}")
                     }
-                    None => model,
+                    None => format!("{model} ({label}{HERE}"),
                 });
             }
         }
@@ -405,19 +456,29 @@ fn shown_subscription(line: &str, message: &str) -> Option<String> {
         "refused",
         "self",
         "unsupported",
+        "gone",
         "cap",
         "send",
     ];
-    // The label is only in the first row; a subscription alone names none.
-    let label = message
+    // The Session is named where its message was sent, or after the reason of a subscription
+    // alone.
+    let sent = message
         .strip_prefix('“')
         .and_then(|head| head.split_once(" — another Ryuzi session"))
         .and_then(|(head, _)| head.rsplit_once("” → "))
-        .map_or("the session", |(_, label)| label);
-    reasons
-        .into_iter()
-        .find(|name| unsubscribed(name, label).0 == reason)
-        .map(|name| unsubscribed(name, label).1)
+        .map(|(_, label)| label);
+    reasons.into_iter().find_map(|name| {
+        let rest = reason.strip_prefix(&unsubscribed(name, "").0)?;
+        if rest.is_empty() {
+            return Some(unsubscribed(name, sent?).1);
+        }
+        let label = rest.strip_prefix(" (")?.strip_suffix(HERE)?;
+        let row = unsubscribed(name, label).1;
+        Some(match name {
+            "gone" => row,
+            _ => format!("{row} (another Ryuzi session on this machine)"),
+        })
+    })
 }
 
 /// The row for an answer whose first line `first` says that nothing was sent, since more than

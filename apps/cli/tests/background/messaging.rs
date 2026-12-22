@@ -475,6 +475,47 @@ fn a_name_two_peers_hold_sends_nothing_until_a_ref_picks_one() {
     second.assert_empty("the other twin was sent to");
 }
 
+/// The recipient is gone although its registration is still there, against chunk-nkgzbsyw.js's
+/// local-session catch and chunk-cappy2yf.js `dht`: nothing is sent or subscribed, and the answer
+/// says so. The facts: the recipient, that it may have exited, that ListAgents shows who is left,
+/// and that nothing was subscribed.
+#[test]
+fn a_send_to_a_session_that_is_gone_says_so_and_subscribes_to_nothing() {
+    let probe = Probe::seeded();
+    let peer = Peer::new(&probe.profile);
+    register(
+        &probe.profile,
+        std::process::id(),
+        "ghost",
+        &peer.path,
+        json!({}),
+    );
+    fs::remove_file(&peer.key).unwrap();
+    let mock = scripted(
+        &probe,
+        "a",
+        &[
+            search(),
+            send(json!({"to": "ghost", "message": "Anyone?", "notify_when_idle": true})),
+            Say::Text("SENT"),
+        ],
+    );
+    let run = run(probe.command(&probe.workspace, &["-p", "Message the ghost."], &mock));
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let refused = answer(&requests(&mock, 3)[2]);
+    assert_eq!(refused["success"], false, "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.starts_with("Failed to send to ghost"), "{message}");
+    for fact in [
+        "may have just exited",
+        "ListAgents",
+        "Nothing was subscribed",
+    ] {
+        assert!(message.contains(fact), "{fact}: {message}");
+    }
+    peer.assert_empty("a message no key vouches for");
+}
+
 /// The demo of the ticket, two Ryuzi Sessions: one lists the other and not itself, in ListAgents
 /// and /list-agents, sends it a message and asks to be told when it is next idle. The receiver,
 /// of the same permission class, gets the message as its next request with the sender's address,
@@ -663,7 +704,8 @@ fn a_subscription_is_made_only_when_asked_and_answered_once() {
 
 /// AC3 against chunk-cktbc012.js and chunk-7efwbsvy.js: a receiver that prompts delivers a
 /// message of its own class and one that names none, and holds one of a bypassing sender for
-/// review with no request before the answer; approval delivers it, rejection drops it.
+/// review with no request before the answer; approval delivers it, rejection drops it. The review
+/// shows a message of several lines as written, and its row afterwards the first of them.
 #[test]
 fn a_message_of_another_permission_class_waits_for_review() {
     let probe = Probe::seeded();
@@ -683,17 +725,28 @@ fn a_message_of_another_permission_class_waits_for_review() {
     b.composer();
     let send = |content: &str| deliver(&path, &token, &peer, content);
 
-    send(&wrapped(&peer.address(), "bypass", "HELD_ONE"));
+    send(&wrapped(
+        &peer.address(),
+        "bypass",
+        "HELD_ONE\nIts second line",
+    ));
     shows(&b, "Held peer message");
+    shows(&b, "preview: «HELD_ONE» …[2 lines, 24 chars total");
+    shows(&b, "Held message from another session");
+    shows(&b, "│ HELD_ONE");
+    shows(&b, "│ Its second line");
     shows(&b, "Deliver this message to Ryuzi");
-    shows(&b, "HELD_ONE");
     settle();
     assert!(main_requests(&mock).is_empty());
     b.type_keys("\x1b[B");
     thread::sleep(Duration::from_millis(300));
     b.type_keys("\r");
     let approved = last_text(&requests(&mock, 1)[0]);
-    assert!(approved.contains("\nHELD_ONE\n"), "{approved}");
+    assert!(
+        approved.contains("\nHELD_ONE\nIts second line\n"),
+        "{approved}"
+    );
+    shows(&b, "› Message from @tester: HELD_ONE (ctrl+o to expand)");
     shows(&b, "ANSWER_A");
 
     send(&wrapped(&peer.address(), "bypass", "HELD_TWO"));
