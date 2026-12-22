@@ -250,7 +250,10 @@ impl Case {
         let want = self.screen(label);
         let from = want.iter().position(|row| row.starts_with('─')).unwrap();
         self.assert_rows(capture, label, from..40);
-        assert!(!capture.screen(label)["cursor"]["visible"].bool(), "{label}");
+        assert!(
+            !capture.screen(label)["cursor"]["visible"].bool(),
+            "{label}"
+        );
     }
 }
 
@@ -434,11 +437,7 @@ fn a_call_that_cannot_run_shows_its_error_under_its_row() {
     // Ryuzi words a script's failure its own way after the recorded first words (ticket 41),
     // and has no built-in deep-research to list for an unknown name (ticket 55).
     for (name, label, error) in [
-        (
-            "t-syntax",
-            "done",
-            "  ⎿  Error: Invalid workflow script: ",
-        ),
+        ("t-syntax", "done", "  ⎿  Error: Invalid workflow script: "),
         ("t-invalid", "done", "  ⎿  Error: Invalid workflow script: "),
         (
             "t-unknown",
