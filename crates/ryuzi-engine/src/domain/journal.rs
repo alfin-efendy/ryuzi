@@ -327,32 +327,37 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
 
 impl Reopened {
     /// The Turn the journal left unanswered, taken out of the history: its last message from the
-    /// user's side, which a Session handed over in that Turn sends again. The calls that have no
-    /// result leave the records and the history, and the repairs that would close the Turn are
-    /// dropped (fixtures/background/slash-background-120x40.json, `busy` and `busyTool`). `None`
-    /// when the Turn was answered.
-    pub fn take_unanswered_turn(&mut self) -> Option<Message> {
-        let lost: HashSet<String> = unanswered(&project(&self.records, false).0)
+    /// user's side, which a Session handed over in that Turn sends again, and the context
+    /// recorded after it, such as a hook's. A reply that ended in calls with no result leaves the
+    /// records and the history whole, what it said before them too, and the repairs that would
+    /// close the Turn are dropped (fixtures/background/slash-background-120x40.json, `busy` and
+    /// `busyTool`; chunk-5gvh4fmz.js `lPn`). `None` when the Turn was answered.
+    pub fn take_unanswered_turn(&mut self) -> Option<(Message, Vec<Message>)> {
+        let history = project(&self.records, false).0;
+        let lost: HashSet<String> = unanswered(&history)
             .into_iter()
             .map(|call| call.id.clone())
             .collect();
-        let history = project(&self.records, false).0;
-        let at = history.iter().rposition(|message| {
-            matches!(
-                message,
-                Message::User(_) | Message::ExpandedPrompt { .. } | Message::UserBlocks(_)
-            )
-        })?;
-        let answered = history[at + 1..].iter().any(|message| match message {
-            Message::Assistant(_) => true,
-            Message::AssistantBlocks(blocks) => blocks
-                .iter()
-                .any(|block| !matches!(block, Content::ToolUse(call) if lost.contains(&call.id))),
-            _ => false,
-        });
-        if answered {
+        let at = history.iter().rposition(from_user)?;
+        if lost.is_empty() && history[at + 1..].iter().any(from_model) {
             return None;
         }
+        let asked = self.records.iter().rposition(|record| match record {
+            Record::Prompt { message, .. }
+            | Record::Message(message)
+            | Record::PlanWrite(message, _)
+            | Record::PlanInterruption(message)
+            | Record::PlanExit { message, .. }
+            | Record::PlanResult { message, .. }
+            | Record::InvalidResultFlags { message, .. } => from_user(message),
+            Record::QueuedRefusal => true,
+            _ => false,
+        })?;
+        let after = self.records.split_off(asked + 1);
+        let kept = after
+            .into_iter()
+            .filter(|record| !matches!(record, Record::Message(message) if from_model(message)));
+        self.records.extend(kept);
         for record in &mut self.records {
             if let Record::Message(Message::AssistantBlocks(blocks)) = record {
                 blocks.retain(
@@ -361,10 +366,22 @@ impl Reopened {
             }
         }
         self.history = project(&self.records, false).0;
-        self.history.truncate(at);
         self.repairs.clear();
-        Some(history[at].clone())
+        let context = self.history.split_off(at + 1);
+        Some((self.history.pop()?, context))
     }
+}
+
+/// Whether `message` is a prompt or results, which a reply answers.
+fn from_user(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::User(_) | Message::ExpandedPrompt { .. } | Message::UserBlocks(_)
+    )
+}
+
+fn from_model(message: &Message) -> bool {
+    matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
 }
 
 /// Like the picker, prefer the last explicit title over the last AI title.
@@ -1018,7 +1035,10 @@ mod tests {
             reply(vec![call("t2")]),
         ]);
         let pending = reopened.take_unanswered_turn();
-        assert_eq!(pending, Some(Message::UserBlocks(vec![ran("t1")])));
+        assert_eq!(
+            pending,
+            Some((Message::UserBlocks(vec![ran("t1")]), Vec::new()))
+        );
         assert_eq!(
             reopened.history,
             [
@@ -1038,11 +1058,32 @@ mod tests {
         ] {
             let mut reopened = reopen(records);
             let pending = reopened.take_unanswered_turn();
-            assert_eq!(pending, Some(Message::User("Run it.".into())));
+            assert_eq!(pending, Some((Message::User("Run it.".into()), Vec::new())));
             assert!(reopened.history.is_empty());
         }
         // An answered Turn is not taken.
         let mut reopened = reopen(vec![prompt("Run it."), reply(vec![text("Done.")])]);
         assert_eq!(reopened.take_unanswered_turn(), None);
+    }
+
+    /// The reference takes the whole reply that ended in the lost call back, what it said before
+    /// the call too, and asks again (chunk-5gvh4fmz.js `lPn` and `CWr`).
+    #[test]
+    fn an_unanswered_turn_is_taken_without_what_its_lost_call_announced() {
+        let context = || Message::System("Hook context.".into());
+        let mut reopened = reopen(vec![
+            prompt("Run it."),
+            Record::Message(context()),
+            reply(vec![text("I will run it."), call("t1")]),
+        ]);
+        let pending = reopened.take_unanswered_turn();
+        let asked = Message::User("Run it.".into());
+        assert_eq!(pending, Some((asked, vec![context()])));
+        assert!(reopened.history.is_empty());
+        assert_eq!(
+            reopened.records,
+            [prompt("Run it."), Record::Message(context())]
+        );
+        assert!(reopened.repairs.is_empty());
     }
 }

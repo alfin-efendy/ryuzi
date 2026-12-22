@@ -271,6 +271,8 @@ pub fn carried_flags(args: &[String]) -> Vec<String> {
     ];
     const OPTIONAL: [&str; 4] = ["--resume", "-r", "--worktree", "-w"];
     let mut kept = Vec::new();
+    // As the shell's own parser split them: `-cw` is `-c -w`.
+    let args = super::split_combined(args.to_vec());
     let mut words = args.iter().peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -278,6 +280,7 @@ pub fn carried_flags(args: &[String]) -> Vec<String> {
             word if VALUED.contains(&word) => {
                 words.next();
             }
+            word if (word.split_once('=')).is_some_and(|(option, _)| VALUED.contains(&option)) => {}
             word if OPTIONAL.contains(&word) => {
                 words.next_if(|value| !value.starts_with('-'));
             }
@@ -1246,6 +1249,25 @@ mod tests {
             "Bash",
         ];
         assert_eq!(carried_flags(&launch), words(&kept));
+    }
+
+    /// Every form the shell's parser takes of an option that stays behind is left out: the
+    /// Session's process refuses a launch it cannot read as a shell's.
+    #[test]
+    fn a_handed_over_session_leaves_every_form_of_an_option_behind() {
+        let words = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        for form in ["-cw", r"--messaging-socket-path=\\.\pipe\p"] {
+            let launch = words(&[form, "--strict-mcp-config"]);
+            let arguments: Vec<std::ffi::OsString> = launch.iter().map(Into::into).collect();
+            assert!(
+                matches!(
+                    super::super::parse(&arguments),
+                    Ok(Invocation::Interactive { .. })
+                ),
+                "{form}"
+            );
+            assert_eq!(carried_flags(&launch), ["--strict-mcp-config"], "{form}");
+        }
     }
 
     /// A woken Session's process continues its conversation: `--resume <id>` and nothing else,

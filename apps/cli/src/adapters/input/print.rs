@@ -438,7 +438,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         });
         let mode = actions.mode();
         let submitted = self.session.turns.submit_prompt(driver::Submission {
-            recorded_before: false,
+            recorded_before: None,
             options: driver::Options {
                 budget: session.budget,
                 max_turns: self.max_turns,

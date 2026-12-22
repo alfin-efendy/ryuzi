@@ -185,11 +185,11 @@ impl Conversation {
         }
     }
 
-    /// Answers the Turn this Session was handed over in, whose prompt `pending` its journal
-    /// holds (slash-background-120x40.json, `busy`).
+    /// Answers the Turn this Session was handed over in, whose prompt `pending` and the context
+    /// after it its journal holds (slash-background-120x40.json, `busy`).
     pub(in super::super) fn answer_unanswered(
         &mut self,
-        pending: Message,
+        (pending, context): (Message, Vec<Message>),
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) {
@@ -214,7 +214,7 @@ impl Conversation {
         let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
         let mut running = super::submit::start(
             &mut self.turns,
-            true,
+            Some(context),
             outgoing,
             self.fallback.as_ref(),
             None,

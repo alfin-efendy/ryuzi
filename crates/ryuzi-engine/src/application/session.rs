@@ -209,7 +209,7 @@ pub trait Journal: Send {
         Ok(())
     }
 
-    /// Leaves out of a fork's copy, not yet kept, the calls that have no result.
+    /// Leaves out of a fork's copy, not yet kept, the reply that ended in calls with no result.
     fn forget_unanswered(&mut self) {}
 }
 
@@ -569,8 +569,8 @@ impl Recorder {
         }
     }
 
-    /// A Session handed over in a Turn answers it: its copy leaves out the calls that have no
-    /// result, and it owes none of the repairs that would close the Turn.
+    /// A Session handed over in a Turn answers it: its copy leaves out the reply that ended in
+    /// calls with no result, and it owes none of the repairs that would close the Turn.
     pub fn resume_unanswered(&mut self) {
         self.journal.forget_unanswered();
         self.owed.clear();

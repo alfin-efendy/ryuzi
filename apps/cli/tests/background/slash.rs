@@ -810,6 +810,16 @@ fn a_backgrounded_sessions_permission_mode_survives_a_stop_and_a_wake() {
 
 /// A mock whose target Model calls Bash with `command`, then answers with `replies`.
 fn calling(command: &str, replies: &[&str], extra: &[&str]) -> Bench {
+    calling_after(None, command, replies, extra)
+}
+
+/// [`calling`] with a Model that says `announced` before the call, when given.
+fn calling_after(
+    announced: Option<&str>,
+    command: &str,
+    replies: &[&str],
+    extra: &[&str],
+) -> Bench {
     let call = json!({"command": command, "description": "Wait and print"}).to_string();
     let replies: Vec<String> = replies.iter().map(|reply| (*reply).to_owned()).collect();
     let extra: Vec<String> = extra.iter().map(|arg| (*arg).to_owned()).collect();
@@ -818,12 +828,16 @@ fn calling(command: &str, replies: &[&str], extra: &[&str]) -> Bench {
             .map(str::to_owned)
             .into();
         args.extend(extra);
-        let mut scripts = vec![common::mock::tool_use_script(
-            "msg_call",
-            "toolu_slash",
-            "Bash",
-            &call,
-        )];
+        let mut call = common::mock::tool_use_script("msg_call", "toolu_slash", "Bash", &call);
+        if let Some(text) = announced {
+            // The text is the reply's first block: its three events come before the call's.
+            let said = common::mock::text_script("msg_call", text);
+            let said: Vec<&str> = said.split_inclusive("\n\n").collect();
+            let second = call.replace(r#""index":0"#, r#""index":1"#);
+            let (start, rest) = second.split_once("\n\n").unwrap();
+            call = format!("{start}\n\n{}{rest}", said[1..4].concat());
+        }
+        let mut scripts = vec![call];
         for (index, reply) in replies.iter().enumerate() {
             scripts.push(common::mock::text_script(&format!("msg_{index}"), reply));
         }
@@ -884,6 +898,83 @@ fn background_while_a_call_runs_leaves_the_call_behind() {
     assert!(!original.contains("tool_result"), "{original}");
     let flags = job["respawnFlags"].to_string();
     assert!(flags.contains("\"--allowedTools\",\"Bash\""), "{flags}");
+    owned.end();
+}
+
+/// A Model often announces a call in the reply that makes it: `/background` while that call runs
+/// leaves the whole reply behind, and the background Session asks again (chunk-5gvh4fmz.js `lPn`
+/// and `CWr`).
+#[test]
+fn background_while_an_announced_call_runs_asks_again() {
+    let command = "ping -n 60 127.0.0.1";
+    let bench = calling_after(Some("I will run it."), command, &["AFTER-TOOL"], &[]);
+    let mut steps = vec![
+        ready(),
+        text("run-type", "Run it."),
+        keys("run-enter", &["Enter"]),
+        shell::wait_for("running", command),
+    ];
+    steps.extend(slash("bg", "/background"));
+    let mut seen = None;
+    let (capture, owned) = handed_over(&bench, &["--allowedTools", "Bash"], steps, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        seen = Some(journal_with(&bench, &session, "AFTER-TOOL"));
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let fork = seen.expect("the check ran");
+    assert!(!fork.contains("I will run it."), "{fork}");
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(conversation(&requests[1]), [said("user", "Run it.")]);
+    owned.end();
+}
+
+/// The background Session goes on with the Turn as the shell would have: the context its
+/// UserPromptSubmit hook gave goes with the prompt again without another run of that hook, and
+/// the Stop hook runs when the Turn ends.
+#[test]
+fn a_handed_over_turn_keeps_its_hooks() {
+    let bench = scripted(&["HELD-DONE", "SECOND-DONE"], &["--manual-ticks"]);
+    let hook = |command: &str| json!([{"hooks": [{"type": "command", "command": command}]}]);
+    let hooks = json!({"hooks": {
+        "UserPromptSubmit": hook("echo HOOK-CONTEXT; echo prompt >> hooks.txt"),
+        "Stop": hook("echo stop >> hooks.txt"),
+    }});
+    bench.term.write_settings(&hooks.to_string());
+    let mut steps = vec![
+        ready(),
+        text("hello-type", "Say hello."),
+        keys("hello-enter", &["Enter"]),
+        wait_for("running", "esc to interrupt"),
+    ];
+    steps.extend(slash("bg", "/background"));
+    let (capture, owned) = handed_over(&bench, &[], steps, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        wait_for_value(Duration::from_secs(60), "the background reply", || {
+            bench.mock.tick(6);
+            let (_, text) = bench.journal(&session)?;
+            text.contains("SECOND-DONE").then_some(())
+        });
+        idle_session(&bench);
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    for (index, request) in requests.iter().enumerate() {
+        let request = request.to_string();
+        assert_eq!(
+            request.matches("HOOK-CONTEXT").count(),
+            1,
+            "{index}: {request}"
+        );
+    }
+    let ran = fs::read_to_string(bench.workspace.join("hooks.txt")).unwrap();
+    assert_eq!(
+        ran.split_whitespace().collect::<Vec<_>>(),
+        ["prompt", "stop"]
+    );
     owned.end();
 }
 
