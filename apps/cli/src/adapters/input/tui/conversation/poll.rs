@@ -59,6 +59,8 @@ impl Conversation {
             panel.advance(now);
         }
         took |= self.poll_agents(transcript);
+        // A background agent runs from the call that launched it, beside the Turn.
+        took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
         }
@@ -458,8 +460,11 @@ impl Conversation {
                 }
             }
         }
-        if let Some(outgoing) = launched {
-            self.launch_agents(outgoing, transcript);
+        // The agents the Turn handed over at its last calls, any it left queued, then their rows.
+        self.take_handed_agents();
+        match launched {
+            Some(outgoing) => self.launch_agents(outgoing, transcript),
+            None => self.draw_launches(transcript),
         }
         if omitted {
             self.drop_failed_point();

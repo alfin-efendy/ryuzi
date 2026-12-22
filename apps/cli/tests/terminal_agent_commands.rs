@@ -13,7 +13,7 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, post, text, wait_for, wait_for_within, Capture, Probe,
+    exit_by_ctrl_c_twice, keys, observe_text, post, text, wait_for, wait_for_within, Capture, Probe,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -1166,7 +1166,9 @@ fn result_text(body: &Value, call: &str) -> String {
 /// and its completion, whose notification names no call; the inner sub-agent's metadata names
 /// the outer one as its parent at depth 2. Each reply goes to the request of its conversation by
 /// what only that request holds; the inner sub-agent's waits until the outer one's second reply
-/// is written.
+/// is written. The outer sub-agent starts at its call (ADR 0091 as amended 2026-12-22); its first
+/// reply waits until 1 s after the main follow-up was answered, so that it still runs when the
+/// launching Turn ends, as recorded.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
@@ -1179,6 +1181,7 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
     probe.seed_profile(&[&ws]);
     let mock_dir = probe.dir("mock");
     let gate = mock_dir.join("inner.gate");
+    let outer_gate = mock_dir.join("outer.gate");
     let (outer, inner) = ("Spawn a nested agent.", "Say NESTED_DONE.");
     let queue = [
         routed(&[], &[CHILD, "toolu_ag_nest_1"], None, scripted(scripts, 0)),
@@ -1191,7 +1194,7 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
         routed(
             &[CHILD, outer],
             &["toolu_ag_nest_sub1"],
-            None,
+            Some(&outer_gate),
             scripted(scripts, 2),
         ),
         routed(
@@ -1214,6 +1217,23 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mock = MockProvider::start_with(&mock_dir, &args);
     let done = Arc::new(AtomicBool::new(false));
+    let answered = std::sync::Mutex::new(None::<Instant>);
+    let outer_opener = open_when(mock_dir.join("mock.jsonl"), outer_gate, done.clone(), {
+        move |records| {
+            let follow_up = records.iter().find(|r| {
+                let body = r["bodyUtf8"].as_str().unwrap_or_default();
+                r["type"] == "request" && body.contains("toolu_ag_nest_1") && !body.contains(CHILD)
+            });
+            let replied = follow_up.is_some_and(|follow_up| {
+                (records.iter()).any(|r| r["type"] == "response" && r["seq"] == follow_up["seq"])
+            });
+            let mut answered = answered.lock().unwrap();
+            if replied && answered.is_none() {
+                *answered = Some(Instant::now());
+            }
+            answered.is_some_and(|at| at.elapsed() >= Duration::from_secs(1))
+        }
+    });
     let opener = open_when(mock_dir.join("mock.jsonl"), gate, done.clone(), |records| {
         let second = records.iter().find(|r| {
             let body = r["bodyUtf8"].as_str().unwrap_or_default();
@@ -1244,6 +1264,7 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
     );
     done.store(true, Ordering::SeqCst);
     opener.join().unwrap();
+    outer_opener.join().unwrap();
     let requests = mock.finish();
     assert_eq!(capture.exit_code(), 0);
     assert!(capture.waited("after-nest"));
@@ -1271,6 +1292,10 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
     let mut racing = order.clone();
     if racing.len() == 7 && racing[3..5] == ["inner", "outer"] {
         racing.swap(3, 4);
+    }
+    // The outer sub-agent starts at its call, so its first request races the main follow-up.
+    if racing.len() == 7 && racing[1..3] == ["outer", "main"] {
+        racing.swap(1, 2);
     }
     assert_eq!(racing, recorded_order, "{order:?}");
     let of = |name: &str| -> Vec<&Value> {
@@ -1381,4 +1406,247 @@ fn a_background_sub_agent_launches_a_nested_one_and_hears_of_its_end() {
             assert!(meta.get("parentAgentId").is_none());
         }
     }
+}
+
+/// The mock's arguments that queue each of `scripts` as a reply, in order.
+fn queued_replies(probe: &Probe, scripts: &[String]) -> Vec<String> {
+    let mut args = Vec::new();
+    for (n, script) in scripts.iter().enumerate() {
+        let file = probe.dir("queue").join(format!("{n}.sse"));
+        fs::write(&file, script).unwrap();
+        args.push("--queue-events".to_owned());
+        args.push(file.to_string_lossy().into_owned());
+    }
+    args
+}
+
+/// Dogfood finding 2026-12-22 22:30 (spec f12-background-and-delegated-work R3, R4): a
+/// background sub-agent starts at the Agent call that launches it, as the comparator's does
+/// (subagent-escape-120x40.json, run-1: the sub-agent's request is answered while the main
+/// conversation's follow-up is held), so its request goes out while the launching Turn still
+/// runs, and the footer lists it while the Turn runs (background-controls-120x40.json,
+/// busy-agent-once). The main follow-up is held until 3 s after the sub-agent's request came, or
+/// 60 s; the sub-agent's reply until the main follow-up is released.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_sub_agent_runs_beside_its_launching_turn() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock_dir = probe.dir("mock");
+    let (main_gate, child_gate) = (mock_dir.join("main.gate"), mock_dir.join("child.gate"));
+    let input = json!({
+        "description": "Beside the turn",
+        "prompt": "Say BESIDE_DONE.",
+        "subagent_type": "general-purpose",
+    });
+    let queue = [
+        routed(
+            &[],
+            &[CHILD, "toolu_bt_1"],
+            None,
+            tool_use_script("msg_bt_1", "toolu_bt_1", "Agent", &input.to_string()),
+        ),
+        routed(
+            &["toolu_bt_1"],
+            &[CHILD, "MAIN_HELD"],
+            Some(&main_gate),
+            text_script("msg_bt_2", "MAIN_HELD"),
+        ),
+        routed(
+            &[CHILD],
+            &[],
+            Some(&child_gate),
+            text_script("msg_bt_3", "BESIDE_REPLY"),
+        ),
+        routed(
+            &["MAIN_HELD"],
+            &[CHILD],
+            None,
+            text_script("msg_bt_4", "NOTIFIED"),
+        ),
+    ];
+    let args = queued_replies(&probe, &queue);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&mock_dir, &args);
+    let done = Arc::new(AtomicBool::new(false));
+    let log = mock_dir.join("mock.jsonl");
+    let stop = done.clone();
+    let opener = std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut child_seen = None;
+        while !stop.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(150) {
+            let records: Vec<Value> = (fs::read_to_string(&log).unwrap_or_default().lines())
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect();
+            let child = records.iter().any(|r| {
+                r["type"] == "request" && r["bodyUtf8"].as_str().unwrap_or_default().contains(CHILD)
+            });
+            if child && child_seen.is_none() {
+                child_seen = Some(Instant::now());
+            }
+            let waited = child_seen.is_some_and(|seen| seen.elapsed() >= Duration::from_secs(3));
+            if !main_gate.exists() && (waited || started.elapsed() >= Duration::from_secs(60)) {
+                fs::write(&main_gate, "").unwrap();
+            }
+            if main_gate.exists() && records.iter().any(|r| r["type"] == "released") {
+                fs::write(&child_gate, "").unwrap();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Run the sub-agent."),
+        keys("submit-run", &["Enter"]),
+        observe_text("footer", "general-purpose  Beside the turn", 20_000),
+        wait_for_within("after-run", "NOTIFIED", 150_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    done.store(true, Ordering::SeqCst);
+    opener.join().unwrap();
+    let log = mock.finish_log();
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("after-run"));
+    let request = |child: bool| {
+        log.iter().find(|r| {
+            r["type"].str() == "request" && {
+                let body = r["bodyUtf8"].str();
+                body.contains(CHILD) == child && (child || body.contains("toolu_bt_1"))
+            }
+        })
+    };
+    let child_sent = request(true).map(|r| r["tMs"].integer());
+    let main_released = request(false).and_then(|main| {
+        let released = log
+            .iter()
+            .find(|r| r["type"].str() == "released" && r["seq"].integer() == main["seq"].integer());
+        released.map(|r| r["tMs"].integer())
+    });
+    assert!(
+        child_sent
+            .zip(main_released)
+            .is_some_and(|(sent, released)| sent < released),
+        "the sub-agent's request at {child_sent:?} ms, the main follow-up released at \
+         {main_released:?} ms"
+    );
+    let footer = capture.screen("footer")["rows"].strings();
+    assert!(capture.waited("footer"), "no footer row: {footer:#?}");
+    assert!(
+        !footer.iter().any(|row| row.contains("MAIN_HELD")),
+        "the Turn had ended: {footer:#?}"
+    );
+    // The sub-agent's journal keeps its reply beside its prompt.
+    let mut kept = Vec::new();
+    let mut folders = vec![probe.profile.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.starts_with("agent-") && name.ends_with(".jsonl") {
+                kept.push(fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let [journal] = kept.as_slice() else {
+        panic!("one sub-agent journal: {kept:?}");
+    };
+    assert!(
+        (journal.lines()).any(|line| line.contains("assistant") && line.contains("BESIDE_REPLY")),
+        "{journal}"
+    );
+}
+
+/// Dogfood finding 2026-12-22 22:30 (spec f12-background-and-delegated-work R12): in the shell,
+/// as in print mode, a background sub-agent's chosen Model resolves among the Session's
+/// Providers at its call. One that none of them offers is refused as the call's result, the
+/// refusal `--model` gets for it, and no request goes out for the sub-agent.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_sub_agents_unresolvable_model_is_refused_at_its_call() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock_dir = probe.dir("mock");
+    let input = json!({
+        "description": "Probe the model",
+        "prompt": "Say MODEL_DONE.",
+        "subagent_type": "general-purpose",
+    });
+    let queue = [
+        routed(
+            &[],
+            &[CHILD, "toolu_md_1"],
+            None,
+            tool_use_script("msg_md_1", "toolu_md_1", "Agent", &input.to_string()),
+        ),
+        routed(
+            &["toolu_md_1"],
+            &[CHILD, "MAIN_AFTER"],
+            None,
+            text_script("msg_md_2", "MAIN_AFTER"),
+        ),
+        routed(&[CHILD], &[], None, text_script("msg_md_3", "MODEL_DONE")),
+        routed(
+            &["MAIN_AFTER"],
+            &[CHILD],
+            None,
+            text_script("msg_md_4", "NOTIFIED"),
+        ),
+    ];
+    let args = queued_replies(&probe, &queue);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&mock_dir, &args);
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Run the sub-agent."),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("after-run", "MAIN_AFTER", 60_000),
+        // Time for a sub-agent that was launched to send and be told.
+        observe_text("settled", "NOTIFIED", 5_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("RYUZI_SUBAGENT_MODEL", "nosuch::probe-model".to_owned()),
+        ],
+    );
+    let requests = mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("after-run"));
+    let bodies: Vec<Value> = requests.iter().map(body).collect();
+    let sent: Vec<&Value> = (bodies.iter())
+        .filter(|body| body.to_string().contains(CHILD))
+        .map(|body| &body["model"])
+        .collect();
+    assert!(
+        sent.is_empty(),
+        "the sub-agent sent its requests for {sent:?}"
+    );
+    let follow_up = (bodies.iter())
+        .find(|body| {
+            let text = body.to_string();
+            text.contains("toolu_md_1") && !text.contains(CHILD)
+        })
+        .expect("the main follow-up");
+    let result = result_text(follow_up, "toolu_md_1");
+    assert!(
+        result.contains("Not logged in to provider: nosuch"),
+        "the call's result: {result:?}"
+    );
 }

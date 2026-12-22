@@ -2397,6 +2397,27 @@ impl<E: Effects + Send + 'static> Handle<E> {
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
     }
 
+    /// Hands each background sub-agent of the Session's main conversation over on `to` at the
+    /// Agent call that launches it, on Actions of its own on `effects`, with the `Outgoing` of the
+    /// Provider, account and Model that answer the Turn then (the shell): its Client launches it
+    /// at once, beside the Turn ([`Handle::launcher`]), and its end reaches the Actions under
+    /// their lock once no Turn holds them. A launch while no Turn has run yet stays queued.
+    pub fn hand_over_agents_at_launch(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        to: Sender<launcher::Handed<E>>,
+    ) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let handing = launcher::HandingOver {
+            session: self.owner.session.clone(),
+            effects: Arc::new(effects),
+            to,
+        };
+        lock(actions).start_agents_with(launcher::hand_over::<E>, Box::new(handing));
+    }
+
     /// Starts the agents of each workflow run of the Session's main conversation on the shared
     /// child runner, beside the main conversation, at most `limit` of a run's agents at once
     /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
