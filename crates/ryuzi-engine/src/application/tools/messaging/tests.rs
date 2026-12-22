@@ -26,6 +26,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         ended: None,
         inbox: Default::default(),
         shown: true,
+        observer: false,
     }
 }
 
@@ -160,7 +161,7 @@ fn a_missing_recipient_is_not_reachable() {
         r#"{"to":"Worker Alpha","message":"Say AGAIN_DONE."}"#,
     );
     let listed = [agent("a1", None, Status::Completed, Instant::now())];
-    let text = answer(&listed, &send, true);
+    let text = answer(&listed, &send, true, false);
     let value: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value.as_object().unwrap().len(), 2);
     assert_eq!(value["success"], false);
@@ -172,10 +173,37 @@ fn a_missing_recipient_is_not_reachable() {
         "Not sent — no agent named 'Worker Alpha' is reachable."
     );
     // A caller without ListAgents is told to check the spelling or use a launch's agent ID.
-    let text = answer(&listed, &send, false);
+    let text = answer(&listed, &send, false, false);
     assert!(
         !text.contains("ListAgents") && text.contains("agent ID"),
         "{text}"
+    );
+}
+
+/// A background observer takes no message, running or ended, and sends none: the comparator's
+/// words (observer-print.json, send-id; the send from an observer is read from source,
+/// chunk-nkgzbsyw.js, since an observer is offered no SendMessage).
+#[test]
+fn an_observer_takes_no_message_and_sends_none() {
+    let send = call("s", "SendMessage", r#"{"to":"a1","message":"Hello."}"#);
+    let message = |listed: &[Listed], observer: bool| {
+        let value: Value = serde_json::from_str(&answer(listed, &send, true, observer)).unwrap();
+        assert_eq!(value["success"], false);
+        value["message"].as_str().unwrap().to_owned()
+    };
+    for ended in [None, Some(Instant::now())] {
+        let listed = [Listed::observer("a1", "watcher", Instant::now(), ended)];
+        assert!(!listed[0].takes_messages());
+        assert_eq!(
+            message(&listed, false),
+            "That agent cannot receive messages (it is a background observer, or its status \
+             could not be verified)."
+        );
+    }
+    assert_eq!(
+        message(&[], true),
+        "Observers report via ObserverReport, not SendMessage. SendMessage is not available from \
+         an observer."
     );
 }
 

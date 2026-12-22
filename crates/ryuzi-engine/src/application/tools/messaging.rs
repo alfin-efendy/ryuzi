@@ -266,6 +266,8 @@ pub struct Listed {
     /// Whether ListAgents and /list-agents show it: one that ran within its call is kept for
     /// messages alone until one resumes it.
     shown: bool,
+    /// An observer, which takes no message.
+    observer: bool,
 }
 
 impl Listed {
@@ -292,6 +294,30 @@ impl Listed {
             ended: None,
             inbox,
             shown: true,
+            observer: false,
+        }
+    }
+
+    /// The observer `id` of type `kind` set up at `started`, running until it `ended`.
+    pub(super) fn observer(
+        id: &str,
+        kind: &str,
+        started: Instant,
+        ended: Option<Instant>,
+    ) -> Listed {
+        Listed {
+            id: id.to_owned(),
+            name: None,
+            kind: kind.to_owned(),
+            started,
+            status: match ended {
+                Some(_) => Status::Completed,
+                None => Status::Running,
+            },
+            ended,
+            inbox: Default::default(),
+            shown: true,
+            observer: true,
         }
     }
 
@@ -309,7 +335,7 @@ impl Listed {
     /// Whether its run goes on, or ended with that end still to be taken up: a message waits for
     /// it then.
     fn takes_messages(&self) -> bool {
-        self.status == Status::Running
+        !self.observer && self.status == Status::Running
     }
 
     /// It runs again from `started`, as the listings count it.
@@ -514,6 +540,16 @@ fn unreachable(to: &str) -> String {
     format!("No agent named '{to}' is reachable.")
 }
 
+/// The answer to a send to a background observer, in the comparator's words
+/// (observer-print.json, send-id and send-id-ended; chunk-nkgzbsyw.js).
+const UNREACHABLE_OBSERVER: &str = "That agent cannot receive messages (it is a background \
+                                    observer, or its status could not be verified).";
+
+/// The answer to a send an observer makes, which it is offered no tool for: read from source,
+/// unmeasured (chunk-nkgzbsyw.js).
+const FROM_OBSERVER: &str = "Observers report via ObserverReport, not SendMessage. SendMessage is \
+                             not available from an observer.";
+
 /// What the text of a queued send's answer starts with, which a program parses
 /// (send-message-delivery-print.json, toolResult).
 const QUEUED: &str = "Message queued for delivery to ";
@@ -670,10 +706,12 @@ pub fn sent_record(content: &str, noticed: bool) -> Option<Value> {
 /// 0025; facts: ListAgents lists everyone the caller can message, or, for a caller without it,
 /// check the spelling or use the agent ID of a background agent's launch result). A sub-agent it
 /// finds is not sent to: the send asks to hear of it idle, a sub-agent sends, or it cannot be
-/// resumed.
-fn answer(agents: &[Listed], call: &ToolUse, lists: bool) -> String {
+/// resumed. An `observer` sends nothing, and no observer takes a message.
+fn answer(agents: &[Listed], call: &ToolUse, lists: bool, observer: bool) -> String {
     let to = call.text("to").unwrap_or_default();
     let message = match lookup(agents, to) {
+        _ if observer => FROM_OBSERVER.to_owned(),
+        Some(agent) if agent.observer => UNREACHABLE_OBSERVER.to_owned(),
         None if lists => format!(
             "{}\nCall ListAgents for everyone you can message.",
             unreachable(to)
@@ -743,9 +781,12 @@ pub fn shown(content: &str) -> Option<String> {
 
 impl<E: Effects> Actions<E> {
     fn listed_agents_at(&mut self, now: Instant) -> Vec<Listed> {
+        let observers = (self.agents.observing.iter())
+            .flat_map(|observing| observing.listed())
+            .filter(|observer| observer.retained(now));
         let listed = self.agents.listed.iter();
         let shown = listed.filter(|agent| agent.shown && agent.retained(now));
-        shown.cloned().collect()
+        shown.cloned().chain(observers).collect()
     }
 
     /// The sub-agents of this conversation from their launches on, with the ends that arrived
@@ -798,7 +839,7 @@ impl<E: Effects> Actions<E> {
     /// moved to the background. A name that reached another sub-agent before reaches neither, and
     /// its answer says so. None for every other send.
     fn deliver(&mut self, agents: &[Listed], call: &ToolUse) -> Option<(String, bool)> {
-        if self.agent_owner.is_some() || asks_of_idle(call) {
+        if self.agent_owner.is_some() || self.agents.watching.is_some() || asks_of_idle(call) {
             return None;
         }
         let to = call.text("to")?;
@@ -877,7 +918,25 @@ impl<E: Effects> Actions<E> {
                     record = sent_record(&text, noticed);
                     text
                 }
-                None => answer(&self.agents.listed, call, self.available(LIST.name)),
+                None => {
+                    let observer = self.agents.watching.is_some();
+                    // An observer is refused by its ID, running or ended, and no listing need
+                    // hold it: it is never resumed (chunk-nkgzbsyw.js, ahead of its resume).
+                    let to = call.text("to").unwrap_or_default();
+                    let to_observer = (self.agents.observing.as_ref())
+                        .is_some_and(|observing| observing.is_observer(to));
+                    match to_observer && !observer {
+                        true => {
+                            json!({"success": false, "message": UNREACHABLE_OBSERVER}).to_string()
+                        }
+                        false => answer(
+                            &self.agents.listed,
+                            call,
+                            self.available(LIST.name),
+                            observer,
+                        ),
+                    }
+                }
             },
         };
         let report = Report::Ran {

@@ -2,7 +2,8 @@
 //! rules of a Turn, of opening a Workspace, of a Model's identity and of the renderer a launch
 //! falls back to after a failed fullscreen start, of finding a command, an agent or a mention, of
 //! naming a plugin's contributions and deciding whether it loads, of
-//! whether an Action may run, of the context a request carries and the instruction files' text,
+//! whether an Action may run, of what an observer is told of the conversation it watches,
+//! of the context a request carries and the instruction files' text,
 //! of a file change's line diff, of checking structured output against its JSON Schema, of
 //! reading a Session back from its journal, of what a shell command did to a Git repository, and
 //! of the terminal the shell runs in and what `/terminal-setup` does there, of naming a
@@ -23,6 +24,7 @@ pub mod json_schema;
 pub mod mention;
 pub mod model;
 pub mod notebook;
+pub mod observer;
 pub mod patch;
 pub mod peer;
 pub mod permission;

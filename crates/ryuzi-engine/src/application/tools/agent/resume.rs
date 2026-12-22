@@ -13,6 +13,7 @@ use super::super::{
     judged, Actions, Answer, Background, Cancel, Effects, Inquiry, Meta, Notification, Reads,
     Report, SharedJudgement, Step, Told, ToolResult, TurnRequest, REJECTED,
 };
+use super::observers::Tap;
 use super::{Child, Final, Queued};
 use crate::application::chat::USER_INTERRUPT;
 use crate::domain::action::{Content, ToolUse};
@@ -27,11 +28,12 @@ const WINDING_DOWN: Duration = Duration::from_secs(10);
 
 /// What one run of a sub-agent leaves to go on from: its conversation, up to its last reply or,
 /// without one, its last request, what it has read of the files, and the answered calls of its
-/// runs so far, which its next notification counts on from.
+/// runs so far, which its next notification counts on from, and what watched it.
 pub(super) struct Ran {
     pub(super) history: Vec<Message>,
     pub(super) reads: Reads,
     pub(super) calls: usize,
+    pub(super) tap: Option<Tap>,
 }
 
 /// The context and places a sub-agent had before it moved into a worktree of its own.
@@ -92,10 +94,11 @@ pub(super) struct Left {
 /// among the running sub-agents. A sub-agent whose worktree was removed with nothing changed in
 /// it goes on where it started (`apart`, chunk-r8434nwf.js, worktreeCleanlyRemoved; read from
 /// source, unmeasured), and one whose worktree was kept goes on in it.
-pub(super) fn keep(mut child: Child, left: Left, apart: Apart) {
+pub(super) fn keep(mut child: Child, mut left: Left, apart: Apart) {
     child.place.release();
     child.isolated = false;
     child.resumed = None;
+    child.tap = left.ran.tap.take();
     if let (None, Some((context, places))) = (&left.worktree, apart) {
         child.context = context;
         judged(&child.judgement).places = places;
@@ -168,6 +171,9 @@ impl<E: Effects> Actions<E> {
         appended.push(Message::User(messaging::framed(message)));
         let mut messages = ran.history;
         messages.extend(appended.iter().cloned());
+        if let Some(tap) = &child.tap {
+            tap.again(id);
+        }
         child.resumed = Some(Box::new(Resumed {
             messages,
             appended,
@@ -288,7 +294,7 @@ pub(in super::super) fn run_within<E: Effects>(
     observe: &mut dyn FnMut(Step<'_>, Meta),
 ) -> Result<(ToolResult, Report, Option<Value>), TurnError> {
     let Queued {
-        child,
+        mut child,
         file,
         description,
         ..
@@ -296,6 +302,7 @@ pub(in super::super) fn run_within<E: Effects>(
     let mut task = child.task(&call.id, &description, file.clone(), None);
     task.running = vec![task.shell.clone()];
     observe(Step::Began(&task), Meta::Ordinary);
+    let tap = child.tap.take();
     let mut run = None;
     let ended = super::drive(
         actions,
@@ -309,6 +316,7 @@ pub(in super::super) fn run_within<E: Effects>(
         ask,
         &mut |_, _| Ok(()),
         observe,
+        tap,
         &mut run,
     );
     let (end, cut) = match ended {

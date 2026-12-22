@@ -18,6 +18,9 @@ mod common;
 #[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
+#[cfg(windows)]
+#[path = "print/coordinator.rs"]
+mod coordinator;
 #[path = "print/cron.rs"]
 mod cron;
 #[path = "print/debug.rs"]
@@ -37,6 +40,9 @@ mod messaging;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
+#[cfg(windows)]
+#[path = "print/observers.rs"]
+mod observers;
 #[cfg(windows)]
 #[path = "print/progress.rs"]
 mod progress;
@@ -66,6 +72,9 @@ mod workflow_journal;
 #[cfg(windows)]
 #[path = "print/workflow_names.rs"]
 mod workflow_names;
+#[cfg(windows)]
+#[path = "print/workflow_paths.rs"]
+mod workflow_paths;
 #[cfg(windows)]
 #[path = "print/workflow_stagger.rs"]
 mod workflow_stagger;

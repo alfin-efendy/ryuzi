@@ -113,14 +113,15 @@ pub(super) struct Place {
     pub(super) depth: usize,
     pub(super) parent: Option<String>,
     /// Held until the sub-agent ends: dropping it gives the place up. A workflow's agent holds
-    /// none: its run's own gate limits it ([`Place::workflow`]).
+    /// none: its run's own gate limits it, and neither does an observer
+    /// ([`Place::outside_the_count`]).
     _slot: Option<Slot>,
 }
 
 impl Place {
-    /// A workflow agent's place: the main conversation's sub-agent, outside the Agent tool's
-    /// count of sub-agents running (F12 R66; ticket 44).
-    pub(super) fn workflow() -> Place {
+    /// The place of a workflow's agent (F12 R66; ticket 44) or an observer (R64): the main
+    /// conversation's sub-agent, outside the Agent tool's count of sub-agents running.
+    pub(super) fn outside_the_count() -> Place {
         Place {
             depth: 1,
             parent: None,
@@ -159,6 +160,8 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            observers_on: self.observers_on,
+            observing: self.observing.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             ..Runner::default()
         }

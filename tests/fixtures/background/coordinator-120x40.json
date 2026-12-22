@@ -1,0 +1,281 @@
+{
+ "case": "coordinator-120x40",
+ "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO per run for the target Model, shared by the main conversation and its agents."
+ },
+ "conditions": [
+  "f12-29 driver f12_29_coordinator.py, cases base-tty and coord-tty, 120x40, one prompt each."
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "summary": "In a local terminal CLAUDE_CODE_COORDINATOR_MODE=1 changes nothing: the same tools, the same first message and no coordinator text.",
+ "coverage": "A remote workspace, where the comparator keeps coordinator mode on in a terminal, is not measured.",
+ "cases": [
+  {
+   "name": "base-tty",
+   "env": {},
+   "argv": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "note": "Coordinator mode unset.",
+   "expect": {
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "toolsOffered": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "Write"
+      ],
+      "firstMessage": [
+       "attribution",
+       "prompt"
+      ],
+      "agentTypes": [
+       "claude",
+       "claude-code-guide",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterPlanMode",
+       "EnterWorktree",
+       "ExitPlanMode",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "systemPrompt": "main",
+      "agentTool": {
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "required": [
+        "description",
+        "prompt"
+       ],
+       "typeRequired": false,
+       "namesFork": true,
+       "modelMember": "plain"
+      },
+      "skillToolSaysReadOnly": false
+     }
+    ],
+    "screens": [
+     {
+      "label": "first",
+      "rows": [
+       "",
+       " ▐▛███▛█   Claude Code v2.1.337",
+       "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       " ▝▝   ▝▝   ~\\ws",
+       "",
+       "▎ Auto mode is now Claude Code's default permission mode.",
+       "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+       "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+       "▎ https://code.claude.com/docs/en/permission-modes",
+       "",
+       "❯ Check the note.",
+       "",
+       "● DONE-29",
+       "",
+       "✻ Cogitated for 0s · done {clock}",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "                                                                                                    ◐ medium · /effort",
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "❯ ",
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "coord-tty",
+   "env": {
+    "CLAUDE_CODE_COORDINATOR_MODE": "1"
+   },
+   "argv": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "note": "CLAUDE_CODE_COORDINATOR_MODE=1 in a local terminal: ordinary interactive mode.",
+   "expect": {
+    "requests": [
+     {
+      "seq": 1,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "toolsOffered": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "Write"
+      ],
+      "firstMessage": [
+       "attribution",
+       "prompt"
+      ],
+      "agentTypes": [
+       "claude",
+       "claude-code-guide",
+       "Explore",
+       "general-purpose",
+       "Plan",
+       "statusline-setup"
+      ],
+      "deferredTools": [
+       "CronCreate",
+       "CronDelete",
+       "CronList",
+       "EnterPlanMode",
+       "EnterWorktree",
+       "ExitPlanMode",
+       "ExitWorktree",
+       "Monitor",
+       "NotebookEdit",
+       "SendMessage",
+       "TaskStop",
+       "WebFetch",
+       "WebSearch"
+      ],
+      "systemPrompt": "main",
+      "agentTool": {
+       "properties": [
+        "description",
+        "prompt",
+        "subagent_type",
+        "model",
+        "effort",
+        "isolation"
+       ],
+       "required": [
+        "description",
+        "prompt"
+       ],
+       "typeRequired": false,
+       "namesFork": true,
+       "modelMember": "plain"
+      },
+      "skillToolSaysReadOnly": false
+     }
+    ],
+    "screens": [
+     {
+      "label": "first",
+      "rows": [
+       "",
+       " ▐▛███▛█   Claude Code v2.1.337",
+       "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       " ▝▝   ▝▝   ~\\ws",
+       "",
+       "▎ Auto mode is now Claude Code's default permission mode.",
+       "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+       "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+       "▎ https://code.claude.com/docs/en/permission-modes",
+       "",
+       "❯ Check the note.",
+       "",
+       "● DONE-29",
+       "",
+       "✻ Sautéed for 0s · done {clock}",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       "                                                                                                    ◐ medium · /effort",
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "❯ ",
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
