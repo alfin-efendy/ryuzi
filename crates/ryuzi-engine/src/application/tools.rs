@@ -6,6 +6,8 @@
 
 pub mod agent;
 pub mod bash;
+pub mod coordinator;
+pub mod cron;
 mod effects;
 use effects::Worker;
 pub use effects::{
@@ -211,6 +213,7 @@ fn deferred(name: &str) -> bool {
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || worktree::is_tool(name)
+        || cron::is_tool(name)
         || name == messaging::SEND.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
@@ -2695,6 +2698,9 @@ mod tests {
                 actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
                 [
                     "Bash",
+                    "CronCreate",
+                    "CronDelete",
+                    "CronList",
                     "Edit",
                     "EnterWorktree",
                     "ExitWorktree",
@@ -3061,6 +3067,9 @@ mod tests {
         assert_eq!(
             announced.lines().skip(1).collect::<Vec<_>>(),
             [
+                "CronCreate",
+                "CronDelete",
+                "CronList",
                 "EnterWorktree",
                 "ExitWorktree",
                 "Monitor",
@@ -3109,6 +3118,9 @@ mod tests {
         add(&actions, Kind::Deny, "Monitor");
         add(&actions, Kind::Deny, "EnterWorktree");
         add(&actions, Kind::Deny, "ExitWorktree");
+        add(&actions, Kind::Deny, "CronCreate");
+        add(&actions, Kind::Deny, "CronDelete");
+        add(&actions, Kind::Deny, "CronList");
         add(&actions, Kind::Deny, "SendMessage");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
@@ -3490,13 +3502,15 @@ mod tests {
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
         unreadable: Option<PathBuf>,
+        /// The files a write to fails.
+        pub(super) unwritable: Vec<PathBuf>,
         pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
         pub(super) folders: Vec<PathBuf>,
         pub(super) commands: Vec<String>,
-        links: Vec<(PathBuf, PathBuf)>,
+        pub(super) links: Vec<(PathBuf, PathBuf)>,
         missing: Vec<PathBuf>,
         running: Vec<String>,
         ended: std::collections::VecDeque<String>,
@@ -3632,6 +3646,9 @@ mod tests {
         }
 
         fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+            if self.unwritable.iter().any(|file| file == path) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             self.files.insert(path.to_path_buf(), content.to_owned());
             Ok(())
         }

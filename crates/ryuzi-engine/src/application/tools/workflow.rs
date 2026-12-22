@@ -51,6 +51,7 @@ use agents::{Agents, Counts};
 
 pub mod agents;
 pub mod records;
+pub mod stagger;
 
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
@@ -381,6 +382,8 @@ pub struct Runs {
     sender: Sender<Ended>,
     ends: Receiver<Ended>,
     pub(super) on_end: fn(),
+    /// Which prompt prefixes the runs' agents warmed: one table for them all.
+    pub(super) warmth: Arc<stagger::Warmth>,
 }
 
 impl Default for Runs {
@@ -391,6 +394,7 @@ impl Default for Runs {
             sender,
             ends,
             on_end: || {},
+            warmth: Arc::default(),
         }
     }
 }

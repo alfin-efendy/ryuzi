@@ -1136,8 +1136,11 @@ impl Records {
                 )
             }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
-            // meta (name-space and already-and-switch).
-            Report::Refused if tools::worktree::is_tool(&call.name) => {
+            // meta (name-space and already-and-switch; the Cron tools' refusals in
+            // fixtures/background/cron-print.json, main).
+            Report::Refused
+                if tools::worktree::is_tool(&call.name) || tools::cron::is_tool(&call.name) =>
+            {
                 let text = result
                     .content
                     .strip_prefix("<tool_use_error>")

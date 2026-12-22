@@ -696,7 +696,7 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
         question::SPEC.name,
     ]);
     let defined = file.as_ref().map(|file| &*file.definition);
-    let (model, effort) = chosen(&unnamed(), defined, &actions.agents.defaults);
+    let (model, effort) = chosen(&unnamed(), defined, &actions.agents.defaults, false);
     let model = match (model, &actions.agents.models) {
         // A Model that cannot be resolved leaves the observer on the conversation's.
         (Some(selected), Some(models)) => models(&selected).ok(),

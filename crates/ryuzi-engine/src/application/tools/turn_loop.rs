@@ -726,8 +726,12 @@ pub fn run_with_hooks<E: Effects>(
                     };
                     skills.push((&call.id, Content::Text(body)));
                     tool_record = Some(ToolRecord::Loaded(name, decision));
+                    let said = match actions.judged().coordinating() {
+                        true => coordinator::loaded(name),
+                        false => format!("Launching skill: {name}"),
+                    };
                     break (
-                        ToolResult::ran(&call.id, format!("Launching skill: {name}"), None),
+                        ToolResult::ran(&call.id, said, None),
                         Report::Ran {
                             grant,
                             shell: None,
@@ -774,6 +778,8 @@ pub fn run_with_hooks<E: Effects>(
                     )
                 } else if tasks::is_task(&call.name) {
                     actions.judged().run_task(call, grant, &mut tool_record)
+                } else if cron::is_tool(&call.name) {
+                    actions.run_cron(call, grant)
                 } else if let Some(structured) = actions
                     .structured()
                     .filter(|_| call.name == structured_output::NAME)
@@ -969,6 +975,14 @@ pub fn run_with_hooks<E: Effects>(
             };
             if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                 denials.push(call.clone());
+            }
+            if call.name == structured_output::NAME
+                && matches!(report, Report::Denied | Report::Refused)
+            {
+                let structured = actions.structured();
+                if let Some(structured) = structured.filter(|structured| structured.is_agents()) {
+                    structured.refuse(&answered.content);
+                }
             }
             #[cfg(any(test, feature = "testing"))]
             cancel.pause_step(ToolStep::Recorded);

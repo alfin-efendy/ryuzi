@@ -53,11 +53,12 @@ fn main() -> ExitCode {
             session_id,
             prompt,
             resume,
+            fork_of,
             options,
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id, resume, options);
+            let shell = cli::background::shell(session_id, resume, fork_of, options);
             (Ok(shell), Some(tui::Hosted { job, prompt }))
         }
         invocation => (invocation, None),
@@ -168,8 +169,12 @@ fn main() -> ExitCode {
                     }
                 };
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
-                // which is not measured.
-                if matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value)) {
+                // which is not measured, except for a background copy, which takes the one
+                // conversation of that title or else searches the picker for the value
+                // (chunk-sk23fbq3.js).
+                if hosted.is_none()
+                    && matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value))
+                {
                     return cli::unsupported();
                 }
                 // Except for the picker, take the journal's lock before the console opens:
@@ -191,6 +196,9 @@ fn main() -> ExitCode {
                         None,
                     ) {
                         Ok(opened) => Ok(Some(opened)),
+                        Err(
+                            session::Refusal::NoSuchTitle(_) | session::Refusal::Ambiguous { .. },
+                        ) if hosted.is_some() => Ok(None),
                         Err(reason @ session::Refusal::NoSuchId(_))
                             if matches!(reopen, Reopen::Resume(_)) =>
                         {
@@ -522,6 +530,13 @@ fn main() -> ExitCode {
                 processors,
                 env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS").ok().as_deref(),
             );
+            // Agents of the same prompt prefix wait for the first one's reply, so that they
+            // read its cache.
+            let hold = application::tools::workflow::stagger::hold(
+                env::var("RYUZI_WORKFLOW_PREFIX_STAGGER_MS").ok().as_deref(),
+            );
+            (assembled.actions.lock().unwrap_or_else(PoisonError::into_inner))
+                .hold_workflow_agents_for(hold);
             // Each run's journal, its agents' transcripts and its snapshot go to the
             // Session's folder.
             (assembled.turns).start_workflow_agents(
@@ -723,7 +738,9 @@ fn main() -> ExitCode {
             prompt,
             session_id,
             options,
-        }) => cli::background::launch(prompt, session_id, options),
+            resume,
+            fork,
+        }) => cli::background::launch(prompt, session_id, options, resume, fork),
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
