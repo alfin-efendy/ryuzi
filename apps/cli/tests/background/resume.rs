@@ -962,14 +962,7 @@ fn a_dispatched_session_started_anew_keeps_the_views_options() {
     let answer = dispatch("fleet");
     owned.record();
     assert_eq!(answer["ok"], true, "{answer}");
-    probe.answers(
-        &["stop", short],
-        &mock,
-        &format!(
-            "stopped {short}
-"
-        ),
-    );
+    probe.answers(&["stop", short], &mock, &format!("stopped {short}\n"));
     let run = probe.bg(&["--bg", "--resume", id], &mock);
     owned.record();
     assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
