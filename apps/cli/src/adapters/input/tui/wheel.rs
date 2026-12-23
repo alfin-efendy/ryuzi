@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+use super::javascript;
 use super::keys::Key;
 
 /// The variable that sets the wheel's speed, the reference's `CLAUDE_CODE_SCROLL_SPEED`.
@@ -39,8 +40,7 @@ fn speed(value: Option<&str>, auto: f64) -> f64 {
 /// JavaScript's `parseFloat`: the longest decimal number, or `Infinity`, at the start of `text`
 /// after white space.
 fn parse_float(text: &str) -> Option<f64> {
-    let text =
-        text.trim_start_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
+    let text = text.trim_start_matches(javascript::space);
     let bytes = text.as_bytes();
     let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     if text[sign..].starts_with("Infinity") {
