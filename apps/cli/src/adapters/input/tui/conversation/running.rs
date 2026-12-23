@@ -1535,12 +1535,15 @@ impl Call {
         match self.tool.as_str() {
             "Bash" | "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
             // The screen reader counts the files a Glob found over their names
-            // (screen-reader-details-120x40.json, missing).
+            // (screen-reader-details-120x40.json, missing). The notice of a timed-out search
+            // stands above them, a blank line between, and the one of a cut search below them.
             "Glob" if self.flat => {
-                let files: Vec<&str> = content
+                let listed = content
+                    .split_once("\n\n")
+                    .map_or(content, |(_, listed)| listed);
+                let files: Vec<&str> = listed
                     .lines()
-                    .filter(|line| *line != "No files found")
-                    .take_while(|line| !line.starts_with('('))
+                    .filter(|line| *line != "No files found" && !line.starts_with("(Showing "))
                     .collect();
                 let noun = if files.len() == 1 { "file" } else { "files" };
                 let mut result = format!("Found {} {noun}", files.len());

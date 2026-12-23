@@ -270,7 +270,17 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             .chain(result.iter().map(|row| row.trim_end()))
             .map(str::to_owned)
             .collect(),
-        Entry::FileChange { .. } => change_lines(&entry.transcript_rows(width, detailed, false)),
+        Entry::FileChange { rows, .. } => {
+            // The error of a missing tool that joined the change's rows is not one of its lines.
+            let joined = |row: &&String| row.starts_with("  ⎿ ");
+            let mut lines = entry.transcript_rows(width, detailed, false);
+            let end = lines.iter().skip(2).position(|row| joined(&row));
+            lines.truncate(end.map_or(lines.len(), |end| end + 2));
+            let errors = rows.iter().skip(2).filter(joined);
+            let mut lines = change_lines(&lines);
+            lines.extend(errors.filter_map(|row| flat(row)));
+            lines
+        }
         Entry::FileError { rows, path, error } => {
             let mut title = rows.first().cloned().unwrap_or_default();
             // The detailed transcript names the whole path, and its error stands for the row
@@ -1410,6 +1420,42 @@ mod tests {
             entry(&huge, true)[2..],
             [" 1 - old", " 1 + fresh 0000", " 2 + fresh 0001"]
         );
+    }
+
+    /// The error of a tool this build lacks joins the rows of the change before it
+    /// (`multi_edit_after_a_write_joins_its_rows`): it is read without its glyph, and the
+    /// detailed transcript, which reads the change's kept lines, does not lose it.
+    #[test]
+    fn a_missing_tools_error_after_a_change_is_read_without_its_glyph() {
+        let refused = "  ⎿ \u{a0}Error: No such tool available: MultiEdit";
+        let said = "Error: No such tool available: MultiEdit";
+        let write = change(
+            "new.txt",
+            &[
+                "● Write(new.txt)",
+                "  ⎿ \u{a0}Wrote 1 line to new.txt",
+                "      1 new line",
+                refused,
+            ],
+            None,
+        );
+        assert_eq!(entry(&write, false)[2..], [" 1 new line", said]);
+        assert_eq!(entry(&write, true)[2..], [" 1 new line", said]);
+        let huge = change(
+            "new.txt",
+            &[
+                "● Update(new.txt)",
+                "  ⎿ \u{a0}Added 1 line",
+                "     … +1 line (~9 KB)",
+                refused,
+            ],
+            Some(owned(&["      1 +new line"])),
+        );
+        assert_eq!(
+            entry(&huge, false)[2..],
+            ["… +1 line (~9 KB) (ctrl+o to expand)", said]
+        );
+        assert_eq!(entry(&huge, true)[2..], [" 1 + new line", said]);
     }
 
     /// fixtures/terminal/screen-reader-details-120x40.json, error: a failed change is read after
