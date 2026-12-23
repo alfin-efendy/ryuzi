@@ -1524,9 +1524,10 @@ fn prefill_is_sent_on_enter() {
     let recorded = case["providerRequests"].array();
     assert_eq!(recorded.len(), 1, "the fixture");
     let bodies = request_bodies(&mock);
-    assert_eq!(bodies.len(), 2);
-    assert_eq!(bodies[0]["model"].str(), "claude-haiku-5-5");
-    let messages = bodies[1]["messages"].array();
+    // "hello" is too short to name the Session, so it is the only request, as recorded
+    // (title-cadence-120x40.json, short-alone).
+    assert_eq!(bodies.len(), 1);
+    let messages = bodies[0]["messages"].array();
     let user = messages
         .iter()
         .rfind(|m| m["role"].str() == "user")

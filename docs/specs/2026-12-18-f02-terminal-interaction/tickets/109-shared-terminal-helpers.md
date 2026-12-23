@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/109
 type: task
 title: "Share the terminal helpers that are written twice"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [terminal/shared-helpers]

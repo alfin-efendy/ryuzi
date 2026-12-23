@@ -718,6 +718,12 @@ impl TurnHooks {
         &self.prompt_id
     }
 
+    /// Whether a UserPromptSubmit hook may still block the Turn's prompt; another Turn's running
+    /// hook holds the answer back, which reads as yes.
+    pub fn judges_prompts(&self) -> bool {
+        (self.commands.try_lock()).map_or(true, |commands| commands.judges_prompts())
+    }
+
     /// The hooks of the tool calls of a background sub-agent the Turn starts: the Turn's, which
     /// report to no Turn.
     fn for_sub_agents(&self) -> TurnHooks {

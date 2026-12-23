@@ -66,7 +66,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, PromptCompaction, Source, TitleRequests, USER_INTERRUPT,
+    Outgoing, PromptCompaction, Source, TitleRequests, TitleRoute, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -199,6 +199,10 @@ pub struct Conversation {
     pub(super) session_title: Option<String>,
     /// Only Sessions created by this launch ask for titles.
     generate_titles: bool,
+    /// The Session's title requests, which outlive the Turn that asked.
+    titles: TitleRequests,
+    /// A title that arrived during a Turn, recorded once the Turn has ended.
+    unrecorded_title: Option<String>,
     /// `terminalTitleFromRename`: whether `/rename` names the terminal title too.
     pub(super) title_from_rename: bool,
     /// The mouse wheel's speed and acceleration, which /scroll-speed changes.
@@ -1911,6 +1915,8 @@ impl Conversation {
             session_color: None,
             session_title: None,
             generate_titles: false,
+            titles: TitleRequests::default(),
+            unrecorded_title: None,
             title_from_rename: true,
             wheel: Default::default(),
             attach: None,
@@ -2178,6 +2184,8 @@ impl Conversation {
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
+        self.titles = TitleRequests::default();
+        self.unrecorded_title = None;
         self.agents.reset_finished();
         self.agents.managed = false;
         self.workflows.clear();
@@ -2207,6 +2215,20 @@ impl Conversation {
             self.places = Some(places);
         }
         self.placeholder = None;
+    }
+
+    /// Whether the Session's name is its terminal title (`terminalTitleFromRename`): such a
+    /// Session asks for no title, and takes none that arrives after the naming
+    /// (chunk-7efwbsvy.js `_runImpl`).
+    fn named(&self) -> bool {
+        self.title_from_rename && self.session_name.is_some()
+    }
+
+    /// Records the title that arrived, once no Turn writes the journal.
+    fn record_title(&mut self) {
+        if let Some(title) = self.unrecorded_title.take() {
+            self.record(|journal| journal.append(Record::AiTitle(title)));
+        }
     }
 
     pub(super) fn rename(&mut self, line: &str, name: String) -> Vec<String> {
@@ -2858,7 +2880,9 @@ impl Conversation {
                 return Some(until.min(now + POLL));
             }
         }
+        // A title request outlives its Turn, and its reply renames the terminal.
         if self.picker.reloading()
+            || self.titles.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
             // A teammate's row, its messages and its questions come from its own thread.

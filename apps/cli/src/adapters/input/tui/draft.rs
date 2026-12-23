@@ -13,6 +13,7 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+use super::javascript;
 use super::prompt_cleaning::{self, Removed};
 use crate::domain::action::Image;
 
@@ -480,12 +481,7 @@ impl Draft {
     /// prevWORD and isOverWhitespace; composer-kill-yank-120x40.json, ctrl-w and combining).
     pub fn kill_word_before(&mut self) -> Killed {
         let end = self.cursor;
-        // JavaScript's \s includes U+FEFF and excludes U+0085.
-        let blank = |at: usize| {
-            self.text
-                .get(at)
-                .is_some_and(|&c| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-        };
+        let blank = |at: usize| self.text.get(at).is_some_and(|&c| javascript::space(c));
         let mut at = end;
         if at > 0 && blank(self.left_of(at)) {
             at = self.left_of(at);

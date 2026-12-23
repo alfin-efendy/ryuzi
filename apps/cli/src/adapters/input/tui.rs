@@ -27,6 +27,7 @@ mod help;
 mod hidden;
 mod highlight;
 mod hooks_panel;
+mod javascript;
 mod joined;
 mod keybindings;
 mod keys;
