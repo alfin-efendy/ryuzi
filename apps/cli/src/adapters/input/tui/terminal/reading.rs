@@ -579,7 +579,7 @@ impl Console {
     pub fn with_editor(&mut self, run: impl FnOnce() -> io::Result<i32>) -> io::Result<i32> {
         let reader = self.reader.lock().unwrap();
         write(concat!(
-            "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
+            "\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
             "\x1b[?2004l\x1b[?2031l\x1b[<u\x1b[?25h\x1b[2J\x1b[H"
         ))?;
         self.modes.cooked();
@@ -587,7 +587,7 @@ impl Console {
         let raw = mode::resume_raw();
         let mouse = if self.alternate { mouse() } else { "" };
         write(&format!(
-            "\x1b[2J\x1b[H\x1b[?25l\x1b[>5u\x1b[?2031h\x1b[?2004h{mouse}"
+            "\x1b[2J\x1b[H\x1b[?25l\x1b[>5u\x1b[?2031h\x1b[?2004h{mouse}\x1b[?1004h"
         ))?;
         raw?;
         drop(reader);

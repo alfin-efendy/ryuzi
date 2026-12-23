@@ -179,6 +179,10 @@ fn composer_ctrl_g_edits_the_draft() {
     );
     assert_drawn_cursor(screen, 37, 19, "cx-editor");
     assert_drawn_cursor(cap.screen("before"), 37, 9, "before Ctrl+G");
+    // The editor gets no focus reports, and the composer asks for them again, as the comparator's
+    // `modes.resume` does.
+    let written = String::from_utf8_lossy(cap.output_after("after input"));
+    assert!(written.contains("\x1b[?1004h"), "{written:?}");
     assert_rows(
         screen,
         &[(36, rule(120)), (38, rule(120)), (39, DRAFT_FOOTER.into())],

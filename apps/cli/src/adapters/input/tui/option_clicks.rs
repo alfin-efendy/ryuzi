@@ -16,8 +16,8 @@ pub(super) const SETTLE: Duration = Duration::from_millis(300);
 pub(super) enum Clicked {
     /// No option was there.
     Nothing,
-    /// The option ignored it: it came too soon after the panel or brought the window to the
-    /// front.
+    /// The option ignored it: it came before the panel's frame or too soon after it, or brought
+    /// the window to the front.
     Stray,
     /// The panel took it.
     Taken,

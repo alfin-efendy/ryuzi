@@ -89,9 +89,10 @@ impl Conversation {
     }
 
     /// Takes a click read at `read` on the open panel's `cell`, its row counted from the panel's
-    /// first; `read` is `None` for a click that brought the window to the front. Such a click
-    /// chooses nothing, nor does one on a prompt or dialog newer than [`SETTLE`], nor one on a
-    /// plan prompt that shows no line of its plan, which takes no key either.
+    /// first; `read` is `None` for a click that brought the window to the front or was read before
+    /// the panel's frame. Such a click chooses nothing, nor does one on a prompt or dialog newer
+    /// than [`SETTLE`], nor one on a plan prompt that shows no line of its plan, which takes no
+    /// key either.
     pub(in super::super) fn click_option(
         &mut self,
         cell: (usize, usize),

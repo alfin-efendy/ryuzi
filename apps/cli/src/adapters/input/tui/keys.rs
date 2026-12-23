@@ -273,12 +273,17 @@ impl Window {
         self.input = Some(at);
     }
 
-    /// A press of any button; gives whether it brought the window to the front.
-    fn press(&mut self, at: Instant) -> bool {
-        // The window that takes a press has the focus, whether or not its report came.
+    /// The window that takes a press, or a motion with a button held, has the focus, whether or
+    /// not its report came.
+    fn pointed(&mut self, at: Instant) {
         if self.away {
             self.focus(true, at);
         }
+    }
+
+    /// A press of any button; gives whether it brought the window to the front.
+    fn press(&mut self, at: Instant) -> bool {
+        self.pointed(at);
         let armed = self.armed;
         self.input(at);
         armed
@@ -294,14 +299,18 @@ impl Window {
             // The wheel is no key here, and neither is the pointer's motion or a release.
             Token::Key(decoded, _) if matches!(decoded.name, Name::WheelUp | Name::WheelDown) => {}
             Token::Key(..) | Token::PasteStart => self.input(at),
-            Token::Mouse(mouse) if mouse.action == MouseAction::Press => return self.press(at),
-            Token::Mouse(mouse) if mouse.action == MouseAction::RightPress => {
-                self.press(at);
-            }
-            Token::Mouse(_) => {}
+            Token::Mouse(mouse) => match mouse.action {
+                MouseAction::Press => return self.press(at),
+                MouseAction::RightPress => {
+                    self.press(at);
+                }
+                MouseAction::Drag => self.pointed(at),
+                MouseAction::Move | MouseAction::Release | MouseAction::RightRelease => {}
+            },
             Token::OtherPress => {
                 self.press(at);
             }
+            Token::OtherDrag => self.pointed(at),
             Token::Focus(gained) => self.focus(*gained, at),
         }
         false
@@ -683,6 +692,8 @@ enum Token {
     Mouse(Mouse),
     /// A press of a button the shell ignores.
     OtherPress,
+    /// A motion with such a button, or the right one, held.
+    OtherDrag,
     /// A focus report: whether the window got the focus or lost it.
     Focus(bool),
     PasteStart,
@@ -820,6 +831,9 @@ fn csi(text: &str) -> Parsed {
                 // The middle button and the further ones; bits 32 and 64 are motion and wheel.
                 ('M', other) if other & 96 == 0 => {
                     return Parsed::Done(length, Some(Token::OtherPress));
+                }
+                ('M', other) if other & 96 == 32 && other & 3 != 3 => {
+                    return Parsed::Done(length, Some(Token::OtherDrag));
                 }
                 _ => return ignored(length),
             };
@@ -1438,6 +1452,95 @@ mod tests {
         // A key came first: the focus came back without its report.
         let reads = [(0, AWAY), (5000, "x"), (5010, CLICK)];
         assert_eq!(activations(&mut Parser::default(), &reads), [false]);
+    }
+
+    /// chunk-jejvrp4j.js, the `mouse` branch of the input loop: a motion with a button held says
+    /// that the window has the focus, as a press does, and one without a button says nothing.
+    #[test]
+    fn a_drag_while_the_window_is_away_brought_it_to_the_front() {
+        for drag in ["\x1b[<32;8;34M", "\x1b[<33;8;34M", "\x1b[<34;8;34M"] {
+            for (after, activation) in [(399, true), (400, false)] {
+                let reads = [(0, AWAY), (5000, drag), (5000 + after, CLICK)];
+                let got = activations(&mut Parser::default(), &reads);
+                assert_eq!(got, [activation], "{after} ms after {drag:?}");
+            }
+        }
+        let reads = [(0, AWAY), (5000, "\x1b[<35;8;34M"), (5400, CLICK)];
+        assert_eq!(activations(&mut Parser::default(), &reads), [true]);
+        // With the window in front, a drag is no news.
+        let reads = [
+            (0, AWAY),
+            (1000, BACK),
+            (1300, "\x1b[<32;8;34M"),
+            (1400, CLICK),
+        ];
+        assert_eq!(activations(&mut Parser::default(), &reads), [false]);
+    }
+
+    /// The reports are cut at each byte, and byte by byte.
+    #[test]
+    fn a_focus_report_split_across_reads_types_nothing_and_still_counts() {
+        let reports = format!("{AWAY}{BACK}");
+        for cut in 1..reports.len() {
+            let mut parser = Parser::default();
+            for part in [&reports[..cut], &reports[cut..]] {
+                assert_eq!(parser.push(part), [], "{cut}");
+            }
+            assert!(!parser.holding(), "{cut}");
+            let got = activations(&mut parser, &[(0, CLICK)]);
+            assert_eq!(got, [true], "{cut}");
+        }
+        let mut parser = Parser::default();
+        for at in 0..reports.len() {
+            assert_eq!(parser.push(&reports[at..=at]), [], "{at}");
+        }
+        assert_eq!(activations(&mut parser, &[(0, CLICK)]), [true]);
+        // The press that follows is one press however its report is cut.
+        for cut in 1..CLICK.len() {
+            let mut parser = Parser::default();
+            let reads = [(0, &reports[..]), (10, &CLICK[..cut]), (11, &CLICK[cut..])];
+            assert_eq!(activations(&mut parser, &reads), [true], "{cut}");
+        }
+    }
+
+    /// Alt+[ and then I, typed by hand, end the hold of the first; I and O with parameters are
+    /// cursor sequences that no key of the shell sends.
+    #[test]
+    fn what_only_looks_like_a_focus_report_stays_what_it_was() {
+        let mut parser = Parser::default();
+        assert_eq!(parser.push("\x1b["), []);
+        let typed = [Key::Esc, Key::Char('['), Key::Char('I')].map(Input::Key);
+        assert_eq!(parser.flush(), typed[..2]);
+        assert_eq!(parser.push("I"), typed[2..]);
+        let later = Instant::now() + ACTIVATION;
+        let press = parser.push_at("\x1b[<0;8;34M", later);
+        assert!(
+            matches!(press[..], [Input::Key(Key::Mouse(mouse))] if !mouse.activation),
+            "{press:?}"
+        );
+        for text in ["\x1b[1;5I", "\x1b[1;5O", "\x1b[0I", "\x1bOI"] {
+            let mut parser = Parser::default();
+            assert_eq!(parser.push(text), [], "{text:?}");
+            let got = activations(&mut parser, &[(0, CLICK)]);
+            assert_eq!(got, [false], "{text:?}");
+        }
+    }
+
+    /// The input being read belongs to a screen; the window's focus does not.
+    #[test]
+    fn a_reset_keeps_what_is_known_of_the_window_and_nothing_else() {
+        for begun in ["", "\x1b", "\x1b[<0;8"] {
+            let mut parser = Parser::default();
+            assert_eq!(parser.push(&format!("{AWAY}{BACK}{begun}")), []);
+            parser.reset();
+            assert!(!parser.holding(), "{begun:?}");
+            let got = activations(&mut parser, &[(0, CLICK)]);
+            assert_eq!(got, [true], "{begun:?}");
+        }
+        let mut parser = Parser::default();
+        parser.push("\x1b[200~pasted");
+        parser.reset();
+        assert_eq!(parser.push("x"), [Input::Key(Key::Char('x'))]);
     }
 
     /// A focus report types nothing, and one read before a frame still counts.

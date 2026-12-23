@@ -1218,14 +1218,12 @@ impl Shell<'_> {
             let rows = self.conversation.list_rows(width, self.composer.classic)?;
             Some(start.min(rows.len().saturating_sub(height)))
         });
-        let option = after_prompt
-            .filter(|_| self.export.is_none())
-            .and_then(|read| {
-                let row = frame.panel_row(mouse.row, height)?;
-                Some(match paged {
-                    Some(start) => (read, row + start, usize::MAX),
-                    None => (read, row, height),
-                })
+        let option = (self.export.is_none())
+            .then(|| frame.panel_row(mouse.row, height))
+            .flatten()
+            .map(|row| match paged {
+                Some(start) => (row + start, usize::MAX),
+                None => (row, height),
             });
         let (_, skipped, shown) = &view;
         let cell = Cell {
@@ -1284,10 +1282,10 @@ impl Shell<'_> {
                         }
                         return None;
                     }
-                    if let Some((read, row, height)) = option {
+                    if let Some((row, height)) = option {
                         let cell = (row, mouse.column);
                         let screen = (width, height);
-                        let read = (!activating).then_some(read);
+                        let read = after_prompt.filter(|_| !activating);
                         let transcript = &mut self.transcript;
                         let composer = &mut self.composer;
                         match (self.conversation)

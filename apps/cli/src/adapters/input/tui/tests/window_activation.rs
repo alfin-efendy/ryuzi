@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use super::super::conversation::PromptFrame;
-use super::option_clicks::publish;
+use super::option_clicks::{publish, row_of};
 use super::*;
 
 const RECORDING: &str = include_str!(
@@ -251,6 +251,30 @@ fn a_click_after_the_activation_chooses_the_option() {
 fn a_click_that_a_prompt_ignored_counts_for_no_double_click() {
     replay("stray_once");
     replay("stray_twice");
+}
+
+/// A click read before the prompt's frame answers nothing either, and it too counts for no double
+/// click (chunk-jejvrp4j.js `dispatchMouseClick`, "stray").
+#[test]
+fn a_click_read_before_the_prompts_frame_counts_for_no_double_click() {
+    let mut boot = Boot::default();
+    let case = serde_json::json!({ "replies": "permission" });
+    let (mut shell, record, shown) = set_up(&mut boot, &case);
+    let row = row_of(&shell, "1. Yes") + 1;
+    let click = format!("\x1b[<0;8;{row}M\x1b[<0;8;{row}m");
+    for (before_prompt, after) in [(Some(0), 0), (None, 400)] {
+        let now = shown + Duration::from_millis(after);
+        for input in keys::Parser::default().push_at(&click, now) {
+            assert!(shell.conversation.modal(), "answered by the first click");
+            // A release after a selection would write this machine's clipboard.
+            shell.selection.copy_on_select = Some(false);
+            shell.read_input(before_prompt, input, now, WIDTH, HEIGHT);
+        }
+        assert!(!shell.selection.shown(), "{after} ms: a word is selected");
+    }
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    assert_eq!(record.unwrap().ran(), ["mkdir m1"]);
 }
 
 #[test]

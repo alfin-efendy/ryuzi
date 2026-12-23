@@ -459,6 +459,139 @@ fn a_focus_change_marks_the_press_that_follows_it() {
     }
 }
 
+/// The console host writes no program's reset of 1004 (exit-paths.json shows it set after every
+/// exit), but it ends the reports, which the next program would read as keys. The comparator
+/// resets it with the others (chunk-jejvrp4j.js `handleSetRawMode`).
+#[test]
+fn every_mode_the_shell_sets_is_reset_when_it_ends() {
+    for (set, reset) in [(SHELL_MODES, RESET_SHELL_MODES), (MOUSE, RESET_MOUSE)] {
+        let modes: Vec<_> = (set.split("\x1b[?"))
+            .filter_map(|part| part.split_once('h').map(|(mode, _)| mode))
+            .collect();
+        assert!(modes.len() >= 3, "{set:?}");
+        for mode in modes {
+            let off = format!("\x1b[?{mode}l");
+            assert!(reset.contains(&off), "{mode} stays set");
+        }
+    }
+}
+
+/// What the console gives until its input ends: each left press's `activation`, and the rest
+/// without the mouse.
+fn presses_and_keys(console: &mut Console) -> (Vec<bool>, Vec<Input>) {
+    console.wake.send(Received::Closed).unwrap();
+    let mut presses = Vec::new();
+    let mut keys = Vec::new();
+    while let Ok(event) = console.next(None) {
+        match event {
+            Some(Event::Input(Input::Key(Key::Mouse(mouse)))) => {
+                if mouse.action == MouseAction::Press {
+                    presses.push(mouse.activation);
+                }
+            }
+            Some(Event::Input(input)) => keys.push(input),
+            other => panic!("{other:?}"),
+        }
+    }
+    (presses, keys)
+}
+
+/// A focus report cut anywhere between two reads types nothing and still marks the press, while
+/// the composer, a consent question or a Turn's prompt reads.
+#[test]
+fn a_focus_report_split_across_reads_reaches_no_screen() {
+    const CLICK: &str = "\x1b[<0;9;37M\x1b[<0;9;37m";
+    for screen in ["composer", "consent", "prompt"] {
+        for report in ["\x1b[O", "\x1b[I"] {
+            for cut in 1..report.len() {
+                let mut console = console();
+                let frame = Instant::now();
+                match screen {
+                    "consent" => {
+                        console.history_frame_time = Some(frame);
+                        console.history_frame().unwrap();
+                        console.history_clicks = true;
+                    }
+                    "prompt" => assert!(console.draw_prompt(|| Ok(())).unwrap()),
+                    _ => {}
+                }
+                let at = |after| frame + Duration::from_millis(after);
+                if report == "\x1b[I" {
+                    send_at(&console, 1, "\x1b[O", at(1000));
+                }
+                send_at(&console, 1, &report[..cut], at(2000));
+                send_at(&console, 1, &report[cut..], at(2001));
+                send_at(&console, 1, CLICK, at(2300));
+                send_at(&console, 1, "1", at(3000));
+                let one = vec![Input::Key(Key::Char('1'))];
+                assert_eq!(
+                    presses_and_keys(&mut console),
+                    (vec![true], one),
+                    "{screen} {report:?} {cut}"
+                );
+            }
+        }
+    }
+}
+
+/// The Windows console could say it twice, by its record and by the report: only the press after
+/// the first of them brought the window to the front.
+#[test]
+fn a_focus_change_said_twice_counts_once() {
+    const CLICK: &str = "\x1b[<0;9;37M\x1b[<0;9;37m";
+    // The report comes with the record or after the press.
+    for early in [true, false] {
+        let mut console = console();
+        let start = Instant::now();
+        let at = |after| start + Duration::from_millis(after);
+        console.wake.send(Received::Focus(false, at(0))).unwrap();
+        send_at(&console, 1, "\x1b[O", at(1));
+        console.wake.send(Received::Focus(true, at(700))).unwrap();
+        if early {
+            send_at(&console, 1, "\x1b[I", at(701));
+        }
+        send_at(&console, 1, CLICK, at(750));
+        if !early {
+            send_at(&console, 1, "\x1b[I", at(760));
+        }
+        send_at(&console, 1, CLICK, at(900));
+        let (presses, keys) = presses_and_keys(&mut console);
+        assert_eq!((presses, keys), (vec![true, false], vec![]), "{early}");
+    }
+}
+
+/// A consent question drops a key read within 300 ms of its frame or of the last read it dropped.
+/// A focus report answers nothing and starts no such wait again.
+#[test]
+fn a_focus_report_neither_answers_a_consent_question_nor_delays_its_keys() {
+    // A mouse report, which is no key either, shows what a read that is dropped does.
+    for (report, expected) in [
+        ("\x1b[I", "123"),
+        ("\x1b[O", "123"),
+        ("\x1b[O\x1b[I", "123"),
+        ("\x1b[<35;8;34M", "3"),
+    ] {
+        let mut console = console();
+        let frame = Instant::now();
+        console.history_frame_time = Some(frame);
+        console.history_frame().unwrap();
+        for (after, text) in [
+            (299, report),
+            (300, "1"),
+            (1000, report),
+            (1001, "2"),
+            (2000, "3"),
+        ] {
+            send_at(&console, 1, text, frame + Duration::from_millis(after));
+        }
+        let expected: Vec<_> = (expected.chars())
+            .map(|c| Input::Key(Key::Char(c)))
+            .collect();
+        let (_, keys) = presses_and_keys(&mut console);
+        assert_eq!(keys, expected, "{report:?}");
+    }
+}
+
 /// A dialog with options to click is read as a consent question is, and its mouse reports come
 /// through: not before the quiet read, and not for a dialog that has nothing to click
 /// (dialog-option-clicks-120x40.json, the model switch confirmation).
