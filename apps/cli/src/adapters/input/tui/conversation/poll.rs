@@ -93,19 +93,26 @@ impl Conversation {
             }
         }
         took |= self.follow_workflows();
+        took |= self.follow_job();
+        // A Combo's title request waits for a target to answer the Turn.
+        self.titles.send_awaited();
+        if let Some(title) = self.titles.take_title() {
+            // A name or a job's label given first wins: the title is neither shown nor recorded.
+            if !self.named() && self.session_title.is_none() {
+                self.session_title = Some(title.clone());
+                self.unrecorded_title = Some(title);
+                took = true;
+            }
+        }
+        if self.running.is_none() {
+            self.record_title();
+        }
         let Some(running) = &mut self.running else {
             // Another Session's messages wait for the person's own queued input.
             let sent = self.notify(now, transcript)
                 || queue.is_empty() && self.submit_peers(now, transcript);
             return sent || took;
         };
-        if let Some(title) = running.titles.as_ref().and_then(TitleRequests::take_title) {
-            if self.session_name.is_none() || !self.title_from_rename {
-                self.session_title = Some(title.clone());
-            }
-            running.generated_title = Some(title);
-            took = true;
-        }
         #[cfg(test)]
         let now = running.fixed_now.unwrap_or(now);
         let mut launched = None;
@@ -113,7 +120,15 @@ impl Conversation {
             let next = match running.handoff.take() {
                 Some(reply) => Ok(Event::TakePrompts(reply)),
                 None => loop {
-                    match running.events.try_recv().map(Event::shown) {
+                    let received = running.events.try_recv();
+                    // The prompt's hooks let it through and the journal has it.
+                    if matches!(received, Ok(driver::Event::Requesting)) {
+                        self.job_reports.turn_sent(self.job.as_deref(), running);
+                        if let Some((route, prompt)) = running.unasked_title.take() {
+                            self.titles.ask_on(route, &prompt);
+                        }
+                    }
+                    match received.map(Event::shown) {
                         Ok(None) => continue,
                         Ok(Some(event)) => break Ok(event),
                         Err(error) => break Err(error),
@@ -334,11 +349,6 @@ impl Conversation {
                     });
                     let batch = batch.chain(received);
                     if reply.send(Ok(batch.collect())).is_ok() {
-                        if let Some(titles) = &mut running.titles {
-                            for prompt in &prompts {
-                                titles.submit(prompt.request());
-                            }
-                        }
                         queue.drain(..prompts.len());
                         if let Some(desk) = &mut self.peers {
                             desk.handed_over(messages.len());
@@ -474,14 +484,18 @@ impl Conversation {
         }
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
-        let generated_title = running.generated_title.take();
+        let report = running.report.take();
         self.running = None;
+        let done = ended.as_ref().ok().and_then(Option::as_ref);
+        if let Some(turn) = done.filter(|_| !stopped) {
+            self.report_turn(report, turn);
+        }
         if let Some(prompt) = woken {
             self.keep_loop(&prompt, request_failed);
         }
-        if let Some(title) = generated_title {
-            self.record(|journal| journal.append(Record::AiTitle(title)));
-        }
+        // The first reply may have ended the Turn: the open request keeps the shell polling.
+        self.titles.send_awaited();
+        self.record_title();
         if matches!(ended, Ok(Some(_))) && !stopped {
             if let Some(places) = &self.places {
                 match spinner::pick(places.root()) {

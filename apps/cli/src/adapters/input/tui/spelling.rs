@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use ratatui::style::{Color, Modifier, Style};
 use regex::Regex;
 
+use super::javascript;
 use super::theme::custom;
 use crate::adapters::output::settings::Spellcheck;
 use crate::adapters::output::spell_checker::{self, Checker};
@@ -47,7 +48,8 @@ pub fn words(text: &str) -> Vec<Word> {
         &SCRIPTS,
         r"[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]",
     );
-    const PUNCTUATION: &str = r#"[\s.,;:!?"'\x{2018}\x{2019}\x{201c}\x{201d}\x{ab}\x{bb}()\[\]{}<>\x{2014}\x{2013}\x{2026}*_~-]"#;
+    // JavaScript's \s without U+FEFF, which no token holds.
+    const PUNCTUATION: &str = r#"[[\s--\x{85}].,;:!?"'\x{2018}\x{2019}\x{201c}\x{201d}\x{ab}\x{bb}()\[\]{}<>\x{2014}\x{2013}\x{2026}*_~-]"#;
     let opening = pattern(
         &OPENING,
         r#"^["'\x{2018}\x{2019}\x{201c}\x{201d}\x{ab}\x{bb}(\[{*_~]+"#,
@@ -58,7 +60,7 @@ pub fn words(text: &str) -> Vec<Word> {
     let flag_like = pattern(&FLAG_LIKE, r"^(?:-|\.\p{L}|</?\p{L}[^<>]*>)");
     let code = code_spans(text);
     let units = |text: &str| text.encode_utf16().count();
-    let space = |at: usize| text[at..].chars().next().is_some_and(is_js_space);
+    let space = |at: usize| text[at..].chars().next().is_some_and(javascript::space);
     let mut found = Vec::new();
     let mut token_end = 0;
     let mut prose = false;
@@ -78,7 +80,7 @@ pub fn words(text: &str) -> Vec<Word> {
         if start >= token_end {
             let mut from = start;
             while let Some(before) = text[..from].chars().next_back() {
-                if is_js_space(before) {
+                if javascript::space(before) {
                     break;
                 }
                 from -= before.len_utf8();
@@ -100,11 +102,6 @@ pub fn words(text: &str) -> Vec<Word> {
         }
     }
     found
-}
-
-/// JavaScript's `\s`: Unicode white space and the byte order mark.
-fn is_js_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
 }
 
 /// The byte ranges of code in `text`: a run of two or more backticks to the same run or the
@@ -144,7 +141,11 @@ fn at_cursor(word: &Word, chars: &[char], cursor: usize) -> bool {
 /// parentheses are dropped, when it names a colour; else none, for the theme's error colour
 /// (`a1o`).
 pub fn colour(color: Option<&str>) -> Option<Color> {
-    let color = color?.trim();
+    let color = javascript::trim(color?);
+    // No colour holds U+0085, which JavaScript keeps and `custom::colour` would trim.
+    if color.contains('\u{85}') {
+        return None;
+    }
     let mut compact = String::new();
     let mut depth = 0usize;
     for c in color.chars() {
@@ -153,7 +154,7 @@ pub fn colour(color: Option<&str>) -> Option<Color> {
             ')' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        if !(c.is_whitespace() && depth > 0) {
+        if !(javascript::space(c) && depth > 0) {
             compact.push(c);
         }
     }

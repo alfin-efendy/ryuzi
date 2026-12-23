@@ -151,11 +151,19 @@ impl Conversation {
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
-                let titles = if self.generate_titles && invocation.is_none() {
-                    TitleRequests::start(&outgoing, submission.request)
-                } else {
-                    None
-                };
+                let asks_title = self.generate_titles
+                    && invocation.is_none()
+                    && !self.named()
+                    && self.session_title.is_none()
+                    && super::super::terminal::title_enabled();
+                // A blocked prompt is never sent, so the title request waits for the prompt's hooks.
+                let judged = hooks
+                    .as_ref()
+                    .is_some_and(driver::TurnHooks::judges_prompts);
+                let asked_title =
+                    asks_title && !judged && self.titles.ask(&outgoing, &submission.request);
+                let unasked_title =
+                    (asks_title && judged).then(|| (outgoing.title_route(), submission.request));
                 if let Some(journal) = &self.journal {
                     let mut journal = journal
                         .lock()
@@ -187,7 +195,8 @@ impl Conversation {
                     hooks,
                     now,
                 );
-                running.titles = titles;
+                running.asked_title = asked_title;
+                running.unasked_title = unasked_title;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -222,6 +231,11 @@ impl Conversation {
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
         let running = self.running.take();
         let scheduled = running.as_ref().is_some_and(|running| running.scheduled);
+        // A prompt that was not sent names no Session.
+        if running.as_ref().is_some_and(|running| running.asked_title) {
+            self.titles = TitleRequests::default();
+            self.unrecorded_title = None;
+        }
         let draft = running.and_then(|running| running.prompt);
         self.chat.fail();
         // The journal did not take the prompt, so it has no number there.
@@ -1034,6 +1048,8 @@ impl Conversation {
             return None;
         }
         self.chat.fail();
+        // The prompt goes back to the composer, so it no longer waits for a title.
+        self.titles.withdraw();
         // stop_turn acknowledged the prompt and fenced further worker writes.
         // Leave its row on disk, but reuse its parent and checkpoint index.
         let index = self.prompts - 1;
@@ -1125,6 +1141,7 @@ pub(super) fn start(
                 && outgoing.request.model != model.id
         })
         .map(|model| model.id.clone());
+    let report = Some(outgoing.title_route());
     let submitted = turns.submit_prompt(driver::Submission {
         options: driver::Options {
             fallback,
@@ -1143,8 +1160,8 @@ pub(super) fn start(
         log: log.clone(),
     });
     Running {
-        titles: None,
-        generated_title: None,
+        asked_title: false,
+        unasked_title: None,
         stopping: None,
         delivered: false,
         before_command: None,
@@ -1174,6 +1191,7 @@ pub(super) fn start(
         keep_prompt: false,
         scheduled: false,
         wake: None,
+        report,
     }
 }
 

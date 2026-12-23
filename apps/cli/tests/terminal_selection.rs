@@ -13,15 +13,20 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/dialog_clicks.rs"]
+mod dialog_clicks;
+#[path = "common/prompt_clicks.rs"]
+mod prompt_clicks;
 
+use std::collections::BTreeSet;
 use std::fs;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, sleep,
-    substitute, text, wait_for, wait_for_inverse, wait_for_rows, wait_gone, Capture, Probe, Step,
-    CONSENT_QUIET_MS, PRODUCT, VERSION,
+    acting, clipboard_stand_in, ending_at, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick,
+    raw, row, sleep, substitute, text, wait_for, wait_for_inverse, wait_for_not_inverse,
+    wait_for_rows, wait_gone, Capture, Probe, Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
@@ -600,6 +605,90 @@ struct Gone {
     lasts: i64,
 }
 
+/// A wait, still to be given its step label.
+type Wait = Box<dyn Fn(&str) -> Step>;
+
+/// What a recorded snapshot shows of what an input can change.
+#[derive(Default)]
+struct Shown {
+    selection: Vec<(usize, usize, usize)>,
+    notice: Option<String>,
+    footer: String,
+    /// The last transcript row of a tall case.
+    row34: String,
+}
+
+impl Shown {
+    fn of(step: &Json) -> Shown {
+        Shown {
+            selection: recorded_selection(step),
+            notice: recorded_notice(step),
+            footer: step["footer"].str().to_owned(),
+            row34: step
+                .get("rows")
+                .and_then(|rows| rows.get("34"))
+                .map_or_else(String::new, |text| text.str().to_owned()),
+        }
+    }
+}
+
+/// The waits for what the recording says the input of `label` changes from the snapshot before
+/// it, so that the step's snapshot is not taken before the redraw: the selection, the copy
+/// notice, the footer's copy and shortcuts hints, and the scrolled hint. Empty when the
+/// recording says none of them changes.
+fn changes(label: &str, before: &Shown, after: &Shown, tall: bool) -> Vec<Wait> {
+    let cells = |runs: &[(usize, usize, usize)]| -> BTreeSet<(usize, usize)> {
+        runs.iter()
+            .flat_map(|&(row, from, to)| (from..to).map(move |column| (row, column)))
+            .collect()
+    };
+    let (was, is) = (cells(&before.selection), cells(&after.selection));
+    let inverse = |(row, column): (usize, usize)| -> Wait {
+        Box::new(move |label| wait_for_inverse(label, row, column))
+    };
+    let plain = |(row, column): (usize, usize)| -> Wait {
+        Box::new(move |label| wait_for_not_inverse(label, row, column))
+    };
+    let mut waits: Vec<Wait> = Vec::new();
+    if tall && matches!(label, "wheel" | "wheel-down") {
+        // How far a notch scrolls is not compared, so the rows of a scrolled selection are not
+        // known. The screen cell where it starts unscrolled is: a wheel step moves the
+        // selection off that cell and back to it, however far.
+        if let Some(&anchor) = was.union(&is).next() {
+            waits.push(if is.contains(&anchor) {
+                inverse(anchor)
+            } else {
+                plain(anchor)
+            });
+        }
+    } else {
+        // The far cell of what appears and of what disappears.
+        waits.extend(is.difference(&was).last().map(|&cell| inverse(cell)));
+        waits.extend(was.difference(&is).last().map(|&cell| plain(cell)));
+    }
+    if let Some(notice) = after
+        .notice
+        .as_ref()
+        .filter(|_| after.notice != before.notice)
+    {
+        // The whole row: a shorter notice is part of the hinted one it replaces.
+        let rows = [(NOTICE_ROW, ending_at(notice, 118))];
+        waits.push(Box::new(move |label| wait_for_rows(label, &rows, 40)));
+    }
+    for (text, had, has) in [
+        (" · ctrl+c to copy", &before.footer, &after.footer),
+        ("? for shortcuts", &before.footer, &after.footer),
+        ("Jump to bottom", &before.row34, &after.row34),
+    ] {
+        match (had.contains(text), has.contains(text)) {
+            (false, true) => waits.push(Box::new(move |label| wait_for(label, text))),
+            (true, false) => waits.push(Box::new(move |label| wait_gone(label, text))),
+            _ => {}
+        }
+    }
+    waits
+}
+
 fn replay(name: &str) {
     let fixture = common::fixture(FIXTURE);
     let case = fixture["cases"]
@@ -625,6 +714,7 @@ fn replay(name: &str) {
     let mut checked: Vec<Checked> = Vec::new();
     let mut gone: Vec<Gone> = Vec::new();
     let mut shown: Option<String> = None;
+    let mut before = Shown::default();
     let mut posted: Option<(String, i64)> = None;
     let mut selected = false;
     for step in case["steps"].array() {
@@ -648,36 +738,52 @@ fn replay(name: &str) {
             });
             shown = None;
         }
+        let after = Shown::of(step);
         let Some(input) = input else {
             shown = now;
+            before = after;
             continue;
         };
-        // Wait for a new copy notice before checking its row. Measure its lifetime from
-        // the input that posted it, including the time it took to draw.
-        let new_notice = now.as_deref().filter(|_| now != shown);
-        let sent = if new_notice.is_some() {
-            format!("{label} input")
-        } else {
-            label.to_owned()
-        };
         let action = match input.get("raw") {
-            Some(bytes) => raw(&sent, bytes.str()),
+            Some(bytes) => raw(label, bytes.str()),
             None => {
                 let names = input["keys"].strings();
-                keys(&sent, &names.iter().map(String::as_str).collect::<Vec<_>>())
+                keys(label, &names.iter().map(String::as_str).collect::<Vec<_>>())
             }
         };
-        if let Some(notice) = new_notice {
-            steps.push(quick(action));
-            steps.push(wait_for(label, notice));
-        } else {
+        // Wait for what the input changes before comparing it. A notice's lifetime is
+        // measured from the input that posted it, including the time it took to draw.
+        // A notice already waited away is not on the screen before this input.
+        before.notice = shown.clone();
+        let waits = changes(label, &before, &after, tall);
+        before = after;
+        let sent = if waits.is_empty() {
             steps.push(action);
-        }
+            label.to_owned()
+        } else {
+            steps.push(acting(action));
+            let last = waits.len() - 1;
+            for (n, wait) in waits.iter().enumerate() {
+                steps.push(if n == last {
+                    wait(label)
+                } else {
+                    quick(wait(&format!("{label} {n}")))
+                });
+            }
+            format!("{label} input")
+        };
         checked.push(Checked {
             step,
             before: shown.clone(),
         });
-        if let Some(text) = &now {
+        // An input posts the notice it changes, and one that copies posts it again: it writes,
+        // or it is Ctrl+C on a selection already copied. Typing under a notice posts nothing.
+        let posts = now != shown
+            || step.get("writes").is_some_and(|w| !w.array().is_empty())
+            || input
+                .get("keys")
+                .is_some_and(|keys| keys.strings() == ["Ctrl+C"]);
+        if let Some(text) = now.as_ref().filter(|_| posts) {
             let hinted = text.ends_with(notices["autoCopyHint"].str());
             let lasts = notices[if hinted { "hintedMs" } else { "plainMs" }].integer();
             posted = Some((sent, lasts));
@@ -1927,6 +2033,111 @@ fn double_click_url_in_an_opened_tool_result() {
     double_click_url("result");
 }
 
+/// fixtures/terminal/url-clicks-120x40.json, result: clicks with Ctrl, Alt and nothing on a URL
+/// of an opened result and of a folded preview leave the recorded rows as they are, and a click
+/// with Ctrl beside the URL closes the result. No browser starts (RYUZI_NO_BROWSER).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn url_click_in_an_opened_result_leaves_it_open() {
+    let fixture = common::fixture("terminal/url-clicks-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == "result")
+        .expect("the result case");
+    let script = &case["script"][0];
+    let probe = Probe::new();
+    let workspace = probe.dir("home/workspace");
+    probe.seed_profile(&[&workspace]);
+    let settings = probe.dir("home/workspace/.ryuzi");
+    fs::write(
+        settings.join("settings.local.json"),
+        r#"{"permissions":{"allow":["Bash","Write"]}}"#,
+    )
+    .unwrap();
+    let root = probe.dir("mock");
+    let tools = script["toolUses"].array();
+    // The recorded path is in the run folder; here it is in the probe's workspace.
+    let path = workspace.join("note.txt");
+    let note = tools[1]["input"].to_text().replace(
+        "<run>\\\\ws\\\\note.txt",
+        &path.to_string_lossy().replace('\\', "\\\\"),
+    );
+    let reply = script["reply"].str();
+    let scripts = [
+        tool_use_script(
+            "msg_bash",
+            "toolu_bash",
+            "Bash",
+            &tools[0]["input"].to_text(),
+        ),
+        tool_use_script("msg_write", "toolu_write", "Write", &note),
+        text_script("msg_reply", reply),
+    ];
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+
+    // The recorded clicks on a URL, in the folded preview, the call row and the opened result.
+    let clicks: Vec<&Json> = case["steps"]
+        .array()
+        .iter()
+        .filter(|step| !matches!(step["transcriptChanged"], Json::Bool(true)))
+        .collect();
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", script["prompt"].str()),
+        quick(keys("submit", &["Enter"])),
+        wait_for("done", " · done "),
+        raw("open", case["open"][0].str()),
+        wait_for("opened", "     line4"),
+    ];
+    for click in &clicks {
+        let label = click["label"].str();
+        steps.push(raw(&format!("{label} input"), click["raw"][0].str()));
+        // Longer than a click takes to close a result and to open a link.
+        steps.push(sleep(label, 900));
+    }
+    let beside = case["steps"]
+        .array()
+        .iter()
+        .find(|step| step["label"].str() == "folded-beside-ctrl")
+        .expect("the click beside a URL");
+    steps.push(raw("beside input", beside["raw"][0].str()));
+    steps.push(wait_for("beside", "line 15"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("RYUZI_NO_BROWSER", "1".to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+
+    // The rows from the Bash result to the notice row, the completion row's words aside. Above
+    // them Ryuzi breaks the call's own row elsewhere.
+    let Json::Object(rows) = &case["rows"] else {
+        panic!("no rows");
+    };
+    for click in &clicks {
+        let label = click["label"].str();
+        let screen = capture.screen(label);
+        for (at, recorded) in rows {
+            let at: usize = at.parse().unwrap();
+            if !(11..33).contains(&at) || recorded.str() == "{completion}" {
+                continue;
+            }
+            assert_eq!(row(screen, at), recorded.str(), "{label}: row {at}");
+        }
+    }
+}
+
 // The right click (fixtures/terminal/right-click-120x40.json). Each recorded case is one launch
 // that sends the recorded reports and keys with the clipboard stand-in first on PATH, and compares
 // after each the rows the text goes into, the inverse cells, the copy notice and the footer, and at
@@ -2250,4 +2461,181 @@ fn replay_right_click(name: &str) {
         })
         .collect();
     assert_eq!(made, recorded, "{name}: the clipboard calls, in order");
+}
+
+/// prompt-option-clicks-120x40.json, the Bash prompt (f02-terminal-interaction R65).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_bash_choices() {
+    prompt_clicks::replay(&[
+        "bash-o1-num",
+        "bash-o1-label",
+        "bash-o1-blank",
+        "bash-o4-num",
+        "bash-o4-label",
+        "bash-o4-blank",
+        "bash-pointer",
+        "bash-past-label",
+        "bash-margin",
+        "bash-question",
+        "bash-command",
+        "bash-title",
+        "bash-footer",
+        "bash-gap",
+        "bash-at100",
+        "bash-at500",
+        "bash-ctrl",
+        "bash-amend-yes",
+        "bash-amend-no",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the choice that grants access, double clicks, a drag and a selection.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_grant_drag_or_repeat() {
+    prompt_clicks::replay(&["bash-o2-num"]);
+    prompt_clicks::replay(&["bash-o2-wrapped"]);
+    prompt_clicks::replay(&["bash-double"]);
+    prompt_clicks::replay(&["bash2-double"]);
+    prompt_clicks::replay(&["bash2-double-late"]);
+    prompt_clicks::replay(&["bash-drag"]);
+    prompt_clicks::replay(&["bash-selected-option"]);
+    prompt_clicks::replay(&["bash-selected-blank"]);
+}
+
+/// prompt-option-clicks-120x40.json, the rule prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_a_rule_that_can_be_edited() {
+    prompt_clicks::replay(&[
+        "rule-o2-num",
+        "rule-o2-label",
+        "rule-o2-blank",
+        "rule-o2-focused-label",
+        "rule-o2-focused-input",
+        "rule-o1-from-rule",
+        "rule-o4",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the Edit prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_edit_choices() {
+    prompt_clicks::replay(&[
+        "edit-o1-num",
+        "edit-o1-label",
+        "edit-o1-blank",
+        "edit-o3-num",
+        "edit-o3-label",
+        "edit-o3-blank",
+        "edit-diff",
+        "edit-question",
+        "edit-at100",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the Edit prompt's second choice.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_allow_all_edits() {
+    prompt_clicks::replay(&["edit-o2-label"]);
+    prompt_clicks::replay(&["edit-o2-blank"]);
+}
+
+/// prompt-option-clicks-120x40.json, the plan prompt where it stays.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_leave_the_plan_open() {
+    prompt_clicks::replay(&[
+        "plan-o1-blank",
+        "plan-o2-blank",
+        "plan-text-num",
+        "plan-text-label",
+        "plan-text-blank",
+        "plan-text-desc",
+        "plan-text-focused",
+        "plan-text-focused-blank",
+        "plan-text-focused-hint",
+        "plan-typed-o3",
+        "plan-question",
+        "plan-margin",
+        "plan-col2",
+        "plan-col47",
+        "plan-col50",
+        "plan-at100",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the plan prompt's approvals and a drag over it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_approve_the_plan() {
+    prompt_clicks::replay(&["plan-o1-num"]);
+    prompt_clicks::replay(&["plan-o1-label"]);
+    prompt_clicks::replay(&["plan-o2-num"]);
+    prompt_clicks::replay(&["plan-o2-label"]);
+    prompt_clicks::replay(&["plan-col31"]);
+    prompt_clicks::replay(&["plan-col33"]);
+    prompt_clicks::replay(&["plan-col35"]);
+    prompt_clicks::replay(&["plan-col46"]);
+    prompt_clicks::replay(&["plan-at500"]);
+    prompt_clicks::replay(&["plan-typed-o1"]);
+    prompt_clicks::replay(&["plan-drag"]);
+}
+
+/// dialog-option-clicks-120x40.json, a command's dialogs (f02-terminal-interaction R22).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_the_theme_picker() {
+    dialog_clicks::theme();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_the_model_picker() {
+    dialog_clicks::model();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_the_model_switch_confirmation() {
+    dialog_clicks::switch();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_add_dir() {
+    dialog_clicks::add_dir();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_a_rule_destination() {
+    dialog_clicks::destination();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_the_exit_choices() {
+    dialog_clicks::exit();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_rewind_choices() {
+    dialog_clicks::rewind();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_rewind_choices_over_files() {
+    dialog_clicks::rewind_files();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_the_fullscreen_offer() {
+    dialog_clicks::offer();
 }

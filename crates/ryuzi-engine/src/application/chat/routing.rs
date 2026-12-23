@@ -6,8 +6,11 @@ use crate::application::combo::{Combo, SelectionState, Strategy, TargetStatus};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
+
+/// The target that returned a Turn's first reply, once one has: its Provider, account and Model.
+pub(super) type FirstReply = Arc<OnceLock<(Arc<dyn Provider>, Credential, String)>>;
 
 #[derive(Default)]
 struct Runtime {
@@ -118,6 +121,9 @@ pub(super) struct Attempts {
     current: AtomicUsize,
     /// A request of this Turn returned a reply. Only then may a request change over.
     answered: AtomicBool,
+    /// Where the requests that wait for the Turn's first reply go, such as the Session's title
+    /// request. It stays through later change-overs.
+    first_reply: FirstReply,
     /// The target that last returned a reply: the Session's recipient.
     last: Arc<AtomicUsize>,
 }
@@ -389,6 +395,7 @@ impl ComboRun {
             mask: self.mask.clone(),
             current: AtomicUsize::new(0),
             answered: AtomicBool::new(false),
+            first_reply: FirstReply::default(),
             last: self.last.clone(),
             runtime: self.runtime.clone(),
             next: Mutex::new(Some(next)),
@@ -470,6 +477,10 @@ impl Attempts {
         self.recipient
             .as_ref()
             .is_some_and(|recipient| *recipient != d.account)
+    }
+
+    pub(super) fn first_reply(&self) -> FirstReply {
+        self.first_reply.clone()
     }
 
     pub(super) fn first(&self) -> (Arc<dyn Provider>, Credential, String) {
@@ -586,6 +597,8 @@ impl Attempts {
                 }
             }
             if result.is_ok() {
+                self.first_reply
+                    .get_or_init(|| (d.provider.clone(), d.key.clone(), d.model.clone()));
                 self.answered.store(true, Ordering::Release);
                 self.current.store(slot + 1, Ordering::Release);
                 self.last.store(*index, Ordering::Release);

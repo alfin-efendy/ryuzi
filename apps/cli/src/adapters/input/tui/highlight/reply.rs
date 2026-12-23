@@ -43,6 +43,7 @@ use std::collections::HashMap;
 use ratatui::style::{Color, Modifier, Style};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::super::javascript;
 use super::super::theme::Level;
 use super::registry;
 use super::runtime::{Child, Node, Tokens};
@@ -212,10 +213,9 @@ impl Message {
 /// character other than a tab or a line end (`Dr`), or its grammar is none, css, less, scss or
 /// stylus (`Br`).
 fn streamed_gates(text: &str, canonical: Option<&str>) -> bool {
-    let space = |c: char| c.is_whitespace() || c == '\u{feff}';
     let control = |c: char| matches!(c, '\0'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}'..='\u{9f}');
     text.starts_with('\n')
-        || text.ends_with(space)
+        || text.ends_with(javascript::space)
         || text.contains("css`")
         || text.contains(control)
         || matches!(canonical, None | Some("css" | "less" | "scss" | "stylus"))

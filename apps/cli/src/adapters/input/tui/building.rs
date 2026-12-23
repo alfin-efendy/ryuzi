@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
+use super::javascript;
 use super::shell::{Reader, Shell};
 use super::skills::Skills;
 use super::terminal::Console;
@@ -49,7 +50,13 @@ pub(super) fn confirm_bypass(
     ask: impl FnOnce() -> io::Result<Answer>,
 ) -> io::Result<Result<bool, Ending>> {
     let requested = launch.requests_bypass(sources);
-    let blocked = requested && launch.bypass_disabled(sources);
+    // The settings' own request, also where the mode of `--proactivity` stands over it: the notice
+    // is told all the same (chunk-7n4mfxe1.js `Kbo`).
+    let without_level = permission::Launch {
+        proactivity: None,
+        ..launch.clone()
+    };
+    let blocked = without_level.requests_bypass(sources) && launch.bypass_disabled(sources);
     if launch.allow_skip || (requested && !blocked) {
         let file = match consent {
             settings::BypassConsent::File(file) => Some(file),
@@ -391,6 +398,7 @@ pub(super) fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
+    let ask_is_off = permissions.settle_proactivity(|name| std::env::var(name).ok());
     view::set_max_prose_width(settings::max_prose_width(&workspace));
     super::hidden::set_shown(super::hidden::from_env());
     let user_file = settings::user_settings_file();
@@ -608,6 +616,7 @@ pub(super) fn session<P: Profile>(
     .with_reduced_motion(settings::reduced_motion(&workspace))
     .with_announcement(&settings::company_announcements(&workspace))
     .with_powerup_banner(offer == Some(powerup::Offer::Banner))
+    .with_tmux(|name| std::env::var(name).ok())
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
@@ -626,7 +635,25 @@ pub(super) fn session<P: Profile>(
         let profile = daemon::Profile::current()?;
         daemon::job(&profile, &hosted.job)
     });
-    let handed = record.is_some_and(|record| record["interactiveLineage"] == true);
+    if let Some(record) = &record {
+        conversation.found_job(&opened.id, record);
+    }
+    let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
+    // A background Session's process is offered the worktree tools, and its file tools leave the
+    // shared checkout alone until it works in a worktree, unless a shell handed it over (F12 R54).
+    if let Some(hosted) = &hosted {
+        let mut actions = startup_actions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(worktree) = launch.worktree {
+            actions.started_in_worktree(worktree);
+        }
+        let required = !handed && settings::bg_isolation(&workspace);
+        let named = (record.as_ref())
+            .and_then(|record| record["worktreePath"].as_str())
+            .map(std::path::Path::new);
+        actions.run_in_background(hosted.job.clone(), required, named);
+    }
     if handed && hosted.as_ref().is_some_and(|hosted| hosted.reply) {
         unanswered = opened.reopened.take_unanswered_turn();
         if unanswered.is_some() {
@@ -718,8 +745,14 @@ pub(super) fn session<P: Profile>(
     if bypass_blocked {
         composer.bypass_disabled();
     }
+    if ask_is_off {
+        composer.ask_unavailable();
+    }
     composer.set_mcp_configured(has_mcp);
-    if conversation.hosted {
+    if cli::background::view_off(&workspace, None).is_some() {
+        composer.withdraw_background();
+        conversation.turn_off_agent_view();
+    } else if conversation.hosted {
         composer.offer_stop();
     }
     let workflows = startup_actions
@@ -787,6 +820,7 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
+        drawn_message: None,
         draft_press: None,
         right_press: None,
         clipboard_text: clipboard::text,
@@ -1000,9 +1034,7 @@ pub(super) fn approved_with(
 /// a boolean after JavaScript's trim, which removes U+FEFF and keeps U+0085 (ADR 0004,
 /// header-hidden-path-120x40.json).
 fn hides_path(value: &str) -> bool {
-    let value =
-        value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
-    crate::adapters::input::variable::spelled(value) == Some(true)
+    crate::adapters::input::variable::spelled(javascript::trim(value)) == Some(true)
 }
 
 #[test]

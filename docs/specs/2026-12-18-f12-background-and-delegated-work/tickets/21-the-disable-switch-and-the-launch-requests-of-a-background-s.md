@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/21
 type: story
 title: "The disable switch and the launch requests of a background Session"
-status: ready-for-agent
+status: done
 blocked_by: [20, 67]
 covers: [R52, R55]
 areas: [background-launch-requests]

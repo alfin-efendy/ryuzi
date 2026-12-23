@@ -300,13 +300,6 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let mut steps = vec![composer(), text("open", "/"), keys("up", &["Up"])];
-    steps.push(keys("down", &["Down"]));
-    steps.push(keys("clear", &["Down"; 8]));
-    steps.push(keys("esc", &["Esc"]));
-    steps.push(keys("exit", &["Ctrl+C", "Ctrl+C"]));
-    steps.push(wait_exit("exited"));
-    let capture = probe.launch(&workspace, (120, 40), &steps);
     let first = [
         "/add-dir",
         "/auto-mode-setup",
@@ -316,8 +309,6 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     ];
     let mut open = from(31, &entries(&first, Some(0), COLUMN));
     open.extend(composer_rows((120, 40), "/"));
-    assert_rows(capture.screen("open"), &open, "120x40 open");
-    assert_drawn_cursor(capture.screen("open"), 37, 3, "120x40 open");
     let last = [
         "/init",
         "/insights",
@@ -326,22 +317,37 @@ fn the_command_menu_in_the_fullscreen_renderer() {
         "/team-onboarding",
     ];
     let up = from(31, &entries(&last, Some(4), COLUMN));
+    // /cd sorts before /clear; at column 23 every description takes one row.
+    let middle = ["/bug", "/cd", "/clear", "/color", "/compact"];
+    let clear = from(31, &entries(&middle, Some(2), COLUMN));
+    let mut closed = blank(31..=35);
+    closed.extend(composer_rows((120, 40), "/"));
+    let mut steps = vec![composer()];
+    for (step, rows) in [
+        (text("open", "/"), &open),
+        (keys("up", &["Up"]), &up),
+        (keys("down", &["Down"]), &open),
+        (keys("clear", &["Down"; 8]), &clear),
+        (keys("esc", &["Esc"]), &closed),
+    ] {
+        steps.extend(drawn_rows(step, rows, 40));
+    }
+    steps.push(keys("exit", &["Ctrl+C", "Ctrl+C"]));
+    steps.push(wait_exit("exited"));
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    assert_rows(capture.screen("open"), &open, "120x40 open");
+    assert_drawn_cursor(capture.screen("open"), 37, 3, "120x40 open");
     assert_rows(capture.screen("up"), &up, "120x40 up wraps to the last");
     assert_rows(
         capture.screen("down"),
         &open,
         "120x40 down wraps to the first",
     );
-    // /cd sorts before /clear; at column 23 every description takes one row.
-    let middle = ["/bug", "/cd", "/clear", "/color", "/compact"];
-    let clear = from(31, &entries(&middle, Some(2), COLUMN));
     assert_rows(
         capture.screen("clear"),
         &clear,
         "120x40 /clear in the middle row",
     );
-    let mut closed = blank(31..=35);
-    closed.extend(composer_rows((120, 40), "/"));
     assert_rows(capture.screen("esc"), &closed, "120x40 esc");
     assert_drawn_cursor(capture.screen("esc"), 37, 3, "120x40 esc");
     assert_eq!(capture.exit_code(), 0);
@@ -351,16 +357,6 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let steps = [
-        composer(),
-        text("open", "/"),
-        keys("up", &["Up"]),
-        keys("down", &["Down"]),
-        keys("down3", &["Down"; 3]),
-        keys("exit", &["Ctrl+C", "Ctrl+C"]),
-        wait_exit("exited"),
-    ];
-    let capture = probe.launch(&workspace, (80, 24), &steps);
     let mut open = from(
         15,
         &entries(
@@ -380,8 +376,6 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     ));
     open.push((19, continued("terminal", COLUMN)));
     open.extend(composer_rows((80, 24), "/"));
-    assert_rows(capture.screen("open"), &open, "80x24 open");
-    assert_drawn_cursor(capture.screen("open"), 21, 3, "80x24 open");
     // /loop takes two rows; /insights above it does not fit and is left out.
     let up = vec![
         (
@@ -409,8 +403,6 @@ fn the_command_menu_in_the_fullscreen_renderer() {
         ),
         (19, continued("usage", COLUMN)),
     ];
-    assert_rows(capture.screen("up"), &up, "80x24 up");
-    assert_rows(capture.screen("down"), &open, "80x24 down");
     // The comparator's window: at most half its rows above the selected entry, then what fits
     // below, then more above. /branch below /background takes two rows and does not fit, so
     // /add-dir fills the top row (differential of wave 7, menu80 walk03).
@@ -432,6 +424,22 @@ fn the_command_menu_in_the_fullscreen_renderer() {
         ),
     ));
     background.push((19, continued("terminal", COLUMN)));
+    let mut steps = vec![composer()];
+    for (step, rows) in [
+        (text("open", "/"), &open),
+        (keys("up", &["Up"]), &up),
+        (keys("down", &["Down"]), &open),
+        (keys("down3", &["Down"; 3]), &background),
+    ] {
+        steps.extend(drawn_rows(step, rows, 24));
+    }
+    steps.push(keys("exit", &["Ctrl+C", "Ctrl+C"]));
+    steps.push(wait_exit("exited"));
+    let capture = probe.launch(&workspace, (80, 24), &steps);
+    assert_rows(capture.screen("open"), &open, "80x24 open");
+    assert_drawn_cursor(capture.screen("open"), 21, 3, "80x24 open");
+    assert_rows(capture.screen("up"), &up, "80x24 up");
+    assert_rows(capture.screen("down"), &open, "80x24 down");
     assert_rows(capture.screen("down3"), &background, "80x24 /background");
     assert_profile(&probe, &[], "80x24");
     probe.assert_no_provider_request();

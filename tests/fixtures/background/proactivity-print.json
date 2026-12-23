@@ -1,0 +1,2863 @@
+{
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_35_proactivity.py of the stock harness; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/f12-35 -File driver/f12_35_proactivity.py -Case <case>",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from the driver's replies in order and any other request with 'ok'.",
+  "Cases named noauto-* and the terminal cases hold userSettings.disableAutoMode \"disable\" (tty cases also {\"theme\":\"auto\"}): the comparator without auto mode, which is Ryuzi's case (ADR 0025). The other print cases have auto mode available."
+ ],
+ "normalizations": [
+  "{ws} is the run's workspace.",
+  "The text the level adds is the comparator's prose: it is given by its place, its heading, which of the four tool names it holds and which limits it states (ADR 0025, ADR 0079)."
+ ],
+ "case": "proactivity-print",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "summary": "--proactivity, its choices and switches in print mode: what each adds to the request and the permission mode it starts in, with and without auto mode.",
+ "expected": {
+  "place": "the text is one paragraph of the system message that follows the first prompt, after the listings and the plan-mode instructions and before the date; a sub-agent's first request holds its own.",
+  "levels": "ask '## Proactivity: low', default '## Proactivity: medium', proactive '## Proactivity: high'; without --proactivity nothing. The last of several counts.",
+  "tools": "the text names those of AskUserQuestion, EnterPlanMode, ScheduleWakeup and CronCreate that the conversation has, deferred ones included.",
+  "limits": "it says that it does not override plan mode, the permission mode or the rules about destructive and hard-to-reverse actions.",
+  "switches": "CLAUDE_CODE_DISABLE_PROACTIVITY true: no text and no mode change; '0' is not true. CLAUDE_CODE_PROACTIVE changes nothing. CLAUDE_CODE_DISABLE_ATTACHMENTS: no text and no mode change.",
+  "modeWithoutAutoMode": "proactive starts in acceptEdits unless --permission-mode or --dangerously-skip-permissions is given; a settings defaultMode and --allow-dangerously-skip-permissions do not prevent it. default changes no mode; ask was recorded without a settings defaultMode only and starts in default. ask does not make an edit prompt where the mode or a rule allows it.",
+  "modeWithAutoMode": "ask and proactive start in auto mode, default does not.",
+  "choices": "an unknown value, an empty one included, ends with status 1 and no request.",
+  "resume": "a resumed Session announces a level only when it differs from the last announced; a launch without a level after one withdraws it (with auto mode unavailable as well)."
+ },
+ "coverage": "Covered: the print cases. Not covered: a host that turns the selector gate off, the set_proactivity_level control request.",
+ "cases": [
+  {
+   "name": "plain",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "default",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "default",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: medium",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "proactive",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "joined",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity=ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "last-wins",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "env-proactive",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_PROACTIVE": "1"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "env-proactive-flag",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_PROACTIVE": "1"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "env-proactive-ask",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_PROACTIVE": "true"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "env-disable-ask",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_PROACTIVITY": "1"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "env-disable-proactive",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_PROACTIVITY": "true"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "env-disable-zero",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_PROACTIVITY": "0"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "no-attachments",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "bogus",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "bogus",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     1
+    ],
+    "permissionModes": [],
+    "requests": [],
+    "stderrUtf8": "error: option '--proactivity <level>' argument 'bogus' is invalid. Allowed choices are ask, default, proactive.\n",
+    "stdoutUtf8": ""
+   }
+  },
+  {
+   "name": "bogus-case",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "Ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     1
+    ],
+    "permissionModes": [],
+    "requests": [],
+    "stderrUtf8": "error: option '--proactivity <level>' argument 'Ask' is invalid. Allowed choices are ask, default, proactive.\n",
+    "stdoutUtf8": ""
+   }
+  },
+  {
+   "name": "bogus-empty",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity=",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     1
+    ],
+    "permissionModes": [],
+    "requests": [],
+    "stderrUtf8": "error: option '--proactivity <level>' argument '' is invalid. Allowed choices are ask, default, proactive.\n",
+    "stdoutUtf8": ""
+   }
+  },
+  {
+   "name": "ask-no-tools",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--disallowedTools",
+    "AskUserQuestion,EnterPlanMode,ScheduleWakeup,CronCreate",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "default-no-tools",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "default",
+    "--disallowedTools",
+    "AskUserQuestion,EnterPlanMode,ScheduleWakeup,CronCreate",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: medium",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "proactive-no-tools",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--disallowedTools",
+    "AskUserQuestion,EnterPlanMode,ScheduleWakeup,CronCreate",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "proactive-no-wakeup",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--disallowedTools",
+    "ScheduleWakeup",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "proactive-no-cron",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_CRON": "1"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask-plan",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--permission-mode",
+    "plan",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "plan"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask-tools-empty",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--tools",
+    "",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask-tool-turn",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 2 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask-system-prompt",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--system-prompt",
+    "You answer briefly.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask-subagent",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 3 replies",
+   "observed": {
+    "exitCodes": [
+     1
+    ],
+    "permissionModes": [
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "resume-same",
+   "argv": [
+    [
+     "-p",
+     "Say hello.",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "Say hello again.",
+     "--resume",
+     "{sid}",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ]
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 2 replies",
+   "observed": {
+    "exitCodes": [
+     0,
+     0
+    ],
+    "permissionModes": [
+     "auto",
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "resume-changed",
+   "argv": [
+    [
+     "-p",
+     "Say hello.",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "Say hello again.",
+     "--resume",
+     "{sid}",
+     "--proactivity",
+     "proactive",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ]
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 2 replies",
+   "observed": {
+    "exitCodes": [
+     0,
+     0
+    ],
+    "permissionModes": [
+     "auto",
+     "auto"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       },
+       {
+        "message": 4,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "resume-unset",
+   "argv": [
+    [
+     "-p",
+     "Say hello.",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "Say hello again.",
+     "--resume",
+     "{sid}",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ]
+   ],
+   "environment": {},
+   "scriptedReplies": "see the driver: 2 replies",
+   "observed": {
+    "exitCodes": [
+     0,
+     0
+    ],
+    "permissionModes": [
+     "auto",
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       },
+       {
+        "message": 4,
+        "role": "system",
+        "withdrawn": true
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-plain",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-default",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "default",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: medium",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-allow-bypass",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--allow-dangerously-skip-permissions",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-skip",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--dangerously-skip-permissions",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "bypassPermissions"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-manual",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--permission-mode",
+    "manual",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-dontask",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--permission-mode",
+    "dontAsk",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "dontAsk"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-settings-mode",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable",
+    "permissions": {
+     "defaultMode": "default"
+    }
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-settings-plan",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable",
+    "permissions": {
+     "defaultMode": "plan"
+    }
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-local-mode",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "localSettings": {
+    "permissions": {
+     "defaultMode": "dontAsk"
+    }
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-disabled",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_PROACTIVITY": "1"
+   },
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-no-attachments",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"
+   },
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 1 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-plain-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ],
+    "fileWritten": false,
+    "denied": [
+     [
+      "Write"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "noauto-proactive-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "proactive",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": true,
+    "denied": [
+     []
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": false,
+    "denied": [
+     [
+      "Write"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask-accept-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--permission-mode",
+    "acceptEdits",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": true,
+    "denied": [
+     []
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask-bypass-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--dangerously-skip-permissions",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "bypassPermissions"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": true,
+    "denied": [
+     []
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask-allow-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--allowedTools",
+    "Write",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": true,
+    "denied": [
+     []
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask-disabled-accept-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--permission-mode",
+    "acceptEdits",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_PROACTIVITY": "1"
+   },
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     }
+    ],
+    "fileWritten": true,
+    "denied": [
+     []
+    ]
+   }
+  },
+  {
+   "name": "noauto-default-accept-write",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "default",
+    "--permission-mode",
+    "acceptEdits",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_write",
+      "name": "Write",
+      "input": {
+       "file_path": "{ws}\\note.txt",
+       "content": "hi\n"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: medium",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: medium",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": true,
+    "denied": [
+     []
+    ]
+   }
+  },
+  {
+   "name": "noauto-ask-subagent",
+   "argv": [
+    "-p",
+    "Say hello.",
+    "--proactivity",
+    "ask",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 3 replies",
+   "observed": {
+    "exitCodes": [
+     0
+    ],
+    "permissionModes": [
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-compact",
+   "argv": [
+    [
+     "-p",
+     "Say hello.",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "/compact",
+     "--resume",
+     "{sid}",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "Say hello again.",
+     "--resume",
+     "{sid}",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ]
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 3 replies",
+   "observed": {
+    "exitCodes": [
+     0,
+     0,
+     0
+    ],
+    "permissionModes": [
+     "default",
+     "default",
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-resume-proactive",
+   "argv": [
+    [
+     "-p",
+     "Say hello.",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "Say hello again.",
+     "--resume",
+     "{sid}",
+     "--proactivity",
+     "proactive",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ]
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 2 replies",
+   "observed": {
+    "exitCodes": [
+     0,
+     0
+    ],
+    "permissionModes": [
+     "default",
+     "acceptEdits"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": []
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 4,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "noauto-resume-unset",
+   "argv": [
+    [
+     "-p",
+     "Say hello.",
+     "--proactivity",
+     "ask",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ],
+    [
+     "-p",
+     "Say hello again.",
+     "--resume",
+     "{sid}",
+     "--output-format",
+     "stream-json",
+     "--verbose"
+    ]
+   ],
+   "environment": {},
+   "userSettings": {
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": "see the driver: 2 replies",
+   "observed": {
+    "exitCodes": [
+     0,
+     0
+    ],
+    "permissionModes": [
+     "default",
+     "default"
+    ],
+    "requests": [
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "offeredOfTheFour": [
+       "ScheduleWakeup"
+      ],
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       },
+       {
+        "message": 4,
+        "role": "system",
+        "withdrawn": true
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

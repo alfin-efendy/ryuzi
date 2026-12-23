@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/108
 type: story
 title: "Choose an option of a command's dialog with a click"
-status: ready-for-agent
+status: done
 blocked_by: [107]
 covers: [R22]
 areas: [screen/dialog-option-clicks]

@@ -254,6 +254,8 @@ pub(super) struct Agents {
     factory: Option<AgentEffects>,
     pub(super) active: Vec<tools::Background>,
     pub(super) managed: bool,
+    /// The agent view is off: the footer offers no way to it.
+    pub(super) view_off: bool,
     focus: Option<usize>,
     /// The agent the pointer was on when it ended with a view open, until its row is back as a
     /// finished one or a key moves the pointer.
@@ -298,6 +300,7 @@ impl Default for Agents {
             factory: None,
             active: Vec::new(),
             managed: false,
+            view_off: false,
             focus: None,
             returning: None,
             view: None,
@@ -476,7 +479,7 @@ impl Agents {
             } else {
                 " · ? for shortcuts"
             });
-            if !self.managed {
+            if !self.managed && !self.view_off {
                 rows.push_str(" · ← for agents");
             }
             rows.push_str(" · ↓ to manage");

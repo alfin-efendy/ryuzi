@@ -17,7 +17,7 @@ use super::retry::{Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
 use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
-use crate::domain::context::{self, Context, Mentioned};
+use crate::domain::context::{self, Context, Mentioned, SystemBlock};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
@@ -812,16 +812,39 @@ impl Outgoing {
     /// Provider, account and Model that answer the Turn now, under the Turn's ID, with no Combo
     /// route of its own (print mode, [`crate::application::driver::Handle::start_agents_at_launch`]).
     /// None before a Combo's first answer.
-    pub(super) fn launching(&self) -> Option<Outgoing> {
-        let (provider, credential, model) = match &self.attempts {
+    pub fn launching(&self) -> Option<Outgoing> {
+        let target = match &self.attempts {
             Some(attempts) => attempts.responding()?,
-            None => (
-                self.provider.clone(),
-                self.credential.clone(),
-                self.request.model.clone(),
-            ),
+            None => self.destination(),
         };
-        Some(Outgoing {
+        Some(self.beside(target))
+    }
+
+    /// Where the title request of this Turn's prompt goes ([`TitleRequests::ask_on`]).
+    pub fn title_route(&self) -> TitleRoute {
+        TitleRoute {
+            route: self.beside(self.destination()),
+            first_reply: self.attempts.as_ref().map(Attempts::first_reply),
+        }
+    }
+
+    /// The Provider, account and Model the request was built for. A Combo sends it to the
+    /// target its order picks.
+    fn destination(&self) -> (Arc<dyn Provider>, Credential, String) {
+        (
+            self.provider.clone(),
+            self.credential.clone(),
+            self.request.model.clone(),
+        )
+    }
+
+    /// A route to that Provider, account and Model beside this Turn, under its ID, with no
+    /// Combo route of its own.
+    fn beside(
+        &self,
+        (provider, credential, model): (Arc<dyn Provider>, Credential, String),
+    ) -> Outgoing {
+        Outgoing {
             context_anchor: ContextAnchor::default(),
             turn: self.turn.clone(),
             inventory: None,
@@ -837,7 +860,7 @@ impl Outgoing {
                 // supply their own context to isolated.
                 context: self.request.context.clone(),
             },
-        })
+        }
     }
 
     /// A tool may continue only on the exact account and Model that requested it.
@@ -898,6 +921,7 @@ impl Outgoing {
         Some(Helper {
             turn: self.helper_turn(role),
             prompt,
+            system: None,
             provider,
             credential,
             model: model.to_owned(),
@@ -1068,93 +1092,249 @@ impl Outgoing {
     }
 }
 
-/// The shell owns this receiver for one Turn. A helper cannot delay the main request,
-/// and replies still in flight when the Turn ends cannot rename a later Session.
+/// The characters a prompt needs, after trimming, to name its Session, counted as the reference
+/// counts them, in UTF-16 units (chunk-7sw1rd8g.js `mjr`).
+const TITLED_PROMPT: usize = 10;
+/// The replies that are no title one prompt's text is asked with before it waits no more.
+const UNUSABLE_REPLIES: u8 = 2;
+
+/// A Session's requests for its title (f06/R16): it asks until one reply is a title, with at most
+/// one request open, and the end of a Turn neither stops that request nor discards its reply
+/// (title-cadence-120x40.json). Another conversation starts from the default value: dropping this
+/// one stops its open request.
+#[derive(Default)]
 pub struct TitleRequests {
-    route: Arc<Outgoing>,
-    send: std::sync::mpsc::Sender<String>,
-    replies: std::sync::mpsc::Receiver<String>,
-    stops: Vec<Interrupt>,
+    open: Option<OpenTitle>,
+    /// The route of a request that waits for its Combo's first reply.
+    awaited: Option<TitleRoute>,
+    /// The prompt's text that waits for its title: the open or awaited request's, or that of one
+    /// that gave none.
+    waiting: Option<Waiting>,
+    titled: bool,
+}
+
+/// Where a Session's title request goes: the Turn's recipient, or with a Combo the target that
+/// returns the Turn's first reply, which is not known when the prompt is submitted.
+pub struct TitleRoute {
+    /// Beside the Turn, to the destination its request was built for.
+    route: Outgoing,
+    /// A Combo's: its target takes that destination's place, once one has replied.
+    first_reply: Option<routing::FirstReply>,
+}
+
+#[derive(Clone)]
+struct Waiting {
+    text: String,
+    unusable_left: u8,
+}
+
+impl TitleRoute {
+    /// Where a request about the Turn goes once it has ended: the destination its request was
+    /// built for, or with a Combo the target that returned its first reply. None before that
+    /// reply, or when the Provider may not be asked for a helper request.
+    pub fn helper(self) -> Option<Outgoing> {
+        let route = match self.first_reply {
+            Some(first) => self.route.beside(first.get()?.clone()),
+            None => self.route,
+        };
+        may_help(&route).then_some(route)
+    }
+
+    /// Whether [`TitleRoute::helper`] may give a route: a Combo's target is not known before
+    /// its first reply.
+    pub fn may_help(&self) -> bool {
+        self.first_reply.is_some() || may_help(&self.route)
+    }
+}
+
+/// ADR 0007: Anthropic needs a configured helper. Other Providers use their Active Model,
+/// never Anthropic's helper variables.
+fn may_help(route: &Outgoing) -> bool {
+    route.recipient() != "anthropic" || route.anthropic_fetch_model.is_some()
+}
+
+struct OpenTitle {
+    replies: std::sync::mpsc::Receiver<TitleReply>,
+    stop: Interrupt,
+}
+
+impl Drop for OpenTitle {
+    fn drop(&mut self) {
+        self.stop.set();
+    }
+}
+
+enum TitleReply {
+    Titled(String),
+    Unusable,
+    Failed,
 }
 
 impl TitleRequests {
-    pub fn start(outgoing: &Outgoing, prompt: Message) -> Option<Self> {
-        let route = outgoing.launching()?;
-        // ADR 0007: Anthropic needs a configured helper. Other Providers use
-        // their Active Model, never Anthropic's helper variables.
-        if route.recipient() == "anthropic" && route.anthropic_fetch_model.is_none() {
-            return None;
+    /// Asks the Provider that `outgoing` goes to for the Session's title, for the submitted
+    /// `prompt`, and reports whether a request was sent or, with a Combo, waits for the Turn's
+    /// first reply ([`TitleRequests::send_awaited`]). A prompt of fewer than ten characters asks
+    /// with the earlier text that still waits.
+    pub fn ask(&mut self, outgoing: &Outgoing, prompt: &Message) -> bool {
+        self.ask_on(outgoing.title_route(), prompt)
+    }
+
+    /// As [`TitleRequests::ask`], on a route taken before its Turn started.
+    pub fn ask_on(&mut self, route: TitleRoute, prompt: &Message) -> bool {
+        if self.titled || self.open.is_some() {
+            return false;
+        }
+        let text = match prompt {
+            Message::User(text) => Some(text),
+            // A batch of waiting prompts carries one text block each; the first one names.
+            Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+                Content::Text(text) if text != USER_INTERRUPT => Some(text),
+                _ => None,
+            }),
+            _ => None,
+        };
+        let Some(text) = text.map(|text| text.trim()) else {
+            return false;
+        };
+        let asked = if text.encode_utf16().count() >= TITLED_PROMPT {
+            Waiting {
+                text: text.to_owned(),
+                unusable_left: UNUSABLE_REPLIES,
+            }
+        } else {
+            match &self.waiting {
+                Some(waiting) => waiting.clone(),
+                None => return false,
+            }
+        };
+        // A route still awaited is an earlier Turn's, which ended without a reply.
+        self.awaited = None;
+        if route.first_reply.is_some() {
+            self.awaited = Some(route);
+        } else if !self.send(route.route, &asked.text) {
+            return false;
+        }
+        self.waiting = Some(asked);
+        true
+    }
+
+    /// Sends the awaited request, once its Combo has returned the Turn's first reply, to the
+    /// target that returned it.
+    pub fn send_awaited(&mut self) {
+        let awaited = self.awaited.as_ref();
+        let target = awaited.and_then(|awaited| awaited.first_reply.as_ref()?.get());
+        let Some(target) = target.cloned() else {
+            return;
+        };
+        let text = self.waiting.as_ref().map(|waiting| waiting.text.clone());
+        if let (Some(awaited), Some(text)) = (self.awaited.take(), text) {
+            self.send(awaited.route.beside(target), &text);
+        }
+    }
+
+    /// Opens the title request for `text` on `route`, if its Provider may be asked.
+    fn send(&mut self, route: Outgoing, text: &str) -> bool {
+        if !may_help(&route) {
+            return false;
         }
         let (send, replies) = std::sync::mpsc::channel();
-        let mut titles = Self {
-            route: Arc::new(route),
-            send,
-            replies,
-            stops: Vec::new(),
-        };
-        match prompt {
-            Message::User(text) => titles.submit(text),
-            // A replacement batch carries one text block per submitted prompt.
-            Message::UserBlocks(blocks) => {
-                for block in blocks {
-                    if let Content::Text(text) = block {
-                        if text != USER_INTERRUPT {
-                            titles.submit(text);
-                        }
-                    }
-                }
-            }
-            _ => return None,
-        }
-        Some(titles)
-    }
-
-    pub fn submit(&mut self, text: String) {
-        let route = self.route.clone();
-        let send = self.send.clone();
         let stop = Interrupt::default();
-        self.stops.push(stop.clone());
+        let cancel = stop.clone();
+        let text = text.to_owned();
+        // A thread that cannot start drops the sender, which reads as a failed request.
         let _ = std::thread::Builder::new().spawn(move || {
-            let prompt = format!(
-                "Name this conversation in a few words in the user's language. \
-                 Return only a JSON object with a single string field called \"title\".\n\n\
-                 User prompt:\n{text}"
-            );
-            let helper = route.helper_for("title", &prompt)?;
-            let reply = helper.send(&stop).ok()?;
-            let value: serde_json::Value = serde_json::from_str(&reply.text).ok()?;
-            let title = value.get("title")?.as_str()?.trim();
-            if !title.is_empty() && !title.contains(char::is_control) {
-                let _ = send.send(title.to_owned());
-            }
-            Some(())
+            let _ = send.send(request_title(&route, &text, &cancel));
         });
+        self.open = Some(OpenTitle { replies, stop });
+        true
     }
 
-    pub fn take_title(&self) -> Option<String> {
-        self.replies.try_iter().last()
+    /// Whether a request waits for its reply to be taken.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Takes the open request's reply, if it has arrived, and returns the title it gave.
+    pub fn take_title(&mut self) -> Option<String> {
+        let reply = match self.open.as_ref()?.replies.try_recv() {
+            Ok(reply) => reply,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => TitleReply::Failed,
+        };
+        self.open = None;
+        match reply {
+            TitleReply::Titled(title) => {
+                self.titled = true;
+                self.waiting = None;
+                return Some(title);
+            }
+            TitleReply::Unusable => {
+                self.waiting = self.waiting.take().and_then(|mut waiting| {
+                    waiting.unusable_left -= 1;
+                    (waiting.unusable_left > 0).then_some(waiting)
+                });
+            }
+            TitleReply::Failed => {}
+        }
+        None
+    }
+
+    /// The conversation went back before a prompt: the open or awaited request and the waiting
+    /// text are dropped, and the next prompt asks again (chunk-7efwbsvy.js
+    /// `resetForConversation`).
+    pub fn withdraw(&mut self) {
+        self.open = None;
+        self.awaited = None;
+        self.waiting = None;
     }
 }
 
-impl Drop for TitleRequests {
-    fn drop(&mut self) {
-        for stop in &self.stops {
-            stop.set();
+/// The title request for `text` and what its reply was.
+fn request_title(route: &Outgoing, text: &str, stop: &Interrupt) -> TitleReply {
+    let prompt = format!(
+        "Name this conversation in a few words in the user's language. \
+         Return only a JSON object with a single string field called \"title\".\n\n\
+         User prompt:\n{text}"
+    );
+    let Some(reply) = route
+        .helper_for("title", &prompt)
+        .and_then(|helper| helper.send(stop).ok())
+    else {
+        return TitleReply::Failed;
+    };
+    let title = serde_json::from_str::<serde_json::Value>(&reply.text)
+        .ok()
+        .and_then(|value| Some(value.get("title")?.as_str()?.trim().to_owned()));
+    match title {
+        Some(title) if !title.is_empty() && !title.contains(char::is_control) => {
+            TitleReply::Titled(title)
         }
+        _ => TitleReply::Unusable,
     }
 }
 
 pub struct Helper<'a> {
     turn: Option<Arc<RequestTurn>>,
     prompt: &'a str,
+    system: Option<&'a str>,
     provider: &'a dyn Provider,
     credential: &'a Credential,
     pub model: String,
 }
 
-impl Helper<'_> {
+impl<'a> Helper<'a> {
     pub fn recipient(&self) -> &str {
         self.provider.id()
+    }
+
+    /// The request with `system` as its system prompt, its reply asked for whole rather than
+    /// streamed where the Provider can give it so.
+    pub fn whole(mut self, system: &'a str) -> Self {
+        self.system = Some(system);
+        if let Some(turn) = self.turn.as_mut().and_then(Arc::get_mut) {
+            turn.whole = true;
+        }
+        self
     }
 
     pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
@@ -1163,7 +1343,15 @@ impl Helper<'_> {
                 model: self.model.clone(),
                 messages: vec![Message::User(self.prompt.to_owned())],
                 tools: Vec::new(),
-                context: Arc::default(),
+                context: Arc::new(Context {
+                    system: (self.system.iter())
+                        .map(|text| SystemBlock {
+                            text: (*text).to_owned(),
+                            cached: false,
+                        })
+                        .collect(),
+                    ..Context::default()
+                }),
             },
             self.credential,
             &mut |_| {},

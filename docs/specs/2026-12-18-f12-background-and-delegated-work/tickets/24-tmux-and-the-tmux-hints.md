@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/24
 type: story
 title: "--tmux and the tmux hints"
-status: ready-for-agent
+status: done
 blocked_by: [22]
 covers: [R53, R57]
 areas: [background-tmux]

@@ -1161,7 +1161,7 @@ fn stop_chord(shell: &mut Shell, at: Instant) {
 
 /// The agent case of fixtures/terminal/kill-agents-120x40.json: its sub-agent is held at the
 /// Provider until the returned sender releases it.
-fn held_kill_agent(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Sender<Vec<Content>>) {
+pub(super) fn held_kill_agent(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Sender<Vec<Content>>) {
     let fixture = kill_agents();
     let case = &fixture["cases"]["agent"];
     let queue = &case["queue"];

@@ -4,6 +4,11 @@
 use std::env;
 use std::path::Path;
 
+// The comparator trims what it reads from the environment as JavaScript's trim does
+// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json measured U+FEFF and U+00A0
+// trimmed and U+0085 kept).
+use super::super::javascript;
+
 /// Normalizes pasted text before insertion: strips ANSI/C1 escape sequences and control
 /// characters (chunk-jejvrp4j.js `eW`, chunk-v9kwstek.js `hr`/`Zl`), expands tabs to four spaces
 /// (chunk-7efwbsvy.js `NC`), and either normalizes CR/CRLF line breaks to LF (`multiline`) or
@@ -98,7 +103,7 @@ fn selected_editor(visual: Option<String>, editor: Option<String>, fallback: &st
         .iter()
         .flatten()
         .map(String::as_str)
-        .map(trimmed)
+        .map(javascript::trim)
         .find(|value| !value.is_empty())
         .unwrap_or(fallback)
         .to_owned()
@@ -180,12 +185,4 @@ pub(in super::super) fn command_name(command: &str) -> String {
         Some(base) => look_up(&base).map_or_else(|| capitalized(&base), |shown| (*shown).into()),
         None => capitalized(&command.to_lowercase()),
     }
-}
-
-/// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
-/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF
-/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json measured U+FEFF and U+00A0
-/// trimmed and U+0085 kept).
-fn trimmed(value: &str) -> &str {
-    value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }

@@ -40,6 +40,14 @@ impl Composer {
         self.column = listed_column(&self.catalog);
     }
 
+    /// Takes `/background`, and its alias `/bg`, out of this catalog and the ones that replace
+    /// it, with the agent view off (fixtures/background/bg-disabled-120x40.json).
+    pub fn withdraw_background(&mut self) {
+        self.no_background = true;
+        self.catalog = std::mem::take(&mut self.catalog).without("background");
+        self.column = listed_column(&self.catalog);
+    }
+
     /// Describes `/terminal-setup` in the menu with `description`, in this catalog and the ones
     /// that replace it.
     pub fn set_terminal_setup(&mut self, description: String) {
@@ -119,6 +127,9 @@ impl Composer {
         }
         if self.no_workflows {
             catalog = catalog.without("workflows");
+        }
+        if self.no_background {
+            catalog = catalog.without("background");
         }
         catalog.set_terminal(self.classic, super::super::wheel::jetbrains());
         if let Some(description) = &self.terminal_setup {

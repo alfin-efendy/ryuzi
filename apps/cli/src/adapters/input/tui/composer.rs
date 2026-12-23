@@ -59,7 +59,8 @@ pub struct Composer {
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
-    bypass_notice: Option<Instant>,
+    /// What the launch says about its permission mode, until that time.
+    mode_notice: Option<(Instant, &'static str)>,
     /// The chord waiting for its next key.
     chords: Chords,
     pub(super) keybindings: Option<keybindings::file::Profile>,
@@ -84,6 +85,8 @@ pub struct Composer {
     background_session: bool,
     /// Workflows are off: no `/workflows`.
     no_workflows: bool,
+    /// The agent view is off: no `/background`.
+    no_background: bool,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,
     /// The launch configured at least one MCP server.

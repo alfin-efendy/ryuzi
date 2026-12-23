@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/97
 type: story
 title: "Ask for a Session title until one titled reply arrives"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R32]
 areas: [session-titles/cadence]

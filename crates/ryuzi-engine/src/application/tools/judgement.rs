@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::domain::orchestration::Switches;
+use crate::domain::proactivity;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The text of the system message that announces working directories added to the Session, as
@@ -98,6 +99,8 @@ pub struct Judgement {
     pub(crate) mcp_instructions: String,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
+    /// Whether the mode was ever changed to another one since the launch.
+    mode_changed: bool,
     /// The answers the Session's client declared it can give.
     pub(super) capabilities: ClientCapabilities,
     /// Who opened the Session: every decision that is not about an answer follows it.
@@ -134,6 +137,11 @@ pub struct Judgement {
     /// With RYUZI_LOOP_PERSISTENT set to a true value: /loop's autonomous check keeps the loop
     /// alive when there is nothing to do.
     pub persistent_loops: bool,
+    /// The level of `--proactivity`, told to every conversation of the Session.
+    pub(super) proactivity: Option<proactivity::Level>,
+    /// In a background Session's own process, what holds its writes; the worktree tools are
+    /// offered there (F12 R54). Sub-agents share it.
+    pub(super) background: Option<crate::domain::isolation::Isolation>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -179,6 +187,7 @@ impl Judgement {
 
     pub fn cycle_to(&mut self, mode: Mode) {
         self.mode_revision += 1;
+        self.mode_changed |= mode != self.shell_mode();
         // The launch policy still holds Plan on first entry. Subsequent entries
         // come from the composer, even if the Session initially launched in plan.
         if mode == Mode::Plan && !self.plan.active {
@@ -323,10 +332,13 @@ impl Judgement {
                 && (matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
-            // EnterWorktree and ExitWorktree are print mode's: the shell's are not built yet (F12
-            // R58). A sub-agent is offered both, and refused what would move it
-            // (fixtures/background/subagent-worktree-print.json, child-enter).
-            || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // EnterWorktree and ExitWorktree are print mode's and a background Session's (F12 R54):
+            // an interactive shell's are not built yet (F12 R58). A sub-agent is offered both, and
+            // refused what would move it (fixtures/background/subagent-worktree-print.json,
+            // child-enter).
+            || (worktree::is_tool(name)
+                && self.entrypoint == Entrypoint::Shell
+                && self.background.is_none())
             // ScheduleWakeup paces the main conversation's loop: no sub-agent is offered it.
             || (name == wakeup::NAME && matches!(self.agents, agent::Scope::Child(_)))
             // A sub-agent in the background is offered no Cron tool, one in the foreground is
@@ -367,13 +379,34 @@ impl Judgement {
             .then_some(self.agent_list.as_str())
             .filter(|list| !list.is_empty());
         let team = self.team_block.as_deref().filter(|_| !child);
-        for text in [self.skill_listing(), agents, announcement, team]
-            .into_iter()
-            .flatten()
+        let level = self.proactivity_text();
+        for text in [
+            self.skill_listing(),
+            agents,
+            announcement,
+            level.as_deref(),
+            team,
+        ]
+        .into_iter()
+        .flatten()
         {
             environment.push_str("\n\n");
             environment.push_str(text);
         }
+    }
+
+    /// What `--proactivity` tells this conversation, which speaks of the tools it has, the
+    /// deferred ones included.
+    fn proactivity_text(&self) -> Option<String> {
+        let has = |name: &str| !self.disabled(name);
+        self.proactivity.map(|level| {
+            level.text(proactivity::Tools {
+                ask_user_question: has(question::SPEC.name),
+                enter_plan_mode: has(plan::ENTER.name),
+                schedule_wakeup: has(wakeup::NAME),
+                cron_create: has(cron::CREATE.name),
+            })
+        })
     }
 
     fn skill_listing(&self) -> Option<&str> {
@@ -753,6 +786,7 @@ impl<E: Effects> Actions<E> {
                 places,
                 root_granted: None,
                 mode_revision: 0,
+                mode_changed: false,
                 web_search: web_search::Service::default(),
                 question_format: Default::default(),
                 plan: Default::default(),
@@ -766,6 +800,8 @@ impl<E: Effects> Actions<E> {
                 no_cron: false,
                 keep_loops: false,
                 persistent_loops: false,
+                proactivity: None,
+                background: None,
             })),
             effects,
             mcp: None,
@@ -827,6 +863,12 @@ impl<E: Effects> Actions<E> {
             judged.keep_loops = on("RYUZI_LOOP_KEEPALIVE");
             judged.persistent_loops = on("RYUZI_LOOP_PERSISTENT");
         }
+        self
+    }
+
+    /// The level of `--proactivity` the Session's conversations are told.
+    pub fn with_proactivity(self, level: Option<proactivity::Level>) -> Self {
+        self.judged().proactivity = level;
         self
     }
 
@@ -1181,6 +1223,12 @@ impl<E: Effects> Actions<E> {
 
     pub fn mode(&self) -> Mode {
         self.judged().shell_mode()
+    }
+
+    /// The mode, when it was ever changed to another one since the launch, also when it is back.
+    pub fn changed_mode(&self) -> Option<Mode> {
+        let judged = self.judged();
+        judged.mode_changed.then(|| judged.shell_mode())
     }
 
     #[cfg(test)]

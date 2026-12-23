@@ -1,8 +1,7 @@
 //! The agent view, `agents` on a terminal, on a Windows pseudo console driven through
 //! `tools/conpty-capture` (seam AS2), its Sessions checked at AS4 in a temporary profile and
 //! Workspace against the mock Provider: the replay of fixtures/background/agents-filters-120x40.json
-//! over seeded jobs (the label request that names a Session is ticket
-//! f12-background-and-delegated-work/21's), and of agent-view-dispatch-120x40.json, one prompt
+//! over seeded jobs (their names stand for the label's), and of agent-view-dispatch-120x40.json, one prompt
 //! dispatched from the view in a profile of its own; and of agent-view-options-120x40.json, the
 //! view's options at the Session it dispatches.
 //!
@@ -329,8 +328,8 @@ fn journal(profile: &Path, session: &str) -> Option<String> {
 /// stopped with `stop` (removal from the view is ticket 23's, so the recorded `stop-choice`,
 /// `remove-choice` and `after-remove` steps are not compared), it waits under Completed as the
 /// recorded `stopped` step shows; the first Ctrl+C names no Session that keeps running, and the
-/// second exits with status 0. The row keeps the prompt as its name (the label request is ticket
-/// 21's).
+/// second exits with status 0. The row keeps the prompt as its name (without a helper Model no
+/// label is asked for).
 #[test]
 #[ignore = "needs the pseudo-console harness"]
 fn a_prompt_typed_in_the_view_runs_as_a_session_in_its_workspace() {

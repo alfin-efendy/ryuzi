@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::option_clicks::Clicked;
 use super::question::Route;
 use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
@@ -126,6 +127,9 @@ pub(super) struct Shell<'a> {
     pub(super) links: super::reply_links::Links,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
+    /// The message under the header of the last frame drawn, which a mouse report's rows are
+    /// read against.
+    pub(super) drawn_message: Option<&'static str>,
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
@@ -258,7 +262,7 @@ pub(super) struct Shown {
     show_all: bool,
     scroll: usize,
     scroll_test: Option<bool>,
-    group: Option<Vec<String>>,
+    group: Option<view::Laid>,
     /// The whole seconds a command typed in shell mode has run, whose row changes with them.
     shell: Option<u64>,
     colours: theme::Colours,
@@ -345,6 +349,7 @@ impl Shell<'_> {
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
         }
+        self.conversation.forget_dialog();
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {
@@ -383,10 +388,11 @@ impl Shell<'_> {
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
-            match self.mouse(mouse, now, width, height) {
-                Some(paste) => {
+            let after_prompt = before_prompt.is_none().then_some(read);
+            match self.mouse(mouse, after_prompt, now, width, height) {
+                Some(entered) => {
                     self.composer.cancel_chord();
-                    input = paste;
+                    input = entered;
                 }
                 None => return Vec::new(),
             }
@@ -941,7 +947,7 @@ impl Shell<'_> {
         // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
         let resolved = match self.conversation.powerup() {
             Some(panel) if self.export.is_none() => {
-                panel.bind(self.composer.list_table());
+                panel.bind(self.composer.key_table());
                 self.composer
                     .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
             }
@@ -1157,9 +1163,19 @@ impl Shell<'_> {
         })
     }
 
-    /// A plain click still belongs to the draft, a result or the jump pill.
-    /// Text selection spans the entire fullscreen frame, even under a dialog.
-    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) -> Option<Input> {
+    /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
+    /// prompt or dialog, which takes none read before its frame (`after_prompt` is when a later
+    /// one was read).
+    /// Text selection spans the entire fullscreen frame, even under a dialog. Returns the input
+    /// the event stands for: a paste, or the Enter that chooses a clicked option.
+    fn mouse(
+        &mut self,
+        mouse: Mouse,
+        after_prompt: Option<Instant>,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Option<Input> {
         // The right button acts in both renderers and under both mouse variables, which only
         // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
         // mouse-off and clicks-off).
@@ -1190,7 +1206,27 @@ impl Shell<'_> {
             return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
-        let link = frame.reply_link(&view, width, height, mouse);
+        // The jump pill lies over the row under it.
+        let link = (mouse.action == MouseAction::Release && target != Some(Target::Jump))
+            .then(|| {
+                let at = (mouse.row, mouse.column);
+                frame.link_at(&view, (width, height), at, &self.conversation)
+            })
+            .flatten();
+        // A list paged by the wheel or PageDown shows the whole list's rows from `list_start`.
+        let paged = self.list_start.and_then(|start| {
+            let rows = self.conversation.list_rows(width, self.composer.classic)?;
+            Some(start.min(rows.len().saturating_sub(height)))
+        });
+        let option = after_prompt
+            .filter(|_| self.export.is_none())
+            .and_then(|read| {
+                let row = frame.panel_row(mouse.row, height)?;
+                Some(match paged {
+                    Some(start) => (read, row + start, usize::MAX),
+                    None => (read, row, height),
+                })
+            });
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1234,12 +1270,34 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !below {
+                if pressed && !self.selection.shown() {
+                    // A click on a link passes through an openable result, which it neither
+                    // opens nor closes, and only Ctrl or Alt open the link
+                    // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
                     if let Some(url) = link {
-                        self.links.click(url, now);
+                        if mouse.ctrl_or_alt {
+                            self.links.click(url, now);
+                        }
                         return None;
                     }
-                    match target {
+                    if let Some((read, row, height)) = option {
+                        let cell = (row, mouse.column);
+                        let screen = (width, height);
+                        let transcript = &mut self.transcript;
+                        let composer = &mut self.composer;
+                        match (self.conversation)
+                            .click_option(cell, screen, read, composer, transcript)
+                        {
+                            Clicked::Nothing => {}
+                            // As a key does.
+                            Clicked::Taken => {
+                                self.panel_scroll = 0;
+                                self.list_start = None;
+                            }
+                            Clicked::Enter => return Some(Input::Key(Key::Enter)),
+                        }
+                    }
+                    match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {
                             self.click_result(entry, now, (width, height))
                         }
@@ -1493,7 +1551,7 @@ impl Shell<'_> {
                 Effect::Powerup => {
                     self.conversation.show_powerup();
                     if let Some(panel) = self.conversation.powerup() {
-                        panel.bind(self.composer.list_table());
+                        panel.bind(self.composer.key_table());
                     }
                 }
                 Effect::SkillPanel(entries) => self
@@ -1565,14 +1623,16 @@ impl Shell<'_> {
             .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
-            self.boot,
-            &self.workspace,
-            store
-                .as_ref()
-                .map(|store| (store, self.conversation.credential_mask())),
-            Some(&self.session),
-            keybindings.as_mut(),
-            None,
+            resume::Picker {
+                boot: self.boot,
+                workspace: &self.workspace,
+                project: store
+                    .as_ref()
+                    .map(|store| (store, self.conversation.credential_mask())),
+                current: Some(&self.session),
+                keybindings: keybindings.as_mut(),
+                query: None,
+            },
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -2170,11 +2230,12 @@ impl Shell<'_> {
         } else {
             now
         };
-        if console.queued()
-            && matches!(input, Input::Key(Key::Mouse(_)))
-            && self.expanded.batch.is_none()
-        {
-            self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
+        // A wheel turned over a panel moves its rows before a click of the same read.
+        let reports = matches!(input, Input::Key(Key::Mouse(_)))
+            || input.paging() && self.conversation.panel_open();
+        if console.queued() && reports && self.expanded.batch.is_none() {
+            let opened = self.expanded.opened().to_vec();
+            self.expanded.batch = Some((opened, self.scroll, self.panel_scroll));
         }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
@@ -2213,7 +2274,7 @@ impl Shell<'_> {
             {
                 return Ok(());
             }
-            self.conversation.drawn_at(frame);
+            self.conversation.drawn_at(frame, Instant::now());
         }
         Ok(())
     }
@@ -2247,6 +2308,8 @@ impl Shell<'_> {
                 console.history_frame()?;
                 self.conversation.prompt_frame(frame);
             }
+            console.history_clicks = self.conversation.takes_clicks();
+            self.conversation.dialog_drawn(Instant::now());
         } else {
             self.publish_prompt(|shell| {
                 console
@@ -2307,6 +2370,7 @@ impl Shell<'_> {
                 if self.draw(drawing)? {
                     console.progress_drawn()?;
                 }
+                self.conversation.dialog_drawn(Instant::now());
                 if *first {
                     console.first_frame()?;
                     *first = false;
@@ -2314,8 +2378,15 @@ impl Shell<'_> {
             }
         }
         if let Some(registration) = &mut self.registration {
+            if let Some(name) = self.conversation.take_job_name() {
+                registration.rename(&name);
+            }
             let asking = self.conversation.asking();
             registration.update(self.conversation.busy(), asking, &self.session);
+            if let Some(folder) = self.conversation.moved_folder() {
+                registration.moved_to(&folder);
+            }
+            self.conversation.note_restarted();
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2910,6 +2981,11 @@ impl Shell<'_> {
                     panel_styles.push((index, 2, hint.len(), palette.secondary));
                 }
             }
+            if let Some(name) = self.conversation.name_under_question() {
+                if width > 4 && rows.len() < height {
+                    rows.push(view::named_rule(width, &name));
+                }
+            }
         }
         let mut group = if self.composer.classic {
             self.conversation
@@ -2929,12 +3005,12 @@ impl Shell<'_> {
                     if !rows.is_empty() {
                         rows.push(String::new());
                     }
-                    rows.extend(
+                    rows.append(
                         Entry::Shell {
                             line: command.clone(),
                             result: Vec::new(),
                         }
-                        .rows(width),
+                        .laid(width, false, false),
                     );
                     continue;
                 }
@@ -2950,12 +3026,12 @@ impl Shell<'_> {
             if !rows.is_empty() {
                 rows.push(String::new());
             }
-            rows.extend(
+            rows.append(
                 Entry::Submitted {
                     line,
                     result: Vec::new(),
                 }
-                .rows(width),
+                .laid(width, false, false),
             );
         }
         if queued && self.conversation.mcp_startup.is_none() {
@@ -2981,7 +3057,7 @@ impl Shell<'_> {
                 let elapsed = conversation::duration(task.shell.started.elapsed());
                 format!("✽ Working… ({elapsed})")
             });
-            group = Some(conversation::teammate_view(member, width));
+            group = Some(conversation::teammate_view(member, width).into());
         } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
@@ -2990,12 +3066,13 @@ impl Shell<'_> {
                 // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
                 // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
                 // subagent-history-120x40.json; ADR 0004).
-                let mut rows: Vec<String> = match subagent_history() {
+                let mut rows = view::Laid::from(match subagent_history() {
                     true => vec!["› From main".into()],
                     false => Vec::new(),
-                };
+                });
                 let pointer = super::glyphs::glyphs().pointer;
-                rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
+                let prompt = format!("{pointer} {prompt}");
+                rows.append(view::Laid::wrapped(&prompt, width, "", ""));
                 tip = None;
                 if let Some(end) = &child.end {
                     spinner = None;
@@ -3004,9 +3081,9 @@ impl Shell<'_> {
                         Ok(report) => &report.text,
                         Err(why) => why,
                     };
-                    rows.extend(
+                    rows.append(
                         Entry::reply(conversation::web_permission_text(text, true).into_owned())
-                            .rows(width),
+                            .laid(width, false, false),
                     );
                 } else {
                     let elapsed = conversation::duration(task.shell.started.elapsed());
@@ -3048,7 +3125,7 @@ impl Shell<'_> {
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_name(self.conversation.session_name.clone())
+                .with_name(self.conversation.shown_name())
                 .with_placeholder(agent_hint.as_deref().or(placeholder))
                 .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),
@@ -3130,7 +3207,7 @@ impl Shell<'_> {
             info: self.info.clone(),
             startup: shown.startup.clone(),
             announcement: self.conversation.announcement.clone(),
-            hidden_notice: self.conversation.hidden_notice.clone(),
+            hidden_notices: self.conversation.hidden_notices(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
@@ -3260,6 +3337,7 @@ impl Shell<'_> {
             self.conversation.decorate_agents(line.decorations());
             self.subagent_line = Some(line);
         }
+        self.drawn_message = drawing.message;
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         // The flat lines also show what the frame leaves out: the typed digits and the
         // announcements, which the writer compares itself.

@@ -32,7 +32,9 @@ use permission_check::{
     many_matches, CHANGED_SINCE_READ, DANGEROUS_REMOVAL, DANGEROUS_REMOVAL_PROSE, MODIFIED,
     NOT_A_NOTEBOOK_PATH, NO_CHANGE, STALE,
 };
-pub use permission_check::{unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC};
+pub use permission_check::{
+    refused_change, unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC,
+};
 pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;
@@ -3523,6 +3525,8 @@ mod tests {
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
+        /// Why a background job cannot be written.
+        pub(super) unrecorded: Option<String>,
         pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
@@ -3538,6 +3542,15 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn record_job_worktree(
+            &mut self,
+            _job: &str,
+            _session: &str,
+            _worktree: Option<(&Path, &str)>,
+        ) -> Result<(), String> {
+            self.unrecorded.clone().map_or(Ok(()), Err)
+        }
+
         fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
             let file = folder.join("output.txt");
             self.files.insert(file.clone(), output.into());

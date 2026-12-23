@@ -37,12 +37,14 @@ pub(super) fn pick(
     let mut terminal = Terminal::new(backend())?;
     let selected = choose_masked(
         console,
-        &super::Boot::default(),
-        workspace,
-        store.map(|store| (store, chat.credential_mask())),
-        None,
-        Profile::in_profile().as_mut(),
-        query,
+        Picker {
+            boot: &super::Boot::default(),
+            workspace,
+            project: store.map(|store| (store, chat.credential_mask())),
+            current: None,
+            keybindings: Profile::in_profile().as_mut(),
+            query,
+        },
         |saved| preview_model(chat, Some(&sources), saved),
         |rows, _| {
             terminal.draw(|frame| {
@@ -90,29 +92,46 @@ pub(super) fn choose(
     let mask = CredentialMask::default();
     choose_masked(
         console,
-        boot,
-        workspace,
-        store.map(|s| (s, &mask)),
-        current,
-        None,
-        None,
+        Picker {
+            boot,
+            workspace,
+            project: store.map(|s| (s, &mask)),
+            current,
+            keybindings: None,
+            query: None,
+        },
         model,
         draw,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What the Session picker is opened with.
+pub(super) struct Picker<'a> {
+    pub(super) boot: &'a super::Boot,
+    pub(super) workspace: &'a Path,
+    /// The project's saved Sessions and the mask of its credentials.
+    pub(super) project: Option<(&'a Projects, &'a CredentialMask)>,
+    /// The Session the shell is in, when the picker opens inside one.
+    pub(super) current: Option<&'a str>,
+    pub(super) keybindings: Option<&'a mut Profile>,
+    /// The text a launch searches for.
+    pub(super) query: Option<&'a str>,
+}
+
 pub(super) fn choose_masked(
     console: &mut Console,
-    boot: &super::Boot,
-    workspace: &Path,
-    project: Option<(&Projects, &CredentialMask)>,
-    current: Option<&str>,
-    mut keybindings: Option<&mut Profile>,
-    query: Option<&str>,
+    picker: Picker,
     model: impl Fn(&Reopened) -> Option<String>,
     mut draw: impl FnMut(Vec<String>, Option<(usize, usize)>) -> io::Result<()>,
 ) -> io::Result<Option<Saved>> {
+    let Picker {
+        boot,
+        workspace,
+        project,
+        current,
+        mut keybindings,
+        query,
+    } = picker;
     let store = project.map(|(store, _)| store);
     let pages = store.into_iter().flat_map(Projects::picker_pages);
     let mut pages = session::picker_pages(pages, current);
@@ -199,16 +218,15 @@ pub(super) fn choose_masked(
                 accept: keybindings::hint_keys(table, "select:accept", Context::Select),
                 close: keybindings::hint_keys(table, "select:cancel", Context::Select),
             };
-            list_rows(
-                &items,
+            let list = List {
+                items: &items,
                 focus,
-                &search,
-                &scope,
-                width,
-                height,
-                current.is_some(),
-                &keys,
-            )
+                search: &search,
+                scope: &scope,
+                in_shell: current.is_some(),
+                keys: &keys,
+            };
+            list_rows(&list, width, height)
         };
         if let Some(draft) = &rename {
             // Only the fullscreen /resume rule carries the nonempty field's Esc hint
@@ -568,17 +586,26 @@ struct ListKeys {
     close: Option<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn list_rows(
-    items: &[&Choice],
+/// What the list of Sessions shows, whatever the screen's size.
+struct List<'a> {
+    items: &'a [&'a Choice],
     focus: usize,
-    search: &Search,
-    scope: &Scope,
-    width: usize,
-    height: usize,
+    search: &'a Search,
+    scope: &'a Scope<'a>,
+    /// The picker was opened inside a Session.
     in_shell: bool,
-    keys: &ListKeys,
-) -> Vec<String> {
+    keys: &'a ListKeys,
+}
+
+fn list_rows(list: &List, width: usize, height: usize) -> Vec<String> {
+    let &List {
+        items,
+        focus,
+        search,
+        scope,
+        in_shell,
+        keys,
+    } = list;
     let mut rows = vec![
         String::new(),
         if in_shell { "▔" } else { "─" }.repeat(width),
@@ -1295,12 +1322,14 @@ mod tests {
         let mut frames = Vec::new();
         let selected = choose_masked(
             &mut terminal::scripted(keys),
-            &super::super::Boot::default(),
-            &store.workspace,
-            Some((&store, &mask)),
-            None,
-            Some(&mut file),
-            None,
+            Picker {
+                boot: &super::super::Boot::default(),
+                workspace: &store.workspace,
+                project: Some((&store, &mask)),
+                current: None,
+                keybindings: Some(&mut file),
+                query: None,
+            },
             |_| None,
             |rows, _| {
                 frames.push(rows);

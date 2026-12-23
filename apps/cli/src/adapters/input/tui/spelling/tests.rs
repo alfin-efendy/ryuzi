@@ -30,6 +30,20 @@ fn prose_words_are_checked_with_their_character_ranges() {
     );
 }
 
+/// JavaScript's `\s` splits tokens at U+FEFF and not at U+0085 (chunk-7efwbsvy.js `ubt`): what
+/// stands beside U+0085 belongs to the word's token, and punctuation behind it is not an edge.
+#[test]
+fn tokens_end_at_javascripts_white_space() {
+    assert_eq!(texts("teh\u{feff}123"), ["teh"]);
+    assert_eq!(texts("teh\u{85}123"), Vec::<String>::new());
+}
+
+#[test]
+fn next_line_is_no_edge_of_a_token() {
+    assert_eq!(texts("*teh"), ["teh"]);
+    assert_eq!(texts("\u{85}*teh"), Vec::<String>::new());
+}
+
 #[test]
 fn code_names_short_words_and_unspaced_scripts_are_not_checked() {
     for text in [
@@ -69,6 +83,17 @@ fn the_colour_is_a_terminal_name_or_a_colour_value() {
     assert_eq!(colour(Some("ansi256(208)")), Some(Color::Indexed(208)));
     assert_eq!(colour(Some("ansi:cyan")), Some(Color::Indexed(6)));
     assert_eq!(colour(Some("notacolor")), None);
+    // JavaScript's white space goes; U+0085 is none and leaves a value that names no colour.
+    let red = Some(Color::Rgb(255, 0, 0));
+    for (value, expected) in [
+        ("\u{feff}#ff0000\u{feff}", red),
+        ("rgb(255,\u{feff}0,0)", red),
+        ("\u{85}#ff0000", None),
+        ("red\u{85}", None),
+        ("rgb(255,\u{85}0,0)", None),
+    ] {
+        assert_eq!(colour(Some(value)), expected, "{value:?}");
+    }
 }
 
 #[derive(Default)]

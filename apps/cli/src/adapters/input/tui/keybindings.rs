@@ -596,7 +596,7 @@ pub fn names(table: &[Binding], action: &str, context: Context) -> Vec<String> {
     table
         .iter()
         .filter(|binding| binding.context == context && binding.action.as_deref() == Some(action))
-        .map(|binding| written(&binding.keys, context))
+        .map(|binding| chord_written(&binding.keys, Style::of(context)))
         .collect()
 }
 
@@ -613,53 +613,40 @@ pub fn named(table: &[Binding], action: &str, context: Context) -> Option<String
     self::table().iter().any(bound).then(String::new)
 }
 
-/// Dialog hints keep the spelling of Meta (`vNa`). The Chat notice uses platform names
-/// (`Kn`). Both use `en` for the key itself (chunk-xp3vtj82.js).
-fn written(keys: &str, context: Context) -> String {
+/// Where a chord is shown, which decides its spelling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Style {
+    /// A dialog hint keeps `meta` and `cmd`, and writes `space` and `tab` (`vNa`).
+    Dialog,
+    /// The Chat notice uses the platform's names (`Kn`).
+    Notice,
+    /// A list or lesson hint writes `alt`, `super`, `Space` and `Tab` (`TUs`).
+    List,
+}
+
+impl Style {
+    /// The style [`names`] writes the keys of `context` in.
+    fn of(context: Context) -> Style {
+        match context {
+            Context::Chat => Style::Notice,
+            _ => Style::Dialog,
+        }
+    }
+}
+
+/// The chord of the pattern `keys` as `style` writes it (chunk-xp3vtj82.js). A key that does not
+/// read is shown as the pattern spells it, and left out of a list or lesson hint.
+fn chord_written(keys: &str, style: Style) -> String {
     keys.split(' ')
-        .map(|key| {
-            let Some(stroke) = Stroke::parse(key) else {
-                return key.to_owned();
-            };
-            let mut parts = Vec::new();
-            let notice = context == Context::Chat;
-            let mac = cfg!(target_os = "macos");
-            let meta = !notice && key.split('+').any(|part| part == "meta");
-            let alt = if notice && mac { "opt" } else { "alt" };
-            let command = if notice && !mac { "super" } else { "cmd" };
-            for (on, name) in [
-                (stroke.ctrl, "ctrl"),
-                (stroke.meta && !meta, alt),
-                (stroke.shift, "shift"),
-                (meta, "meta"),
-                (stroke.super_key, command),
-            ] {
-                if on {
-                    parts.push(name.to_owned());
-                }
+        .filter_map(|key| match Stroke::parse(key) {
+            Some(stroke) => {
+                let meta = style == Style::Dialog && key.split('+').any(|part| part == "meta");
+                let mut parts = stroke.modifiers(style, meta);
+                let name = stroke.name_written(style);
+                parts.push(&name);
+                Some(parts.join("+"))
             }
-            parts.push(match stroke.name {
-                Name::Escape => "Esc".into(),
-                Name::Space => "space".into(),
-                Name::Tab => "tab".into(),
-                Name::Return | Name::Enter => "Enter".into(),
-                Name::Backspace => "Backspace".into(),
-                Name::Delete => "Delete".into(),
-                Name::Up => "↑".into(),
-                Name::Down => "↓".into(),
-                Name::Left => "←".into(),
-                Name::Right => "→".into(),
-                Name::PageUp => "PageUp".into(),
-                Name::PageDown => "PageDown".into(),
-                Name::Home => "Home".into(),
-                Name::End => "End".into(),
-                Name::WheelUp => "wheelup".into(),
-                Name::WheelDown => "wheeldown".into(),
-                Name::Insert => "insert".into(),
-                Name::F(n) => format!("f{n}"),
-                Name::Char(c) => c.to_string(),
-            });
-            parts.join("+")
+            None => (style != Style::List).then(|| key.to_owned()),
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -670,42 +657,40 @@ fn written(keys: &str, context: Context) -> String {
 /// another bare named key, a bare character; the first of equals. Written in the reference's
 /// default style (chunk-nxhd1es2.js `TUs`): `ctrl+k ctrl+e`, `Enter`, `Esc`, `↑`.
 pub fn hint_keys(table: &[Binding], action: &str, context: Context) -> Option<String> {
-    hint_chord(table, action, context).map(|chord| chord_written(&chord))
+    hint_binding(table, action, context).map(|binding| chord_written(&binding.keys, Style::List))
 }
 
 /// The keys a hint names for a pair of moves, such as `select:previous` and `select:next`
 /// (chunk-cnmh8ywp.js `On`): both one key with the same modifiers share them (`↑/↓`,
 /// `ctrl+n/p`), other pairs are joined by a slash, and a move with no key leaves the other.
 pub fn hint_pair(table: &[Binding], pair: [&str; 2], context: Context) -> Option<String> {
-    let chords: Vec<Vec<Stroke>> = pair
+    let bindings: Vec<&Binding> = pair
         .iter()
-        .filter_map(|action| hint_chord(table, action, context))
+        .filter_map(|action| hint_binding(table, action, context))
         .collect();
-    match chords.as_slice() {
-        [chord] => Some(chord_written(chord)),
-        [first, second] => match (first.as_slice(), second.as_slice()) {
-            ([one], [two]) if one.modifiers() == two.modifiers() => Some(format!(
-                "{}{}/{}",
-                one.modifiers()
-                    .iter()
-                    .map(|m| format!("{m}+"))
-                    .collect::<String>(),
-                one.name_written(),
-                two.name_written()
-            )),
-            _ => Some(format!(
-                "{}/{}",
-                chord_written(first),
-                chord_written(second)
-            )),
+    let written = |binding: &Binding| chord_written(&binding.keys, Style::List);
+    match bindings.as_slice() {
+        [only] => Some(written(only)),
+        [first, second] => match (first.chord().as_slice(), second.chord().as_slice()) {
+            ([one], [two])
+                if one.modifiers(Style::List, false) == two.modifiers(Style::List, false) =>
+            {
+                Some(format!(
+                    "{}/{}",
+                    written(first),
+                    two.name_written(Style::List)
+                ))
+            }
+            _ => Some(format!("{}/{}", written(first), written(second))),
         },
         _ => None,
     }
 }
 
-fn hint_chord(table: &[Binding], action: &str, context: Context) -> Option<Vec<Stroke>> {
+/// The binding of `action` in `context` whose chord a list's hint names.
+fn hint_binding<'a>(table: &'a [Binding], action: &str, context: Context) -> Option<&'a Binding> {
     let defaults = self::table();
-    let mut best: Option<(usize, Vec<Stroke>)> = None;
+    let mut best: Option<(usize, &Binding)> = None;
     for binding in table
         .iter()
         .filter(|b| b.context == context && b.action.as_deref() == Some(action))
@@ -715,7 +700,7 @@ fn hint_chord(table: &[Binding], action: &str, context: Context) -> Option<Vec<S
             d.context == context && d.action.as_deref() == Some(action) && d.chord() == chord
         });
         let bare = match chord.as_slice() {
-            [only] if only.modifiers().is_empty() => match only.name {
+            [only] if only.modifiers(Style::List, false).is_empty() => match only.name {
                 Name::Up | Name::Down | Name::Left | Name::Right => 3,
                 Name::Char(_) => 1,
                 _ => 2,
@@ -724,24 +709,10 @@ fn hint_chord(table: &[Binding], action: &str, context: Context) -> Option<Vec<S
         };
         let score = usize::from(added) * 4 + bare;
         if best.as_ref().is_none_or(|(top, _)| score > *top) {
-            best = Some((score, chord));
+            best = Some((score, binding));
         }
     }
-    best.map(|(_, chord)| chord)
-}
-
-/// A chord as a list or lesson hint writes it; [`written`] writes a pattern for a dialog hint
-/// or the Chat notice.
-fn chord_written(chord: &[Stroke]) -> String {
-    chord
-        .iter()
-        .map(|stroke| {
-            let mut parts: Vec<String> = stroke.modifiers().iter().map(|m| m.to_string()).collect();
-            parts.push(stroke.name_written());
-            parts.join("+")
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    best.map(|(_, binding)| binding)
 }
 
 /// One key of a pattern, or a decoded key as the table reads it: Alt and Meta are one modifier.
@@ -755,27 +726,49 @@ struct Stroke {
 }
 
 impl Stroke {
-    /// The modifiers as a hint writes them, in the reference's order (chunk-nxhd1es2.js `C`).
-    fn modifiers(&self) -> Vec<&'static str> {
+    /// The modifiers as `style` writes them, in the reference's order: a list or lesson hint's
+    /// (chunk-nxhd1es2.js `C`), or a dialog hint's and the Chat notice's, where `meta` says that
+    /// the pattern spelled Meta so and the dialog keeps it.
+    fn modifiers(&self, style: Style, meta: bool) -> Vec<&'static str> {
+        let mac = cfg!(target_os = "macos");
+        let alt = if style == Style::Notice && mac {
+            "opt"
+        } else {
+            "alt"
+        };
+        let command = match style {
+            Style::Dialog => "cmd",
+            Style::Notice if mac => "cmd",
+            Style::Notice | Style::List => "super",
+        };
+        let alt = (self.meta && !meta, alt);
+        let shift = (self.shift, "shift");
+        let (second, third) = match style {
+            Style::List => (shift, alt),
+            Style::Dialog | Style::Notice => (alt, shift),
+        };
         [
             (self.ctrl, "ctrl"),
-            (self.shift, "shift"),
-            (self.meta, "alt"),
-            (self.super_key, "super"),
+            second,
+            third,
+            (meta, "meta"),
+            (self.super_key, command),
         ]
         .into_iter()
         .filter_map(|(on, name)| on.then_some(name))
         .collect()
     }
 
-    /// The key without its modifiers as a hint writes it (chunk-nxhd1es2.js `_`, title case).
-    fn name_written(&self) -> String {
+    /// The key without its modifiers as `style` writes it: title case (chunk-nxhd1es2.js `_`),
+    /// but `space` and `tab` outside a list or lesson hint (`en`).
+    fn name_written(&self, style: Style) -> String {
+        let list = style == Style::List;
         match self.name {
             Name::Char(c) => c.to_string(),
             Name::Return | Name::Enter => "Enter".into(),
             Name::Escape => "Esc".into(),
-            Name::Tab => "Tab".into(),
-            Name::Space => "Space".into(),
+            Name::Tab => if list { "Tab" } else { "tab" }.into(),
+            Name::Space => if list { "Space" } else { "space" }.into(),
             Name::Backspace => "Backspace".into(),
             Name::Delete => "Delete".into(),
             Name::Up => "↑".into(),
@@ -1014,6 +1007,56 @@ pub fn timeout_notice(shown: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The three spellings of one chord: a dialog hint, the Chat notice and a list or lesson
+    /// hint. A list hint drops a key no pattern reads (`f5`); the others show it as written.
+    #[test]
+    fn a_chord_is_spelled_by_the_place_that_shows_it() {
+        let mac = cfg!(target_os = "macos");
+        for (keys, dialog, notice, list) in [
+            (
+                "meta+space",
+                "meta+space",
+                if mac { "opt+space" } else { "alt+space" },
+                "alt+Space",
+            ),
+            (
+                "alt+shift+ctrl+tab",
+                "ctrl+alt+shift+tab",
+                if mac {
+                    "ctrl+opt+shift+tab"
+                } else {
+                    "ctrl+alt+shift+tab"
+                },
+                "ctrl+shift+alt+Tab",
+            ),
+            (
+                "cmd+shift+meta+up",
+                "shift+meta+cmd+↑",
+                if mac {
+                    "opt+shift+cmd+↑"
+                } else {
+                    "alt+shift+super+↑"
+                },
+                "shift+alt+super+↑",
+            ),
+            ("ctrl+x f5", "ctrl+x f5", "ctrl+x f5", "ctrl+x"),
+        ] {
+            for (context, expected) in [(Context::Settings, dialog), (Context::Chat, notice)] {
+                let table = [Binding {
+                    context,
+                    keys: keys.into(),
+                    action: Some("a:b".into()),
+                }];
+                assert_eq!(names(&table, "a:b", context), [expected], "{keys}");
+                assert_eq!(
+                    hint_keys(&table, "a:b", context).as_deref(),
+                    Some(list),
+                    "{keys}"
+                );
+            }
+        }
+    }
 
     fn key(pattern: &str) -> Decoded {
         let stroke = Stroke::parse(pattern).unwrap();

@@ -6,7 +6,9 @@
 //! Ryuzi's own.
 
 mod background;
+mod clicks;
 mod hand_over;
+mod job;
 mod key_handling;
 mod list_agents;
 mod login;
@@ -45,6 +47,7 @@ use super::grouped;
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
+use super::option_clicks::{Clicked, Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
@@ -54,7 +57,7 @@ use super::skills::Invocation;
 use super::status::{self, Tab};
 use super::theme::{read_customs, Colours, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
-use super::view::{self, Entry};
+use super::view::{self, Entry, Laid};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
@@ -66,7 +69,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, PromptCompaction, Source, TitleRequests, USER_INTERRUPT,
+    Outgoing, PromptCompaction, Source, TitleRequests, TitleRoute, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -191,6 +194,8 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// What this background Session asks about itself after its Turns.
+    job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
     pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
@@ -199,6 +204,10 @@ pub struct Conversation {
     pub(super) session_title: Option<String>,
     /// Only Sessions created by this launch ask for titles.
     generate_titles: bool,
+    /// The Session's title requests, which outlive the Turn that asked.
+    titles: TitleRequests,
+    /// A title that arrived during a Turn, recorded once the Turn has ended.
+    unrecorded_title: Option<String>,
     /// `terminalTitleFromRename`: whether `/rename` names the terminal title too.
     pub(super) title_from_rename: bool,
     /// The mouse wheel's speed and acceleration, which /scroll-speed changes.
@@ -226,6 +235,10 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    /// When the frame that first showed the open prompt was published.
+    prompt_appeared: Option<Instant>,
+    /// The command's dialog with options to click, and when a frame first showed it.
+    dialog_shown: Option<(clicks::Dialogue, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -257,6 +270,8 @@ pub struct Conversation {
     pub(super) announcement: Option<String>,
     /// The notice under the header that only the detailed transcript shows.
     pub(super) hidden_notice: Option<String>,
+    /// The notice naming the tmux session the shell runs in.
+    tmux: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -617,9 +632,20 @@ fn transcript(
                     }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
-                            let mut rows = vec![format!("● {header}")];
-                            rows.extend(call.done(&change, None).0);
-                            entries.push(Entry::SuccessfulCall(rows));
+                            // The Session's count of changed lines is of what ran since it opened.
+                            let mut uncounted = SessionUsage::new();
+                            entries.push(call.changed(header, &change, &mut uncounted));
+                            continue;
+                        }
+                    }
+                    // A Write or an Edit that was refused, as it showed live. The journal keeps no
+                    // report, so the result's text tells a refusal from a denial or a rejection.
+                    if result.outcome == Outcome::NotRun
+                        && matches!(call.tool.as_str(), "Write" | "Edit")
+                        && tools::refused_change(&call.tool, &result.content)
+                    {
+                        if let Some(header) = call.header() {
+                            entries.push(call.not_changed(header, &result.content));
                             continue;
                         }
                     }
@@ -1838,6 +1864,7 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
             memory: Default::default(),
@@ -1857,6 +1884,8 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            prompt_appeared: None,
+            dialog_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1876,6 +1905,7 @@ impl Conversation {
             origin: None,
             announcement: None,
             hidden_notice: None,
+            tmux: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -1903,6 +1933,8 @@ impl Conversation {
             session_color: None,
             session_title: None,
             generate_titles: false,
+            titles: TitleRequests::default(),
+            unrecorded_title: None,
             title_from_rename: true,
             wheel: Default::default(),
             attach: None,
@@ -1916,6 +1948,13 @@ impl Conversation {
     /// The permission mode the footer shows.
     pub fn mode(&self) -> Mode {
         tools::judged(&self.judgement).shell_mode()
+    }
+
+    /// The folder a background Session works in, which EnterWorktree and ExitWorktree move.
+    pub(super) fn moved_folder(&self) -> Option<std::path::PathBuf> {
+        let judged = tools::judged(&self.judgement);
+        let root = judged.places.root().filter(|_| self.hosted);
+        root.map(std::path::Path::to_path_buf)
     }
 
     pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {
@@ -2168,9 +2207,12 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
+        self.job_reports.hide_name();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
+        self.titles = TitleRequests::default();
+        self.unrecorded_title = None;
         self.agents.reset_finished();
         self.agents.managed = false;
         self.workflows.clear();
@@ -2200,6 +2242,20 @@ impl Conversation {
             self.places = Some(places);
         }
         self.placeholder = None;
+    }
+
+    /// Whether the Session's name is its terminal title (`terminalTitleFromRename`): such a
+    /// Session asks for no title, and takes none that arrives after the naming
+    /// (chunk-7efwbsvy.js `_runImpl`).
+    fn named(&self) -> bool {
+        self.title_from_rename && self.session_name.is_some()
+    }
+
+    /// Records the title that arrived, once no Turn writes the journal.
+    fn record_title(&mut self) {
+        if let Some(title) = self.unrecorded_title.take() {
+            self.record(|journal| journal.append(Record::AiTitle(title)));
+        }
     }
 
     pub(super) fn rename(&mut self, line: &str, name: String) -> Vec<String> {
@@ -2360,6 +2416,13 @@ impl Conversation {
         self
     }
 
+    /// Adds the notice of the tmux session that the variables `var` reads name
+    /// (fixtures/background/tmux-hints-120x40.json).
+    pub fn with_tmux(mut self, var: impl Fn(&str) -> Option<String>) -> Conversation {
+        self.tmux = super::tmux::notice(var);
+        self
+    }
+
     /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
         self.origin = self.chat.model_id().map(|id| {
@@ -2382,6 +2445,11 @@ impl Conversation {
     /// A background Session's own screen has true colours (Theme::of_background_session).
     pub(super) fn draw_as_background_session(&mut self) {
         self.theme = std::mem::take(&mut self.theme).of_background_session();
+    }
+
+    /// Takes the way to the agent view out of the footer.
+    pub(super) fn turn_off_agent_view(&mut self) {
+        self.agents.view_off = true;
     }
 
     /// Draws the frame in `theme`.
@@ -2729,7 +2797,10 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
-            Some(Panel::Plan(dialog)) => dialog.invalidate(),
+            Some(Panel::Plan(dialog)) => {
+                dialog.invalidate();
+                dialog.covered = true;
+            }
             Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
         }
@@ -2738,7 +2809,9 @@ impl Conversation {
     pub fn show_waiting_prompt(&mut self) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
-            // Once it closes, the question needs a new frame to take keys.
+            // Once it closes, the question needs a new frame to take keys, a background
+            // agent's too.
+            Self::set_drawn(self.agents.deferred.as_mut(), PromptFrame::Pending);
             Self::set_drawn(
                 self.running.as_mut().and_then(|r| r.waiting.as_mut()),
                 PromptFrame::Pending,
@@ -2772,11 +2845,22 @@ impl Conversation {
 
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1);
+        self.drawn_at(1, Instant::now());
     }
 
-    /// Record the publication that transferred input to this prompt.
-    pub fn drawn_at(&mut self, frame: u64) {
+    /// Record the publication that transferred input to this prompt at `now`.
+    pub fn drawn_at(&mut self, frame: u64, now: Instant) {
+        // The plan dialog is drawn anew when it scrolls; that is not the prompt appearing.
+        let appears = match &self.panel {
+            Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::Collect(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none() || dialog.covered,
+            _ => false,
+        };
+        if appears {
+            self.prompt_appeared = Some(now);
+        }
+        self.dialog_drawn(now);
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
@@ -2784,6 +2868,7 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
+                dialog.covered = false;
                 dialog.drawn = true;
             }
             Some(Panel::Status { first_frame, .. }) => {
@@ -2842,7 +2927,10 @@ impl Conversation {
                 return Some(until.min(now + POLL));
             }
         }
+        // A title request outlives its Turn, and its reply renames the terminal.
         if self.picker.reloading()
+            || self.titles.is_open()
+            || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
             // A teammate's row, its messages and its questions come from its own thread.
@@ -2924,9 +3012,22 @@ impl Conversation {
         Some(view::model_label(id, billing))
     }
 
-    /// The notice under the header.
+    /// The notice under the header. The tmux notice takes the place only when no other
+    /// information notice holds it: the announcement and the Model's origin go first.
     pub fn startup(&self) -> Option<String> {
-        self.origin.as_ref().map(|(_, text)| text.clone())
+        match &self.origin {
+            Some((_, text)) => Some(text.clone()),
+            None => self.tmux.clone().filter(|_| self.announcement.is_none()),
+        }
+    }
+
+    /// The notices under the header that only the detailed transcript shows.
+    pub fn hidden_notices(&self) -> Vec<String> {
+        let crowded = self.origin.is_some() || self.announcement.is_some();
+        (self.tmux.iter().filter(|_| crowded))
+            .chain(&self.hidden_notice)
+            .cloned()
+            .collect()
     }
 
     pub fn detailed(&self) -> bool {
@@ -3017,7 +3118,7 @@ impl Conversation {
         now: Instant,
         width: usize,
         previous: Option<&Entry>,
-    ) -> Option<Vec<String>> {
+    ) -> Option<Laid> {
         let running = self.running.as_ref()?;
         if running.thinking.is_none() && !self.usage_open() {
             if let Some(rows) = running
@@ -3025,7 +3126,7 @@ impl Conversation {
                 .as_ref()
                 .and_then(|call| call.classic_group(previous, now, width, self.reduced_motion))
             {
-                return Some(rows);
+                return Some(rows.into());
             }
         }
         self.group(now, width)
@@ -3036,9 +3137,9 @@ impl Conversation {
     /// the Turn's elapsed time when the block stopped, and the thinking text under it
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
     /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
-    pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
+    pub fn group(&self, now: Instant, width: usize) -> Option<Laid> {
         if self.usage_open() {
-            return self.spinner(now).map(|row| vec![row]);
+            return self.spinner(now).map(|row| vec![row].into());
         }
         let running = self.running.as_ref()?;
         let Some(thinking) = running.thinking.as_ref() else {
@@ -3075,12 +3176,12 @@ impl Conversation {
                     let mut rows = rows_for(call, batch);
                     if batch {
                         // The move shortcut belongs below the whole group.
-                        let hint = rows.pop_if(|row| row == MOVE_HINT);
+                        let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
                         for next in writes {
                             rows.push(String::new());
-                            rows.extend(rows_for(next, false));
+                            rows.append(rows_for(next, false));
                         }
-                        rows.extend(hint);
+                        rows.rows.extend(hint);
                     }
                     rows
                 });
@@ -3088,16 +3189,9 @@ impl Conversation {
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
         let blink = bullet(shown, self.reduced_motion);
-        let mut rows = vec![format!("{blink}Thinking for {}…", duration(stopped))];
+        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(stopped))]);
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
-        rows.extend(
-            text.into_iter()
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("  ⎿  {row}"),
-                    _ => format!("     {row}"),
-                }),
-        );
+        rows.append(Laid::pieces(&thinking.text, text, "  ⎿  ", "     "));
         Some(rows)
     }
 }

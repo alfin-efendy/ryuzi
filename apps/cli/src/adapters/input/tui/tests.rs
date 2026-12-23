@@ -59,6 +59,7 @@ mod combo_carry;
 mod connect_tests;
 mod default_footer;
 mod description_recordings;
+mod dialog_clicks;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;
@@ -69,10 +70,12 @@ mod highlighting;
 mod hooks;
 mod lifecycle_hooks;
 mod mcp_recordings;
+mod mcp_task_check;
 mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
 mod model_picker;
+mod option_clicks;
 mod orchestration;
 mod panel;
 mod peer_messages;
@@ -81,6 +84,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod replayed_results;
 mod reply_links;
 mod scheduled;
 mod session_recordings;
@@ -503,6 +507,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         selection: Default::default(),
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
+        drawn_message: None,
         draft_press: None,
         right_press: None,
         clipboard_text: || None,
@@ -4723,7 +4728,10 @@ impl Effects for MemoryEffects {
             output: match command {
                 "cat rejection.txt" => REJECTION.into(),
                 "cat missing.txt" => "cat: missing.txt: No such file or directory\n".into(),
-                _ => String::new(),
+                // What a test stored under the command's own text is what it prints.
+                _ => file(&self.files, Path::new(command))
+                    .map(|bytes| String::from_utf8(bytes).unwrap())
+                    .unwrap_or_default(),
             },
             code: Some(match command {
                 "cat missing.txt" => 1,
@@ -5176,7 +5184,7 @@ fn tool_shell_with<'a>(
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
     let mut shell = shell(boot, conversation.with_actions(actions, save_rule));
-    shell.login_recording("anthropic");
+    shell.login_recording(provider.id());
     shell.transcript.clear();
     (
         shell,
@@ -13185,7 +13193,15 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         let scratch = Scratch::new("previous-waiting-transfer");
         let mut boot = Boot::default();
         let source = anthropic().shared();
-        let (target, release) = openai().gated(&["Reply to B."]);
+        let (mut target, release) = openai().gated(&["Reply to B."]);
+        // B is long enough to name its Session (title-cadence-120x40.json, short-alone). Its
+        // title request stays open, so C sends none.
+        let b = "Bravo topic.";
+        let _title = target.hold_prompt(&format!(
+            "Name this conversation in a few words in the user's language. \
+             Return only a JSON object with a single string field called \"title\".\n\n\
+             User prompt:\n{b}"
+        ));
         let target = target.shared();
         let mut shell = shell(&mut boot, talk(chat(&[source, target.clone()])).0);
         shell.workspace = scratch.0.clone();
@@ -13201,7 +13217,7 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         shell.enter("/rewind");
         shell.key(Key::Home);
         shell.conversation.drawn();
-        shell.queue = Queue::from([Effect::Submit("B".into()), Effect::Submit("C".into())]);
+        shell.queue = Queue::from([Effect::Submit(b.into()), Effect::Submit("C".into())]);
         assert!(!shell.conversation.turn_running());
         assert!(target.requests().is_empty());
 
@@ -13229,9 +13245,9 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         shell.wait(|_| target.requests().len() >= 2);
         let before = target.requests();
         assert_eq!(before.len(), 2);
-        assert!(before.iter().any(|r| r.messages == [user("B")]));
+        assert!(before.iter().any(|r| r.messages == [user(b)]));
         let is_title = |messages: &[Message], prompt: &str| matches!(messages, [Message::User(text)] if text.contains("title") && text.contains(prompt) && !text.contains("Original."));
-        assert!(before.iter().any(|r| is_title(&r.messages, "B")));
+        assert!(before.iter().any(|r| is_title(&r.messages, b)));
 
         let mut console = terminal::scripted(answer);
         let switched = shell
@@ -13246,13 +13262,13 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
             assert!(shell.composer.draft().is_empty());
             drop(release);
             shell.wait(|s| s.queue.is_empty() && !s.conversation.turn_running());
-            shell.wait(|_| target.requests().len() >= 4);
+            shell.wait(|_| target.requests().len() >= 3);
             let requests = target.requests();
-            assert_eq!(requests.len(), 4);
-            assert!(requests[2..]
-                .iter()
-                .any(|r| r.messages == [user("B"), assistant("Reply to B."), user("C")]));
-            assert!(requests[2..].iter().any(|r| is_title(&r.messages, "C")));
+            assert_eq!(requests.len(), 3);
+            assert_eq!(
+                requests[2].messages,
+                [user(b), assistant("Reply to B."), user("C")]
+            );
             continue;
         }
 
@@ -15077,7 +15093,7 @@ fn a_draft_click_uses_the_previous_clicks_view_even_before_a_draw() {
     }
     assert_eq!(shell.screen()[23], "  row08");
     let mut start = Instant::now();
-    shell.expanded.batch = Some((Vec::new(), shell.scroll));
+    shell.expanded.batch = Some((Vec::new(), shell.scroll, 0));
     for (reports, marker, expected) in [
         ("\x1b[<0;5;24M\x1b[<0;5;24m", 'A', "roAw08"),
         ("\x1b[<0;4;24M\x1b[<0;4;24m", 'B', "rBow01"),
@@ -15124,7 +15140,7 @@ fn a_draft_click_in_the_same_read_as_a_result_click() {
         .position(|line| line == "  Ran 1 shell command")
         .unwrap()
         + 1;
-    shell.expanded.batch = Some((Vec::new(), shell.scroll));
+    shell.expanded.batch = Some((Vec::new(), shell.scroll, 0));
     let read = format!("\x1b[<0;5;{row}M\x1b[<0;5;{row}m\x1b[<0;11;38M\x1b[<0;11;38m");
     for input in keys::Parser::default().push(&read) {
         shell.input(input, start, WIDTH, HEIGHT);

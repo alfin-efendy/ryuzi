@@ -26,15 +26,6 @@ fn json_body(bytes: &[u8]) -> Value {
     serde_json::from_reader(flate2::read::GzDecoder::new(bytes)).unwrap()
 }
 
-/// The title request a typed prompt sends beside its Turn: the Active Model, without tools.
-/// Whether it reaches the destination before the Turn ends depends on the threads, so a
-/// test lists the main requests and checks each title request it happens to see.
-fn assert_title_request(body: &Value, prompt: &str) {
-    assert_eq!(body["model"], "Qwen", "{body}");
-    assert!(body.get("tools").is_none(), "{body}");
-    assert!(body["input"].to_string().contains(prompt), "{body}");
-}
-
 fn safe(text: &str) {
     for private in [
         "go-key-0001",
@@ -195,11 +186,9 @@ fn replay_as(
     if args == USAGE {
         assert_eq!(paths, ["GET /inference/go/v1/usage"]);
     } else {
-        // Print mode sends no title request; the shell may, if its thread is quick enough.
-        assert!(args.is_empty() || titles.is_empty(), "{titles:?}");
-        for title in &titles {
-            assert_title_request(title, "Say hello");
-        }
+        // Print mode sends no title request, and the shell asks none for a prompt of nine
+        // characters (title-cadence-120x40.json, short-alone).
+        assert!(titles.is_empty(), "{titles:?}");
         let mut expected = vec![];
         if account {
             expected.extend(["GET /zen/go/v1/usage", "GET /console/api/v2/config"]);

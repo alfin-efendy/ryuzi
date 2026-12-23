@@ -1168,10 +1168,10 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
 }
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
-/// `--permission-mode`, the merged settings' `defaultMode`, a later source winning, and the mode
-/// the launch inherited; else the default mode. bypassPermissions is not acceptable when any
-/// source disables it, nor as a project or local default
-/// (fixtures/settings/permission-default-mode-print.json and
+/// `--permission-mode`, the mode of `--proactivity` (proactivity-print.json, the noauto-* cases),
+/// the merged settings' `defaultMode`, a later source winning, and the mode the launch inherited;
+/// else the default mode. bypassPermissions is not acceptable when any source disables it, nor as
+/// a project or local default (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json). Nor is a project or local default that allows more
 /// than an inherited mode and that the user's own file does not name; a user default that allows
 /// less then comes before the inherited one (chunk-7n4mfxe1.js `Kbo` and `yEi`).
@@ -1206,6 +1206,7 @@ pub(super) fn start_mode(
     let candidates = [
         launch.skip.then_some(Mode::BypassPermissions),
         launch.mode,
+        launch.level_mode(),
         configured,
         user.filter(|user| (launch.inherited).is_some_and(|inherited| inherited.widens(*user))),
         launch.inherited,

@@ -14,6 +14,35 @@ impl Conversation {
         self.panel_rows(width, height, false, &mut None)
     }
 
+    /// What the open panel's rows say as it was given, before it was wrapped or cut to the
+    /// screen: a call's input, a question, a plan or a sign-in address, and nothing for a panel
+    /// that shows no such text. None without a panel.
+    pub(in super::super) fn panel_text(&self) -> Option<String> {
+        fn strings(value: &serde_json::Value, text: &mut Vec<String>) {
+            match value {
+                serde_json::Value::String(line) => text.push(line.clone()),
+                serde_json::Value::Array(items) => items.iter().for_each(|v| strings(v, text)),
+                serde_json::Value::Object(items) => items.values().for_each(|v| strings(v, text)),
+                _ => {}
+            }
+        }
+        let mut text = Vec::new();
+        match self.panel.as_ref()? {
+            Panel::Permission(prompt) => {
+                prompt
+                    .call
+                    .input
+                    .values()
+                    .for_each(|v| strings(v, &mut text));
+            }
+            Panel::Collect(dialog) => text.extend(dialog.texts()),
+            Panel::Plan(dialog) => text.extend(dialog.text().map(str::to_owned)),
+            Panel::Connect(panel) => text.extend(panel.address().map(str::to_owned)),
+            _ => {}
+        }
+        Some(text.join("\n"))
+    }
+
     /// These lists normally clip around the selection. Paging moves the
     /// viewport independently, without changing the selected action.
     pub(in super::super) fn list_rows(&self, width: usize, classic: bool) -> Option<Vec<String>> {
@@ -141,12 +170,20 @@ impl Conversation {
                         .as_ref()
                         .map(|name| format!("from the {name} agent"))
                 });
-                Some(permission_rows_from(prompt, width, height, from.as_deref()))
+                let options = &mut Options::default();
+                Some(permission_rows_from(
+                    prompt,
+                    width,
+                    height,
+                    from.as_deref(),
+                    options,
+                ))
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,
                 tools::judged(&self.judgement).plan_path(),
                 (!classic).then_some(height / 2),
+                &mut Options::default(),
             )),
             Panel::Plan(dialog) => {
                 let (rows, layout) = dialog.layout(width, height);
@@ -546,7 +583,7 @@ impl Conversation {
     }
 
     /// The Session as the panel reads it, changing nothing.
-    fn host(&self) -> &dyn View {
+    pub(super) fn host(&self) -> &dyn View {
         match &self.policy {
             Some(policy) => policy,
             None => &NoPolicy,
@@ -775,7 +812,7 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json).
-fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+pub(super) fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     let target = &panel.target;
     let (subtitle, explanation) = match &panel.reason {
         SwitchReason::Cache => (

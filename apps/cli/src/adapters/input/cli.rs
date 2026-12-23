@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod plugin;
 mod suggest;
 mod terminal;
+mod tmux;
 pub mod view_options;
 
 use std::ffi::OsString;
@@ -130,6 +131,10 @@ pub enum Invocation {
     /// with, as given; or with `--resume <value>`, the conversation it takes, which `fork`
     /// (`--fork-session`) asks to copy.
     Background {
+        /// `--bg` or `--background`, as the launch wrote it.
+        spelled: &'static str,
+        /// The launch has `--print` too, which conflicts with it.
+        print: bool,
         prompt: Option<String>,
         session_id: bool,
         options: Vec<String>,
@@ -174,8 +179,13 @@ pub enum Invocation {
         cwd: Option<String>,
         options: Vec<String>,
     },
+    /// `respawn`, with the words that follow it.
+    Respawn {
+        words: Vec<String>,
+    },
     /// `stop` or its alias `kill`, with the words that follow it.
     Stop {
+        command: &'static str,
         words: Vec<String>,
     },
     /// `attach`, with the words that follow it.
@@ -186,6 +196,12 @@ pub enum Invocation {
     Logs {
         words: Vec<String>,
     },
+    /// `rm`, with the words that follow it.
+    Rm {
+        words: Vec<String>,
+    },
+    /// `--tmux` with `--worktree` on Windows, refused after the Workspace trust check.
+    TmuxWorktree,
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -478,8 +494,31 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
-    let Some((rest, options)) = hidden::teammate(&args)? else {
-        return parse_messaging(&args);
+    if let Some(launch) = tmux::parse(&args) {
+        return launch;
+    }
+    let Some((rest, level)) = hidden::proactivity(&args)? else {
+        return parse_teammate(&args);
+    };
+    let mut invocation = parse_teammate(&rest)?;
+    match &mut invocation {
+        Invocation::Interactive { permissions, .. } => permissions.proactivity = Some(level),
+        Invocation::Print(print) => print.permissions.proactivity = Some(level),
+        // These answer the same with the option.
+        Invocation::Version { .. }
+        | Invocation::Help
+        | Invocation::Refused { .. }
+        | Invocation::ShellRefused { .. } => {}
+        // Any other launch with it is parsed as before.
+        _ => return parse_teammate(&args),
+    }
+    Ok(invocation)
+}
+
+/// [`parse_words`] once the screen reader and proactivity options are taken out.
+fn parse_teammate(args: &[&str]) -> Result<Invocation, UsageError> {
+    let Some((rest, options)) = hidden::teammate(args)? else {
+        return parse_messaging(args);
     };
     let mut invocation = parse_messaging(&rest)?;
     match &mut invocation {
@@ -491,12 +530,12 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
         | Invocation::Refused { .. }
         | Invocation::ShellRefused { .. } => {}
         // Any other launch with them is parsed as before.
-        _ => return parse_messaging(&args),
+        _ => return parse_messaging(args),
     }
     Ok(invocation)
 }
 
-/// [`parse_words`] once the screen reader and teammate options are taken out.
+/// [`parse_words`] once the screen reader, proactivity and teammate options are taken out.
 fn parse_messaging(args: &[&str]) -> Result<Invocation, UsageError> {
     // `--messaging-socket-path <path>` names the inbox of an interactive launch; any other use
     // parses as before (chunk-ht86dyvc.js).
@@ -924,6 +963,7 @@ const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
     (&["--fork-session"], Values::None, false),
     (&[SCREEN_READER], Values::None, true),
     (&[TEAMMATE_MODE], Values::One, true),
+    (&[hidden::PROACTIVITY], Values::One, true),
 ];
 
 /// The option that names where teammates run.
@@ -983,8 +1023,8 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
 /// option that is not the shell's (chunk-z762jbtw.js, static reading; evidence
 /// 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--permission-mode acceptEdits`, three options
 /// in their order, `--plugin-dir` twice, and none after `--allowedTools "Bash(git log:*)"`). Of the
-/// comparator's `--option=value` spellings only `--teammate-mode=`'s starts a shell of Ryuzi, and
-/// no other is read.
+/// comparator's `--option=value` spellings only those of `--teammate-mode=` and `--proactivity=`
+/// start a shell of Ryuzi, and no other is read.
 pub fn resume_flags(args: &[OsString]) -> String {
     let Some(args) = args
         .iter()
@@ -1013,7 +1053,8 @@ pub fn resume_flags(args: &[OsString]) -> String {
             .iter()
             .find(|(names, ..)| names.contains(&word))
             .map(|(_, values, repeated)| (*values, *repeated));
-        let joined = (word.split_once('=')).is_some_and(|(name, _)| name == TEAMMATE_MODE);
+        let joined = (word.split_once('='))
+            .is_some_and(|(name, _)| [TEAMMATE_MODE, hidden::PROACTIVITY].contains(&name));
         let Some((values, repeated)) = option.or(joined.then_some((Values::None, true))) else {
             return String::new();
         };
@@ -2156,6 +2197,12 @@ mod tests {
         );
         assert_eq!(flags(&["--teammate-mode=tmux"]), "--teammate-mode=tmux");
         assert_eq!(flags(&["--model", "m", "--agent-name", "alpha"]), "");
+        // The level goes along (fixtures/background/proactivity-120x40.json, resumeCommand).
+        assert_eq!(
+            flags(&["--proactivity", "ask", "--permission-mode", "acceptEdits"]),
+            "--proactivity ask --permission-mode acceptEdits"
+        );
+        assert_eq!(flags(&["--proactivity=ask"]), "--proactivity=ask");
         // The Session options are left out with their values; any other option ends it.
         assert_eq!(
             flags(&["--resume", "3b9c2f4e", "--fork-session", "--model", "m"]),

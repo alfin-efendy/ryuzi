@@ -683,6 +683,10 @@ impl<E: Effects> Actions<E> {
         self.safety_check = false;
         let name = call.name.as_str();
         if !self.callable(name, &judged, model) {
+            let child = matches!(judged.agents, agent::Scope::Child(_));
+            if let Some(text) = mcp_task::refusal(name, child) {
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+            }
             // A deny rule leaves a workflow agent its StructuredOutput and refuses the calls
             // (fixtures/background/workflow-schema-print.json, deny).
             if name == structured_output::NAME && judged.structured_for_agent() {
@@ -1131,6 +1135,13 @@ impl<E: Effects> Actions<E> {
                 change: None,
                 workflow: None,
             });
+        }
+        // A background Session's hold on the shared checkout comes before every rule and mode
+        // (fixtures/background/bg-isolation-piped.json).
+        if let ("Write" | "Edit" | "NotebookEdit", Some(path)) = (name, &path) {
+            if let Some(text) = self.closed_to_write(&judged, path) {
+                return refused(text);
+            }
         }
         let change = match (name, &path) {
             ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
@@ -1666,6 +1677,22 @@ impl<E: Effects> Actions<E> {
         }
         text
     }
+}
+
+/// Whether `content`, the result of a Write or an Edit (`tool`) that did not run, is the error of
+/// a refusal: an input check's, or a change that no longer applies. A deny rule's denial, which two
+/// rules mark as a check's error, a rejection and an interruption are not. A reopened Session tells
+/// them apart by this text alone.
+pub fn refused_change(tool: &str, content: &str) -> bool {
+    let denied = [Denial::Path, Denial::ReadRule]
+        .iter()
+        .any(|denial| denial_text(tool, denial) == content);
+    // A count of matches starts the text of [`many_matches`].
+    !denied
+        && (content.starts_with("<tool_use_error>")
+            || content == STALE
+            || content == NOT_APPLIED
+            || content.starts_with("Found "))
 }
 
 /// The text a denial gives the Model.
