@@ -16,9 +16,17 @@ A lone `/` makes the comparator send one session-naming request to the provider 
 
 ## Decision
 
-No model request of any kind is sent before an explicitly submitted user prompt. Slash-command input, including a lone `/`, never triggers one. After a submitted prompt, a session-title helper request may go only to the Active Model's Provider. Anthropic is asked only when a helper model is configured; without one, no title request is sent. Any other Provider is asked with its Active Model (commit 1ad99b44). On a Combo, that Provider is the target that returned the Turn's first reply. The title request goes to that target's Provider, account and Model, and to no target before that reply or to one that refused (f02 ticket 100).
+No model request of any kind is sent before an explicitly submitted user prompt. Slash-command input, including a lone `/`, never triggers one. After a submitted prompt, a session-title helper request may go only to the Active Model's Provider, using that Provider's configured helper model. Without one, the title is derived locally.
 
 Rationale: the acceptance spec says an unsubmitted prompt is never permission for a helper. The [parity decision](0001-parity-contract.md) forbids a built-in model list and helper requests that open a route the user did not choose.
+
+**Amended 2026-12-23 (the Provider and Model a title request uses: commit 1ad99b44 and f02 ticket 100).**
+- **Anthropic** is asked for a title only when a helper model is configured. Without one, the title is derived locally, so the sentence "Without one, the title is derived locally" now holds for Anthropic alone.
+- **Any other Provider** is asked with its Active Model (commit 1ad99b44).
+- **On a Combo,** the Active Model's Provider is the target that returned the Turn's first reply. The title request goes to that target's Provider, account and Model, never to a target before that reply or to one that refused (f02 ticket 100).
+- **The third consequence below** now holds only for Anthropic without a helper model.
+
+The title request still goes only after a submitted prompt and only to the Provider the Turn used.
 
 ## Options not chosen
 
