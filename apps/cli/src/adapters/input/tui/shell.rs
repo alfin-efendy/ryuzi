@@ -2330,6 +2330,9 @@ impl Shell<'_> {
             }
         }
         if let Some(registration) = &mut self.registration {
+            if let Some(name) = self.conversation.take_job_name() {
+                registration.rename(&name);
+            }
             let asking = self.conversation.asking();
             registration.update(self.conversation.busy(), asking, &self.session);
         }

@@ -1336,6 +1336,24 @@ pub fn workflow_settings(workspace: &Path) -> crate::domain::orchestration::Sett
     }
 }
 
+/// Whether `disableAgentView` turns the agent view off for `workspace`, as the first of `flag`,
+/// the value of `--settings`, and the local, project and user settings files that sets it to a
+/// boolean says, whether or not the Workspace is trusted
+/// (fixtures/background/bg-disabled-piped.json). Managed settings have no source yet.
+pub fn agent_view_disabled(workspace: &Path, flag: Option<&str>) -> bool {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let files = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()));
+    (flag.and_then(flag_settings_value).into_iter().chain(files))
+        .find_map(|settings| settings["disableAgentView"].as_bool())
+        .unwrap_or(false)
+}
+
 /// The `daemonColdStart` setting, from the first of the local, project and user settings files
 /// that sets it to a string (chunk-5kmbjrwz.js `Psi`).
 pub fn daemon_cold_start(workspace: &Path) -> Option<String> {

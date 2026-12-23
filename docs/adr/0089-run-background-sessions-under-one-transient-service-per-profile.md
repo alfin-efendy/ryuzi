@@ -79,6 +79,8 @@ The service creates `jobs/<short>/`, which fails when that id is taken. It start
 
 The Client waits up to 6 seconds for the answer. It prints `backgrounded · <short>` and the four hints only after an acknowledgement. Without one, it gives the cause in Ryuzi's words, exits with status 1 and prints nothing on stdout. The Session stays with the caller, and no worker or job is left for it. The checks that refuse a launch before anything starts are, in this order: the `--bg` and `--print` conflict, then the Workspace's trust. Both are in the recording's words.
 
+- Amendment 2026-12-23 (f12-background-and-delegated-work/21). With the agent view off, by `RYUZI_DISABLE_AGENT_VIEW` or `disableAgentView`, a launch is refused before both of these checks, so it starts no service and leaves no job ([bg-disabled-piped.json](../../tests/fixtures/background/bg-disabled-piped.json)).
+
 ### One writer
 
 - Amendment 2026-12-22 (f12-background-and-delegated-work/18). The control operations `attach` and `wake` open a Session's screen and resume a stopped Session from its journal. Their request and reply lines are defined in `crates/ryuzi-engine/src/adapters/output/daemon/client.rs` and `windows.rs` in the same folder. After the `attach` reply, `terminal.rs` defines the input, resize, output, replacement and end frames on that connection.

@@ -131,6 +131,10 @@ pub enum Invocation {
     /// with, as given; or with `--resume <value>`, the conversation it takes, which `fork`
     /// (`--fork-session`) asks to copy.
     Background {
+        /// `--bg` or `--background`, as the launch wrote it.
+        spelled: &'static str,
+        /// The launch has `--print` too, which conflicts with it.
+        print: bool,
         prompt: Option<String>,
         session_id: bool,
         options: Vec<String>,
@@ -177,6 +181,7 @@ pub enum Invocation {
     },
     /// `stop` or its alias `kill`, with the words that follow it.
     Stop {
+        command: &'static str,
         words: Vec<String>,
     },
     /// `attach`, with the words that follow it.

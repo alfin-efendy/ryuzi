@@ -7,6 +7,7 @@
 
 mod background;
 mod hand_over;
+mod job;
 mod key_handling;
 mod list_agents;
 mod login;
@@ -191,6 +192,8 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// What this background Session asks about itself after its Turns.
+    job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
     pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
@@ -1855,6 +1858,7 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
             memory: Default::default(),
@@ -2427,6 +2431,11 @@ impl Conversation {
         self.theme = std::mem::take(&mut self.theme).of_background_session();
     }
 
+    /// Takes the way to the agent view out of the footer.
+    pub(super) fn turn_off_agent_view(&mut self) {
+        self.agents.view_off = true;
+    }
+
     /// Draws the frame in `theme`.
     pub fn with_theme(mut self, theme: Theme) -> Conversation {
         self.theme = theme;
@@ -2888,6 +2897,7 @@ impl Conversation {
         // A title request outlives its Turn, and its reply renames the terminal.
         if self.picker.reloading()
             || self.titles.is_open()
+            || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
             // A teammate's row, its messages and its questions come from its own thread.

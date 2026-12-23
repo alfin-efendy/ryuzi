@@ -694,6 +694,21 @@ pub fn failure(profile: &Profile, short: &str) -> Option<String> {
 /// or the process has ended (ADR 0089, "One writer").
 /// A missing, invalid or unrelated job is left untouched.
 pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
+    update_job(job, session_id, |record, _| {
+        record["worktreePath"] = path.to_string_lossy().into();
+        record["worktreeBranch"] = branch.into();
+    })
+}
+
+/// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
+/// the time it is given, which becomes the time of update. The Session's own process writes
+/// while it runs (ADR 0089, "One writer"). A missing, invalid or unrelated job is left
+/// untouched.
+pub fn update_job(
+    job: &str,
+    session_id: &str,
+    change: impl FnOnce(&mut Value, u64),
+) -> io::Result<()> {
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
     let mut record = profile
         .job_record(job)
@@ -701,10 +716,23 @@ pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -
     if record["sessionId"] != session_id {
         return Err(io::Error::other("job belongs to another Session"));
     }
-    record["worktreePath"] = path.to_string_lossy().into();
-    record["worktreeBranch"] = branch.into();
-    record["updatedAt"] = process::now_ms().into();
+    let now = process::now_ms();
+    change(&mut record, now);
+    record["updatedAt"] = now.into();
     write_json(&profile.job(job).join("state.json"), &record)
+}
+
+/// The names of the profile's jobs that have not ended, the job `own` left out.
+pub fn names_in_use(own: &str) -> Vec<String> {
+    let Some(profile) = Profile::current() else {
+        return Vec::new();
+    };
+    (profile.job_names().iter())
+        .filter(|short| *short != own)
+        .filter_map(|short| profile.job_record(short))
+        .filter(|record| !background::settled(record))
+        .filter_map(|record| record["name"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// A Session's own registration, `sessions/<pid>.json` in the profile: written by the Session's
@@ -809,6 +837,16 @@ impl Registration {
             record,
             inbox,
         })
+    }
+
+    /// Publishes the name the Session has been given for itself.
+    pub fn rename(&mut self, name: &str) {
+        let mut next = self.record.clone();
+        next["name"] = name.into();
+        next["nameSource"] = "auto".into();
+        if publish(&self.path, &next).is_ok() {
+            self.record = next;
+        }
     }
 
     /// The Session's inbox for local peers, when it has one.

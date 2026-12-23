@@ -1140,6 +1140,7 @@ pub(super) fn start(
                 && outgoing.request.model != model.id
         })
         .map(|model| model.id.clone());
+    let report = Some(outgoing.title_route());
     let submitted = turns.submit_prompt(driver::Submission {
         options: driver::Options {
             fallback,
@@ -1189,6 +1190,7 @@ pub(super) fn start(
         keep_prompt: false,
         scheduled: false,
         wake: None,
+        report,
     }
 }
 

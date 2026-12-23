@@ -73,6 +73,8 @@ pub(super) struct Running {
     pub(super) scheduled: bool,
     /// The prompt of the wake-up that started the Turn, which the keepalive gives again.
     pub(super) wake: Option<String>,
+    /// The Turn's route, for a background Session to ask about it once it ends.
+    pub(super) report: Option<TitleRoute>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's

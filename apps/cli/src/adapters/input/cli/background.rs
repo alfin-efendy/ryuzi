@@ -60,15 +60,13 @@ const STOP_USAGE: &str = "Usage: ryuzi stop <id>";
 const ATTACH_USAGE: &str = "Usage: ryuzi attach <id|name>";
 /// The usage line of `logs` (chunk-06334fgv.js `iRc`).
 const LOGS_USAGE: &str = "Usage: ryuzi logs <id|name>";
-/// `logs` while the variable that turns the agent view off is set (chunk-5kmbjrwz.js).
-const LOGS_DISABLED: &str = "'logs' is disabled by RYUZI_DISABLE_AGENT_VIEW.";
 /// A Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
 
 /// A launch with `--bg` or `--background` before any `--`, or `None` for any other launch.
-/// `--print` conflicts with it, `--session-id` and its value are ignored, and the prompt is the
-/// one operand, or the words after `--`. `-w`, `--worktree [name]` and `--permission-mode
-/// <mode>` are the Session's, which starts with them as given
+/// `--print` conflicts with it ([`refused_launch`]), `--session-id` and its value are ignored,
+/// and the prompt is the one operand, or the words after `--`. `-w`, `--worktree [name]` and
+/// `--permission-mode <mode>` are the Session's, which starts with them as given
 /// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): a name is
 /// the next word unless it starts with `-`, as commander reads an optional value. `--resume
 /// <value>` or `-r <value>` names the conversation the Session takes
@@ -80,21 +78,24 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         Some(end) => (&args[..end], Some(&args[end + 1..])),
         None => (args, None),
     };
-    if !head
-        .iter()
-        .any(|word| matches!(*word, "--bg" | "--background"))
-    {
-        return None;
-    }
+    let spelled = head.iter().find_map(|word| {
+        ["--bg", "--background"]
+            .into_iter()
+            .find(|name| name == word)
+    })?;
     let root = ["--help", "-h", "--version", "-v", "-V"];
     if head.iter().any(|word| root.contains(word)) {
         return None;
     }
     if head.iter().any(|word| matches!(*word, "-p" | "--print")) {
-        return Some(Ok(Invocation::Refused {
-            message: PRINT_CONFLICT.into(),
-            status: 1,
-            set_up: false,
+        return Some(Ok(Invocation::Background {
+            spelled,
+            print: true,
+            prompt: None,
+            session_id: false,
+            options: Vec::new(),
+            resume: None,
+            fork: false,
         }));
     }
     let mut prompt = None;
@@ -143,6 +144,8 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         return Some(Ok(Invocation::Unsupported));
     }
     Some(Ok(Invocation::Background {
+        spelled,
+        print: false,
         prompt: prompt.filter(|prompt| !prompt.is_empty()),
         session_id,
         options,
@@ -332,6 +335,29 @@ pub fn carried_flags(args: &[String]) -> Vec<String> {
         }
     }
     kept
+}
+
+/// Why the agent view is off for `workspace`, when it is: `RYUZI_DISABLE_AGENT_VIEW` set to a
+/// true word, named before the `disableAgentView` setting, which `flag`, the value of
+/// `--settings`, can set too (fixtures/background/bg-disabled-piped.json).
+pub fn view_off(workspace: &Path, flag: Option<&str>) -> Option<&'static str> {
+    let variable = env::var("RYUZI_DISABLE_AGENT_VIEW").ok();
+    if crate::adapters::input::debug::truthy(variable) {
+        return Some("RYUZI_DISABLE_AGENT_VIEW");
+    }
+    settings::agent_view_disabled(workspace, flag).then_some("the 'disableAgentView' setting")
+}
+
+/// The refusal of `command` while the agent view is off.
+fn refused_off(command: &str, flag: Option<&str>) -> Option<ExitCode> {
+    let why = view_off(&env::current_dir().unwrap_or_default(), flag)?;
+    Some(refuse(&format!("'{command}' is disabled by {why}."), 1))
+}
+
+/// The refusal of the launch `spelled` before anything else of it is checked: the agent view is
+/// off, or else `print` says that it asks for `--print` too.
+pub fn refused_launch(spelled: &str, print: bool) -> Option<ExitCode> {
+    refused_off(spelled, None).or_else(|| print.then(|| refuse(PRINT_CONFLICT, 1)))
 }
 
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
@@ -573,11 +599,17 @@ pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let words = |rest: &[&str]| rest.iter().map(|word| (*word).to_owned()).collect();
     match args {
         ["agents", rest @ ..] => Some(agents_options(rest)),
-        ["stop" | "kill", rest @ ..] => Some(Ok(Invocation::Stop { words: words(rest) })),
+        ["stop", rest @ ..] => Some(Ok(stopping("stop", words(rest)))),
+        ["kill", rest @ ..] => Some(Ok(stopping("kill", words(rest)))),
         ["attach", rest @ ..] => Some(Ok(Invocation::Attach { words: words(rest) })),
         ["logs", rest @ ..] => Some(Ok(Invocation::Logs { words: words(rest) })),
         _ => None,
     }
+}
+
+/// `stop`, or its alias `kill`, with the words that follow it.
+fn stopping(command: &'static str, words: Vec<String>) -> Invocation {
+    Invocation::Stop { command, words }
 }
 
 /// The options of `agents` as commander reads them (chunk-sk23fbq3.js): each value option takes
@@ -654,12 +686,22 @@ fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
 /// ended ones too with `all`, only those under `cwd` with it (chunk-2jcy6e18.js). Without
 /// `json` and with stdout not on a terminal it refuses with a pointer to `--json`; on a terminal
 /// it opens the agent view, which lists the Sessions under `cwd`, ignores `all` and dispatches
-/// with `options`.
+/// with `options`. With the view off it refuses both, after the pipe's refusal.
 pub fn agents(json: bool, all: bool, cwd: Option<String>, options: Vec<String>) -> ExitCode {
+    if !json && !io::stdout().is_terminal() {
+        return refuse(AGENTS_PIPED, 1);
+    }
+    let flag = (options.windows(2).rev())
+        .find(|pair| pair[0] == "--settings")
+        .map(|pair| pair[1].as_str());
+    let command = match json {
+        true => "ryuzi agents --json",
+        false => "ryuzi agents",
+    };
+    if let Some(refused) = refused_off(command, flag) {
+        return refused;
+    }
     if !json {
-        if !io::stdout().is_terminal() {
-            return refuse(AGENTS_PIPED, 1);
-        }
         let Ok(workspace) = env::current_dir() else {
             return unsupported();
         };
@@ -686,10 +728,14 @@ pub fn agents(json: bool, all: bool, cwd: Option<String>, options: Vec<String>) 
     }
 }
 
-/// `stop <id>` and `kill <id>` (chunk-06334fgv.js): the Session of the job whose id starts with
-/// `<id>` is stopped and its conversation kept. Words after the id are ignored with a warning,
-/// and a missing id or an option is refused with the usage line. Help is not built.
-pub fn stop(words: &[String]) -> ExitCode {
+/// `stop <id>` and `kill <id>`, as `command` says (chunk-06334fgv.js): the Session of the job
+/// whose id starts with `<id>` is stopped and its conversation kept. Words after the id are
+/// ignored with a warning, and a missing id or an option is refused with the usage line. Help is
+/// not built.
+pub fn stop(command: &str, words: &[String]) -> ExitCode {
+    if let Some(refused) = refused_off(command, None) {
+        return refused;
+    }
     let extra = ignored(words.get(1..).unwrap_or_default());
     if !extra.is_empty() {
         report(format!(
@@ -740,6 +786,9 @@ pub fn stop(words: &[String]) -> ExitCode {
 /// are ignored with a warning, and a missing operand or an option is refused with the usage line.
 /// Help is not built.
 pub fn attach(words: &[String]) -> ExitCode {
+    if let Some(refused) = refused_off("attach", None) {
+        return refused;
+    }
     let (text, extra) = match operand(words, ATTACH_USAGE) {
         Ok(operand) => operand,
         Err(refused) => return refused,
@@ -829,9 +878,8 @@ pub fn attach(words: &[String]) -> ExitCode {
 /// move what the terminal showed out of the way, the cursor ends on the last row, and a name
 /// match's line, which the replay erased, is written again. Help is not built.
 pub fn logs(words: &[String]) -> ExitCode {
-    let disabled = env::var("RYUZI_DISABLE_AGENT_VIEW").ok();
-    if crate::adapters::input::debug::truthy(disabled) {
-        return refuse(LOGS_DISABLED, 1);
+    if let Some(refused) = refused_off("logs", None) {
+        return refused;
     }
     let (text, extra) = match operand(words, LOGS_USAGE) {
         Ok(operand) => operand,
@@ -964,32 +1012,37 @@ mod tests {
         parse(args).map(|parsed| parsed.ok().expect("no usage error"))
     }
 
-    /// bg-launch-piped.json, `negativePaths[0]`: either order, before anything starts.
+    /// bg-launch-piped.json, `negativePaths[0]`: either order marks the conflict, under the
+    /// launch's own spelling.
     #[test]
     fn bg_and_print_conflict_in_either_order() {
-        for args in [["--bg", "-p", "Say hello."], ["-p", "--bg", "Say hello."]] {
+        for (args, spelled) in [
+            (["--bg", "-p", "Say hello."], "--bg"),
+            (["-p", "--bg", "Say hello."], "--bg"),
+            (["--background", "--print", "x"], "--background"),
+        ] {
             match parsed(&args) {
-                Some(Invocation::Refused {
-                    message, status: 1, ..
-                }) => assert_eq!(message, PRINT_CONFLICT),
+                Some(Invocation::Background {
+                    spelled: taken,
+                    print: true,
+                    ..
+                }) => assert_eq!(taken, spelled, "{args:?}"),
                 _ => panic!("{args:?} is not refused"),
             }
         }
-        assert!(matches!(
-            parsed(&["--background", "--print", "x"]),
-            Some(Invocation::Refused { .. })
-        ));
     }
 
     #[test]
     fn the_prompt_is_the_operand_and_a_session_id_is_dropped() {
         let launch = |args: &[&str]| match parsed(args) {
             Some(Invocation::Background {
+                print: false,
                 prompt,
                 session_id,
                 options,
                 resume: None,
                 fork: false,
+                ..
             }) if options.is_empty() => (prompt, session_id),
             _ => panic!("{args:?} is no background launch without options"),
         };
@@ -1808,12 +1861,17 @@ mod tests {
     fn stop_and_kill_keep_their_words() {
         for name in ["stop", "kill"] {
             match command(&[name, "0c12", "extra"]) {
-                Some(Ok(Invocation::Stop { words })) => assert_eq!(words, ["0c12", "extra"]),
+                Some(Ok(Invocation::Stop { command, words })) => {
+                    assert_eq!(
+                        (command, words),
+                        (name, vec!["0c12".into(), "extra".into()])
+                    );
+                }
                 _ => panic!("{name} is no stop command"),
             }
             assert!(matches!(
                 command(&[name]),
-                Some(Ok(Invocation::Stop { words })) if words.is_empty()
+                Some(Ok(Invocation::Stop { words, .. })) if words.is_empty()
             ));
         }
         assert!(command(&["stopped"]).is_none());

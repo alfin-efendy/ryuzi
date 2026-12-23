@@ -731,7 +731,10 @@ pub(super) fn session<P: Profile>(
         composer.ask_unavailable();
     }
     composer.set_mcp_configured(has_mcp);
-    if conversation.hosted {
+    if cli::background::view_off(&workspace, None).is_some() {
+        composer.withdraw_background();
+        conversation.turn_off_agent_view();
+    } else if conversation.hosted {
         composer.offer_stop();
     }
     let workflows = startup_actions

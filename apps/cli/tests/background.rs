@@ -11,10 +11,14 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/disabled.rs"]
+mod disabled;
 #[path = "background/logs.rs"]
 mod logs;
 #[path = "background/messaging.rs"]
 mod messaging;
+#[path = "background/report.rs"]
+mod report;
 #[path = "background/restart.rs"]
 mod restart;
 #[path = "background/resume.rs"]

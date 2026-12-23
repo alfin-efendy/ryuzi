@@ -1,0 +1,571 @@
+{
+  "case": "bg-disabled-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "50d3597d-6d9e-58bf-9902-b5318ce5390a",
+  "platform": "Windows",
+  "host": "piped: stdin, stdout and stderr pipes, each launch in a hidden console of its own",
+  "conditions": [
+    "the comparator, version 2.1.337 (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a), Windows, each case in a fresh probe folder that holds HOME, the workspace ws (the cwd), the profile (CLAUDE_CONFIG_DIR), AppData and temp",
+    "environment built from scratch as in bg-launch-piped.json, with a dummy key and a loopback mock Provider; the profile onboarded, the key's tail approved and the workspace trusted unless the case says otherwise",
+    "driver: driver/f12_21_cases.py of the ticket's probe folder (cases named below); record one case with `python -I driver/f12_21_cases.py <case>`, pin printed 22c67de30d21ccd5",
+    "cases off-env (CLAUDE_CODE_DISABLE_AGENT_VIEW=1), off-setting (user settings {\"disableAgentView\": true}), off-both, off-local (.claude/settings.local.json), off-project (.claude/settings.json), off-untrusted-env, off-untrusted-project, value-*, off-flag (--settings)"
+  ],
+  "argv": [
+    "--bg",
+    "Say hello."
+  ],
+  "stdinUtf8": "",
+  "summary": "With the agent view off, `--bg`, `--background`, `agents --json`, `stop`, `kill`, `attach`, `logs`, `rm` and `respawn` refuse with exit 1, nothing on stdout and one stderr row that names what turned it off, the variable before the setting; no request is sent and no service or job is made. Piped `agents` without --json keeps its terminal requirement. A usage error of the command line comes before the refusal; the refusal comes before the --print conflict and before a missing id.",
+  "expected": {
+    "variable": {
+      "set": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1",
+      "runs": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "--bg"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "--bg",
+            "-p",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "agents"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents' requires an interactive terminal (output is piped or redirected) — use 'claude agents --json' for a machine-readable list.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json",
+            "--all"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "stop",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'stop' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "kill",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'kill' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "attach",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'attach' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "logs",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'logs' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "rm",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'rm' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "respawn",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'respawn' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "stop"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'stop' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "logs"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'logs' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "attach"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'attach' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json",
+            "--bogus"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "error: unknown option '--bogus'\n"
+        },
+        {
+          "argv": [
+            "--bg",
+            "--resume",
+            "{sid}",
+            "Go on."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "--background",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--background' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        }
+      ],
+      "profileAfter": {
+        "daemonLock": false,
+        "daemonLog": false,
+        "jobs": false,
+        "daemon": false
+      }
+    },
+    "setting": {
+      "set": "disableAgentView true in the profile's settings.json",
+      "runs": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "--bg"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "--bg",
+            "-p",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "agents"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents' requires an interactive terminal (output is piped or redirected) — use 'claude agents --json' for a machine-readable list.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json",
+            "--all"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "stop",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'stop' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "kill",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'kill' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "attach",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'attach' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "logs",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'logs' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "rm",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'rm' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "respawn",
+            "abc12345"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'respawn' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "stop"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'stop' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "logs"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'logs' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "attach"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'attach' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json",
+            "--bogus"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "error: unknown option '--bogus'\n"
+        },
+        {
+          "argv": [
+            "--bg",
+            "--resume",
+            "{sid}",
+            "Go on."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "--background",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--background' is disabled by the 'disableAgentView' setting.\n"
+        }
+      ],
+      "profileAfter": {
+        "daemonLock": false,
+        "daemonLog": false,
+        "jobs": false,
+        "daemon": false
+      }
+    },
+    "both": {
+      "runs": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        }
+      ]
+    },
+    "localSettings": {
+      "runs": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by the 'disableAgentView' setting.\n"
+        }
+      ]
+    },
+    "projectSettings": {
+      "runs": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by the 'disableAgentView' setting.\n"
+        }
+      ]
+    },
+    "untrustedWorkspace": {
+      "variable": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+        }
+      ],
+      "projectSettings": [
+        {
+          "argv": [
+            "--bg",
+            "Say hello."
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'--bg' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "agents",
+            "--json"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by the 'disableAgentView' setting.\n"
+        }
+      ]
+    },
+    "variableValues": [
+      {
+        "value": "0",
+        "argv": [
+          "agents",
+          "--json"
+        ],
+        "off": false
+      },
+      {
+        "value": "false",
+        "argv": [
+          "agents",
+          "--json"
+        ],
+        "off": false
+      },
+      {
+        "value": "2",
+        "argv": [
+          "agents",
+          "--json"
+        ],
+        "off": false
+      },
+      {
+        "value": "yes",
+        "argv": [
+          "agents",
+          "--json"
+        ],
+        "off": true
+      },
+      {
+        "value": " On ",
+        "argv": [
+          "agents",
+          "--json"
+        ],
+        "off": true
+      }
+    ],
+    "settingFalse": {
+      "argv": [
+        "agents",
+        "--json"
+      ],
+      "off": false
+    },
+    "settingsFlag": {
+      "set": "--settings '{\"disableAgentView\": true}'",
+      "runs": [
+        {
+          "argv": [
+            "agents",
+            "--json",
+            "--settings",
+            "{\"disableAgentView\": true}"
+          ],
+          "exitCode": 1,
+          "stdoutUtf8": "",
+          "stderrUtf8": "'claude agents --json' is disabled by the 'disableAgentView' setting.\n"
+        },
+        {
+          "argv": [
+            "--bg",
+            "--settings",
+            "{\"disableAgentView\": true}",
+            "Say hello."
+          ],
+          "exitCode": 0,
+          "stdoutUtf8": "backgrounded · 21b73817\n  claude agents             list sessions\n  claude attach 21b73817    open in this terminal\n  claude logs 21b73817      show recent output\n  claude stop 21b73817      stop this session\n",
+          "stderrUtf8": "Starting background service…\n"
+        }
+      ],
+      "note": "`agents --json` refuses; `--bg` launches: its gate does not read --settings"
+    }
+  },
+  "negativePaths": [
+    {
+      "argv": [
+        "agents",
+        "--json",
+        "--bogus"
+      ],
+      "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "error: unknown option '--bogus'\n"
+    }
+  ],
+  "static": "The gate is in chunk-5kmbjrwz.js (the variable, then the merged settings' disableAgentView); the agents handler in chunk-6cmfpxzf.js gives the piped terminal requirement its own message over the gate's.",
+  "normalizations": [
+    "{sid} is the --session-id the driver passed; <run> is the probe folder of the run; {short} is the job's 8-character id."
+  ],
+  "coverage": "One run per case. Not covered: managed settings, --settings on any other command, a setting that changes while a service runs, and the environment variable set in a settings file's env block."
+}
