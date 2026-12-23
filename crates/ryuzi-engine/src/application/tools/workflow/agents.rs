@@ -52,7 +52,7 @@ use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
 use super::resume::Resumed;
 use super::stagger::{self, Entered, Prefix, Warmth};
-use super::SeenAgent;
+use super::{SeenAgent, SeenPhase};
 use crate::application::chat::NO_EFFORT;
 use crate::application::session::Recorder;
 use crate::application::workflow::globals::{
@@ -746,7 +746,7 @@ impl Agents {
         let mut tally = lock(&self.0.tally);
         for phase in &header.phases {
             if let Some(title) = phase["title"].as_str() {
-                tally.progressed.phase(title);
+                tally.progressed.declare(title);
             }
         }
         drop(tally);
@@ -840,7 +840,7 @@ impl Agents {
     }
 
     /// The run's phases and agents as they stand, those of an `ended` run at rest.
-    pub(super) fn progress_seen(&self, ended: bool) -> (Vec<String>, Vec<SeenAgent>) {
+    pub(super) fn progress_seen(&self, ended: bool) -> (Vec<SeenPhase>, Vec<SeenAgent>) {
         lock(&self.0.tally).progressed.seen(records::now(), ended)
     }
 

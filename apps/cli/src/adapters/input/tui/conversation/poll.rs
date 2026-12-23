@@ -92,6 +92,7 @@ impl Conversation {
                 }
             }
         }
+        took |= self.follow_workflows();
         let Some(running) = &mut self.running else {
             // Another Session's messages wait for the person's own queued input.
             let sent = self.notify(now, transcript)

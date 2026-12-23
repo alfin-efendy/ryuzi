@@ -2507,7 +2507,10 @@ impl Conversation {
             Panel::Memory(browser) if browser.on_list() => Some(Close),
             Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
             Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
-            Panel::Workflows(panel) => Some(if panel.goes_back() { Back } else { Close }),
+            Panel::Workflows(panel) => {
+                let back = panel.goes_back(&self.workflows.seen());
+                Some(if back { Back } else { Close })
+            }
             Panel::Mcp(panel) => panel.dismissal(),
             Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,

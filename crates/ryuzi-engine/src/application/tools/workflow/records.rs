@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Map, Value};
 
 use super::super::bash::utf16_prefix;
-use super::{Seen, SeenAgent, Standing, State};
+use super::{Seen, SeenAgent, SeenPhase, Standing, State};
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Recorder};
 use crate::application::workflow::journal::Entry;
@@ -224,6 +224,8 @@ struct Phase {
     child: bool,
     /// It is an entry of the progress: a child's is one once an agent ran in it.
     told: bool,
+    /// The run's `meta` names it.
+    declared: bool,
 }
 
 /// What a run's snapshot tells as it went: each phase as it was first named and each call as it
@@ -245,6 +247,14 @@ impl Progressed {
         self.calls
             .iter()
             .any(|told| told.agent.as_deref() == Some(agent))
+    }
+
+    /// Names the phase `title` of the run's `meta`.
+    pub fn declare(&mut self, title: &str) {
+        self.phase(title);
+        if let Some(at) = self.place(title) {
+            self.phases[at].declared = true;
+        }
     }
 
     /// Names the phase `title` of the run's `meta` or of a call, the first time it is named.
@@ -269,6 +279,7 @@ impl Progressed {
                 title: title.to_owned(),
                 child,
                 told: false,
+                declared: false,
             });
             self.phases.len() - 1
         })
@@ -313,19 +324,22 @@ impl Progressed {
         self.calls.get_mut(index.checked_sub(1)?)
     }
 
-    /// The phases' titles and the agents as they stand at `now`; an agent of an `ended` run
-    /// that did not end is stopped.
-    pub(super) fn seen(&self, now: u64, ended: bool) -> (Vec<String>, Vec<SeenAgent>) {
-        let mut phases = Vec::new();
+    /// The phases and the agents as they stand at `now`; an agent of an `ended` run that did not
+    /// end is stopped.
+    pub(super) fn seen(&self, now: u64, ended: bool) -> (Vec<SeenPhase>, Vec<SeenAgent>) {
+        let phases = (self.phases.iter())
+            .filter(|phase| phase.told)
+            .map(|phase| SeenPhase {
+                title: phase.title.clone(),
+                declared: phase.declared,
+            })
+            .collect();
         let mut agents = Vec::new();
         for item in &self.items {
-            let call = match *item {
-                Item::Phase(index) => {
-                    phases.push(self.phases[index - 1].title.clone());
-                    continue;
-                }
-                Item::Call(at) => &self.calls[at],
+            let Item::Call(at) = *item else {
+                continue;
             };
+            let call = &self.calls[at];
             let standing = match call.stage {
                 Stage::Done => Standing::Done,
                 Stage::Error => Standing::Failed,
@@ -333,18 +347,26 @@ impl Progressed {
                 _ if call.started.is_some() => Standing::Running,
                 _ => Standing::Queued,
             };
+            // As its entry in the snapshot: only a call that ended tells its tokens, and one
+            // given a saved result neither those nor a time.
+            let settled = matches!(standing, Standing::Done | Standing::Failed);
             let until = match standing {
-                Standing::Running => now,
-                _ => call.changed,
+                Standing::Running => Some(now),
+                _ => (settled && !call.cached).then_some(call.changed),
             };
-            let time = call.started.map_or(0, |at| until.saturating_sub(at));
+            let time = (until.zip(call.started)).map(|(until, at)| until.saturating_sub(at));
             agents.push(SeenAgent {
                 label: call.label.clone(),
                 phase: call.phase.clone(),
                 standing,
                 model: call.model.clone(),
-                tokens: call.tokens,
-                time: Duration::from_millis(time),
+                isolated: call.isolated,
+                tokens: time.filter(|_| settled).map(|_| call.tokens),
+                time: time.map(Duration::from_millis),
+                idle: Duration::from_millis(match standing {
+                    Standing::Running => now.saturating_sub(call.changed),
+                    _ => 0,
+                }),
             });
         }
         (phases, agents)
@@ -449,11 +471,18 @@ pub fn recorded(text: &str) -> Option<Seen> {
         "killed" => State::Stopped,
         _ => return None,
     };
+    let declared: Vec<&Value> = (snapshot["phases"].as_array().into_iter().flatten())
+        .map(|phase| &phase["title"])
+        .collect();
     let mut phases = Vec::new();
     let mut agents = Vec::new();
     for entry in snapshot["workflowProgress"].as_array()? {
         if entry["type"] == "workflow_phase" {
-            phases.extend(text(&entry["title"]));
+            let phase = SeenPhase {
+                title: text(&entry["title"])?,
+                declared: declared.contains(&&entry["title"]),
+            };
+            phases.push((number(&entry["index"]), phase));
             continue;
         }
         agents.push(SeenAgent {
@@ -465,10 +494,13 @@ pub fn recorded(text: &str) -> Option<Seen> {
                 _ => Standing::Stopped,
             },
             model: text(&entry["model"]),
-            tokens: number(&entry["tokens"]),
-            time: Duration::from_millis(number(&entry["durationMs"])),
+            isolated: entry["isolation"] == "worktree",
+            tokens: entry["tokens"].as_u64(),
+            time: entry["durationMs"].as_u64().map(Duration::from_millis),
+            idle: Duration::ZERO,
         });
     }
+    phases.sort_by_key(|(index, _)| *index);
     let done = agents.iter().filter(|a| a.standing == Standing::Done);
     Some(Seen {
         id: text(&snapshot["runId"])?,
@@ -479,7 +511,7 @@ pub fn recorded(text: &str) -> Option<Seen> {
         done: done.count(),
         total: number(&snapshot["agentCount"]) as usize,
         tokens: number(&snapshot["totalTokens"]),
-        phases,
+        phases: phases.into_iter().map(|(_, phase)| phase).collect(),
         agents,
     })
 }

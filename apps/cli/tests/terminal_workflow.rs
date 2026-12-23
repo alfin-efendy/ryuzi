@@ -236,11 +236,8 @@ impl Case {
         label: &str,
         rows: std::ops::Range<usize>,
     ) {
-        let want = self.screen(label);
+        self.assert_text(capture, step, label, rows.clone());
         let screen = capture.screen(step);
-        let got: Vec<String> = rows.clone().map(|n| settled(&row(screen, n))).collect();
-        let want: Vec<String> = rows.clone().map(|n| settled(&want[n])).collect();
-        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
         let drawn: Vec<(usize, usize, usize)> = inverse_runs(screen)
             .into_iter()
             .filter(|(at, ..)| rows.contains(at))
@@ -256,6 +253,22 @@ impl Case {
             .filter(|(at, ..)| rows.contains(at))
             .collect();
         assert_eq!(drawn, want, "{} {label}: inverse", self.recorded["case"]);
+    }
+
+    /// As [`Case::assert_after`], the text alone: the recordings of /workflows hold no inverse
+    /// cells.
+    fn assert_text(
+        &self,
+        capture: &Capture,
+        step: &str,
+        label: &str,
+        rows: std::ops::Range<usize>,
+    ) {
+        let want = self.screen(label);
+        let screen = capture.screen(step);
+        let got: Vec<String> = rows.clone().map(|n| settled(&row(screen, n))).collect();
+        let want: Vec<String> = rows.map(|n| settled(&want[n])).collect();
+        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
     }
 
     /// Compares every row below the header.
@@ -959,7 +972,7 @@ fn a_run_keeps_its_row_and_its_question_through_clear() {
 }
 
 /// A reopened Session shows its Workflow call with where to see the run, and the row of its end
-/// (chunk-cjkrppb5.js; not recorded).
+/// (chunk-cjkrppb5.js; workflow-browser-120x40.json, wb-r-continue).
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_reopened_session_keeps_its_workflow_rows() {
@@ -975,7 +988,7 @@ fn a_reopened_session_keeps_its_workflow_rows() {
     let steps = vec![wait_for("reopened", "NOTIFIED-FIFTY-THREE")];
     let capture = case.launch(steps, |_| {});
     let screen = capture.screen("reopened");
-    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    let rows: Vec<String> = (0..40).map(|n| settled(&row(screen, n))).collect();
     let at = rows
         .iter()
         .position(|row| row == "● Workflow(dynamic workflow: marker53)");
@@ -984,7 +997,7 @@ fn a_reopened_session_keeps_its_workflow_rows() {
         rows[at + 1],
         "  ⎿ \u{a0}/workflows to view dynamic workflow runs"
     );
-    let ended = "● Dynamic workflow \"Marker fifty-three\" completed";
+    let ended = "● Dynamic workflow \"Marker fifty-three\" completed · {t}";
     assert!(rows.iter().any(|row| row == ended), "{rows:?}");
 }
 
@@ -1023,12 +1036,14 @@ fn untimed(row: &str) -> String {
 }
 
 impl Case {
-    /// Compares the panel open after step `step`, from its upper rule down, with the recorded
-    /// screen `label`.
+    /// Compares the panel open after step `step`, from its upper rule down, or from the row above
+    /// that tells of a waiting update, with the recorded screen `label`.
     fn assert_panel_after(&self, capture: &Capture, step: &str, label: &str) {
         let want = self.screen(label);
         let from = want.iter().position(|row| row.starts_with('▔'));
         let from = from.unwrap_or_else(|| panic!("no panel on the recorded screen {label}"));
+        let waiting = |row: &str| row.ends_with("waiting while this panel is open");
+        let from = from - usize::from(waiting(&want[from - 1]));
         let inside = want
             .iter()
             .any(|row| row.contains("╭ Phases") || row == "  No agents yet.");
@@ -1039,6 +1054,7 @@ impl Case {
             .map(|row| untimed(&built(row, inside)))
             .collect();
         assert_eq!(got, want, "{} {label}", self.recorded["case"]);
+        assert!(!(0..from).any(|n| waiting(&row(screen, n))), "{label}");
         assert!(!screen["cursor"]["visible"].bool(), "{label}");
     }
 
@@ -1047,16 +1063,24 @@ impl Case {
     }
 }
 
-/// That no panel stands on the screen after step `step`: the composer is back at the bottom.
+/// That no panel stands on the screen after step `step`: the empty composer is back between its
+/// rules, over its footer.
 fn assert_closed(capture: &Capture, step: &str) {
     let screen = capture.screen(step);
-    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    let rows: Vec<String> = (0..40).map(|n| settled(&row(screen, n))).collect();
     assert!(
         !rows.iter().any(|row| row.starts_with('▔')),
         "{step}: {rows:?}"
     );
+    let rule = "─".repeat(120);
+    let composer = [
+        &rule,
+        "❯\u{a0}",
+        &rule,
+        "  ⏸ manual mode on · ? for shortcuts",
+    ];
     assert!(
-        rows.iter().any(|row| row.starts_with('❯')),
+        rows.windows(4).any(|rows| rows == composer),
         "{step}: {rows:?}"
     );
 }
@@ -1091,7 +1115,7 @@ fn workflows_without_a_run_opens_an_empty_panel_that_esc_closes() {
     ] {
         case.assert_panel(&capture, label);
     }
-    assert_closed(&capture, "closed");
+    case.assert_text(&capture, "closed", "third-escape", 4..40);
     assert!(case.requests().is_empty());
 }
 
@@ -1145,12 +1169,14 @@ fn workflows_lists_running_completed_and_failed_runs() {
     ] {
         case.assert_panel(&capture, label);
     }
-    assert_closed(&capture, "running-escape");
+    case.assert_text(&capture, "running-escape", "running-escape", 4..40);
+    // The rows of the runs that ended still stand under the composer, unlike in the recording,
+    // where the last run took longer than they stay.
     assert_closed(&capture, "done-escape");
 }
 
 /// ticket 32 AC2 and AC3, wb-w-live: the Session's only run opens at once, running, and the open
-/// panel follows it to its end.
+/// panel follows it to its end, which waits for the panel to close before the Model is told.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn workflows_opens_the_only_run_and_follows_it_to_its_end() {
@@ -1160,17 +1186,21 @@ fn workflows_opens_the_only_run_and_follows_it_to_its_end() {
     steps.extend(browse("running", "0/1 agent"));
     steps.extend([
         checkpoint(sleep("release", 100)),
-        wait_for("live", "· done"),
-        press("live-escape", "Escape"),
+        checkpoint(wait_for("live", "· done")),
+        press("escape", "Escape"),
+        wait_for("live-escape", "NOTIFIED-1-THIRTY-TWO"),
     ]);
-    let capture = case.launch(steps, |label| {
-        if label == "release" {
-            case.open_gate(1);
-        }
+    let mut told = 0;
+    let capture = case.launch(steps, |label| match label {
+        "release" => case.open_gate(1),
+        "live" => told = case.main_requests().len(),
+        _ => {}
     });
     case.assert_panel(&capture, "running");
     case.assert_panel(&capture, "live");
-    assert_closed(&capture, "live-escape");
+    assert_eq!(told, 2, "no Turn starts under the panel");
+    case.assert_text(&capture, "live-escape", "live-escape", 4..40);
+    assert_eq!(case.main_requests().len(), 3);
 }
 
 /// wb-d-phases: the view of a run with phases; Up and Down choose a phase and Left closes it.
@@ -1213,7 +1243,7 @@ fn a_runs_view_shows_each_phases_agents() {
     ] {
         case.assert_panel(&capture, label);
     }
-    assert_closed(&capture, "left");
+    case.assert_text(&capture, "left", "left", 4..40);
 }
 
 /// ticket 32 AC3: a run that failed, one without agents, a failed agent, agents outside a phase,
@@ -1293,7 +1323,7 @@ fn the_list_views_a_run_and_goes_back() {
     ] {
         case.assert_panel(&capture, label);
     }
-    assert_closed(&capture, "escape");
+    case.assert_text(&capture, "escape", "escape", 4..40);
     case.assert_panel(&capture, "after-clear");
 
     let case = Case::new("wb-g-longlist");
@@ -1308,7 +1338,7 @@ fn the_list_views_a_run_and_goes_back() {
 }
 
 /// ticket 32 AC4, wb-w-turn and wb-w-turn-empty: while a Turn runs the panel opens at once, and
-/// closing it leaves a notice while the Turn goes on.
+/// closing it leaves a notice, whether that Turn goes on or ended under the panel.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn workflows_opens_at_once_while_a_turn_runs() {
@@ -1317,24 +1347,21 @@ fn workflows_opens_at_once_while_a_turn_runs() {
     steps.push(wait_for("launched", "0/1"));
     steps.extend(browse("opened", "0/1 agent"));
     steps.extend([
-        press("opened-escape", "Escape"),
         checkpoint(sleep("release", 100)),
-        wait_for("answered", "LAUNCHED-1-THIRTY-TWO"),
+        wait_for("answered", "✻ Waiting for 1 dynamic workflow to finish"),
+        press("opened-escape", "Escape"),
     ]);
+    let mut asked = 0;
     let capture = case.launch(steps, |label| {
         if label == "release" {
+            asked = case.main_requests().len();
             case.open_gate(0);
         }
     });
+    assert_eq!(asked, 2, "the Turn waits for its reply");
     case.assert_panel(&capture, "opened");
-    let notice = |screen: &Json| {
-        (0..40)
-            .map(|n| row(screen, n))
-            .find(|row| row.ends_with("Dynamic workflows dialog dismissed"))
-    };
-    let want = case.screen("opened-escape");
-    let want = want.iter().find(|row| row.ends_with("dialog dismissed"));
-    assert_eq!(notice(capture.screen("opened-escape")).as_ref(), want);
+    case.assert_panel_after(&capture, "answered", "opened");
+    case.assert_text(&capture, "opened-escape", "opened-escape", 4..40);
 
     let case = Case::gated("wb-w-turn-empty", &[], Some(0));
     let mut steps = submit("run", "Say it.").to_vec();
@@ -1351,10 +1378,11 @@ fn workflows_opens_at_once_while_a_turn_runs() {
         }
     });
     case.assert_panel(&capture, "opened");
-    let want = case.screen("opened-escape");
-    let want = want.iter().find(|row| row.ends_with("dialog dismissed"));
-    assert_eq!(notice(capture.screen("opened-escape")).as_ref(), want);
-    assert_eq!(case.main_requests().len(), 1, "the Turn goes on");
+    let screen = capture.screen("opened-escape");
+    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    assert!(rows.contains(&case.screen("opened-escape")[35]), "{rows:?}");
+    assert!(!rows.iter().any(|row| row.contains("SLOW-THIRTY-TWO")));
+    case.assert_text(&capture, "answered", "opened-escape", 4..40);
 }
 
 /// wb-r-continue: a Session taken up again lists the runs an earlier process kept.
@@ -1374,5 +1402,5 @@ fn a_reopened_session_lists_its_earlier_runs() {
     steps.push(press("resumed-escape", "Escape"));
     let capture = case.launch(steps, |_| {});
     case.assert_panel(&capture, "resumed");
-    assert_closed(&capture, "resumed-escape");
+    case.assert_text(&capture, "resumed-escape", "resumed-escape", 4..40);
 }

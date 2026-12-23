@@ -11,8 +11,8 @@ use crate::adapters::output::workflow::QuickJs;
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
 use crate::application::tools::tests::call as tool_call;
-use crate::application::tools::workflow::records::{Header, Keeping, Place, Records};
-use crate::application::tools::workflow::{catalog, launch, Runs};
+use crate::application::tools::workflow::records::{recorded, Header, Keeping, Place, Records};
+use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase};
 
 /// The files a run wrote, by path.
 #[derive(Default)]
@@ -136,6 +136,16 @@ fn settled(agents: &Agents, n: usize) {
     }
 }
 
+/// Asserts that a Client reads the snapshot of the ended run (/workflows, ticket 32) as it saw
+/// the run itself, and gives the run's phases.
+fn kept_as_seen(agents: &Agents, memory: &Memory) -> Vec<SeenPhase> {
+    let kept = recorded(&memory.snapshot().to_string()).unwrap();
+    let (phases, calls) = agents.progress_seen(true);
+    assert_eq!(kept.agents, calls);
+    assert_eq!(kept.phases, phases);
+    phases
+}
+
 fn answer_long_or_fail(task: &str) -> Spawned {
     if task == "one" {
         let mut spawned = completed(&format!("  {}  ", "x".repeat(401)), 7, 5);
@@ -184,6 +194,11 @@ fn the_snapshot_tells_phases_logs_and_previews_and_the_journal_the_tools() {
     agents.stop();
     agents.ended("completed", Some(json!(1)), None, Duration::from_millis(5));
 
+    let phases = kept_as_seen(&agents, &memory);
+    let phases: Vec<(&str, bool)> = (phases.iter())
+        .map(|phase| (phase.title.as_str(), phase.declared))
+        .collect();
+    assert_eq!(phases, [("Plan", true), ("Check", true), ("Late", false)]);
     let journal = memory.journal();
     let kinds: Vec<&str> = journal
         .iter()
@@ -311,6 +326,10 @@ fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
     let progress = snapshot["workflowProgress"].as_array().unwrap();
     let states: Vec<&Value> = progress.iter().map(|entry| &entry["state"]).collect();
     assert_eq!(states, ["done", "done", "error", "error"]);
+    kept_as_seen(&agents, &memory);
+    // The refused call got no agent: it has no time and no tokens to tell.
+    let last = &agents.progress_seen(true).1[3];
+    assert_eq!((last.time, last.tokens), (None, None));
     assert_eq!(progress[0]["resultPreview"], r#"{"count":3}"#);
     assert_eq!(progress[1].get("resultPreview"), None);
     assert_eq!(progress[1].get("error"), None);

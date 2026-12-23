@@ -117,10 +117,18 @@ pub struct Seen {
     pub done: usize,
     pub total: usize,
     pub tokens: u64,
-    /// The titles of its phases, in order.
-    pub phases: Vec<String>,
+    /// Its phases, in the order of their numbers: those its meta names are the first.
+    pub phases: Vec<SeenPhase>,
     /// Its agents, in the order of their calls.
     pub agents: Vec<SeenAgent>,
+}
+
+/// A phase of a [`Seen`] run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenPhase {
+    pub title: String,
+    /// The run's meta names it.
+    pub declared: bool,
 }
 
 /// An agent of a [`Seen`] run.
@@ -131,9 +139,14 @@ pub struct SeenAgent {
     pub standing: Standing,
     /// The Model its requests name, once it has one.
     pub model: Option<String>,
-    pub tokens: u64,
-    /// How long it has run, or ran.
-    pub time: Duration,
+    /// It works in a worktree of its own.
+    pub isolated: bool,
+    /// Its tokens once it ended, and how long it has run, or ran. A call that got no agent of
+    /// its own has neither.
+    pub tokens: Option<u64>,
+    pub time: Option<Duration>,
+    /// How long a running agent has given no sign.
+    pub idle: Duration,
 }
 
 /// Where an agent of a [`Seen`] run stands.

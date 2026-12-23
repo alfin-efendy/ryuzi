@@ -280,23 +280,41 @@ impl Conversation {
         let folder = (self.journal.as_ref().and_then(transcript_path))
             .map(|journal| journal.with_extension("").join("workflows"));
         let runs = self.workflows.seen();
-        let panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
+        let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
+        panel.mid_turn = self.busy();
         self.panel = Some(Panel::Workflows(panel));
+    }
+
+    /// Brings an open /workflows panel up to the runs, and to the notifications that wait for it
+    /// to close ([`Conversation::notify`]; fixtures/background/workflow-browser-120x40.json,
+    /// wb-w-live). Whether it changed.
+    pub(super) fn follow_workflows(&mut self) -> bool {
+        let Some(Panel::Workflows(panel)) = &mut self.panel else {
+            return false;
+        };
+        // A running Turn holds the Actions; the ends of the runs wait for it too.
+        let actions = self.actions.as_ref().filter(|_| self.running.is_none());
+        let waiting = match actions.and_then(|(actions, _)| actions.try_lock().ok()) {
+            Some(mut actions) => actions.waiting_notifications(),
+            None => self.workflows.untold(),
+        };
+        panel.follow(&self.workflows.seen(), waiting)
     }
 
     pub(super) fn workflows_followed(&self) -> bool {
         matches!(self.panel, Some(Panel::Workflows(_))) && self.workflows.pending() > 0
     }
 
-    /// Takes `key` in the /workflows panel. A panel closed while a Turn runs leaves a notice.
+    /// Takes `key` in the /workflows panel. A panel opened while a Turn ran leaves a notice.
     pub(super) fn workflows_key(&mut self, key: Key) {
         let runs = self.workflows.seen();
         let Some(Panel::Workflows(panel)) = &mut self.panel else {
             return;
         };
         if panel.key(key, &runs) {
+            let mid_turn = panel.mid_turn;
             self.panel = None;
-            if self.running.is_some() {
+            if mid_turn {
                 let until = Instant::now() + super::workflow_browser::DISMISSED;
                 self.workflows.dismissed_until = Some(until);
             }

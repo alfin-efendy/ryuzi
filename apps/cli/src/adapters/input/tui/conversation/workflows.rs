@@ -113,6 +113,12 @@ impl Workflows {
         self.runs.iter().filter(|run| run.pending()).count()
     }
 
+    /// How many runs ended and are still to be told.
+    pub(super) fn untold(&self) -> usize {
+        let ended = |run: &&Shown| run.pending() && run.watch.state() != State::Running;
+        self.runs.iter().filter(ended).count()
+    }
+
     /// The name of the running run whose agent `id` is.
     pub(super) fn owner(&self, id: &str) -> Option<&str> {
         self.runs
@@ -396,7 +402,8 @@ pub(super) fn end_row(summary: &str) -> String {
 }
 
 /// The row of the end of the run that the notification `prompt` of a reopened Session tells of,
-/// or none when it tells of no run.
+/// or none when it tells of no run. It keeps the run's time
+/// (fixtures/background/workflow-browser-120x40.json, wb-r-continue).
 pub(super) fn ended_row(prompt: &str) -> Option<String> {
     let notice = prompt.strip_prefix("<system-reminder>\n")?;
     if !notice.starts_with(tools::workflow::NOTICE) {
@@ -405,7 +412,13 @@ pub(super) fn ended_row(prompt: &str) -> Option<String> {
     let summary = bash::summary_of(prompt)?;
     // The notification holds these as entities (`tools::monitor::escape`).
     let summary = summary.replace("&lt;", "<").replace("&gt;", ">");
-    Some(end_row(&summary.replace("&amp;", "&")))
+    let row = end_row(&summary.replace("&amp;", "&"));
+    let took = (prompt.rsplit_once("<duration_ms>"))
+        .and_then(|(_, rest)| rest.split_once('<')?.0.parse().ok());
+    Some(match took {
+        Some(took) => format!("{row} · {}", duration(Duration::from_millis(took))),
+        None => row,
+    })
 }
 
 /// The row of a Turn that ended while `agents` background sub-agents run or `workflows` runs are
