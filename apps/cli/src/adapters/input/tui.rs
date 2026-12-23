@@ -63,6 +63,7 @@ mod subagent_line;
 mod terminal;
 mod terminal_setup;
 mod theme;
+mod tmux;
 mod tool_hooks;
 mod view;
 mod wheel;

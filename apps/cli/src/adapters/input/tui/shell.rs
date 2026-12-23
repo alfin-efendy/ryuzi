@@ -43,9 +43,14 @@ use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
 use crate::domain::command::Catalog;
+use crate::domain::looping;
 use crate::domain::permission::{self, Mode, Source};
 use crate::domain::renderer::{self, Renderer};
 use crate::domain::session::Entrypoint;
+
+/// How long 'Pending wakeup cancelled' stands: it still showed 7.2 s after the key and was gone
+/// 8 s after it (fixtures/background/loop-120x40.json, tty-esc).
+const WAKE_UP_CANCELLED: Duration = Duration::from_secs(8);
 
 /// The rows a shell that ends with a kept Session prints below what it left on screen: how to
 /// resume it, with Ryuzi's command (fixtures/terminal/exit-paths.json,
@@ -131,9 +136,10 @@ pub(super) struct Shell<'a> {
     pub(super) right_press: Option<(usize, usize)>,
     /// Reads the text a right click pastes; a test puts its own clipboard here.
     pub(super) clipboard_text: fn() -> Option<String>,
-    /// The warning of the workflow folders above the Workspace that were not read, under the
-    /// composer for this launch ([`super::workflow_warning`]).
-    pub(super) workflow_warning: Option<String>,
+    /// The warnings of the workflow folders above the Workspace that were not read and of the
+    /// workflows whose names no command can have, under the composer for this launch
+    /// ([`super::workflow_warning`]).
+    pub(super) workflow_warnings: Vec<String>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -602,6 +608,9 @@ impl Shell<'_> {
                 if self.conversation.turn_running()
                     && matches!(self.queue.front(), Some(Effect::Submit(_))) =>
             {
+                if key == Key::Esc {
+                    self.cancel_wake_up(now);
+                }
                 self.send_waiting(key == Key::Esc, now);
                 return Vec::new();
             }
@@ -617,7 +626,17 @@ impl Shell<'_> {
                     self.composer
                         .restore(prompt, invocation.map(|invocation| invocation.command));
                 }
+                self.cancel_wake_up(now);
                 self.drain_queue(now);
+                return Vec::new();
+            }
+            // Esc at an idle, empty prompt cancels the pending wake-up; in shell mode it is the
+            // composer's, which it leaves (fixtures/background/loop-120x40.json, tty-esc).
+            Input::Key(Key::Esc)
+                if !self.composer.shell_mode()
+                    && self.composer.draft().is_empty()
+                    && self.cancel_wake_up(now) =>
+            {
                 return Vec::new();
             }
             _ => {}
@@ -655,6 +674,7 @@ impl Shell<'_> {
                     | Effect::TerminalSetup(_)
                     | Effect::Keybindings(_)
                     | Effect::Focus(_)
+                    | Effect::Workflows
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -750,6 +770,8 @@ impl Shell<'_> {
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
                 | Effect::Model { .. } => self.queue.push_back(effect),
+                // At once, also while a Turn runs.
+                Effect::Workflows => self.conversation.show_workflows(),
                 // The housekeeping runs at the first submitted line, a command's included
                 // (fixtures/settings/permissions-panel-flows-120x40.json, delete-project-ask).
                 Effect::Permissions { line } => {
@@ -788,6 +810,18 @@ impl Shell<'_> {
         }
         self.drain_queue(now);
         effects
+    }
+
+    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc that stops a Turn
+    /// or finds the prompt idle does; a Ctrl+C that stops a Turn comes as that Esc. Whether there
+    /// was a wake-up.
+    fn cancel_wake_up(&mut self, now: Instant) -> bool {
+        let cancelled = self.conversation.cancel_wake_ups();
+        if cancelled {
+            self.composer
+                .post_key_notice("Pending wakeup cancelled", now, WAKE_UP_CANCELLED);
+        }
+        cancelled
     }
 
     fn send_waiting(&mut self, interrupted: bool, now: Instant) {
@@ -1505,8 +1539,12 @@ impl Shell<'_> {
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
                 Effect::Rewind => self.conversation.show_rewind(),
+                // The bundled prompt commands, which have no file.
                 Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
-                    self.debug(invocation, now);
+                    match invocation.command.name.as_str() {
+                        looping::NAME => self.run_loop(invocation, now),
+                        _ => self.debug(invocation, now),
+                    }
                 }
                 Effect::SubmitCommand(invocation) => {
                     if let Some(skills) = &mut self.skills {
@@ -1814,6 +1852,16 @@ impl Shell<'_> {
                 .map(|source| settings::source_file(&self.workspace, source)),
         });
         let metadata = commands::tags(&invocation.command.name, &invocation.args);
+        self.begin_submission();
+        self.conversation
+            .submit_command(invocation, metadata, body, now, &mut self.transcript);
+    }
+
+    /// The bundled /loop, whose instruction its arguments alone choose
+    /// (fixtures/background/loop-120x40.json).
+    fn run_loop(&mut self, invocation: Invocation, now: Instant) {
+        let body = looping::expansion(&invocation.args, self.conversation.persistent_loops());
+        let metadata = commands::tags(looping::NAME, &invocation.args);
         self.begin_submission();
         self.conversation
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
@@ -2432,7 +2480,11 @@ impl Shell<'_> {
         self.composer.keybindings =
             profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
-        self.workflow_warning = super::workflow_warning::take(&self.workspace);
+        let kept = (self.skills.as_ref())
+            .and_then(|s| super::workflow_warning::take_names(s.catalog.kept_from_workflows()));
+        self.workflow_warnings = (super::workflow_warning::take(&self.workspace).into_iter())
+            .chain(kept)
+            .collect();
         self.subagent_line = terminal_settings
             .subagent_status_line
             .map(SubagentLine::new);
@@ -2581,6 +2633,7 @@ impl Shell<'_> {
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
                         | Effect::Tasks
+                        | Effect::Workflows
                         | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
                         | Effect::Background { .. }
@@ -3026,7 +3079,7 @@ impl Shell<'_> {
             .as_ref()
             .map(|line| line.rows(width, height, self.conversation.colours()))
             .unwrap_or_default();
-        if let Some(warning) = &self.workflow_warning {
+        for warning in &self.workflow_warnings {
             status_rows.extend(super::workflow_warning::rows(warning, width));
         }
         let mut shown = Shown {
@@ -3120,7 +3173,7 @@ impl Shell<'_> {
             info: self.info.clone(),
             startup: shown.startup.clone(),
             announcement: self.conversation.announcement.clone(),
-            hidden_notice: self.conversation.hidden_notice.clone(),
+            hidden_notices: self.conversation.hidden_notices(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
@@ -3353,7 +3406,12 @@ impl Shell<'_> {
                 printed.extend(
                     entries
                         .iter()
-                        .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
+                        .filter(|entry| {
+                            !matches!(
+                                entry,
+                                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
+                            )
+                        })
                         .flat_map(|entry| {
                             let mut rows = match entry {
                                 Entry::Reply { text, .. } => view::classic_reply_rows(

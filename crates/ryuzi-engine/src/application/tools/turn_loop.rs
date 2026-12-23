@@ -633,7 +633,7 @@ pub fn run_with_hooks<E: Effects>(
                         {
                             let name = call.text("skill").expect("validated skill name");
                             tool_record = Some(ToolRecord::Denied);
-                            let text = denial_text("Skill", &Denial::Skill(name.into()));
+                            let text = actions.skill_unanswered_text(name);
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         Answer::Unanswerable => {
@@ -799,6 +799,8 @@ pub fn run_with_hooks<E: Effects>(
                     actions.judged().run_task(call, grant, &mut tool_record)
                 } else if cron::is_tool(&call.name) {
                     actions.run_cron(call, grant)
+                } else if call.name == wakeup::NAME {
+                    actions.run_wakeup(call, grant)
                 } else if let Some(structured) = actions
                     .structured()
                     .filter(|_| call.name == structured_output::NAME)

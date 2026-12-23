@@ -2275,6 +2275,7 @@ fn turn_of<E: Effects>(
             log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
             outgoing,
             prompt: Some(prompt.into()),
+            typed: false,
             prompt_hooks_ran: false,
             interrupt: None,
             recorded: Message::User(prompt.into()),

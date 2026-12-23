@@ -727,9 +727,12 @@ fn workflow_ends_already_in_the_channel_share_one_notification_turn() {
             thread::yield_now();
         }
     }
+    assert_eq!(actions.waiting_notifications(), 2);
+    assert_eq!(actions.waiting_notifications(), 2, "counted, not taken");
     let batch = actions.notification_batch();
     assert_eq!(batch.len(), 2);
     assert_ne!(batch[0].ended.task.id, batch[1].ended.task.id);
+    assert_eq!(actions.waiting_notifications(), 0);
     assert!(actions.notification_batch().is_empty());
     assert!(actions.stop_workflows().is_empty());
     assert!(actions

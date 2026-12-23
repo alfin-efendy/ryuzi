@@ -255,6 +255,7 @@ impl Conversation {
                     self.panel = None;
                 }
             }
+            Some(Panel::Workflows(_)) => self.workflows_key(key),
             // The Session is on its way: no key takes it back.
             Some(Panel::Backgrounding(_)) => {}
             Some(Panel::Mcp(panel)) => match panel.handle(key, &mut self.started_servers) {

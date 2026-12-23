@@ -1,9 +1,10 @@
 //! The agent view: `agents` on a terminal (chunk-6cmfpxzf.js `ie`, chunk-d49htyb6.js). It lists
 //! the profile's background Sessions by section and hands a typed prompt to the background service
 //! as a new Session in the view's Workspace, through the launch request of `--bg` (ADR 0089), as
-//! fixtures/background/agent-view-dispatch-120x40.json and agents-filters-120x40.json record. The
-//! view's options (ticket f12-background-and-delegated-work/68), removal (23) and the keys of its
-//! other actions (F02) are not built.
+//! fixtures/background/agent-view-dispatch-120x40.json and agents-filters-120x40.json record. Its
+//! options reach each Session it dispatches, and its footer names them
+//! (agent-view-options-120x40.json). Removal (ticket f12-background-and-delegated-work/23) and the
+//! keys of its other actions (F02) are not built.
 
 use std::env;
 use std::io;
@@ -15,15 +16,19 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::building::confirm_bypass;
 use super::conversation::{spinner_frame, SPIN};
+use super::dialogs::{self, Dialog};
 use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::shell::backend;
 use super::terminal::{self, Console, Event};
 use super::view::{self, COMMAND, CTRL_C_HINT, LOGO, PRODUCT, VERSION};
-use super::{cli, process, profile, wrap, Line, Paragraph, Terminal, EXIT_WINDOW};
+use super::{cli, process, profile, wrap, Ending, Line, Paragraph, Terminal, EXIT_WINDOW};
+use crate::adapters::input::cli::view_options::ViewOptions;
 use crate::adapters::output::{catalog, daemon, history, settings};
 use crate::domain::background::{shown as plain, Launch, Source};
+use crate::domain::permission::{self, Mode};
 
 /// The composer's placeholder.
 const PLACEHOLDER: &str = "describe a task for a new session";
@@ -197,6 +202,8 @@ enum Notice {
 
 /// The view's state.
 struct AgentView {
+    /// The options the view names and its Sessions start with.
+    options: ViewOptions,
     opened: Instant,
     reduced_motion: bool,
     /// The Model, effort and Workspace new Sessions start with, as row 2 names them.
@@ -217,6 +224,7 @@ struct AgentView {
 impl AgentView {
     fn new(new_sessions: String) -> AgentView {
         AgentView {
+            options: ViewOptions::default(),
             opened: Instant::now(),
             reduced_motion: false,
             new_sessions,
@@ -326,8 +334,16 @@ impl AgentView {
         deadline
     }
 
-    /// The hint row's text.
-    fn hint(&self, now: Instant) -> String {
+    /// The hint row's text in `width` cells: what the options name before the view's own keys.
+    fn hint(&self, now: Instant, width: usize) -> String {
+        let keys = |keys: &str| {
+            let mut named = named(&self.options);
+            if named.is_empty() {
+                return keys.to_owned();
+            }
+            named.push(keys.to_owned());
+            view::cut(&named.join(" · "), width.saturating_sub(2))
+        };
         match &self.notice {
             Notice::Exit(since) if now < *since + EXIT_WINDOW => {
                 let running = self.running();
@@ -341,13 +357,13 @@ impl AgentView {
             Notice::Cleared => "Cleared · ctrl+y to restore".into(),
             Notice::Failed(reason) => reason.clone(),
             _ if !self.draft.is_empty() => {
-                "enter to create · esc×2 to clear · ctrl+f to find".into()
+                keys("enter to create · esc×2 to clear · ctrl+f to find")
             }
             _ => {
                 match self.selection() {
-                    None => "? for shortcuts".into(),
+                    None => keys("? for shortcuts"),
                     Some(Selected::Heading(_)) => {
-                        "enter to collapse · ctrl+x to remove all · ? for shortcuts".into()
+                        keys("enter to collapse · ctrl+x to remove all · ? for shortcuts")
                     }
                     Some(Selected::Job(short)) => {
                         let ended = (self.listed().iter())
@@ -358,7 +374,9 @@ impl AgentView {
                             _ if ended => "resume",
                             _ => "open",
                         };
-                        format!("enter to {enter} · space to reply · ctrl+x to remove · ? for shortcuts")
+                        keys(&format!(
+                            "enter to {enter} · space to reply · ctrl+x to remove · ? for shortcuts"
+                        ))
                     }
                 }
             }
@@ -438,7 +456,10 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     };
     put(height.saturating_sub(3), format!("❯ {draft}"));
     put(height.saturating_sub(2), rule);
-    put(height.saturating_sub(1), format!("  {}", view.hint(at)));
+    put(
+        height.saturating_sub(1),
+        format!("  {}", view.hint(at, width)),
+    );
     rows
 }
 
@@ -471,10 +492,34 @@ fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: cha
     format!("{left}{detail}{}{age}", " ".repeat(gap))
 }
 
-/// `agents` on a terminal: the view of the profile's Sessions under `cwd`, until two Ctrl+C or an
-/// Escape with an empty composer end it with status 0.
-pub fn open(cwd: Option<String>) -> ExitCode {
-    match shown(cwd, None) {
+/// The options the footer names before its hint, in the reference's order (chunk-d49htyb6.js
+/// `Bi`): the permission mode, or without one that bypass is available, the agent, the Model as
+/// written and the effort.
+fn named(options: &ViewOptions) -> Vec<String> {
+    let mode = match options.mode.unwrap_or_default() {
+        Mode::Default => options.allow_bypass.then_some("⏵⏵ bypass available"),
+        Mode::AcceptEdits => Some("⏵⏵ accept edits"),
+        Mode::Plan => Some("⏸ plan mode"),
+        Mode::DontAsk => Some("⏵⏵ don't ask"),
+        Mode::BypassPermissions => Some("⏵⏵ bypass permissions"),
+    };
+    let agent = (options.agent.as_ref()).map(|agent| format!("@{}", plain(agent)));
+    let model = options.model.as_deref().map(plain);
+    [
+        mode.map(str::to_owned),
+        agent,
+        model,
+        options.effort.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// `agents` on a terminal: the view of the profile's Sessions under `cwd`, dispatching with
+/// `options`, until two Ctrl+C or an Escape with an empty composer end it with status 0.
+pub fn open(cwd: Option<String>, options: ViewOptions) -> ExitCode {
+    match shown(cwd, None, options) {
         Ok(_) => ExitCode::SUCCESS,
         Err(code) => code,
     }
@@ -484,35 +529,96 @@ pub fn open(cwd: Option<String>) -> ExitCode {
 /// (fixtures/background/slash-background-120x40.json, `idle`): `true` when Enter returns to that
 /// Session.
 pub fn from_session(short: &str) -> Result<bool, ExitCode> {
-    shown(None, Some(short))
+    shown(None, Some(short), ViewOptions::default())
 }
 
-fn shown(cwd: Option<String>, from: Option<&str>) -> Result<bool, ExitCode> {
+fn shown(
+    cwd: Option<String>,
+    from: Option<&str>,
+    mut options: ViewOptions,
+) -> Result<bool, ExitCode> {
     let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
         return Err(cli::unsupported());
     };
     let filter = cwd.map(|cwd| workspace.join(cwd));
-    let new_sessions = new_sessions(&workspace);
+    let user_file = settings::user_settings_file();
+    let (settings, stored) = settings::tool_settings(&workspace, user_file.as_deref());
+    let sources: Vec<_> = (settings.sources.iter())
+        .map(|(source, rules)| (*source, rules))
+        .collect();
+    // chunk-6g6dmv9p.js `applyBypassPolicyGate`: said before the view opens, with no warning.
+    let bypass = options.allow_bypass || options.mode == Some(Mode::BypassPermissions);
+    if bypass && launch_of(&options).bypass_disabled(&sources) {
+        cli::report("Bypass permissions mode was disabled by settings");
+        options.without_bypass();
+    }
     let ended = Console::open().and_then(|mut console| {
-        let mut view = AgentView::new(new_sessions);
-        view.reduced_motion = settings::reduced_motion(&workspace);
-        view.from = from.map(str::to_owned);
-        view.selected = view.from.clone().map(Selected::Job);
-        let ran = run(&mut console, &profile, &workspace, filter.as_deref(), view);
+        let consented = consent(&mut console, &sources, stored, &mut options);
+        let ran = consented.and_then(|ending| match ending {
+            Some(ending) => Ok(Err(ending.code)),
+            None => {
+                let mut view = AgentView::new(new_sessions(&workspace, &options));
+                view.options = options;
+                view.reduced_motion = settings::reduced_motion(&workspace);
+                view.from = from.map(str::to_owned);
+                view.selected = view.from.clone().map(Selected::Job);
+                run(&mut console, &profile, &workspace, filter.as_deref(), view).map(Ok)
+            }
+        });
         console.close(&[], false)?;
         ran
     });
-    ended.map_err(|error| {
-        cli::report(format_args!("{COMMAND}: {error}"));
-        ExitCode::FAILURE
-    })
+    match ended {
+        Ok(ran) => ran.map_err(ExitCode::from),
+        Err(error) => {
+            cli::report(format_args!("{COMMAND}: {error}"));
+            Err(ExitCode::FAILURE)
+        }
+    }
 }
 
-/// The Model and effort a new Session starts with, as the shell would select them here, and the
-/// Workspace, for row 2. The Model's id is shown unchanged (ADR 0001).
-fn new_sessions(workspace: &Path) -> String {
+/// The bypass options of `options` as a launch's.
+fn launch_of(options: &ViewOptions) -> permission::Launch {
+    permission::Launch {
+        mode: options.mode,
+        allow_skip: options.allow_bypass,
+        disable_bypass: options.disable_bypass,
+        ..Default::default()
+    }
+}
+
+/// Before the view opens with a bypass option, asks for the consent a launch needs for it, as the
+/// shell does (agent-view-options-120x40.json, `bypass` and `allow-bypass`), unless `stored` has
+/// it, and then names the mode the settings `sources` give in place of an inherited one. How the
+/// launch ends when consent is declined.
+fn consent(
+    console: &mut Console,
+    sources: &[(permission::Source, &permission::SourceSettings)],
+    stored: settings::BypassConsent<'_>,
+    options: &mut ViewOptions,
+) -> io::Result<Option<Ending>> {
+    let consented =
+        matches!(&stored, settings::BypassConsent::File(file) if settings::bypass_consent(file));
+    if options.allow_bypass || options.mode == Some(Mode::BypassPermissions) {
+        let ask = || dialogs::ask(console, &Dialog::Bypass);
+        if let Err(ending) = confirm_bypass(&mut launch_of(options), sources, stored, ask)? {
+            return Ok(Some(ending));
+        }
+    }
+    options.settle_inherited(sources, consented || options.allow_bypass);
+    Ok(None)
+}
+
+/// The Model and effort a new Session starts with, those `options` name or else as the shell
+/// would select them here, and the Workspace, for row 2. The Model's id is shown unchanged
+/// (ADR 0001).
+fn new_sessions(workspace: &Path, options: &ViewOptions) -> String {
     let mut parts = Vec::new();
-    if let Some(selected) = crate::configured_model() {
+    let named = |level: Option<String>| {
+        let level = options.effort.clone().or(level);
+        level.map(|level| format!("{level} effort"))
+    };
+    if let Some(selected) = options.model.clone().or_else(crate::configured_model) {
         // The Providers connect as a launch's do, without a request (ADR 0021), so that a
         // Model's id resolves to its Provider and its effort.
         let mut chat = crate::access_chat();
@@ -520,12 +626,16 @@ fn new_sessions(workspace: &Path) -> String {
         match chat.resolve(&selected) {
             Ok(model) => {
                 parts.push(model.id.clone());
-                if let Ok(Some(level)) = catalog::Effort::user().level(&model.provider, &model.id) {
-                    parts.push(format!("{level} effort"));
-                }
+                let level = catalog::Effort::user().level(&model.provider, &model.id);
+                parts.extend(named(level.ok().flatten()));
             }
-            Err(_) => parts.push(selected),
+            Err(_) => {
+                parts.push(plain(&selected));
+                parts.extend(named(None));
+            }
         }
+    } else {
+        parts.extend(named(None));
     }
     parts.push(view::shown_workspace(
         workspace,
@@ -617,7 +727,8 @@ fn run(
                 }
                 view.draft.clear();
                 view.cleared = None;
-                let row = dispatch(workspace, prompt, &sender, console.waker());
+                let options = view.options.words.clone();
+                let row = dispatch(workspace, prompt, options, &sender, console.waker());
                 view.selected = Some(Selected::Job(row.short.clone()));
                 view.pending.push(row);
             }
@@ -638,11 +749,13 @@ fn run(
     }
 }
 
-/// Hands `prompt` to the profile's service as a new Session in `workspace` on a thread of its
-/// own, which answers on `answers` and wakes the console; the row it shows until it is listed.
+/// Hands `prompt` to the profile's service as a new Session in `workspace`, started with
+/// `options`, on a thread of its own, which answers on `answers` and wakes the console; the row it
+/// shows until it is listed.
 fn dispatch(
     workspace: &Path,
     prompt: String,
+    options: Vec<String>,
     answers: &mpsc::Sender<Dispatched>,
     wake: impl Fn() + Send + 'static,
 ) -> Row {
@@ -650,7 +763,7 @@ fn dispatch(
         session_id: history::new_session_id(),
         workspace: workspace.to_string_lossy().into_owned(),
         prompt: Some(prompt.clone()),
-        options: Vec::new(),
+        options,
         created_at: process::now_ms(),
         source: Source::View,
         resumed: None,
@@ -699,6 +812,8 @@ mod tests {
         include_str!("../../../../../../tests/fixtures/background/agent-view-dispatch-120x40.json");
     const FILTERS: &str =
         include_str!("../../../../../../tests/fixtures/background/agents-filters-120x40.json");
+    const OPTIONS: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-options-120x40.json");
     /// What the tests' new Sessions start with, in place of the recording's `Opus 5.5 · medium
     /// effort · ~\ws` (ADR 0001: the Model's id unchanged).
     const NEW_SESSIONS: &str = r"claude-opus-5-5 · medium effort · ~\ws";
@@ -795,6 +910,54 @@ mod tests {
             later[39],
             "  enter to create · esc×2 to clear · ctrl+f to find"
         );
+    }
+
+    /// agent-view-options-120x40.json: the footer names the permission mode or that bypass is
+    /// available, the agent, the Model and the effort before its own hint, in the empty view,
+    /// with a draft and with a Session selected, and is cut at the width. The launches whose
+    /// option Ryuzi's shell does not take yet are refused instead (view_options).
+    #[test]
+    fn the_footer_names_the_options_before_its_hint() {
+        let fixture = fixture(OPTIONS);
+        let run = crate::adapters::input::cli::view_options::tests::Run::new("footer");
+        let at = Instant::now();
+        let mut compared = 0;
+        for launch in fixture["launches"].as_array().unwrap() {
+            let label = launch["label"].as_str().unwrap();
+            if ["settings", "setting-sources", "restricted"].contains(&label) {
+                continue;
+            }
+            let given: Vec<&str> = (launch["argv"].as_array().unwrap().iter().skip(1))
+                .map(|word| word.as_str().unwrap())
+                .collect();
+            let setting = (label == "agent-setting").then_some("avo-reviewer");
+            let mut view = view();
+            view.options = run.view(&given, setting).unwrap();
+            let footer = |view: &AgentView| shown(view, 0, at)[39].clone();
+            for (step, rows) in screens(launch) {
+                view.draft.clear();
+                view.pending.clear();
+                match step.as_str() {
+                    "start" if rows[39].is_empty() => continue,
+                    "start" | "after-consent" | "empty-after" => {}
+                    "composer" => view.draft.insert("AVO_PROMPT"),
+                    "new-row" => view.pending.push(Row {
+                        short: "0c12c12c".into(),
+                        name: "ok".into(),
+                        section: Section::Working,
+                        busy: false,
+                        detail: "AVO_DONE".into(),
+                        created: 0,
+                        ended: None,
+                        last_end: None,
+                    }),
+                    _ => continue,
+                }
+                assert_eq!(footer(&view), rows[39], "{label} {step}");
+                compared += 1;
+            }
+        }
+        assert!(compared >= 80, "{compared}");
     }
 
     /// AC2, `dispatched` and `exit-1`: the dispatched prompt is the new row's name and detail,

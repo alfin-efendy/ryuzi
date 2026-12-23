@@ -27,9 +27,11 @@ use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
 use crate::domain::context::{Context, Instruction, SystemOptions};
 use crate::domain::journal::{Record, Reopened, SavedMode};
+use crate::domain::orchestration::{self, Switches};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
+use crate::domain::teammate;
 use crate::domain::workspace::{PrintValues, ProjectValues};
 
 mod permissions;
@@ -229,6 +231,8 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub approved: Vec<PathBuf>,
     /// The permission settings of each settings source.
     pub sources: Vec<(Source, SourceSettings)>,
+    /// What the settings say of workflows.
+    pub workflows: orchestration::Settings,
     /// Whether a trust record trusts the Workspace.
     pub trusted: bool,
     /// What the Workspace's project settings file sets.
@@ -268,14 +272,24 @@ pub struct LaunchAgents {
     /// (clash-file, clash-builtin).
     pub definitions: Vec<Agent>,
     pub main: Option<MainAgent>,
+    /// The teammate this process is, when it was launched alone with agent teams on (F12 R63).
+    pub alone: Option<super::tools::team::Alone>,
+    /// Where a teammate that a named call starts is to run, in the shell (F12 R62).
+    pub teammate_mode: teammate::Mode,
 }
 
 /// Who names the agent the main conversation runs as: `--agent`, whose unknown name ends the
-/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown).
+/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown), or
+/// the agent type of a teammate launched alone, whose unknown name leaves the setting's in force
+/// (chunk-8wnzpmd9.js, read from source).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MainAgent {
     Option(String),
     Setting(String),
+    Teammate {
+        agent_type: String,
+        setting: Option<String>,
+    },
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -455,6 +469,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         tool_servers,
         provider_access,
         journal,
+        workflows,
     } = inputs;
     let mut notices = Vec::new();
     let ignored_local = sources
@@ -541,7 +556,13 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         }
     }
     if let Some(skills) = skills {
-        actions = actions.with_skills(skills.catalog, skills.expand, skills.find);
+        let mut catalog = skills.catalog;
+        // With the Cron tools off there is no /loop (fixtures/background/loop-print.json,
+        // loop-cron-off).
+        if crate::application::tools::judged(&actions.judgement()).cron_disabled() {
+            catalog = catalog.without(crate::domain::looping::NAME);
+        }
+        actions = actions.with_skills(catalog, skills.expand, skills.find);
     }
     let offers_bash = actions.offered().iter().any(|tool| tool.name == "Bash");
     let label = match entrypoint {
@@ -577,6 +598,10 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
     // 0004).
     actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
+    // RYUZI_DISABLE_WORKFLOWS, RYUZI_WORKFLOWS and the RYUZI_WORKFLOW_SIZE_WARNING_ variables:
+    // the comparator's CLAUDE_CODE_ variables of those names (ADR 0004).
+    let switches = Switches::new(workflows, environment);
+    actions.set_orchestration(switches);
     // RYUZI_MAX_SUBAGENT_SPAWN_DEPTH, RYUZI_MAX_CONCURRENT_SUBAGENTS and
     // RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS: the comparator's CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
     // CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS and CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS (ADR 0004).
@@ -592,7 +617,20 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         Some(MainAgent::Setting(name)) => {
             let _ = actions.run_as(&mut context, name);
         }
+        Some(MainAgent::Teammate {
+            agent_type,
+            setting,
+        }) => {
+            let typed = actions.run_as(&mut context, agent_type);
+            if let (Err(_), Some(name)) = (typed, setting) {
+                let _ = actions.run_as(&mut context, name);
+            }
+        }
         None => {}
+    }
+    actions.set_teammate_mode(launch_agents.teammate_mode);
+    if let Some(alone) = launch_agents.alone {
+        actions.join_alone(&mut context, alone);
     }
     let (chat, selection) = provider_access.chat()?;
     let tool_servers = ServerStart {
@@ -602,6 +640,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     let actions = Arc::new(Mutex::new(actions));
     let mut turns = driver::Handle::new(turns);
     turns.actions = Some(actions.clone());
+    turns.orchestrate(switches);
     let session = Session {
         turns,
         actions,
@@ -656,13 +695,20 @@ pub fn actions<E: Effects>(
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let (policy, places) = permissions(grants, &sources, saved, opening, folders);
+    let mut launch = grants.launch.clone();
+    launch.settle_proactivity(environment);
+    let grants = Grants {
+        launch: &launch,
+        ..*grants
+    };
+    let (policy, places) = permissions(&grants, &sources, saved, opening, folders);
     if discard_outputs {
         effects.discard_outputs_on_exit();
     }
     Actions::new(policy, places, effects)
         .with_tool_search(environment)
         .with_cron(environment)
+        .with_proactivity(launch.proactivity)
         .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
         // RYUZI_AUTO_BACKGROUND_TASKS, RYUZI_MCP_AUTO_BACKGROUND_MS and

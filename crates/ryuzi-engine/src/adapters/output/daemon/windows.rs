@@ -658,13 +658,14 @@ impl Service {
             .flatten()
             .filter(|record| record["sessionId"] == launch.session_id);
         if let Some(record) = &earlier {
-            // It goes on where its job ran, which must still be trusted (ADR 0089).
+            // It goes on where its job ran, which must still be trusted (ADR 0089). The options
+            // it may start anew with are those its job keeps, not the request's.
             launch.created_at = record["createdAt"].as_u64().unwrap_or_default();
             launch.workspace = record["cwd"].as_str().unwrap_or_default().to_owned();
             if journal::find(&self.profile.root, &launch.session_id).is_none() {
                 launch.start_anew(record);
             }
-            if let Err(error) = requested_launch(&launch.to_json()) {
+            if let Err(error) = trusted(&launch) {
                 return refuse(&mut connection, "EPROTO", &error);
             }
         } else {
@@ -966,7 +967,7 @@ impl Service {
             return Err(Unstarted::Ever(why));
         }
         // The Workspace must still be trusted (ADR 0089).
-        requested_launch(&launch.to_json()).map_err(Unstarted::Ever)?;
+        trusted(launch).map_err(Unstarted::Ever)?;
         let job = (self.profile.job_record(short))
             .filter(|job| job["sessionId"] == launch.session_id.as_str())
             .ok_or_else(|| Unstarted::Ever("its job record is gone".into()))?;
@@ -1711,15 +1712,23 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    // A shell that hands its Session over sends its own launch options.
-    if launch.source != background::Source::Slash {
+    // A shell that hands its Session over sends its own launch options, and the agent view its
+    // own, marked as the view's.
+    let views = launch.source == background::Source::View && launch.dispatched();
+    if launch.source != background::Source::Slash && !views {
         background::session_options(&launch.options)?;
     }
+    trusted(&launch)?;
+    Ok(launch)
+}
+
+/// Refuses `launch` where its Workspace is not trusted (ADR 0089).
+fn trusted(launch: &Launch) -> Result<(), String> {
     let workspace = Path::new(&launch.workspace);
     if !workspace.is_absolute() || !crate::adapters::output::profile::workspace_trusted(workspace) {
         return Err(background::UNTRUSTED.into());
     }
-    Ok(launch)
+    Ok(())
 }
 
 /// Sends `answer` and waits until the Client has read it, which fails once the Client is gone.
@@ -1953,6 +1962,29 @@ mod tests {
     fn the_service_refuses_options_the_client_does_not_offer() {
         let mut launch = launch();
         launch.options.push("--model".into());
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason.contains("options")));
+    }
+
+    /// The agent view's options pass the service when they are marked as the view's; its trust
+    /// check comes after, so an untrusted Workspace is what refuses them here.
+    #[test]
+    fn the_service_takes_the_agent_views_marked_options() {
+        let scratch = Scratch::new("view-options-launch");
+        let mut launch = launch();
+        launch.workspace = scratch.0.to_string_lossy().into_owned();
+        launch.source = background::Source::View;
+        launch.options = [background::DISPATCHED, "--model", "m"]
+            .map(str::to_owned)
+            .into();
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason == background::UNTRUSTED));
+        // The mark opens nothing to a request that is not the view's.
+        launch.source = background::Source::Shell;
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason.contains("options")));
+        launch.source = background::Source::View;
+        launch.options.remove(0);
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason.contains("options")));
     }

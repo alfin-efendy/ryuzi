@@ -92,6 +92,7 @@ impl Conversation {
                 }
             }
         }
+        took |= self.follow_workflows();
         // A Combo's title request waits for a target to answer the Turn.
         self.titles.send_awaited();
         if let Some(title) = self.titles.take_title() {
@@ -449,6 +450,10 @@ impl Conversation {
         let waiting = queue
             .iter()
             .any(|effect| matches!(effect, super::super::Effect::Submit(_)));
+        // A wake-up's Turn that ended on its own, or with a failed request, may keep its loop
+        // alive.
+        let woken = (running.wake.take())
+            .filter(|_| request_failed || matches!(ended, Ok(Some(_))) && !stopped);
         if stopped {
             if let Some(call) = running
                 .call
@@ -478,6 +483,9 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        if let Some(prompt) = woken {
+            self.keep_loop(&prompt, request_failed);
+        }
         // The first reply may have ended the Turn: the open request keeps the shell polling.
         self.titles.send_awaited();
         self.record_title();

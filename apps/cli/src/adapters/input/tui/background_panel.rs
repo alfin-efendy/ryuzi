@@ -7,6 +7,14 @@ use std::time::{Duration, Instant};
 pub(super) const FOCUSED: &str = " · enter to view tasks";
 pub(super) const OUTPUT_ROWS: usize = 10;
 
+/// A Model as a row of a panel names it.
+pub(super) fn model_name(model: &str) -> String {
+    match model {
+        "claude-opus-5-5" => "Opus 5.5".into(),
+        other => plain(other),
+    }
+}
+
 pub(super) enum Action {
     Stay,
     Close,
@@ -37,10 +45,7 @@ impl Panel {
     }
 
     pub fn with_agents(mut self, agents: Vec<Background>, model: &str) -> Self {
-        self.model = match model {
-            "claude-opus-5-5" => "Opus 5.5".into(),
-            other => plain(other),
-        };
+        self.model = model_name(model);
         self.shells.extend(agents.iter().map(|a| a.shell.clone()));
         self.agents = agents;
         self.detail = self.shells.len() == 1 && !self.completed(0);

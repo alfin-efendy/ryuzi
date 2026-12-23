@@ -11,8 +11,8 @@ use crate::adapters::output::workflow::QuickJs;
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
 use crate::application::tools::tests::call as tool_call;
-use crate::application::tools::workflow::records::{Header, Keeping, Place, Records};
-use crate::application::tools::workflow::{catalog, launch, Runs};
+use crate::application::tools::workflow::records::{recorded, Header, Keeping, Place, Records};
+use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase, Standing};
 
 /// The files a run wrote, by path.
 #[derive(Default)]
@@ -77,7 +77,7 @@ pub(super) fn recording(
     let start: Start = Arc::new(move |attempt: Attempt| {
         let n = started.fetch_add(1, Ordering::SeqCst) + 1;
         let id = format!("a{n}");
-        let recorder = (attempt.begin)(&id, "model-1", "model-1");
+        let recorder = (attempt.begin)(default_agent(&id));
         assert!(recorder.is_none(), "the Session is not saved");
         let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
         Box::new(move || Spawned { id, ..ends(&task) })
@@ -112,6 +112,17 @@ fn keep(agents: &Agents) -> Arc<Memory> {
     memory
 }
 
+/// The agent `id` of the default type.
+pub(super) fn default_agent(id: &str) -> Began<'_> {
+    Began {
+        id,
+        kind: NAME,
+        built_in: true,
+        model: "model-1",
+        turn: "model-1",
+    }
+}
+
 /// Waits until the `n` calls of `agents` ended.
 fn settled(agents: &Agents, n: usize) {
     let deadline = std::time::Instant::now() + WAIT;
@@ -123,6 +134,16 @@ fn settled(agents: &Agents, n: usize) {
         assert!(std::time::Instant::now() < deadline, "{counts:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Asserts that a Client reads the snapshot of the ended run (/workflows, ticket 32) as it saw
+/// the run itself, and gives the run's phases.
+fn kept_as_seen(agents: &Agents, memory: &Memory) -> Vec<SeenPhase> {
+    let kept = recorded(&memory.snapshot().to_string()).unwrap();
+    let (phases, calls) = agents.progress_seen(true);
+    assert_eq!(kept.agents, calls);
+    assert_eq!(kept.phases, phases);
+    phases
 }
 
 fn answer_long_or_fail(task: &str) -> Spawned {
@@ -173,6 +194,11 @@ fn the_snapshot_tells_phases_logs_and_previews_and_the_journal_the_tools() {
     agents.stop();
     agents.ended("completed", Some(json!(1)), None, Duration::from_millis(5));
 
+    let phases = kept_as_seen(&agents, &memory);
+    let phases: Vec<(&str, bool)> = (phases.iter())
+        .map(|phase| (phase.title.as_str(), phase.declared))
+        .collect();
+    assert_eq!(phases, [("Plan", true), ("Check", true), ("Late", false)]);
     let journal = memory.journal();
     let kinds: Vec<&str> = journal
         .iter()
@@ -249,7 +275,7 @@ fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
             .next()
             .unwrap()
             .to_owned();
-        let _ = (attempt.begin)(&format!("a-{task}"), "model-1", "model-1");
+        let _ = (attempt.begin)(default_agent(&format!("a-{task}")));
         let tool = attempt.structured.expect("the call has a schema");
         let inputs = match task.as_str() {
             "good" => vec![json!({"count": 3})],
@@ -300,6 +326,10 @@ fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
     let progress = snapshot["workflowProgress"].as_array().unwrap();
     let states: Vec<&Value> = progress.iter().map(|entry| &entry["state"]).collect();
     assert_eq!(states, ["done", "done", "error", "error"]);
+    kept_as_seen(&agents, &memory);
+    // The refused call got no agent: it has no time and no tokens to tell.
+    let last = &agents.progress_seen(true).1[3];
+    assert_eq!((last.time, last.tokens), (None, None));
     assert_eq!(progress[0]["resultPreview"], r#"{"count":3}"#);
     assert_eq!(progress[1].get("resultPreview"), None);
     assert_eq!(progress[1].get("error"), None);
@@ -479,7 +509,7 @@ fn keyed(agents: &Agents, prompt: &str, key: &str) -> crate::application::workfl
 fn an_agent_that_fails_as_its_run_stops_is_not_journaled_as_failed() {
     let (began, begun) = mpsc::channel();
     let start: Start = Arc::new(move |attempt: Attempt| {
-        assert!((attempt.begin)("a1", "model-1", "model-1").is_none());
+        assert!((attempt.begin)(default_agent("a1")).is_none());
         began.send(()).unwrap();
         Box::new(move || {
             let deadline = std::time::Instant::now() + WAIT;
@@ -769,4 +799,41 @@ fn a_call_that_never_started_is_told_under_the_model_it_chose() {
     assert_eq!(progress[0]["state"], "start");
     assert_eq!(progress[0]["model"], "probe-model");
     assert_eq!(progress[1]["model"], "model-0");
+}
+
+/// While an agent runs, each block of its replies is heard: its row tells the tokens of its last
+/// reply, after those of its stalled attempts, and its silence starts again (chunk-dy1shxyf.js
+/// `Dt("progress",{tokens:gt+Rt,...})`, whose `lastProgressAt` is the time of the block).
+#[test]
+fn a_running_agent_is_heard_at_each_block_of_its_replies() {
+    let (asked, attempts) = mpsc::channel();
+    let asked = Mutex::new(asked);
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        let (end, over) = mpsc::channel();
+        (attempt.begin)(default_agent("a1"));
+        lock(&asked).send((attempt.replied, end)).unwrap();
+        Box::new(move || over.recv().unwrap_or_else(|_| ended(End::Stopped, 0, 0)))
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let pending = call(&agents, "Work.", None, None);
+    let seen = || agents.progress_seen(false).1.remove(0);
+    let hour = Duration::from_secs(3_600);
+
+    let (replied, end) = attempts.recv_timeout(WAIT).unwrap();
+    lock(&agents.0.tally).progressed.of(1).unwrap().changed = 0;
+    assert_eq!((seen().standing, seen().tokens), (Standing::Running, None));
+    assert!(seen().idle > hour);
+    replied(7);
+    assert_eq!(seen().tokens, Some(7));
+    assert!(seen().idle < hour, "{:?}", seen().idle);
+    end.send(ended(End::Stalled, 7, 1)).unwrap();
+
+    let (replied, end) = attempts.recv_timeout(WAIT).unwrap();
+    assert_eq!(seen().tokens, Some(7));
+    replied(5);
+    replied(13);
+    assert_eq!(seen().tokens, Some(20));
+    end.send(completed("Done.", 13, 0)).unwrap();
+    pending.answer();
+    assert_eq!((seen().standing, seen().tokens), (Standing::Done, Some(20)));
 }

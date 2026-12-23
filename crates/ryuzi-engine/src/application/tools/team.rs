@@ -17,6 +17,12 @@ use super::agent::Launched;
 use super::messaging::{exact, Spelling};
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
 use crate::domain::cross_session::same_name;
+use crate::domain::teammate::Mode;
+
+mod alone;
+pub(super) mod shutdown;
+pub(super) use alone::nameless;
+pub use alone::{Alone, Files};
 
 /// The name the main conversation is sent to by, and the one it sends as.
 pub(super) const LEAD: &str = "team-lead";
@@ -66,6 +72,32 @@ Notes:
 /// A teammate's refusals: the comparator's first sentences, then Ryuzi's own guidance.
 pub(super) const NESTED: &str = "Teammates cannot spawn other teammates \u{2014} the team roster is flat. To start a sub-agent instead, leave out `name`.";
 pub(super) const BACKGROUND: &str = "In-process teammates cannot spawn background agents. Leave out run_in_background, or pass false, and the sub-agent runs within the call.";
+/// Ryuzi's own words in every pane refusal, after the comparator's first sentence.
+const NO_PANES: &str =
+    "Ryuzi cannot open teammate panes: set teammateMode, or --teammate-mode, to \"in-process\".";
+
+/// Whether `content` refuses a teammate that wanted a pane: the shell shows it as an error.
+pub fn pane_refused(content: &str) -> bool {
+    content.ends_with(NO_PANES)
+}
+
+/// Why a named call starts no teammate in `mode`, when it does not: a pane needs a host, and
+/// Ryuzi opens none. The first sentences are the comparator's, then Ryuzi's own guidance
+/// (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2). `auto` and `in-process`
+/// start the teammate in the process (t-auto, t-in-process).
+pub(super) fn pane_refusal(mode: Mode) -> Option<String> {
+    let first = match mode {
+        Mode::Auto | Mode::InProcess => return None,
+        Mode::Tmux if cfg!(windows) => {
+            "To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux). "
+        }
+        Mode::Tmux => "",
+        Mode::Iterm2 => {
+            "teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. "
+        }
+    };
+    Some(format!("{first}{NO_PANES}"))
+}
 /// What a teammate's call gets when the person refuses it: its Turn goes on.
 pub(super) const DENIED: &str = "Permission for this tool use was denied. The call did not run: go on without it, or report what you could not do.";
 
@@ -117,7 +149,7 @@ pub(super) fn name_refusal(call: &ToolUse) -> Option<String> {
 
 /// Whether `name`, lowercased and with spaces as hyphens, is taken: by one of the fixed names, or
 /// by the shape of an agent ID or a session ID (chunk-z91079e9.js `W4`).
-fn reserved(name: &str) -> bool {
+pub(super) fn reserved(name: &str) -> bool {
     let words: Vec<&str> = name.split_whitespace().collect();
     let name = words.join("-").to_lowercase();
     if [MAIN, LEAD, "user", "system"].contains(&name.as_str()) {
@@ -169,6 +201,8 @@ struct Mail {
     colour: Option<&'static str>,
     summary: Option<String>,
     text: String,
+    /// Whether it asks its recipient to shut down, which is read before other mail.
+    shutdown: bool,
 }
 
 impl Mail {
@@ -202,7 +236,7 @@ fn attribute(text: &str) -> String {
 }
 
 /// `text` in at most `most` characters, the last one an ellipsis when it was longer.
-fn cut(text: &str, most: usize) -> String {
+pub(super) fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_owned();
     }
@@ -324,6 +358,10 @@ struct Roster {
     members: Vec<Member>,
     /// The messages and notices waiting for the lead.
     lead: Vec<Mail>,
+    /// The notices that wait for a Turn of the lead after the one that takes `lead`.
+    later: Vec<Mail>,
+    /// The requests to shut down that were sent: each ID with the teammate it went to.
+    asked: Vec<(String, String)>,
     /// The teammates that joined so far: each takes the colour after the one before.
     joined: usize,
     /// How long a teammate waits for mail before it leaves. The comparator has this behind a
@@ -433,6 +471,7 @@ impl Team {
             colour: None,
             summary: Some(description.to_owned()),
             text: prompt.to_owned(),
+            shutdown: false,
         }
         .wrapped()
     }
@@ -467,6 +506,7 @@ impl Team {
         let at = roster.members.iter().position(|m| m.shown.matches(key))?;
         let member = roster.members.remove(at);
         member.cancel.stop();
+        roster.asked.retain(|(_, to)| *to != member.shown.name);
         Some(member.shown)
     }
 
@@ -477,6 +517,8 @@ impl Team {
             member.cancel.stop();
         }
         roster.lead.clear();
+        roster.later.clear();
+        roster.asked.clear();
         roster.joined = 0;
     }
 
@@ -522,6 +564,7 @@ impl Team {
             colour,
             summary: summary.map(str::to_owned),
             text: text.to_owned(),
+            shutdown: false,
         };
         let target = roster.reached(colour.is_some(), to)?;
         let target_colour = if target == LEAD {
@@ -609,12 +652,13 @@ impl Team {
             colour: Some(member.shown.colour),
             summary: None,
             text: Value::Object(notice).to_string(),
+            shutdown: false,
         };
         roster.lead.push(mail);
     }
 
-    /// The next prompt of teammate `id`: a line the person typed, else all that waits in its
-    /// inbox, in the order sent.
+    /// The next prompt of teammate `id`: a line the person typed, else a request to shut down
+    /// by itself (chunk-azkw7jhh.js), else all that waits in its inbox, in the order sent.
     pub(super) fn next(&self, id: &str) -> Next {
         let mut roster = self.lock();
         let timeout = roster.idle_timeout;
@@ -626,7 +670,10 @@ impl Team {
             member.shown.said.push(Said::Typed(line.clone()));
             line
         } else if !member.inbox.is_empty() {
-            let mail: Vec<Mail> = member.inbox.drain(..).collect();
+            let mail: Vec<Mail> = match member.inbox.iter().position(|mail| mail.shutdown) {
+                Some(at) => member.inbox.remove(at).into_iter().collect(),
+                None => member.inbox.drain(..).collect(),
+            };
             let senders = mail.iter().map(|mail| Said::From(mail.from.clone()));
             member.shown.said.extend(senders);
             let wrapped: Vec<String> = mail.iter().map(Mail::wrapped).collect();
@@ -658,12 +705,20 @@ impl Team {
 
     /// Whether something waits for the lead.
     pub fn has_mail(&self) -> bool {
-        !self.lock().lead.is_empty()
+        let roster = self.lock();
+        !roster.lead.is_empty() || !roster.later.is_empty()
     }
 
-    /// The prompt that carries everything waiting for the lead, each message once.
+    /// The prompt that carries everything waiting for the lead, each message once; what waits
+    /// for a later Turn once nothing else does.
     pub fn take_mail(&self) -> Option<String> {
-        let mail = std::mem::take(&mut self.lock().lead);
+        let mail = {
+            let mut roster = self.lock();
+            match roster.lead.is_empty() {
+                true => std::mem::take(&mut roster.later),
+                false => std::mem::take(&mut roster.lead),
+            }
+        };
         if mail.is_empty() {
             return None;
         }
@@ -678,23 +733,48 @@ impl Team {
     }
 }
 
-/// The rows a transcript shows for a prompt that [`Team::take_mail`] made, one group for each
-/// message: a teammate's message by its sender, and its idle notice with what it says
-/// (fixtures/background/team-in-process-120x40.json, t-life `noted` and t-message `settled`;
-/// chunk-d6s07s7y.js `ki`). None for any other prompt.
-pub fn mail_rows(prompt: &str) -> Option<Vec<String>> {
+/// One thing the screen shows of what a team sent the lead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// A row, its later lines under the first.
+    Row(String),
+    /// A frame around these parts, under its title.
+    Framed { title: String, parts: Vec<Part> },
+}
+
+/// A part of a [`Told::Framed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    Text(String),
+    /// A text between two dashed rules.
+    Ruled(String),
+    Gap,
+}
+
+/// What a transcript shows for a prompt that [`Team::take_mail`] made, in the order of its
+/// messages: a teammate's message by its sender, its idle notice with what it says, a rejected
+/// shutdown and a teammate's end in a frame, and nothing for an approved shutdown
+/// (fixtures/background/team-in-process-120x40.json, t-life `noted` and t-message `settled`, and
+/// team-shutdown-120x40.json; chunk-d6s07s7y.js `ki`, `ax` and `px`). None for any other prompt.
+pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
     let body = prompt.strip_prefix(HEAD)?.strip_suffix(TAIL)?;
     let rows = body.split("<teammate-message teammate_id=\"").skip(1);
     let rows = rows.filter_map(|message| {
         let (from, rest) = message.split_once('"')?;
         let (_, text) = rest.split_once(">\n")?;
         let (text, _) = text.rsplit_once("\n</teammate-message>")?;
-        let notice = serde_json::from_str::<Value>(text)
-            .ok()
-            .filter(|notice| notice["type"] == "idle_notification");
-        let Some(notice) = notice else {
-            return Some(format!("\u{203a} Message from @{from} (ctrl+o to expand)"));
-        };
+        let notice = serde_json::from_str::<Value>(text).unwrap_or_default();
+        let said = |key: &str| notice[key].as_str().unwrap_or_default();
+        match said("type") {
+            "idle_notification" => {}
+            "shutdown_approved" => return None,
+            "shutdown_rejected" => return Some(shutdown::rejected(from, said("reason"))),
+            "teammate_terminated" => return Some(shutdown::terminated(from, said("message"))),
+            _ => {
+                let row = format!("\u{203a} Message from @{from} (ctrl+o to expand)");
+                return Some(Told::Row(row));
+            }
+        }
         let failed = notice["idleReason"] == "failed";
         let word = if failed { "failed" } else { "finished" };
         let mut row = format!("\u{25cf} Teammate @{from} {word}");
@@ -705,7 +785,7 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<String>> {
             row.push('\n');
             row.push_str(&cut(result.trim(), PREVIEW));
         }
-        Some(row)
+        Some(Told::Row(row))
     });
     Some(rows.collect())
 }

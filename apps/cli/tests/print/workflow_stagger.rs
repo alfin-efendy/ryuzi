@@ -511,6 +511,38 @@ fn a_warm_prefix_holds_no_agent() {
     ends_as_recorded(&case, &output, &requests);
 }
 
+/// The agent type is part of the prefix: an agent of another type sends while the first one has no
+/// reply (agent-type).
+#[test]
+fn an_agent_of_another_type_does_not_wait() {
+    let case = case("agent-type");
+    let run = Running::start(&case, &[ONLY_A_REPLY], &[]);
+    run.await_agents(2);
+    let (output, requests, agents) = run.finish_with_agents();
+    ends_as_recorded(&case, &output, &requests);
+    agents_as_recorded(&case, &agents);
+}
+
+/// What a call takes from its agent is no part of the prefix: a sibling with fewer tools waits all
+/// the same (read from source: chunk-dy1shxyf.js `mi` names the pool, `Mt`, and not what
+/// disallowedTools leaves of it).
+#[test]
+fn a_sibling_with_fewer_tools_waits_too() {
+    let mut case = case("response");
+    let script = &mut case["queue"][0]["toolUses"][0]["input"]["script"];
+    let call = "agent('Sibling ONE: answer with one word.'";
+    let narrowed = format!("{call}, {{ disallowedTools: ['Write'] }}");
+    let changed = script.as_str().unwrap().replace(call, &narrowed);
+    assert!(changed.contains("disallowedTools"));
+    *script = json!(changed);
+    let run = Running::start(&case, &[ONLY_A_REPLY], &[]);
+    run.stays_at(1);
+    run.release();
+    run.await_agents(2);
+    let (output, requests) = run.finish();
+    ends_as_recorded(&case, &output, &requests);
+}
+
 /// Two runs of one Session share the warm prefixes: the second run's agent waits for the first
 /// run's (two-runs: it sent 5000 ms after its own call, 5499 ms after the first request).
 #[test]

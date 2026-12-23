@@ -59,6 +59,12 @@ const OUTSTANDING_CHILDREN: usize = 1000;
 /// As for every host call (ADR 0088), return promptly. Hand off work that may wait and give
 /// the answer later. The application owns cancellation of that work.
 pub trait Callbacks: Send + Sync {
+    /// Whether `agent()` with these options may be made at all. An error rejects the script's
+    /// promise before the call has a replay key.
+    fn admit(&self, _options: Option<&Value>) -> Result<(), String> {
+        Ok(())
+    }
+
     /// `agent(prompt, opts)`: answer with the agent's text, its structured result or `null`; an
     /// error rejects the script's promise.
     fn agent(&self, call: AgentCall, answer: Answer);
@@ -652,6 +658,7 @@ impl Host for Globals {
             ("start", Returns::Value),
             ("turn", Returns::Deferred),
             ("count", Returns::Value),
+            ("admit", Returns::Value),
             ("agent", Returns::Promise),
             ("log", Returns::Value),
             ("phase", Returns::Value),
@@ -700,6 +707,10 @@ impl Host for Globals {
                     _ => answer.error("a workflow helper needs a list with a valid length"),
                 }
             }
+            "admit" => match self.shared.callbacks.admit(Some(&next())) {
+                Ok(()) => answer.value(None),
+                Err(message) => answer.error(message),
+            },
             "agent" => self.agent(next(), next(), answer),
             "key" => {
                 let (chain, prompt, options) = (next(), text(next()), text(next()));

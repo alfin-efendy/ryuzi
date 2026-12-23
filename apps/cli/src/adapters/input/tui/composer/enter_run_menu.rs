@@ -168,7 +168,7 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
-            _ if command.file.is_some() || command.name == "debug" => {
+            _ if command.file.is_some() || matches!(command.name.as_str(), "debug" | "loop") => {
                 Effect::SubmitCommand(Invocation {
                     command: command.clone(),
                     args: args.to_owned(),
@@ -189,6 +189,7 @@ impl Composer {
                 self.effort_notice = None;
                 Effect::Tasks
             }
+            ("workflows", _) => Effect::Workflows,
             ("list-agents", _) => Effect::ListAgents(line.clone()),
             // Another process takes the prompt, so it goes with its pasted text, not the
             // placeholders that stand for it here.

@@ -1,6 +1,8 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::orchestration::Switches;
+use crate::domain::proactivity;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The text of the system message that announces working directories added to the Session, as
@@ -61,6 +63,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
+    /// The Bash rules a workflow agent's call clamps its commands to (F12 R66): a command they
+    /// do not admit is denied before the Session's rules judge it.
+    pub(super) clamp: Option<permission::Clamp>,
     /// Whether this sub-agent runs within its Agent call, or is a workflow's agent: it is offered
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
@@ -70,6 +75,10 @@ pub struct Judgement {
     /// Whether agent teams are on: the Agent tool then takes a name and its ignored members
     /// (fixtures/background/team-in-process-print.json, on).
     pub(super) teams: bool,
+    /// The team block of a teammate launched alone ([`super::team::Alone`]): the main
+    /// conversation's system message ends with it, and no conversation of the process can start
+    /// a teammate.
+    pub(super) team_block: Option<String>,
     /// Whether this is an observer's judgement, which is offered ObserverReport.
     pub(super) observer: bool,
     task_tools: tasks::TaskTools,
@@ -90,6 +99,8 @@ pub struct Judgement {
     pub(crate) mcp_instructions: String,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
+    /// Whether the mode was ever changed to another one since the launch.
+    mode_changed: bool,
     /// The answers the Session's client declared it can give.
     pub(super) capabilities: ClientCapabilities,
     /// Who opened the Session: every decision that is not about an answer follows it.
@@ -108,6 +119,8 @@ pub struct Judgement {
     shell_missing: bool,
     /// Whether the effects can run workflow scripts.
     workflows: bool,
+    /// The workflow settings and variables in force.
+    orchestration: Switches,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation,
     /// or a workflow agent's own, for the schema of its call.
     pub(super) structured: Option<structured_output::Structured>,
@@ -118,6 +131,14 @@ pub struct Judgement {
     /// With RYUZI_DISABLE_CRON set to a true value: no Cron tool is offered or found
     /// (fixtures/background/cron-print.json, disabled).
     pub(super) no_cron: bool,
+    /// With RYUZI_LOOP_KEEPALIVE set to a true value: the shell gives a dynamic /loop whose tick
+    /// schedules nothing one fallback wake-up.
+    pub keep_loops: bool,
+    /// With RYUZI_LOOP_PERSISTENT set to a true value: /loop's autonomous check keeps the loop
+    /// alive when there is nothing to do.
+    pub persistent_loops: bool,
+    /// The level of `--proactivity`, told to every conversation of the Session.
+    pub(super) proactivity: Option<proactivity::Level>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -163,6 +184,7 @@ impl Judgement {
 
     pub fn cycle_to(&mut self, mode: Mode) {
         self.mode_revision += 1;
+        self.mode_changed |= mode != self.shell_mode();
         // The launch policy still holds Plan on first entry. Subsequent entries
         // come from the composer, even if the Session initially launched in plan.
         if mode == Mode::Plan && !self.plan.active {
@@ -236,6 +258,11 @@ impl Judgement {
         true
     }
 
+    /// Whether RYUZI_DISABLE_CRON turned the Cron tools, and /loop with them, off.
+    pub fn cron_disabled(&self) -> bool {
+        self.no_cron
+    }
+
     pub(super) fn disabled(&self, name: &str) -> bool {
         self.disabled_for(name, "", None)
     }
@@ -306,6 +333,8 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // ScheduleWakeup paces the main conversation's loop: no sub-agent is offered it.
+            || (name == wakeup::NAME && matches!(self.agents, agent::Scope::Child(_)))
             // A sub-agent in the background is offered no Cron tool, one in the foreground is
             // (coordinator-print.json: no background worker has them, the foreground sub-agent
             // of coord-no-background does; subagent-worktree-print.json, child-enter).
@@ -343,13 +372,35 @@ impl Judgement {
         let agents = (self.places.root().is_some() && !child && !self.disabled(agent::SPEC.name))
             .then_some(self.agent_list.as_str())
             .filter(|list| !list.is_empty());
-        for text in [self.skill_listing(), agents, announcement]
-            .into_iter()
-            .flatten()
+        let team = self.team_block.as_deref().filter(|_| !child);
+        let level = self.proactivity_text();
+        for text in [
+            self.skill_listing(),
+            agents,
+            announcement,
+            level.as_deref(),
+            team,
+        ]
+        .into_iter()
+        .flatten()
         {
             environment.push_str("\n\n");
             environment.push_str(text);
         }
+    }
+
+    /// What `--proactivity` tells this conversation, which speaks of the tools it has, the
+    /// deferred ones included.
+    fn proactivity_text(&self) -> Option<String> {
+        let has = |name: &str| !self.disabled(name);
+        self.proactivity.map(|level| {
+            level.text(proactivity::Tools {
+                ask_user_question: has(question::SPEC.name),
+                enter_plan_mode: has(plan::ENTER.name),
+                schedule_wakeup: has(wakeup::NAME),
+                cron_create: has(cron::CREATE.name),
+            })
+        })
     }
 
     fn skill_listing(&self) -> Option<&str> {
@@ -399,6 +450,12 @@ impl Judgement {
         (self.structured.as_ref()).is_some_and(structured_output::Structured::is_agents)
     }
 
+    /// Whether SendMessage takes a team's protocol messages here: with agent teams on, except in
+    /// a teammate launched alone, whose lead's side of the protocol is not in its process.
+    pub(super) fn takes_protocol(&self) -> bool {
+        self.teams && self.team_block.is_none()
+    }
+
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
     /// list while the existing permission checks still govern every call. With tool search
     /// off, server tools follow the built-in tools in server configuration order
@@ -436,6 +493,14 @@ impl Judgement {
         };
         if self.teams {
             spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
+        }
+        if self.takes_protocol() {
+            if let Some(send) = tools.iter_mut().find(|t| t.name == messaging::SEND.name) {
+                *send = messaging::SEND_TEAMED;
+            }
+        }
+        if self.team_block.is_some() {
+            spec = Some(super::team::nameless(spec.unwrap_or(agent::SPEC)));
         }
         if let Some(spec) = spec {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
@@ -693,9 +758,11 @@ impl<E: Effects> Actions<E> {
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
+                clamp: None,
                 foreground_child: false,
                 teammate: None,
                 teams: false,
+                team_block: None,
                 observer: false,
                 task_tools: Default::default(),
                 launch_model: None,
@@ -713,16 +780,21 @@ impl<E: Effects> Actions<E> {
                 places,
                 root_granted: None,
                 mode_revision: 0,
+                mode_changed: false,
                 web_search: web_search::Service::default(),
                 question_format: Default::default(),
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
                 workflows,
+                orchestration: Switches::default(),
                 structured: None,
                 coordinator: None,
                 cron: Default::default(),
                 no_cron: false,
+                keep_loops: false,
+                persistent_loops: false,
+                proactivity: None,
             })),
             effects,
             mcp: None,
@@ -770,12 +842,26 @@ impl<E: Effects> Actions<E> {
         self
     }
 
-    /// Takes the Cron tools' switch from the environment: RYUZI_DISABLE_CRON set to a true value
-    /// turns them off (ADR 0004).
+    /// Takes the switches of the Cron tools and of /loop from the environment (ADR 0004), each
+    /// on for a true value: RYUZI_DISABLE_CRON turns the tools and /loop off,
+    /// RYUZI_LOOP_KEEPALIVE and RYUZI_LOOP_PERSISTENT change how a loop goes on.
     pub fn with_cron(self, var: impl Fn(&str) -> Option<String>) -> Self {
-        let value = var("RYUZI_DISABLE_CRON").map(|value| value.trim().to_ascii_lowercase());
-        self.judged().no_cron =
-            value.is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"));
+        let on = |name| {
+            let value = var(name).map(|value| value.trim().to_ascii_lowercase());
+            value.is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"))
+        };
+        {
+            let mut judged = self.judged();
+            judged.no_cron = on("RYUZI_DISABLE_CRON");
+            judged.keep_loops = on("RYUZI_LOOP_KEEPALIVE");
+            judged.persistent_loops = on("RYUZI_LOOP_PERSISTENT");
+        }
+        self
+    }
+
+    /// The level of `--proactivity` the Session's conversations are told.
+    pub fn with_proactivity(self, level: Option<proactivity::Level>) -> Self {
+        self.judged().proactivity = level;
         self
     }
 
@@ -1132,6 +1218,12 @@ impl<E: Effects> Actions<E> {
         self.judged().shell_mode()
     }
 
+    /// The mode, when it was ever changed to another one since the launch, also when it is back.
+    pub fn changed_mode(&self) -> Option<Mode> {
+        let judged = self.judged();
+        judged.mode_changed.then(|| judged.shell_mode())
+    }
+
     #[cfg(test)]
     pub(super) fn set_mode(&mut self, mode: Mode) {
         self.judged().policy.mode = mode;
@@ -1150,6 +1242,25 @@ impl<E: Effects> Actions<E> {
     /// Whether the effects have a shell to run Bash in.
     pub fn has_shell(&self) -> bool {
         self.effects.has_shell()
+    }
+
+    /// Takes up the workflow switches, once the Workflow tool's guidance is chosen: whether it
+    /// is offered, and the size guideline its description ends with.
+    pub fn set_orchestration(&mut self, switches: Switches) {
+        let mut judged = self.judged();
+        judged.workflows &= switches.on;
+        judged.orchestration = switches;
+        if let Some(guideline) = switches.guideline() {
+            let mut spec = judged.workflow_spec.unwrap_or(workflow::SPEC);
+            spec.description =
+                structured_output::interned(format!("{}\n\n{guideline}", spec.description));
+            judged.workflow_spec = Some(spec);
+        }
+    }
+
+    /// The workflow switches in force.
+    pub fn orchestration(&self) -> Switches {
+        self.judged().orchestration
     }
 
     /// The definitions offered for this Session now.

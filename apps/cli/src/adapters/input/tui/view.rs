@@ -27,6 +27,7 @@ use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
+use crate::application::tools::team::Part;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
@@ -767,6 +768,9 @@ pub enum Entry {
     Summary(String),
     /// A validation error visible only in the detailed transcript.
     ToolError(Vec<String>),
+    /// An entry of a /loop tick that changed nothing, folded under the next tick's row: visible
+    /// only in the detailed transcript (fixtures/background/loop-120x40.json, tty-noop).
+    Folded(Box<Entry>),
     /// A tool refusal shown directly below the preceding entry.
     Refusal(String),
     /// The chip of an image a submitted prompt carries, as a result row directly below the
@@ -780,6 +784,13 @@ pub enum Entry {
     /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
     /// row of the command's end).
     Wrapped(String),
+    /// What a team's protocol message says, in a round frame as wide as the screen: its title, a
+    /// blank row and its parts (fixtures/background/team-shutdown-120x40.json, t-reject and
+    /// t-peer).
+    Framed {
+        title: String,
+        parts: Vec<Part>,
+    },
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
@@ -930,6 +941,8 @@ impl Entry {
                 laid
             }
             Entry::ToolError(lines) => result_rows(lines, width),
+            // The detailed transcript draws what it holds instead.
+            Entry::Folded(_) => Laid::default(),
             Entry::Refusal(line) | Entry::Pasted(line) => {
                 result_rows(std::slice::from_ref(line), width)
             }
@@ -991,6 +1004,7 @@ impl Entry {
                 laid.append(result_rows(result, width));
                 laid
             }
+            Entry::Framed { title, parts } => framed(title, parts, width).into(),
             Entry::Cut(row) => vec![cut(row, width)].into(),
             Entry::PeerMessage { name, body } if verbose => {
                 let column = width.saturating_sub(2);
@@ -1237,6 +1251,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Waiting { .. }
         | Entry::Workflow { .. }
         | Entry::Wrapped(_)
+        | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
         | Entry::Answered { .. } => roles.fill(Role::Calls),
@@ -1258,7 +1273,7 @@ pub fn export(
     rows.push(String::new());
     for entry in transcript {
         let entry = match entry {
-            Entry::Summary(_) | Entry::ToolError(_) => continue,
+            Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
@@ -1272,6 +1287,17 @@ pub fn export(
                 result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
+            Entry::Framed { title, parts } => Entry::Framed {
+                title: redact(title),
+                parts: parts
+                    .iter()
+                    .map(|part| match part {
+                        Part::Text(text) => Part::Text(redact(text)),
+                        Part::Ruled(text) => Part::Ruled(redact(text)),
+                        Part::Gap => Part::Gap,
+                    })
+                    .collect(),
+            },
             Entry::Cut(row) => Entry::Cut(redact(row)),
             Entry::PeerMessage { name, body } => Entry::PeerMessage {
                 name: redact(name),
@@ -1624,8 +1650,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
-    /// The notice under the header that only the detailed transcript shows.
-    pub hidden_notice: Option<String>,
+    /// The notices under the header that only the detailed transcript shows.
+    pub hidden_notices: Vec<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -1731,7 +1757,12 @@ impl Frame<'_> {
                 *role = Role::Calls;
                 let opened = self.opened_by_click(self.clicked_entry(entry));
                 if last != Some(entry) {
-                    let rows = self.transcript[entry].transcript_rows(
+                    // The detailed transcript drew what a folded entry holds.
+                    let drawn = match &self.transcript[entry] {
+                        Entry::Folded(folded) => folded,
+                        shown => shown,
+                    };
+                    let rows = drawn.transcript_rows(
                         width,
                         self.detailed || self.verbose || opened,
                         false,
@@ -2178,7 +2209,7 @@ struct LayoutInputs {
     info: Option<String>,
     startup: Option<String>,
     announcement: Option<String>,
-    hidden_notice: Option<String>,
+    hidden_notices: Vec<String>,
     detailed: bool,
     focus: bool,
     verbose: bool,
@@ -2211,7 +2242,7 @@ impl Frame<'_> {
             info: self.info.clone(),
             startup: self.startup.clone(),
             announcement: self.announcement.clone(),
-            hidden_notice: self.hidden_notice.clone(),
+            hidden_notices: self.hidden_notices.clone(),
             detailed: self.detailed,
             focus: self.focus,
             verbose: self.verbose,
@@ -2256,7 +2287,7 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
         above.extend(hidden_notice_rows(
-            self.hidden_notice.as_deref(),
+            &self.hidden_notices,
             self.detailed,
             width,
         ));
@@ -2325,10 +2356,15 @@ impl Frame<'_> {
                     hidden = 0;
                     &rendered
                 }
+                Entry::Folded(folded) if self.detailed => folded,
                 _ => entry,
             };
             roles.resize(above.len(), Role::Plain);
-            if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
+            if matches!(
+                entry,
+                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
+            ) && !self.detailed
+            {
                 continue;
             }
             if !matches!(
@@ -3098,21 +3134,28 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .collect()
 }
 
-/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
-/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
-fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
-    let Some(text) = notice else {
-        return Vec::new();
-    };
+/// Notices that only the detailed transcript shows: there each after a blank row, two cells in,
+/// and elsewhere folded into one row that counts them (fixtures/terminal/powerup-120x40.json,
+/// b-banner).
+fn hidden_notice_rows(notices: &[String], detailed: bool, width: usize) -> Vec<String> {
     if !detailed {
-        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+        let noun = match notices.len() {
+            0 => return Vec::new(),
+            1 => "notice",
+            _ => "notices",
+        };
+        let count = notices.len();
+        return vec![format!("  {count} more {noun} hidden (ctrl+o to expand)")];
     }
-    let mut rows = vec![String::new()];
-    rows.extend(
-        wrap::words(text, width.saturating_sub(2).max(1))
-            .into_iter()
-            .map(|row| format!("  {row}")),
-    );
+    let mut rows = Vec::new();
+    for text in notices {
+        rows.push(String::new());
+        rows.extend(
+            wrap::words(text, width.saturating_sub(2).max(1))
+                .into_iter()
+                .map(|row| format!("  {row}")),
+        );
+    }
     rows
 }
 
@@ -3516,6 +3559,41 @@ fn ending_at(text: &str, end: usize) -> String {
 
 fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
+}
+
+/// The rows of an [`Entry::Framed`]: its text stands a cell inside the border, a ruled text a
+/// cell further.
+fn framed(title: &str, parts: &[Part], width: usize) -> Vec<String> {
+    let room = width.saturating_sub(4);
+    let side = |text: &str| {
+        let pad = " ".repeat(room.saturating_sub(wrap::cells(text)));
+        format!("\u{2502} {text}{pad} \u{2502}")
+    };
+    let edge = |left: char, right: char| {
+        let line = "\u{2500}".repeat(width.saturating_sub(2));
+        format!("{left}{line}{right}")
+    };
+    let wrapped = |text: &str, room: usize| -> Vec<String> {
+        text.lines()
+            .flat_map(|line| wrap::words(line, room))
+            .collect()
+    };
+    let mut rows = vec![edge('\u{256d}', '\u{256e}'), side(title), side("")];
+    for part in parts {
+        match part {
+            Part::Text(text) => rows.extend(wrapped(text, room).iter().map(|row| side(row))),
+            Part::Ruled(text) => {
+                let dashed = side(&"\u{254c}".repeat(room));
+                rows.push(dashed.clone());
+                let inner = wrapped(text, room.saturating_sub(2));
+                rows.extend(inner.iter().map(|row| side(&format!(" {row}"))));
+                rows.push(dashed);
+            }
+            Part::Gap => rows.push(side("")),
+        }
+    }
+    rows.push(edge('\u{2570}', '\u{256f}'));
+    rows
 }
 
 /// `text` in at most `room` cells: whole when it fits, else the whole graphemes that fit in

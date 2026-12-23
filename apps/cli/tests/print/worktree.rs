@@ -726,3 +726,89 @@ fn worktree_lazy_without_a_tool_call() {
 fn worktree_lazy_with_a_tool_call() {
     replay("worktree-settings-print", "lazy-tool");
 }
+
+/// Replays fixtures/background/tmux-launch-piped.json, every case: on Windows `--tmux` runs no
+/// `tmux` and makes no worktree. A `tmux.cmd` stub that logs its words is first on the PATH.
+#[test]
+fn tmux_launches_on_a_pipe() {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/tmux-launch-piped.json"
+    ))
+    .unwrap();
+    for case in recorded["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let dirs = FreshDirs::new();
+        if case["trusted"].as_bool().unwrap() {
+            fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        }
+        if case["repository"].as_bool().unwrap() {
+            repository(&dirs, None, &[]);
+        }
+        let stub = dirs.harness().join("stub");
+        let log = dirs.harness().join("stub.log");
+        put(
+            &stub.join("tmux.cmd"),
+            &format!("@echo off\r\necho %* >> \"{}\"\r\n", log.display()),
+        );
+        let mock = MockProvider::start(dirs.harness(), "tmux probe reply");
+        let run = |argv: &[&str]| {
+            dirs.command(argv)
+                .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+                .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+                .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+                .env("ANTHROPIC_BASE_URL", mock.base_url())
+                .env("PATH", format!("{};{}", stub.display(), path_with_git()))
+                .envs(git_environment(&dirs))
+                .stdin(Stdio::null())
+                .output()
+                .expect("launch the packaged binary")
+        };
+        let argv: Vec<&str> = (case["args"].as_array().unwrap().iter())
+            .map(|arg| arg.as_str().unwrap())
+            .collect();
+        let output = run(&argv);
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let expect = &case["expect"];
+        let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
+        // Ryuzi reads no `--` in print mode yet: all that shows is that the word after it is not
+        // taken as the option.
+        if name == "p-after-dashes" {
+            assert!(!stderr.contains("--tmux"), "{name}: {stderr}");
+            continue;
+        }
+        let status = expect["exitCode"].as_i64().unwrap() as i32;
+        // `--tmux` is ignored there: the launch answers as the same words without it do.
+        // Ryuzi has neither `mcp list` nor `plugin marketplace list` yet, so those cases show no
+        // more than this.
+        let ignored = expect["stdout"] == "{the output of the same words without --tmux}";
+        if ignored {
+            let plain: Vec<&str> = argv.iter().copied().filter(|a| *a != "--tmux").collect();
+            let plain = run(&plain);
+            assert_eq!(stdout, text(&plain.stdout), "{name}");
+            assert_eq!(stderr, text(&plain.stderr), "{name}");
+            assert_eq!(output.status.code(), plain.status.code(), "{name}");
+        }
+        if !ignored || name == "p-help" {
+            assert_eq!(output.status.code(), Some(status), "{name}: {stderr}");
+            let recorded = expect["stderr"].as_str().unwrap();
+            assert_eq!(stderr, recorded.replace("`claude`", "`ryuzi`"), "{name}");
+        }
+        // `-v` names the build.
+        if name == "p-version" {
+            assert_eq!(stdout, text(&run(&["-v"]).stdout), "{name}");
+        } else if !ignored {
+            assert_eq!(stdout, expect["stdout"].as_str().unwrap(), "{name}");
+        }
+        assert_eq!(log.exists(), expect["stubRan"].as_bool().unwrap(), "{name}");
+        assert_eq!(
+            dirs.workspace.join(".git/worktrees").exists(),
+            expect["worktreeMade"].as_bool().unwrap(),
+            "{name}"
+        );
+        let requests = (mock.finish().iter())
+            .filter(|r| r["path"].str() == "/v1/messages")
+            .count();
+        let wanted = expect["requestCount"].as_i64().unwrap() as usize;
+        assert_eq!(requests, wanted, "{name}");
+    }
+}

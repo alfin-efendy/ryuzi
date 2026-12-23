@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/32
 type: story
 title: "/workflows browses the running and completed workflows"
-status: ready-for-agent
+status: done
 blocked_by: [43, 53]
 covers: [R71]
 areas: [workflow-browser]

@@ -802,8 +802,18 @@ impl<E: Effects> Actions<E> {
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
-            if (call.input.get("message")).is_some_and(|message| !message.is_string()) {
-                return invalid();
+            // An object is one of a team's protocol messages, where the schema takes them.
+            let object = (call.input.get("message")).filter(|message| !message.is_string());
+            if let Some(object) = object {
+                if !judged.takes_protocol() {
+                    let issue = tool_search::mistyped("message", "string", object);
+                    return refused(format!(
+                        "InputValidationError: {name} failed due to the following issue:\n{issue}"
+                    ));
+                }
+                if messaging::Protocol::parse(object).is_none() {
+                    return invalid();
+                }
             }
             let child = matches!(judged.agents, agent::Scope::Child(_));
             if let Some(text) = messaging::refusal(call, child) {
@@ -839,6 +849,13 @@ impl<E: Effects> Actions<E> {
                 Ok(()) => {}
                 Err(Some(text)) => return refused(text),
                 Err(None) => return invalid(),
+            }
+        }
+        // ScheduleWakeup's input is checked before any permission decision as well
+        // (fixtures/background/wakeup-print.json, calls).
+        if name == wakeup::NAME {
+            if let Some(text) = wakeup::refusal(&call.input) {
+                return refused(text);
             }
         }
         let denied = |denial| {
@@ -1024,6 +1041,7 @@ impl<E: Effects> Actions<E> {
                             name: &command.name,
                             description: &command.description,
                             declares_tools,
+                            workflow: command.file.as_ref().is_some_and(|f| f.workflow.is_some()),
                         },
                         &judged.places,
                     );
@@ -1068,6 +1086,16 @@ impl<E: Effects> Actions<E> {
                 bash::blocked(command).filter(|_| !background && !judged.no_background)
             {
                 return refused(text);
+            }
+        }
+        // A workflow agent's clamp comes before every rule, mode and hook answer, and grants
+        // nothing (chunk-apeq4vjx.js `kjr`).
+        if let (Some(clamp), "Bash" | "Monitor", Some(command)) =
+            (&judged.clamp, name, call.text("command"))
+        {
+            if let Some(outside) = clamp.refuses(command) {
+                let text = clamp_text(command, clamp, &outside);
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
             }
         }
         let path = call
@@ -1155,7 +1183,11 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
-                (name, ..) if cron::is_tool(name) => cron::decision(&judged.policy, name),
+                // ScheduleWakeup is allowed as the Cron tools are (wakeup-print.json, dont-ask and
+                // ask-rule).
+                (name, ..) if cron::is_tool(name) || name == wakeup::NAME => {
+                    cron::decision(&judged.policy, name)
+                }
                 (name, ..)
                     if judged
                         .structured_spec()
@@ -1569,6 +1601,70 @@ fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
         format!("WebSearch via {}", web_search::DESTINATION).into()
     } else {
         tool.into()
+    }
+}
+
+/// Why a clamped agent's command is denied: the opening a deny rule's refusal has, then Ryuzi's
+/// own words for the clamp, the part no rule admits and the forms that are allowed
+/// (fixtures/background/workflow-agent-types-print.json, clamp and clamp-forms).
+fn clamp_text(command: &str, clamp: &permission::Clamp, outside: &permission::Outside) -> String {
+    let why = match outside {
+        permission::Outside::Unverifiable => "Ryuzi cannot check this command's structure (such \
+             as an expansion, a substitution, a group, a control word or a declaration), so no \
+             rule can admit it. Run plain commands of the allowed forms"
+            .to_owned(),
+        permission::Outside::Part(part) => {
+            format!(
+                "the part {} matches none of them",
+                Value::from(part.as_str())
+            )
+        }
+    };
+    format!(
+        "Permission to use Bash with command {} has been denied: this agent's commands are \
+         clamped to the forms its agent() call gave (bashCommandClamp), and {why}. Allowed \
+         forms: {}",
+        command.trim(),
+        clamp.rules().join(", ")
+    )
+}
+
+impl<E: Effects> Actions<E> {
+    /// What the Model is told of a Skill load that needs a person's approval where nobody can
+    /// be asked. Of a workflow's command, which the user's allow rule lets load, it names that
+    /// rule too, unless an ask rule holds it or a rule cannot name it
+    /// (workflow-commands-print.json, p-skill, p-skill-ask and p-skill-words).
+    pub(super) fn skill_unanswered_text(&self, name: &str) -> String {
+        let judged = self.judged();
+        let workflow = (judged.skills.as_ref())
+            .and_then(|(catalog, _)| catalog.model_prompt(name).ok())
+            .and_then(|command| command.file.as_ref())
+            .is_some_and(|file| file.workflow.is_some());
+        if !workflow {
+            return denial_text("Skill", &Denial::Skill(name.into()));
+        }
+        let mut text = format!(
+            "Execute skill: {name}. A workflow's command loads only after a person approves it, \
+             and nobody can be asked here."
+        );
+        let asked = judged.policy.skill_rule(permission::Kind::Ask, name);
+        // What a rule can name: words of letters, digits, `_`, `.` and `-` with single colons
+        // between them, not begun as one of the tool's inputs (chunk-zd8df33b.js).
+        let word = |part: &str| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
+            !part.is_empty() && part.chars().all(plain)
+        };
+        let plain = name.split(':').all(word)
+            && !["skill:", "args:"]
+                .iter()
+                .any(|input| name.starts_with(input));
+        if asked.is_none() && plain {
+            text.push_str(&format!(
+                " The user can add the allow rule Skill({name}) to .ryuzi/settings.local.json \
+             to let it load without asking."
+            ));
+        }
+        text
     }
 }
 

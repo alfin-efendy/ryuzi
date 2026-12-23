@@ -3,7 +3,8 @@
 //! Workspace against the mock Provider: the replay of fixtures/background/agents-filters-120x40.json
 //! over seeded jobs (the label request that names a Session is ticket
 //! f12-background-and-delegated-work/21's), and of agent-view-dispatch-120x40.json, one prompt
-//! dispatched from the view in a profile of its own.
+//! dispatched from the view in a profile of its own; and of agent-view-options-120x40.json, the
+//! view's options at the Session it dispatches.
 //!
 //! A dispatch test stops its one Session with `stop` while the view shows it (removal from the
 //! view is ticket 23's) and waits for the profile's service to exit by itself before the view
@@ -16,6 +17,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/mcp_peer.rs"]
+mod mcp_peer;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,8 +28,8 @@ use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_restored, assert_shell_modes, checkpoint, exit_after_first_ctrl_c, keys, paste, quick,
-    resize, row, text, wait_exit, wait_for, wait_for_within, Capture, Probe, Step, LOGO, PRODUCT,
-    VERSION,
+    resize, row, sleep, text, wait_exit, wait_for, wait_for_within, Capture, Probe, Step,
+    CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use serde_json::{json, Value};
@@ -36,6 +39,9 @@ const MODEL: &str = "claude-opus-5-5";
 const DISPATCH: &str =
     include_str!("../../../tests/fixtures/background/agent-view-dispatch-120x40.json");
 const FILTERS: &str = include_str!("../../../tests/fixtures/background/agents-filters-120x40.json");
+const OPTIONS: &str =
+    include_str!("../../../tests/fixtures/background/agent-view-options-120x40.json");
+const OTHER: &str = "claude-sonnet-4-6";
 /// Row 2 with the tests' Model id (ADR 0001), its effort and the Workspace in the home folder, in
 /// place of the recording's `New sessions: Opus 5.5 · medium effort · ~\ws`.
 const NEW_SESSIONS: &str = r"New sessions: claude-opus-5-5 · medium effort · ~\ws";
@@ -716,4 +722,406 @@ fn a_cleared_draft_can_be_restored_and_an_untrusted_dispatch_refused() {
     assert!(row(capture.screen("refused"), 3).ends_with("nothing running"));
     assert!(!case.probe.profile.join("daemon.lock").exists());
     assert!(case.main_requests().is_empty());
+}
+
+/// The footer row after step `step` of the options recording's launch `label`.
+fn options_footer(label: &str, step: &str) -> String {
+    let fixture: Value = serde_json::from_str(OPTIONS).unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    let launch = (launches.iter())
+        .find(|launch| launch["label"] == label)
+        .unwrap();
+    screen_of(&recorded(launch), step)[39].clone()
+}
+
+/// The one Session `agents --json` lists, once it has sent `model` a request and is idle: its
+/// short id, its job and that request. A Session also reads idle before its first Turn starts.
+fn answered_session(case: &Case, model: &str) -> (String, Value, Value) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let (status, listed) = case.piped(&["agents", "--json"]);
+        assert_eq!(status, 0, "{listed}");
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        let request = (case.mock.log().iter())
+            .filter(|record| record["type"].str() == "request")
+            .filter_map(|record| serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok())
+            .find(|body| body["model"] == model && body["tools"].is_array());
+        match request {
+            Some(request) if listed[0]["status"] == "idle" => {
+                assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+                let short = listed[0]["id"].as_str().unwrap().to_owned();
+                let job = case.read(&format!("jobs/{short}/state.json")).unwrap();
+                return (short, job, request);
+            }
+            _ => {}
+        }
+        assert!(Instant::now() < deadline, "waiting for a Turn: {listed}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn tool_names(request: &Value) -> Vec<&str> {
+    (request["tools"].as_array().unwrap().iter())
+        .filter_map(|tool| tool["name"].as_str())
+        .collect()
+}
+
+/// The steps that type `AVO_PROMPT`, dispatch it, check it at a checkpoint and leave the view.
+fn dispatched() -> Vec<Step> {
+    let mut steps = vec![
+        text("type", "AVO_PROMPT"),
+        wait_for("composer", "enter to create"),
+        keys("submit", &["Enter"]),
+        checkpoint(quick(wait_for_within("dispatched", "✻ AVO_PROMPT", 60_000))),
+        wait_for("stopped", "1 completed"),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    steps
+}
+
+/// agent-view-options-120x40.json `combined`: the view names the Model, the effort, the agent and
+/// the mode it was given, and the Session it dispatches starts with each (AS4): its request's
+/// Model and effort, the agent's instruction and tools, and plan mode, which the attached Session
+/// shows.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn the_views_model_effort_agent_and_mode_reach_its_session() {
+    let case = Case::new("unused");
+    let agents = case.ws.join(".ryuzi").join("agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(
+        agents.join("avo-reviewer.md"),
+        "---\nname: avo-reviewer\ndescription: AVO review agent.\ntools: Read, Grep\n---\n\
+         AVO_AGENT_INSTRUCTION: answer every task in one word.\n",
+    )
+    .unwrap();
+    let args = [
+        "--model",
+        OTHER,
+        "--effort",
+        "low",
+        "--agent",
+        "avo-reviewer",
+        "--permission-mode",
+        "plan",
+    ];
+    let mut steps = vec![wait_for("view", "describe a task for a new session")];
+    steps.extend(dispatched());
+    let mut checked = false;
+    let capture = case.launch(&args, &steps, |record| {
+        if record["label"].str() != "dispatched" {
+            return;
+        }
+        let (short, job, request) = answered_session(&case, OTHER);
+        assert_eq!(
+            job["respawnFlags"],
+            json!([
+                "--dispatched",
+                "--agent",
+                "avo-reviewer",
+                "--model",
+                OTHER,
+                "--effort",
+                "low",
+                "--permission-mode",
+                "plan"
+            ])
+        );
+        assert_eq!(request["output_config"]["effort"], "low", "{request}");
+        let system = request["system"].to_string();
+        assert!(system.contains("AVO_AGENT_INSTRUCTION"), "{system}");
+        let tools = tool_names(&request);
+        assert!(
+            tools.contains(&"Read") && tools.contains(&"Grep"),
+            "{tools:?}"
+        );
+        assert!(
+            !tools.contains(&"Bash") && !tools.contains(&"Write"),
+            "{tools:?}"
+        );
+        case.probe.launch_with(
+            &["attach", &short],
+            &case.ws,
+            SIZE,
+            &[
+                wait_for("attached", "plan mode on"),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+            &case.extra(),
+        );
+        case.stop(&short);
+        checked = true;
+    });
+    assert!(checked, "the checkpoint's checks ran");
+    assert_eq!(capture.exit_code(), 0);
+    let view = capture.screen("view");
+    assert!(
+        row(view, 2).ends_with(r"New sessions: claude-sonnet-4-6 · low effort · ~\ws"),
+        "{}",
+        row(view, 2)
+    );
+    for (label, step) in [
+        ("view", "start"),
+        ("composer", "composer"),
+        ("dispatched", "new-row"),
+    ] {
+        let want = options_footer("combined", step);
+        assert_eq!(row(capture.screen(label), 39), want, "{label}");
+    }
+}
+
+/// Writes `mcp.json`, holding the server `avocfg`, beside the Workspace and adds the server
+/// `avouser` at the user scope. A server writes its log once it is started.
+fn two_servers(case: &Case) {
+    let home = &case.probe.home;
+    let log = |name: &str| home.join(format!("{name}.jsonl"));
+    let given = json!({"command": mcp_peer::peer(), "args": ["--log", log("avocfg")]});
+    fs::write(
+        home.join("mcp.json"),
+        json!({"mcpServers": {"avocfg": given}}).to_string(),
+    )
+    .unwrap();
+    let peer = mcp_peer::peer().to_string_lossy().into_owned();
+    let user = log("avouser").to_string_lossy().into_owned();
+    let (status, added) = case.piped(&[
+        "mcp", "add", "--scope", "user", "avouser", "--", &peer, "--log", &user,
+    ]);
+    assert_eq!(status, 0, "{added}");
+}
+
+/// agent-view-options-120x40.json `mcp`: without --strict-mcp-config the server the view was
+/// given joins the user's own in the Session it dispatches.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn the_views_servers_join_the_users_without_strict() {
+    let case = Case::new("AVO_DONE");
+    two_servers(&case);
+    let args = ["--mcp-config", r"..\mcp.json"];
+    let mut steps = vec![wait_for("view", "describe a task for a new session")];
+    steps.extend(dispatched());
+    let mut checked = false;
+    let capture = case.launch(&args, &steps, |record| {
+        if record["label"].str() != "dispatched" {
+            return;
+        }
+        let (short, job, request) = answered_session(&case, MODEL);
+        let config = case.probe.home.join("mcp.json");
+        assert_eq!(
+            job["respawnFlags"],
+            json!(["--dispatched", "--mcp-config", config.to_string_lossy()])
+        );
+        let request = request.to_string();
+        assert!(request.contains("mcp__avocfg__echo"), "{request}");
+        assert!(request.contains("mcp__avouser__echo"), "{request}");
+        case.stop(&short);
+        checked = true;
+    });
+    assert!(checked, "the checkpoint's checks ran");
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// agent-view-options-120x40.json `add-dir-relative`, `mcp-strict`, `allow-bypass`, `inherit` and
+/// `bad-agent`: the view asks for bypass consent before it opens; its Session takes the folder
+/// without a question, starts only the server given, starts in the inherited mode with bypass in
+/// its cycle, and runs as the default agent for one that does not exist.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn the_views_folder_servers_and_modes_reach_its_session() {
+    let case = Case::new("AVO_DONE");
+    let home = case.probe.home.clone();
+    let extra = home.join("extra");
+    fs::create_dir_all(&extra).unwrap();
+    fs::write(extra.join("avo-extra.txt"), "AVO_EXTRA_FILE\n").unwrap();
+    // The strict launch leaves the user's server out.
+    two_servers(&case);
+    let log = |name: &str| home.join(format!("{name}.jsonl"));
+    let args = [
+        "agents",
+        "--add-dir",
+        r"..\extra",
+        "--mcp-config",
+        r"..\mcp.json",
+        "--strict-mcp-config",
+        "--inherit-permission-mode",
+        "acceptEdits",
+        "--allow-dangerously-skip-permissions",
+        "--agent",
+        "avo-missing",
+    ];
+    let mut steps = vec![
+        wait_for("warning", "Yes, I accept"),
+        sleep("consent ready", CONSENT_QUIET_MS),
+        keys("down", &["Down"]),
+        wait_for("focus", "❯ Yes, I accept"),
+        keys("accept", &["Enter"]),
+        wait_for("view", "describe a task for a new session"),
+    ];
+    steps.extend(dispatched());
+    let mut checked = false;
+    let observe = |record: &Json| {
+        if record["label"].str() != "dispatched" {
+            return;
+        }
+        let (short, job, request) = answered_session(&case, MODEL);
+        let folder = extra.to_string_lossy().into_owned();
+        let config = home.join("mcp.json").to_string_lossy().into_owned();
+        assert_eq!(
+            job["respawnFlags"],
+            json!([
+                "--dispatched",
+                "--add-dir",
+                folder,
+                "--mcp-config",
+                config,
+                "--strict-mcp-config",
+                "--agent",
+                "avo-missing",
+                "--inherit-permission-mode",
+                "acceptEdits",
+                "--allow-dangerously-skip-permissions"
+            ])
+        );
+        let request = request.to_string();
+        assert!(request.contains(&folder.replace('\\', "\\\\")), "{request}");
+        assert!(request.contains("mcp__avocfg__echo"), "{request}");
+        assert!(!request.contains("mcp__avouser__"), "{request}");
+        assert!(log("avocfg").exists());
+        case.probe.launch_with(
+            &["attach", &short],
+            &case.ws,
+            SIZE,
+            &[
+                wait_for("attached", "accept edits on"),
+                keys("to-plan", &["Shift+Tab"]),
+                wait_for("plan", "plan mode on"),
+                keys("to-bypass", &["Shift+Tab"]),
+                wait_for("bypass", "bypass permissions on"),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+            &case.extra(),
+        );
+        case.stop(&short);
+        checked = true;
+    };
+    let extra_environment = case.extra();
+    let capture =
+        case.probe
+            .launch_observed(&args, &case.ws, SIZE, &steps, &extra_environment, observe);
+    assert!(checked, "the checkpoint's checks ran");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(
+        row(capture.screen("view"), 39),
+        "  ⏵⏵ accept edits · @avo-missing · ? for shortcuts"
+    );
+    // The strict launch never started the user's server.
+    assert!(!log("avouser").exists());
+}
+
+/// agent-view-options-120x40.json `bypass`: once the warning is accepted the view names bypass,
+/// and the Session it dispatches starts in it without asking again.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn skipping_permissions_in_the_view_starts_its_session_in_bypass() {
+    let case = Case::new("AVO_DONE");
+    let args = ["agents", "--dangerously-skip-permissions"];
+    let mut steps = vec![
+        wait_for("warning", "Yes, I accept"),
+        sleep("consent ready", CONSENT_QUIET_MS),
+        keys("down", &["Down"]),
+        wait_for("focus", "❯ Yes, I accept"),
+        keys("accept", &["Enter"]),
+        wait_for("view", "describe a task for a new session"),
+    ];
+    steps.extend(dispatched());
+    let mut checked = false;
+    let observe = |record: &Json| {
+        if record["label"].str() != "dispatched" {
+            return;
+        }
+        let (short, job, _) = answered_session(&case, MODEL);
+        assert_eq!(
+            job["respawnFlags"],
+            json!(["--dispatched", "--permission-mode", "bypassPermissions"])
+        );
+        case.probe.launch_with(
+            &["attach", &short],
+            &case.ws,
+            SIZE,
+            &[
+                wait_for("attached", "bypass permissions on"),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+            &case.extra(),
+        );
+        case.stop(&short);
+        checked = true;
+    };
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_observed(&args, &case.ws, SIZE, &steps, &extra, observe);
+    assert!(checked, "the checkpoint's checks ran");
+    assert_eq!(capture.exit_code(), 0);
+    let want = options_footer("bypass", "after-consent");
+    assert_eq!(row(capture.screen("view"), 39), want);
+}
+
+/// agent-view-options-120x40.json `bypass`: the warning comes before the view, and declining it
+/// ends the launch with no view and no service.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn declining_the_bypass_warning_ends_the_launch_without_a_view() {
+    let case = Case::new("unused");
+    let steps = [
+        wait_for("warning", "Yes, I accept"),
+        sleep("consent ready", CONSENT_QUIET_MS),
+        keys("decline", &["Enter"]),
+        wait_exit("exit"),
+    ];
+    let args = ["agents", "--dangerously-skip-permissions"];
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_with(&args, &case.ws, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 1);
+    assert!(!case.probe.profile.join("daemon.lock").exists());
+    assert!(case.main_requests().is_empty());
+}
+
+/// chunk-6g6dmv9p.js `applyBypassPolicyGate`: where a setting disables bypass, the launch says so
+/// on stderr, asks for no consent and opens a view that names no bypass.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn bypass_disabled_by_a_setting_is_dropped_without_a_warning() {
+    let case = Case::new("unused");
+    case.probe.write_settings(
+        r#"{"theme":"auto","permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+    );
+    let steps = [
+        wait_for("view", "describe a task for a new session"),
+        keys("leave", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let args = [
+        "agents",
+        "--dangerously-skip-permissions",
+        "--allow-dangerously-skip-permissions",
+    ];
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_with(&args, &case.ws, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(row(capture.screen("view"), 39), "  ? for shortcuts");
+    let left = capture.transcript();
+    let said = "Bypass permissions mode was disabled by settings";
+    assert_eq!(
+        left.iter().filter(|line| line.contains(said)).count(),
+        1,
+        "{left:?}"
+    );
 }

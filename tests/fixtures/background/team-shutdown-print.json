@@ -1,0 +1,2327 @@
+{
+ "case": "team-shutdown-print",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "34b22a8e-0824-5ad5-91aa-2f78ef7b9e80",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-69 with the offline harness on the host (driver f12_69_team.py, mock f12_69_mock.py, which puts the ID of the last shutdown request a conversation holds where a queued reply says __REQID__). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory; {ws}\\note.txt is seeded (NOTE_CONTENT_69).",
+  "User settings {profile}\\settings.json hold teammateMode in-process and disableAutoMode disable, the terminal cases theme auto too. Only 127.0.0.1 is reachable; no sign-in.",
+  "The mock answers the lead from one queue and each teammate or sub-agent from a queue of its own, chosen by a marker in the request's first message."
+ ],
+ "provider": {
+  "tool": "f12_69_mock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "Print mode has no team, so its input's close sends the lead no shutdown prompt and no teardown wait bounds it: a named background sub-agent is waited for, whatever CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS says. With teams on a print lead's shutdown_request to any bare name is answered as sent, its approval is an error and a protocol frame in a plain string is refused.",
+ "cases": [
+  {
+   "name": "p-none",
+   "note": "Teams on, no named call: no shutdown prompt reaches any request and the run ends.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 92,
+    "lastStdoutMs": 723,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 706,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 713,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 723,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-responsive",
+   "note": "Teams on, a named background sub-agent that answers at once. No team, no shutdown prompt.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE"
+     }
+    ],
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 102,
+    "lastStdoutMs": 892,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 680,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 686,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 774,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a{hex16} (internal ID - do not mention to user. Use SendMessage with to: 'a{hex16}', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: <run>\\temp\\claude\\9622804a56067eb2\\{uuid}\\tasks\\a{hex16}.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 783
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 778,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 784,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 888,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1259]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 895
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 845,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     },
+     {
+      "tMs": 892,
+      "type": "result",
+      "subtype": "success",
+      "result": "EXTRA-1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-held",
+   "note": "The sub-agent's reply held 14 s, past the 10000 ms default park time: the run waits for it and ends as usual. No shutdown prompt.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 14000
+     }
+    ],
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 78,
+    "lastStdoutMs": 14930,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 722,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 729,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 818,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a{hex16} (internal ID - do not mention to user. Use SendMessage with to: 'a{hex16}', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: <run>\\temp\\claude\\05d3e9976a32585a\\{uuid}\\tasks\\a{hex16}.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 823
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 846,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 14851,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 14929,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1255]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 14934
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 14930,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     },
+     {
+      "tMs": 14930,
+      "type": "result",
+      "subtype": "success",
+      "result": "EXTRA-1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-held-1000",
+   "note": "CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS=1000 and the reply held 6 s: the run waits all the same. No shutdown prompt, no teardown.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS": "1000"
+   },
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 6000
+     }
+    ],
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 92,
+    "lastStdoutMs": 6876,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 688,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 694,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 768,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a{hex16} (internal ID - do not mention to user. Use SendMessage with to: 'a{hex16}', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: <run>\\temp\\claude\\a69c09cfb535d4b3\\{uuid}\\tasks\\a{hex16}.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 774
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 771,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 6776,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 6871,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1259]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 6878
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 6876,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     },
+     {
+      "tMs": 6876,
+      "type": "result",
+      "subtype": "success",
+      "result": "EXTRA-1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-piped-1000",
+   "note": "p-held-1000 on --input-format stream-json with stdin closed after the prompt: the same.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS": "1000"
+   },
+   "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 6000
+     }
+    ],
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 100,
+    "lastStdoutMs": 6945,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 756,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 762,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 839,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a{hex16} (internal ID - do not mention to user. Use SendMessage with to: 'a{hex16}', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: <run>\\temp\\claude\\70acaecc7df0ced2\\{uuid}\\tasks\\a{hex16}.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 844
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 868,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 6873,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 6953,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1260]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 6957
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 6945,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     },
+     {
+      "tMs": 6945,
+      "type": "result",
+      "subtype": "success",
+      "result": "EXTRA-1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-forms",
+   "note": "The structured and frame-like messages a print lead can send with teams on.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 5000
+     },
+     {
+      "text": "ALPHA-TWO"
+     },
+     {
+      "text": "ALPHA-THREE"
+     }
+    ],
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_ask",
+       "name": "SendMessage",
+       "input": {
+        "to": "alpha",
+        "message": {
+         "type": "shutdown_request",
+         "reason": "SHUTDOWN_REASON_69"
+        },
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_ghost",
+       "name": "SendMessage",
+       "input": {
+        "to": "ghost",
+        "message": {
+         "type": "shutdown_request",
+         "reason": "SHUTDOWN_REASON_69"
+        },
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_lead_approve",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "message": {
+         "type": "shutdown_response",
+         "request_id": "shutdown-1@alpha",
+         "approve": true
+        },
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_wrong_to",
+       "name": "SendMessage",
+       "input": {
+        "to": "alpha",
+        "message": {
+         "type": "shutdown_response",
+         "request_id": "shutdown-1@alpha",
+         "approve": true
+        },
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_frame",
+       "name": "SendMessage",
+       "input": {
+        "to": "alpha",
+        "message": "{\"type\": \"shutdown_request\"}",
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_lifecycle",
+       "name": "SendMessage",
+       "input": {
+        "to": "alpha",
+        "message": "{\"type\": \"idle_notification\"}",
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 78,
+    "lastStdoutMs": 5870,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 682,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 688,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 733,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_ts",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:SendMessage"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_ts",
+          "content": "",
+          "form": "blocks"
+         },
+         {
+          "type": "text",
+          "text": "Tool loaded."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 739,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "SendMessage": {
+        "message": {
+         "default": "",
+         "anyOf": [
+          {
+           "description": "...",
+           "type": "string"
+          },
+          {
+           "anyOf": [
+            {
+             "type": "object",
+             "properties": {
+              "type": {
+               "type": "string",
+               "const": "shutdown_request"
+              },
+              "reason": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "type"
+             ],
+             "additionalProperties": false
+            },
+            {
+             "type": "object",
+             "properties": {
+              "type": {
+               "type": "string",
+               "const": "shutdown_response"
+              },
+              "request_id": {
+               "type": "string",
+               "minLength": 1,
+               "allOf": [
+                {
+                 "pattern": "^[^\\n\\r]*$"
+                },
+                {
+                 "pattern": "^[\\s\\S]{0,300}$"
+                }
+               ]
+              },
+              "approve": {
+               "type": "boolean"
+              },
+              "reason": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "type",
+              "request_id",
+              "approve"
+             ],
+             "additionalProperties": false
+            },
+            {
+             "type": "object",
+             "properties": {
+              "type": {
+               "type": "string",
+               "const": "plan_approval_response"
+              },
+              "request_id": {
+               "type": "string",
+               "minLength": 1,
+               "allOf": [
+                {
+                 "pattern": "^[^\\n\\r]*$"
+                },
+                {
+                 "pattern": "^[\\s\\S]{0,300}$"
+                }
+               ]
+              },
+              "approve": {
+               "type": "boolean"
+              },
+              "feedback": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "type",
+              "request_id",
+              "approve"
+             ],
+             "additionalProperties": false
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 792,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a{hex16} (internal ID - do not mention to user. Use SendMessage with to: 'a{hex16}', summary: '<5-10 word recap>' to continue this agent.)\nThe agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.\nDo not duplicate this agent's work — avoid working with the same files or topics it is using.\noutput_file: <run>\\temp\\claude\\a8a78afcc0f1489a\\{uuid}\\tasks\\a{hex16}.output\nDo NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 799
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 796,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 5801,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 5,
+      "arrivalMs": 835,
+      "conversation": "main",
+      "messages": 8,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_ask",
+          "name": "SendMessage",
+          "input": {
+           "to": "alpha",
+           "message": {
+            "type": "shutdown_request",
+            "reason": "SHUTDOWN_REASON_69"
+           },
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_ask",
+          "content": "{\"success\":true,\"message\":\"Shutdown request sent to alpha. Request ID: shutdown-{ms}@alpha\",\"request_id\":\"shutdown-{ms}@alpha\",\"target\":\"alpha\"}",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 841
+     },
+     {
+      "seq": 6,
+      "arrivalMs": 881,
+      "conversation": "main",
+      "messages": 10,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_ghost",
+          "name": "SendMessage",
+          "input": {
+           "to": "ghost",
+           "message": {
+            "type": "shutdown_request",
+            "reason": "SHUTDOWN_REASON_69"
+           },
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_ghost",
+          "content": "{\"success\":true,\"message\":\"Shutdown request sent to ghost. Request ID: shutdown-{ms}@ghost\",\"request_id\":\"shutdown-{ms}@ghost\",\"target\":\"ghost\"}",
+          "form": "blocks"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 887
+     },
+     {
+      "seq": 7,
+      "arrivalMs": 915,
+      "conversation": "main",
+      "messages": 13,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_lead_approve",
+          "name": "SendMessage",
+          "input": {
+           "to": "team-lead",
+           "message": {
+            "type": "shutdown_response",
+            "request_id": "shutdown-1@alpha",
+            "approve": true
+           },
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_lead_approve",
+          "content": "Only a teammate can approve a shutdown request, and this session is not running as one. Nothing was sent. To shut down a teammate, send that teammate a shutdown_request message. The teammate is the one that approves it.",
+          "form": "string",
+          "is_error": true
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 921
+     },
+     {
+      "seq": 8,
+      "arrivalMs": 941,
+      "conversation": "main",
+      "messages": 15,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_wrong_to",
+          "name": "SendMessage",
+          "input": {
+           "to": "alpha",
+           "message": {
+            "type": "shutdown_response",
+            "request_id": "shutdown-1@alpha",
+            "approve": true
+           },
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_wrong_to",
+          "content": "<tool_use_error>shutdown_response must be sent to \"team-lead\"</tool_use_error>",
+          "form": "string",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 947
+     },
+     {
+      "seq": 9,
+      "arrivalMs": 969,
+      "conversation": "main",
+      "messages": 17,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_frame",
+          "name": "SendMessage",
+          "input": {
+           "to": "alpha",
+           "message": "{\"type\": \"shutdown_request\"}",
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_frame",
+          "content": "<tool_use_error>message text must not be a teammate protocol frame (permission/mode/plan/shutdown JSON) — to respond to a plan or shutdown request, use the structured object form ({\"message\": {\"type\": ...}}); otherwise send plain text</tool_use_error>",
+          "form": "string",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 975
+     },
+     {
+      "seq": 10,
+      "arrivalMs": 996,
+      "conversation": "main",
+      "messages": 19,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_lifecycle",
+          "name": "SendMessage",
+          "input": {
+           "to": "alpha",
+           "message": "{\"type\": \"idle_notification\"}",
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_lifecycle",
+          "content": "<tool_use_error>message text must not be a teammate lifecycle/task frame (idle/terminated/task/shutdown JSON) — send plain text instead</tool_use_error>",
+          "form": "string",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1002
+     },
+     {
+      "seq": 11,
+      "arrivalMs": 5870,
+      "conversation": "main",
+      "messages": 21,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1255]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 5874
+     }
+    ],
+    "results": {
+     "toolu_f69_ask": {
+      "content": "{\"success\":true,\"message\":\"Shutdown request sent to alpha. Request ID: shutdown-{ms}@alpha\",\"request_id\":\"shutdown-{ms}@alpha\",\"target\":\"alpha\"}",
+      "tool_use_result": {
+       "success": true,
+       "message": "Shutdown request sent to alpha. Request ID: shutdown-{ms}@alpha",
+       "request_id": "shutdown-{ms}@alpha",
+       "target": "alpha"
+      }
+     },
+     "toolu_f69_ghost": {
+      "content": "{\"success\":true,\"message\":\"Shutdown request sent to ghost. Request ID: shutdown-{ms}@ghost\",\"request_id\":\"shutdown-{ms}@ghost\",\"target\":\"ghost\"}",
+      "tool_use_result": {
+       "success": true,
+       "message": "Shutdown request sent to ghost. Request ID: shutdown-{ms}@ghost",
+       "request_id": "shutdown-{ms}@ghost",
+       "target": "ghost"
+      }
+     },
+     "toolu_f69_lead_approve": {
+      "content": "Only a teammate can approve a shutdown request, and this session is not running as one. Nothing was sent. To shut down a teammate, send that teammate a shutdown_request message. The teammate is the one that approves it.",
+      "is_error": true,
+      "tool_use_result": "Error: Only a teammate can approve a shutdown request, and this session is not running as one. Nothing was sent. To shut down a teammate, send that teammate a shutdown_request message. The teammate is the one that approves it."
+     },
+     "toolu_f69_wrong_to": {
+      "content": "<tool_use_error>shutdown_response must be sent to \"team-lead\"</tool_use_error>",
+      "is_error": true,
+      "tool_use_result": "Error: shutdown_response must be sent to \"team-lead\""
+     },
+     "toolu_f69_frame": {
+      "content": "<tool_use_error>message text must not be a teammate protocol frame (permission/mode/plan/shutdown JSON) — to respond to a plan or shutdown request, use the structured object form ({\"message\": {\"type\": ...}}); otherwise send plain text</tool_use_error>",
+      "is_error": true,
+      "tool_use_result": "Error: message text must not be a teammate protocol frame (permission/mode/plan/shutdown JSON) — to respond to a plan or shutdown request, use the structured object form ({\"message\": {\"type\": ...}}); otherwise send plain text"
+     },
+     "toolu_f69_lifecycle": {
+      "content": "<tool_use_error>message text must not be a teammate lifecycle/task frame (idle/terminated/task/shutdown JSON) — send plain text instead</tool_use_error>",
+      "is_error": true,
+      "tool_use_result": "Error: message text must not be a teammate lifecycle/task frame (idle/terminated/task/shutdown JSON) — send plain text instead"
+     }
+    },
+    "output": [
+     {
+      "tMs": 5870,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     },
+     {
+      "tMs": 5870,
+      "type": "result",
+      "subtype": "success",
+      "result": "EXTRA-1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-forms-off",
+   "note": "The object form and a frame string with teams off.",
+   "env": {},
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_ghost",
+       "name": "SendMessage",
+       "input": {
+        "to": "ghost",
+        "message": {
+         "type": "shutdown_request",
+         "reason": "SHUTDOWN_REASON_69"
+        },
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_frame",
+       "name": "SendMessage",
+       "input": {
+        "to": "ghost",
+        "message": "{\"type\": \"shutdown_request\"}",
+        "summary": "next task"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 83,
+    "lastStdoutMs": 757,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 641,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 645,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 692,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_ts",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:SendMessage"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_ts",
+          "content": "",
+          "form": "blocks"
+         },
+         {
+          "type": "text",
+          "text": "Tool loaded."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 698,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "SendMessage": {
+        "message": {
+         "default": "",
+         "description": "...",
+         "type": "string"
+        }
+       }
+      }
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 721,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_ghost",
+          "name": "SendMessage",
+          "input": {
+           "to": "ghost",
+           "message": {
+            "type": "shutdown_request",
+            "reason": "SHUTDOWN_REASON_69"
+           },
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_ghost",
+          "content": "<tool_use_error>InputValidationError: SendMessage failed due to the following issue:\nThe parameter `message` type is expected as `string` but provided as `object`</tool_use_error>",
+          "form": "string",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 725
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 746,
+      "conversation": "main",
+      "messages": 8,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f69_frame",
+          "name": "SendMessage",
+          "input": {
+           "to": "ghost",
+           "message": "{\"type\": \"shutdown_request\"}",
+           "summary": "next task"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f69_frame",
+          "content": "<tool_use_error>message text must not be a teammate protocol frame (permission/mode/plan/shutdown JSON) — to respond to a plan or shutdown request, use the structured object form ({\"message\": {\"type\": ...}}); otherwise send plain text</tool_use_error>",
+          "form": "string",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 751
+     }
+    ],
+    "results": {
+     "toolu_f69_ghost": {
+      "content": "<tool_use_error>InputValidationError: SendMessage failed due to the following issue:\nThe parameter `message` type is expected as `string` but provided as `object`</tool_use_error>",
+      "is_error": true,
+      "tool_use_result": "InputValidationError: [\n  {\n    \"expected\": \"string\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"message\"\n    ],\n    \"message\": \"Invalid input: expected string, received object\"\n  }\n]"
+     },
+     "toolu_f69_frame": {
+      "content": "<tool_use_error>message text must not be a teammate protocol frame (permission/mode/plan/shutdown JSON) — to respond to a plan or shutdown request, use the structured object form ({\"message\": {\"type\": ...}}); otherwise send plain text</tool_use_error>",
+      "is_error": true,
+      "tool_use_result": "Error: message text must not be a teammate protocol frame (permission/mode/plan/shutdown JSON) — to respond to a plan or shutdown request, use the structured object form ({\"message\": {\"type\": ...}}); otherwise send plain text"
+     }
+    },
+    "output": [
+     {
+      "tMs": 757,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-resume",
+   "note": "An interactive Session that started a teammate, then -p --continue of it: the resumed print run has no team and no shutdown prompt.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS": "1000"
+   },
+   "args": [
+    "-p",
+    "Go on.",
+    "--continue",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 25000
+     }
+    ],
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f69_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "SPAWNED"
+     },
+     {
+      "text": "RESUMED-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 90,
+    "lastStdoutMs": 695,
+    "requests": [
+     {
+      "seq": 5,
+      "arrivalMs": 11047,
+      "conversation": "main",
+      "messages": 7,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "SPAWNED"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "Go on."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 11053
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 695,
+      "type": "result",
+      "subtype": "success",
+      "result": "RESUMED-DONE"
+     }
+    ]
+   }
+  },
+  {
+   "name": "p-lead-identity",
+   "note": "-p with the lead's own teammate identity and a seeded team file with a member: no shutdown prompt.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS": "1000"
+   },
+   "args": [
+    "-p",
+    "Run the team probe.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5",
+    "--agent-id",
+    "team-lead@probe",
+    "--agent-name",
+    "team-lead",
+    "--team-name",
+    "probe"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     },
+     {
+      "text": "EXTRA-1"
+     },
+     {
+      "text": "EXTRA-2"
+     },
+     {
+      "text": "EXTRA-3"
+     },
+     {
+      "text": "EXTRA-4"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stdinClosedMs": 99,
+    "lastStdoutMs": 692,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 676,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 681,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ]
+      }
+     }
+    ],
+    "results": {},
+    "output": [
+     {
+      "tMs": 692,
+      "type": "result",
+      "subtype": "success",
+      "result": "MAIN-DONE"
+     }
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name, the header and the peer note.",
+   "paths": "The temporary folder claude and the .claude settings folder."
+  }
+ },
+ "normalizations": [
+  "{ws} is the run's workspace and <run> the run folder. {hex16} closes an agent ID, {uuid} a message ID, {suffix} the session name, {ref} a listing's short ref, {time} a timestamp, {ms} the milliseconds in a shutdown request's ID and {clock} a clock time.",
+  "A request's newMessages are the messages it has beyond the conversation's request before; a system message's text is left out (...); a system reminder and a text over 1500 characters are cut and their length given. offered is given when it changes and holds the tool names and the shape of SendMessage's message, its descriptions' words left out (...). form tells whether a tool result's content was a string or blocks."
+ ],
+ "coverage": "One run per case. Unreachable and so not recorded: a print run with active team members at input close (the comparator opens its session team only when it is interactive, chunk-8wnzpmd9.js initializeSessionTeam, and a print run cannot take over one: p-resume, p-lead-identity), hence no responsive or held member, no shutdown prompt and no teardown park; the park time's bounds and recheck interval are read from chunk-jweyq8hm.js alone."
+}

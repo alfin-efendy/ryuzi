@@ -21,7 +21,7 @@ use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, End, Isolate, Resolved, Spawned, Spawner, Start, Waiting, NAME,
+    Attempt, Began, End, Isolate, Replied, Requested, Resolved, Spawned, Spawner, Start, Waiting,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -71,6 +71,8 @@ pub struct ChildRequest<E: Effects> {
     seen: Option<Arc<Mutex<Seen>>>,
     /// The part of a workflow agent's attempt in its prompt prefix ([`ChildRequest::warming`]).
     warming: Option<Entered>,
+    /// Told the tokens of the sub-agent's own replies ([`ChildRequest::replying`]).
+    replying: Option<Replied>,
 }
 
 /// What a workflow's agent leaves besides its completion: the usage the last block of its own
@@ -130,6 +132,7 @@ impl<E: Effects> ChildRequest<E> {
             stall: parent.agents.stall(),
             seen: None,
             warming: None,
+            replying: None,
         };
         Some((child, cancel))
     }
@@ -148,6 +151,7 @@ impl<E: Effects> ChildRequest<E> {
             stall,
             seen: None,
             warming: None,
+            replying: None,
         }
     }
 
@@ -155,6 +159,13 @@ impl<E: Effects> ChildRequest<E> {
     /// the sub-agent's own as it starts, and drops it once the sub-agent ended.
     pub fn warming(mut self, entered: Entered) -> Self {
         self.warming = Some(entered);
+        self
+    }
+
+    /// Tells `replied` the tokens of a reply to a request of the sub-agent's own as each block of
+    /// it completes.
+    pub fn replying(mut self, replied: Replied) -> Self {
+        self.replying = Some(replied);
         self
     }
 
@@ -303,6 +314,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             stall,
             seen,
             warming,
+            replying,
         } = child;
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
@@ -376,6 +388,11 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             }
                             if let Some((watch, _)) = watch {
                                 lock(watch).responding(Instant::now());
+                            }
+                            if let (Some(replied), Some(_), Streamed::Block(part)) =
+                                (&replying, own, &streamed)
+                            {
+                                replied(tokens(&part.usage));
                             }
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
                                 let mut seen = lock(seen);
@@ -690,40 +707,68 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses: 0,
                     end: End::Failed("no Provider answers the Session yet".into()),
                     denials: Vec::new(),
+                    retyped: None,
                 });
             };
-            let chosen = (attempt.model, attempt.effort);
-            // The effort the call or a variable chose, else the level in force for the Turn.
-            let effort = (chosen.1.clone())
-                .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
-                .unwrap_or_default();
             let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
-            let turn = outgoing.model();
-            // The Model the agent's requests name ([`Outgoing::isolated`]): the chosen one, else
-            // the Turn's.
-            let model = ModelRef {
-                provider: turn.provider.clone(),
-                id: chosen.0.clone().unwrap_or_else(|| turn.id.clone()),
+            let asked = Requested {
+                narrowing: attempt.narrowing,
+                model: attempt.model,
+                effort: attempt.effort,
+                pinned: attempt.pinned,
+                structured: attempt.structured,
             };
-            let (worker, task) = lock(&template).worker(
+            let (worker, task) = match lock(&template).worker(
                 effects(),
                 attempt.prompt,
                 &attempt.label,
-                chosen,
-                attempt.structured,
+                &asked,
                 folder,
-            );
+            ) {
+                Ok(worker) => worker,
+                Err(refusal) => {
+                    return Box::new(move || Spawned {
+                        id: refusal.agent.unwrap_or_default(),
+                        tools: Vec::new(),
+                        usage: Usage::default(),
+                        tokens: 0,
+                        tool_uses: 0,
+                        end: End::Refused {
+                            why: refusal.why,
+                            model: refusal.model,
+                        },
+                        denials: Vec::new(),
+                        retyped: None,
+                    })
+                }
+            };
             let id = task.task.id.clone();
+            let launched = task
+                .launched
+                .as_ref()
+                .expect("a workflow's agent is launched");
+            let turn = outgoing.model();
+            // The Model the agent's requests name ([`Outgoing::isolated`]): the one its call,
+            // type or the variables chose, else the Turn's.
+            let model = ModelRef {
+                provider: turn.provider.clone(),
+                id: launched.model.clone().unwrap_or_else(|| turn.id.clone()),
+            };
+            let retyped = (launched.model != asked.model).then(|| launched.model.clone());
+            // The effort the call or a variable chose, else the level in force for the Turn:
+            // what a type sets of its own goes with its name.
+            let effort = (asked.effort)
+                .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
+                .unwrap_or_default();
+            let tools = lock(&template).names();
             // The agent may wait here, in its run's slot, for a sibling's first reply: it
             // starts, and is recorded, once the wait ended.
             let entered = (attempt.hold)(&Resolved {
                 model: format!("{}/{}", model.provider, model.id),
                 effort,
-                agent_type: NAME.to_owned(),
-                tools: (worker.offered().iter())
-                    .map(|tool| tool.name.to_owned())
-                    .collect(),
+                agent_type: launched.kind.clone(),
+                tools: tools.into_iter().map(str::to_owned).collect(),
                 cwd: (worker.places().root())
                     .map_or_else(Default::default, |root| root.to_path_buf()),
             });
@@ -736,13 +781,21 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses: 0,
                     end: End::Stopped,
                     denials: Vec::new(),
+                    retyped: None,
                 });
             }
-            let recorder = (attempt.begin)(&id, &model.id, &turn.id);
+            let recorder = (attempt.begin)(Began {
+                id: &id,
+                kind: &launched.kind,
+                built_in: launched.built_in,
+                model: &model.id,
+                turn: &turn.id,
+            });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
                 .seeing(seen.clone())
+                .replying(attempt.replied)
                 .warming(entered);
             if let Some(recorder) = recorder {
                 child = child.with_transcript(Box::new(Conversation {
@@ -767,6 +820,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                         tool_uses: 0,
                         end: End::Stopped,
                         denials: Vec::new(),
+                        retyped,
                     };
                 };
                 let seen = std::mem::take(&mut *lock(&seen));
@@ -797,6 +851,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses,
                     end,
                     denials: seen.denials,
+                    retyped,
                 }
             })
         });

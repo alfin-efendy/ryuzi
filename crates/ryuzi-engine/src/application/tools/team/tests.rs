@@ -17,6 +17,8 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use std::sync::{mpsc, Arc, Mutex};
 
+mod shutdown;
+
 /// A team with one teammate `alpha`, in its first Turn, and the handle that stops it.
 fn team() -> (Team, Cancel) {
     let team = Team::default();
@@ -156,7 +158,9 @@ fn a_failed_turn_is_told_as_failed_and_the_teammate_stays() {
     assert_eq!(told[0].get("result"), None);
     assert_eq!(
         mail_rows(&mail).unwrap(),
-        ["\u{25cf} Teammate @alpha failed: the request was refused"]
+        [Told::Row(
+            "\u{25cf} Teammate @alpha failed: the request was refused".into()
+        )]
     );
 }
 
@@ -192,6 +196,7 @@ fn the_lead_gets_a_teammates_messages_before_its_notice() {
             "\u{203a} Message from @alpha (ctrl+o to expand)",
             "\u{25cf} Teammate @alpha finished\nALPHA-ONE"
         ]
+        .map(|row| Told::Row(row.into()))
     );
 }
 
@@ -483,7 +488,9 @@ fn a_failure_is_told_as_one_while_mail_waits() {
     assert_eq!(notices(&mail)[0]["idleReason"], "failed");
     assert_eq!(
         mail_rows(&mail).unwrap(),
-        ["\u{25cf} Teammate @alpha failed: the request was refused"]
+        [Told::Row(
+            "\u{25cf} Teammate @alpha failed: the request was refused".into()
+        )]
     );
 }
 
@@ -923,4 +930,77 @@ fn the_leads_name_reaches_no_session() {
     let answer = send_to(&mut actions, "Team-Lead", false);
     assert_eq!(answer["success"], false, "{answer}");
     assert_eq!(machine.sent(), Vec::<String>::new());
+}
+
+/// The inboxes a lone teammate wrote to, by their members.
+#[derive(Debug, Default)]
+struct Inboxes(Mutex<Vec<String>>);
+
+impl Files for Inboxes {
+    fn config(&self, team: &str) -> String {
+        team.into()
+    }
+
+    fn post(&self, _: &str, to: &str, _: &Value) -> std::io::Result<()> {
+        self.0.lock().unwrap().push(to.into());
+        Ok(())
+    }
+}
+
+/// Without a team file a lone teammate's message to a bare name goes to a member's inbox before
+/// any Session of that name or one it starts, and a reserved name in another spelling, or the ID
+/// of no agent here, reaches nobody (teammate-alone-print.json, a-recipients;
+/// chunk-xs97k5af.js `me` and chunk-z91079e9.js `W4`). A Session's address and its `name [ref]`
+/// still reach it.
+#[test]
+fn a_lone_teammate_reaches_a_member_before_a_session_and_nobody_by_a_reserved_name() {
+    let mut memory = Memory::default();
+    let machine = Arc::new(Machine {
+        names: &["bob", "carol-two", "Main", "Team-Lead"],
+        sent: Mutex::default(),
+    });
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+        .for_client(ClientCapabilities::all(), Entrypoint::Print);
+    let mut context = Context::default();
+    let switches = Switches {
+        teams: true,
+        ..Switches::default()
+    };
+    actions.enable_agents_with(&context, Vec::new(), None, switches);
+    actions.set_peers(machine.clone());
+    let inboxes = Arc::new(Inboxes::default());
+    let identity = crate::domain::teammate::Identity {
+        agent_id: "alpha@probe-team".into(),
+        name: "alpha".into(),
+        team: "probe-team".into(),
+        colour: None,
+    };
+    let files = inboxes.clone();
+    actions.join_alone(&mut context, Alone { identity, files });
+    for to in ["bob", "carol", "team-lead"] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+    }
+    assert_eq!(*inboxes.0.lock().unwrap(), ["bob", "carol", "team-lead"]);
+    for to in ["Main", "Team Lead", "User", "a0123456789abcdef"] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(answer["success"], false, "{to}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        let first = format!("No agent named '{to}' is reachable.");
+        assert!(message.starts_with(&first), "{message}");
+        assert!(message.contains("ListAgents"), "{message}");
+    }
+    assert_eq!(inboxes.0.lock().unwrap().len(), 3);
+    assert_eq!(machine.sent(), Vec::<String>::new());
+    let reference = &messaging::sessions(machine.as_ref())[0].reference;
+    for to in [format!("uds:{}", pipe("bob")), format!("bob [{reference}]")] {
+        let answer = send_to(&mut actions, &to, false);
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+    }
+    assert_eq!(machine.sent(), [pipe("bob"), pipe("bob")]);
+    assert_eq!(
+        send_to(&mut actions, "bob [ffffff]", false)["success"],
+        false
+    );
+    assert_eq!(inboxes.0.lock().unwrap().len(), 3);
 }
