@@ -758,8 +758,20 @@ fn list_agents_and_sends(case: ListingCase) {
             send("@general-purpose", "Say AGAIN_DONE."),
         ),
         use_script("toolu_sm4", "SendMessage", send("alpha", "Say HELLO.")),
-        text_script("msg_sent", &sent),
-        text_script("msg_resumed", "RESUMED_DONE"),
+        // The resumed sub-agent starts at the call, so its request races the main follow-up: each
+        // reply goes to the request of its conversation.
+        routed(
+            &["toolu_sm4"],
+            &[CHILD],
+            None,
+            text_script("msg_sent", &sent),
+        ),
+        routed(
+            &[CHILD],
+            &[],
+            None,
+            text_script("msg_resumed", "RESUMED_DONE"),
+        ),
         text_script("msg_renoted", "RENOTED"),
     ];
     let mut args = Vec::new();
