@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/70
 type: story
 title: "Select teammate mode and parse a teammate launch"
-status: ready-for-agent
+status: done
 blocked_by: [27]
 covers: [R62, R63]
 areas: [team-launch-options]
