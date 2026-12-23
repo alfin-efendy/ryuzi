@@ -49,7 +49,13 @@ pub(super) fn confirm_bypass(
     ask: impl FnOnce() -> io::Result<Answer>,
 ) -> io::Result<Result<bool, Ending>> {
     let requested = launch.requests_bypass(sources);
-    let blocked = requested && launch.bypass_disabled(sources);
+    // The settings' own request, also where the mode of `--proactivity` stands over it: the notice
+    // is told all the same (chunk-7n4mfxe1.js `Kbo`).
+    let without_level = permission::Launch {
+        proactivity: None,
+        ..launch.clone()
+    };
+    let blocked = without_level.requests_bypass(sources) && launch.bypass_disabled(sources);
     if launch.allow_skip || (requested && !blocked) {
         let file = match consent {
             settings::BypassConsent::File(file) => Some(file),
@@ -391,6 +397,7 @@ pub(super) fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
+    let ask_is_off = permissions.settle_proactivity(|name| std::env::var(name).ok());
     view::set_max_prose_width(settings::max_prose_width(&workspace));
     super::hidden::set_shown(super::hidden::from_env());
     let user_file = settings::user_settings_file();
@@ -718,6 +725,9 @@ pub(super) fn session<P: Profile>(
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
     if bypass_blocked {
         composer.bypass_disabled();
+    }
+    if ask_is_off {
+        composer.ask_unavailable();
     }
     composer.set_mcp_configured(has_mcp);
     if conversation.hosted {

@@ -695,13 +695,20 @@ pub fn actions<E: Effects>(
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let (policy, places) = permissions(grants, &sources, saved, opening, folders);
+    let mut launch = grants.launch.clone();
+    launch.settle_proactivity(environment);
+    let grants = Grants {
+        launch: &launch,
+        ..*grants
+    };
+    let (policy, places) = permissions(&grants, &sources, saved, opening, folders);
     if discard_outputs {
         effects.discard_outputs_on_exit();
     }
     Actions::new(policy, places, effects)
         .with_tool_search(environment)
         .with_cron(environment)
+        .with_proactivity(launch.proactivity)
         .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
         // RYUZI_AUTO_BACKGROUND_TASKS, RYUZI_MCP_AUTO_BACKGROUND_MS and

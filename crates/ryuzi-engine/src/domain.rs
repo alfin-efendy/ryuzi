@@ -33,6 +33,7 @@ pub mod patch;
 pub mod peer;
 pub mod permission;
 pub mod plugin;
+pub mod proactivity;
 pub mod renderer;
 pub mod retry;
 pub mod rewind;

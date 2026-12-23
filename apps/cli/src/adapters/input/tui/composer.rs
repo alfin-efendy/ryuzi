@@ -59,7 +59,8 @@ pub struct Composer {
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
-    bypass_notice: Option<Instant>,
+    /// What the launch says about its permission mode, until that time.
+    mode_notice: Option<(Instant, &'static str)>,
     /// The chord waiting for its next key.
     chords: Chords,
     pub(super) keybindings: Option<keybindings::file::Profile>,

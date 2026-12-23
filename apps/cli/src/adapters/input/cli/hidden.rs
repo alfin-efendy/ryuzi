@@ -4,6 +4,7 @@
 //! which Ryuzi does not have, so it is reported unavailable.
 
 use super::{help, Invocation, TeammateOptions, UsageError};
+use crate::domain::proactivity::{self, Level};
 use crate::domain::teammate;
 
 /// Each hidden option's signature, as its missing-value diagnostic quotes it.
@@ -353,6 +354,66 @@ pub(super) fn teammate<'a>(
     };
     match super::parses_version(&rest) {
         true => Ok(Some((rest, options))),
+        false => Err(error),
+    }
+}
+
+/// The option that says how much the Session acts alone.
+pub(super) const PROACTIVITY: &str = "--proactivity";
+
+/// The words of a launch without its `--proactivity <level>` options, and the level of the last,
+/// when the launch has one and does not start with a command word. Every value is checked, unless
+/// the version is told before the bad one (fixtures/background/proactivity-print.json, bogus). An
+/// operand after a value stays one, as for [`teammate`].
+pub(super) fn proactivity<'a>(
+    args: &[&'a str],
+) -> Result<Option<(Vec<&'a str>, Level)>, UsageError> {
+    const OPTION: &str = PROACTIVITY;
+    if args.first().is_some_and(|word| may_name_command(word)) {
+        return Ok(None);
+    }
+    let signature = signature(OPTION).unwrap_or_default();
+    let mut rest = Vec::with_capacity(args.len());
+    let mut level = None;
+    let (mut print, mut apart) = (false, false);
+    let mut words = args.iter().copied().peekable();
+    let error = loop {
+        let Some(word) = words.next() else {
+            return Ok(level.filter(|_| print || !apart).map(|level| (rest, level)));
+        };
+        let joined = word
+            .strip_prefix(OPTION)
+            .and_then(|rest| rest.strip_prefix('='));
+        if word != OPTION && joined.is_none() {
+            rest.push(word);
+            match word {
+                "--" => rest.extend(words.by_ref()),
+                "-p" | "--print" => print = true,
+                _ if needs_value(word) => rest.extend(words.next()),
+                _ => {}
+            }
+            continue;
+        }
+        let Some(value) = joined.or_else(|| words.next()) else {
+            break UsageError::MissingValue(signature);
+        };
+        match Level::parse(value) {
+            Some(parsed) => level = Some(parsed),
+            None => {
+                break UsageError::InvalidChoice {
+                    option: signature,
+                    value: value.to_owned(),
+                    choices: &proactivity::NAMES,
+                }
+            }
+        }
+        if !rest.is_empty() && words.peek().is_some_and(|next| !next.starts_with('-')) {
+            rest.push("-p");
+            apart = true;
+        }
+    };
+    match super::parses_version(&rest) {
+        true => Ok(level.map(|level| (rest, level))),
         false => Err(error),
     }
 }
