@@ -504,6 +504,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         expanded: Default::default(),
         drawn_message: None,
         draft_press: None,
+        right_press: None,
+        clipboard_text: || None,
         workflow_warning: None,
     }
 }
