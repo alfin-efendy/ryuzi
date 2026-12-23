@@ -3,8 +3,8 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: the mermaid ADR renumbered 0089 to 0090 because main took 0089; no other content changed)"
-approved_digest: "sha256:c28bac51477968073bb01a0b788d1845bef3f66f1a06ef811d996799dc712130"
+approved: "2026-12-22 by alfin-efendy (delegated to the orchestrator: tickets 97 to 110 from the second final review, rulings in drive/state/f02/to-ticket-notes-7.md; ticket scripts read three digits since 2026-12-22)"
+approved_digest: "sha256:48d0fe18d36869de480add85e4d3fb71e7a173b7f3f022ce6effd034ef229bd5"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
 spec_digest: "sha256:b16af3a1b22920b11c7db9809a5ef75eb91797e9d1ae210c31938e531397c030"
 method: flow
@@ -78,6 +78,13 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 86 Open and close a result in the transcript with a click | story | none | M | medium | review |
 | 1 | 87 Move the draft cursor with a click | story | none | M | medium | review |
 | 1 | 88 Determine how Ryuzi draws Mermaid fences in replies | spike | none | M | medium | decision |
+| 1 | 97 Ask for a Session title until one titled reply arrives | story | none | M | medium | review |
+| 1 | 98 Keep a selection below the transcript in place while the transcript scrolls | story | none | M | medium | review |
+| 1 | 99 Open a reopened Session's file results as they open live | story | none | M | medium | review |
+| 1 | 103 Read detailed rows, file results and older shell output in screen-reader mode | story | none | M | medium | review |
+| 1 | 104 Move the link opener beside the engine's browser opener | task | none | S | medium | review |
+| 1 | 109 Share the terminal helpers that are written twice | task | none | M | low | review |
+| 1 | 110 Wait for the compared change in the selection, exit and menu replays | task | none | M | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -87,6 +94,9 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 2 | 52 The question dialog shows option previews and takes notes | story | 38 | M | medium | review |
 | 2 | 74 Clean invisible characters on Enter and hold prompts for review | story | 43 | M | medium | review |
 | 2 | 89 Keep the original fence when Mermaid drawing falls back | story | 88 | S | medium | review |
+| 2 | 100 Ask the Combo target that answered for the Session title | story | 97 | S | medium | review |
+| 2 | 101 Copy every wrapped text without the line breaks of the screen | story | 98 | M | medium | review |
+| 2 | 105 Paste the clipboard or clear a selection with a right click | story | 98 | S | medium | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
 | 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
@@ -99,6 +109,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 3 | 60 Repeating the stop chord stops running background work | story | 03 | S | medium | review |
 | 3 | 65 Draw Edit result lines and changed words even with highlighting off | story | 18 | M | medium | review |
 | 3 | 90 Prepare Mermaid drawings for the reply renderer | task | 89 | M | high | review |
+| 3 | 102 Select a whole URL with a double click | story | 101 | S | low | review |
 | 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
 | 4 | 24 Verbose output and the detailed transcript show full results and reply times | story | 04 | M | low | review |
 | 4 | 26 Keys scroll the fullscreen transcript and preserve partial rows | story | 04 | M | medium | review |
@@ -110,6 +121,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 69 Ctrl+Y puts deleted text back in the draft | story | 06, 07 | M | medium | review |
 | 4 | 91 Draw Mermaid participants and messages between them | story | 90 | M | medium | review |
 | 4 | 93 Draw simple Mermaid flowcharts in the available columns | story | 90 | M | medium | review |
+| 4 | 106 Open a URL anywhere on the screen with Ctrl or Alt and a click | story | 102, 104, 105 | S | medium | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -127,10 +139,12 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 5 | 76 Count Bash reads and searches in the grouped tool row | story | 23, 24 | M | medium | review |
 | 5 | 92 Draw Mermaid self messages, notes and numbered exchanges | story | 91 | M | medium | review |
 | 5 | 94 Route Mermaid branches and retry crowded layouts | story | 93 | M | medium | review |
+| 5 | 107 Choose an option of a question, permission or plan prompt with a click | story | 106 | M | high | review |
 | 6 | 46 Vim operators select inner and surrounding text objects | story | 45 | M | medium | review |
 | 6 | 59 Banner and step offers open the lesson tour after onboarding | story | 24, 58 | S | medium | review |
 | 6 | 63 Apply the reference grammar rules and measure work per call | task | 62 | M | medium | review |
 | 6 | 95 Draw Mermaid return paths and subgraph summaries | story | 94 | M | medium | review |
+| 6 | 108 Choose an option of a command's dialog with a click | story | 107 | M | medium | review |
 | 7 | 47 Vim puts saved text back and repeats or undoes a change | story | 07, 46 | M | medium | review |
 | 7 | 64 Draw fenced reply blocks in the recorded colours | story | 63 | M | medium | review |
 | 7 | 66 Colour context and additions in Edit results by theme and colour level | story | 63, 65 | M | medium | review |
@@ -138,7 +152,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 36 tickets to build at the same time.
+9 waves; at most 43 tickets to build at the same time.
 
 ## Coverage
 
@@ -160,12 +174,12 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R14 | 22 |
 | R15 | 23 |
 | R16 | 24 |
-| R17 | 24 |
+| R17 | 24, 99 |
 | R18 | 25 |
 | R19 | 49 |
 | R20 | 26, 50, 80 |
-| R21 | 50 |
-| R22 | 27, 80, 85 |
+| R21 | 50, 103 |
+| R22 | 27, 80, 85, 98, 101, 102, 105, 106, 107, 108 |
 | R23 | 24, 73, 85 |
 | R24 | 29 |
 | R25 | 28 |
@@ -174,7 +188,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R29 | 31 |
 | R30 | 32, 41 |
 | R31 | 33 |
-| R32 | 34 |
+| R32 | 34, 97, 100 |
 | R33 | 34 |
 | R34 | 09 |
 | R35 | 35 |
@@ -182,7 +196,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R37 | 35 |
 | R38 | 35 |
 | R39 | 40 |
-| R40 | 36, 83 |
+| R40 | 36, 83, 103 |
 | R41 | 06, 69, 71, 78 |
 | R42 | 06 |
 | R43 | 09, 75 |
@@ -207,7 +221,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R62 | 01 |
 | R63 | 37, 41, 54 |
 | R64 | 37, 41 |
-| R65 | 38, 52, 75 |
+| R65 | 38, 52, 75, 107 |
 | R66 | 39 |
 | R67 | 13 |
 | R68 | 40 |
@@ -219,7 +233,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R77 | 57 |
 | R78 | 74, 84 |
 | R79 | 76 |
-| R80 | 86 |
+| R80 | 86, 99 |
 | R81 | 87 |
 | R82 | 88 (spike), 89, 90, 96 |
 | R83 | 89, 90, 91, 92, 93, 95, 96 |
@@ -231,6 +245,10 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 
 ## Risks and gates
 
+- Tickets 97 to 110 come from the second final review of 2026-12-22 and the orchestrator's rulings on it. 97, 98 and 99 repair its three breaks and can start at once.
+- Tickets 100 to 110 are the set's first three-digit numbers. The ticket scripts and `make docs-check` read two- or three-digit ticket files since 2026-12-22.
+- `Shell::mouse` changes in the order 98, 105, 106, 107. The copied text and the URL lookup follow 98 in the order 101, 102. 106 needs both, and the opener of 104. 108 follows 107, and 100 follows 97.
+- 107 lets a click approve an Action. Its risk is high, and a person reviews the settle time and the cells that approve nothing.
 - Tickets 86 and 87 record result clicks and draft clicks separately. Merge the transcript and composer branches of `Shell::mouse` together and rerun both replays with selection. Neither needs the other's behaviour.
 - [D28](../spec.md#decision-log) answers spike 88. Ticket 89 replays the source baseline. Review the reply path and shared limits in 90 before sequence work (91–92) and flowcharts (93–95) proceed separately. Merge their ledger proofs together. Ticket 96 checks both against the same recording. Keep the fresh-profile difference open until its ADR is reviewed.
 - Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five earlier drafts keep their gates.

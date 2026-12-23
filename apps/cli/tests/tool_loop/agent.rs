@@ -1530,7 +1530,7 @@ fn padded_tool_names() {
 #[test]
 fn exclusions_leave_nothing() {
     // A type whose own disallowedTools take its last tool runs without any, with a tools list or
-    // without one (ADR 0093; fixtures/background/workflow-agent-types-print.json,
+    // without one (ADR 0094; fixtures/background/workflow-agent-types-print.json,
     // agentLeftCases). Without a list, what a sub-agent has holds the worktree tools
     // (subagent-worktree-print.json, child-enter), Agent below the spawn depth limit,
     // SendMessage, the Cron tools (subagent-types-print.json) and, in the foreground, ListAgents.
@@ -1558,7 +1558,7 @@ fn exclusions_leave_nothing() {
 }
 
 /// A rule with content takes its whole tool, but does not answer for the entry of a tools list
-/// (unmeasured; chunk-4zpg8dzx.js `WBt` and `sW`, the set of bare denials; ADR 0093).
+/// (unmeasured; chunk-4zpg8dzx.js `WBt` and `sW`, the set of bare denials; ADR 0094).
 #[test]
 fn a_rule_with_content_does_not_answer_for_a_listed_tool() {
     let setup = probe("tools: Read\ndisallowedTools: Read(src/**)");

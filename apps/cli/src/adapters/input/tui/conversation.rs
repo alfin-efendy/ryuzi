@@ -6,10 +6,12 @@
 //! Ryuzi's own.
 
 mod background;
+mod hand_over;
 mod key_handling;
 mod list_agents;
 mod login;
 mod panels;
+mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
@@ -17,6 +19,8 @@ mod running;
 mod spinner;
 mod submit;
 mod subtask;
+mod teammates;
+pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
 mod usage;
 mod user_shell;
@@ -82,11 +86,11 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
-pub(super) use permission_rows::web_permission_text;
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
     preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT, DIFF_INDENT,
 };
+pub(super) use permission_rows::{command_rows, web_permission_text};
 pub(super) use running::MOVE_HINT;
 use running::{
     message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
@@ -181,6 +185,10 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
     pub(super) hosted: bool,
+    /// The short id of that worker's job.
+    pub(super) job: Option<String>,
+    /// The launch options a Session handed over with `/background` takes.
+    pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -230,6 +238,8 @@ pub struct Conversation {
     pub(super) summary_notice: Option<&'static str>,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
+    /// What this Session's inbox for local peers brought, when it has one.
+    peers: Option<peers::Desk>,
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
@@ -433,6 +443,16 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                // What a team sent the lead shows as its rows did when it came.
+                if let Some(rows) = tools::team::mail_rows(prompt) {
+                    let shown = rows.iter().map(|row| web_permission_text(row, true));
+                    entries.extend(shown.map(|row| Entry::Wrapped(row.into_owned())));
+                    continue;
+                }
+                if let Some(entry) = peers::replayed(prompt) {
+                    entries.extend(entry);
+                    continue;
+                }
                 entries.push(match bash::summary_of(prompt) {
                     Some(summary) => Entry::Row(format!("● {summary}")),
                     None => Entry::Submitted {
@@ -448,7 +468,9 @@ fn transcript(
                 unrecorded(&mut calls, &mut entries);
                 for (i, block) in blocks.iter().enumerate() {
                     if let Content::Text(text) = block {
-                        if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
+                        if let Some(entry) = peers::replayed(text) {
+                            entries.extend(entry);
+                        } else if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
                             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
                         } else {
                             let line = if i + 1 < blocks.len() {
@@ -525,6 +547,7 @@ fn transcript(
                                 result: Vec::new(),
                             });
                         }
+                        entries.extend(peers::replayed(text).flatten());
                     }
                     let Content::ToolResult(result) = block else {
                         continue;
@@ -786,10 +809,12 @@ impl Event {
             } => Event::Answered {
                 id,
                 content: if matches!(report, Report::Ran { .. })
-                    && matches!(
+                    && (matches!(
                         called.call.name.as_str(),
                         "Read" | "Bash" | "Grep" | "Monitor" | "SendMessage"
-                    ) {
+                    ) || called.call.name == "TaskStop"
+                        && tools::team::stopped_teammate(&called.result.content).is_some())
+                {
                     called.result.content
                 } else {
                     content
@@ -1186,6 +1211,8 @@ enum Panel {
     Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
+    /// `/background` while the service takes the Session.
+    Backgrounding(hand_over::Backgrounding),
     Transfer {
         drawn: PromptFrame,
         submission: Box<Submission>,
@@ -1231,6 +1258,8 @@ enum Panel {
         dialog: AddDir,
         line: String,
     },
+    /// The review of a held message from another Session.
+    PeerReview(Box<super::peer_review::Review>),
 }
 
 enum SwitchReason {
@@ -1755,6 +1784,8 @@ impl Conversation {
         let go_lost = Self::launch_go_account(&chat);
         Conversation {
             hosted: false,
+            job: None,
+            relaunch: Vec::new(),
             chat,
             memory: Default::default(),
             effort: Effort::default(),
@@ -1783,6 +1814,7 @@ impl Conversation {
             blocked_draft: None,
             summary_notice: None,
             offer_answer: None,
+            peers: None,
             previous: None,
             resume: None,
             approved_command: None,
@@ -2086,6 +2118,9 @@ impl Conversation {
         }
         self.usage = SessionUsage::new();
         self.previous = None;
+        if let Some(desk) = &mut self.peers {
+            desk.forget_notices();
+        }
         self.chat.restore(Vec::new());
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
@@ -2224,6 +2259,11 @@ impl Conversation {
             self.policy = Some(Editor::new(self.judgement.clone(), files));
         }
         self
+    }
+
+    /// Whether a held message from another Session is reviewed.
+    pub(super) fn reviewing(&self) -> bool {
+        matches!(self.panel, Some(Panel::PeerReview(_)))
     }
 
     /// The places the Actions judge calls against now.
@@ -2399,7 +2439,7 @@ impl Conversation {
     pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
         use super::cancellation::Dismiss::*;
         match self.panel.as_ref()? {
-            Panel::Offer(_) | Panel::Effort(_) => Some(Cancel),
+            Panel::Offer(_) | Panel::Effort(_) | Panel::PeerReview(_) => Some(Cancel),
             Panel::Switch(_) => Some(Switch),
             Panel::Theme(picker) if picker.on_list() => Some(Cancel),
             Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
@@ -2558,6 +2598,7 @@ impl Conversation {
         match &self.panel {
             Some(Panel::Rewind(picker)) => !picker.drawn,
             Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::PeerReview(review)) => !review.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
             Some(Panel::Status { first_frame, .. }) => first_frame.is_none(),
             Some(Panel::Plan(dialog)) => !dialog.drawn,
@@ -2615,6 +2656,7 @@ impl Conversation {
     fn set_drawn(panel: Option<&mut Panel>, value: PromptFrame) {
         match panel {
             Some(Panel::Permission(prompt)) => prompt.drawn = value == PromptFrame::Visible,
+            Some(Panel::PeerReview(review)) => review.drawn = value == PromptFrame::Visible,
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
@@ -2669,6 +2711,7 @@ impl Conversation {
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
+            Some(Panel::PeerReview(review)) => review.drawn = true,
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
@@ -2718,6 +2761,9 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if matches!(self.panel, Some(Panel::Backgrounding(_))) {
+            return Some(now + POLL);
+        }
         let demo = match &self.panel {
             Some(Panel::Powerup(panel)) => panel.deadline(),
             _ => None,
@@ -2730,6 +2776,9 @@ impl Conversation {
         if self.picker.reloading()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
+            // A teammate's row, its messages and its questions come from its own thread.
+            || !self.agents.mates.is_empty()
+            || self.agents.mates.deadline(now).is_some()
         {
             return Some(now + POLL);
         }
@@ -2745,6 +2794,7 @@ impl Conversation {
             .filter(|until| *until > now)
             .into_iter()
             .chain(demo)
+            .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
             .min()
     }

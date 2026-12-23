@@ -53,6 +53,7 @@ pub use shell_control::{start_record, Background, Notification, RunningShell, To
 use shell_control::{Start, Started};
 mod specs;
 pub mod structured_output;
+pub mod team;
 pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
 use specs::{BASH_FOREGROUND, DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;
@@ -143,6 +144,8 @@ pub struct Actions<E: Effects> {
     /// them at the call (print mode), with what it starts them with: it takes them from the
     /// queue ([`Actions::next_agent`]).
     starter: Option<(StartAgents<E>, Box<dyn std::any::Any + Send>)>,
+    /// Likewise for the teammates, which the shell starts at their calls.
+    mate_starter: Option<(StartAgents<E>, Box<dyn std::any::Any + Send>)>,
     /// The ends of background sub-agents that ended on their own threads, for these Actions to
     /// take up between their own steps ([`Actions::take_up_ends`]), in the order they came.
     arrivals: (Sender<Arrived>, Receiver<Arrived>),

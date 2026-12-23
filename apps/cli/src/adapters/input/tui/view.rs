@@ -780,6 +780,13 @@ pub enum Entry {
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
+    /// A message another Session sent, under the name it gives: its first line, drawn dim, and
+    /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    PeerMessage {
+        name: String,
+        body: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -941,7 +948,41 @@ impl Entry {
             }
             Entry::Row(row) => vec![row.clone()],
             Entry::Cut(row) => vec![cut(row, width)],
+            Entry::PeerMessage { name, body } if verbose => {
+                let column = width.saturating_sub(2);
+                let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+                let body = mermaid::shown(body, Some(width));
+                let body = markdown::marked(&body, column, prose, false, false).0;
+                let mut rows = vec![format!("@ {name}❯")];
+                rows.extend(body.into_iter().map(|row| format!("  {row}")));
+                rows
+            }
+            Entry::PeerMessage { name, body } => {
+                let line = body.lines().find(|line| !line.trim().is_empty());
+                let line = line.unwrap_or_default().split_whitespace();
+                let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
+                let preview = match preview.is_empty() {
+                    true => preview,
+                    false => format!(": {preview}"),
+                };
+                let name = peer_handle(name);
+                wrap::hard(
+                    &format!("Message from @{name}{preview} (ctrl+o to expand)"),
+                    width.saturating_sub(2),
+                )
+                .into_iter()
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("› {row}"),
+                    _ => format!("  {row}"),
+                })
+                .collect()
+            }
             Entry::Wrapped(row) => {
+                // Lines of its own after the first start two cells in: a teammate's result
+                // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
+                let (row, under) = (row.split_once('\n'))
+                    .map_or((row.as_str(), None), |(first, under)| (first, Some(under)));
                 let mut rows = wrap::words(row, width);
                 if rows.len() > 1 {
                     let rest = rows.split_off(1).join(" ");
@@ -951,6 +992,12 @@ impl Entry {
                             .map(|row| format!("  {row}")),
                     );
                 }
+                let under = under.iter().flat_map(|under| under.lines());
+                rows.extend(
+                    under
+                        .flat_map(|line| wrap::words(line, width.saturating_sub(2)))
+                        .map(|row| format!("  {row}")),
+                );
                 rows
             }
             Entry::FileChange {
@@ -1072,6 +1119,29 @@ fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> 
         })
 }
 
+/// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
+const PEER_PREVIEW: usize = 120;
+
+/// The Session called `name` in a received message's row: each run of characters that are no
+/// letter, digit, dot, underscore or hyphen as one hyphen, at most 20 characters
+/// (chunk-sgwgm3b0.js `jPe`).
+fn peer_handle(name: &str) -> String {
+    let mut handle = String::new();
+    for c in name.chars() {
+        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            handle.push(c);
+        } else if !handle.ends_with('-') {
+            handle.push('-');
+        }
+    }
+    let handle = handle.trim_matches(['.', '_', '-']);
+    match handle.char_indices().nth(20) {
+        _ if handle.is_empty() => "peer".into(),
+        Some((end, _)) => format!("{}…", &handle[..end]),
+        None => handle.into(),
+    }
+}
+
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
 /// result's, a reply's first row, and the rows of tool calls and the completion row.
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
@@ -1131,6 +1201,10 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+                name: redact(name),
+                body: redact(body),
+            },
             Entry::Rows(rows)
             | Entry::SuccessfulCall(rows)
             | Entry::FileError { rows, .. }
@@ -1512,8 +1586,8 @@ pub struct Frame<'a> {
     pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
-    /// The selected screen cells, drawn in inverse video.
-    pub(super) selection: Option<selection::Highlight>,
+    /// The selection, whose cells are drawn in inverse video.
+    pub(super) selection: Option<selection::Placement>,
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
@@ -1828,9 +1902,14 @@ impl Frame<'_> {
                 );
             }
             let under = above.get(skipped + last).map_or("", String::as_str);
-            // A selection hides the hint (chunk-95501bc6.js `Ig`;
-            // fixtures/terminal/mouse-selection-120x40.json, vars-none).
-            if let Some((column, hint)) = self.jump_pill(width) {
+            // A selection that shows hides the hint (chunk-95501bc6.js `Ig`;
+            // fixtures/terminal/mouse-selection-120x40.json, vars-none, and
+            // fixed-selection-scroll-120x40.json, wheel-inside).
+            let view = selection::View {
+                skipped,
+                shown: end,
+            };
+            if let Some((column, hint)) = self.jump_pill(width, view) {
                 put(
                     last,
                     &overlay(under, column, &hint, width),
@@ -2238,7 +2317,13 @@ impl Frame<'_> {
                         }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         rows.extend(opened.then(String::new));
-                        let entry_roles = entry_roles(entry, rows.len(), width);
+                        let mut entry_roles = entry_roles(entry, rows.len(), width);
+                        if matches!(entry, Entry::PeerMessage { .. }) {
+                            match verbose {
+                                true => entry_roles[0] = Role::Sender,
+                                false => entry_roles.fill(Role::Received),
+                            }
+                        }
                         (rows, entry_roles)
                     });
                     roles.resize(above.len(), Role::Plain);
@@ -2407,14 +2492,16 @@ impl Frame<'_> {
         shown: usize,
     ) {
         let width = usize::from(area.width);
-        if let Some(range) = self.selection {
-            let limit = if range.fixed {
+        if let Some(selection) = self.selection {
+            let range = selection.highlight(selection::View { skipped, shown }, width);
+            let limit = if range.below {
                 usize::from(area.height)
             } else {
                 shown
             };
             for (row, from, to) in range.runs(above, width, skipped + shown) {
-                let Some(y) = row.checked_sub(skipped).filter(|&y| y < limit) else {
+                let drawn = row.checked_sub(skipped).filter(|_| row >= range.top);
+                let Some(y) = drawn.filter(|&y| y < limit) else {
                     continue;
                 };
                 for x in from..to.min(width) {
@@ -2511,8 +2598,20 @@ impl Frame<'_> {
         let Some((above, skipped, shown)) = self.transcript_view(screen.0, screen.1) else {
             return String::new();
         };
-        let (bottom, below) = if selection.fixed {
-            (skipped + shown, self.fixed_rows(&above, screen, shown))
+        let selection = selection.highlight(selection::View { skipped, shown }, screen.0);
+        // The spinner and its tip are drawn over the blank rows the transcript ends with, so
+        // those of them on the screen are read as drawn
+        // (fixtures/terminal/fixed-selection-scroll-120x40.json, up and down).
+        let written = above.rows.iter().rposition(|row| !row.is_empty());
+        let written = written.map_or(0, |last| last + 1);
+        let end = skipped + shown;
+        let (bottom, below) = if selection.below || written < end {
+            let bottom = written.clamp(skipped, end);
+            let mut rows = self.fixed_rows(&above, screen, bottom - skipped);
+            if !selection.below {
+                rows.truncate(end - bottom);
+            }
+            (bottom, rows)
         } else {
             (above.rows.len(), Vec::new())
         };
@@ -2588,8 +2687,8 @@ impl Frame<'_> {
         !self.detailed && !self.verbose && self.opened.contains(&index)
     }
 
-    fn jump_pill(&self, width: usize) -> Option<(usize, String)> {
-        if self.selection.is_some() {
+    fn jump_pill(&self, width: usize, view: selection::View) -> Option<(usize, String)> {
+        if self.selection.is_some_and(|held| !held.scrolled_away(view)) {
             return None;
         }
         // The hint clears one cell on each side of it.
@@ -2688,7 +2787,11 @@ impl Frame<'_> {
             return Some((row, false));
         }
         if skipped < bottom && mouse.row + 1 == end {
-            if let Some((start, hint)) = self.jump_pill(width) {
+            let view = selection::View {
+                skipped,
+                shown: end,
+            };
+            if let Some((start, hint)) = self.jump_pill(width, view) {
                 if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
                     return Some((row, true));
                 }

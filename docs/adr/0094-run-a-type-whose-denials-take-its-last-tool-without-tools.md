@@ -1,4 +1,4 @@
-# 0093. Run a type whose denials take its last tool without any tool
+# 0094. Run a type whose denials take its last tool without any tool
 
 - Status: accepted
 - Date: 2026-12-22

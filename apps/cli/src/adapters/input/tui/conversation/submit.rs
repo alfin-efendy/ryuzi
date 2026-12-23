@@ -176,6 +176,7 @@ impl Conversation {
                 let mode = self.mode();
                 let mut running = start(
                     &mut self.turns,
+                    None,
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
@@ -277,9 +278,9 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        let Some(first) = batch.first() else {
-            return false;
-        };
+        if batch.is_empty() {
+            return self.notify_team(now, transcript);
+        }
         // A run that went on by itself starts before the Turn of the end before it.
         self.launch_resumed(transcript);
         let hooks = self.turn_hooks();
@@ -313,19 +314,33 @@ impl Conversation {
             }
             transcript.push(Entry::Wrapped(summary));
         }
+        let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
+        self.send_unprompted(prompts, at, hooks, now);
+        true
+    }
+
+    /// Starts a Turn with `texts`, which no one typed: background commands' notifications, a
+    /// team's mail, or another Session's messages or idle notices. Their rows start the
+    /// transcript's entry `at`. Without a Model, or with a journal that cannot record them, only
+    /// the rows are drawn.
+    pub(super) fn send_unprompted(
+        &mut self,
+        texts: Vec<String>,
+        at: usize,
+        hooks: Option<driver::TurnHooks>,
+        now: Instant,
+    ) {
+        let Some(line) = texts.first().cloned() else {
+            return;
+        };
         self.placeholder = None;
         // A notice following only a local shell command joins the command's
         // blocks. It is not the first typed prompt (composer-shell-background).
         let shell_first = !self.chat.history().is_empty() && self.only_local_commands();
-        let recorded = if batch.len() == 1 && !shell_first {
-            Message::User(first.prompt.clone())
+        let recorded = if texts.len() == 1 && !shell_first {
+            Message::User(line.clone())
         } else {
-            Message::UserBlocks(
-                batch
-                    .iter()
-                    .map(|n| Content::Text(n.prompt.clone()))
-                    .collect(),
-            )
+            Message::UserBlocks(texts.into_iter().map(Content::Text).collect())
         };
         let outgoing = if shell_first {
             self.shell_request(recorded.clone())
@@ -334,10 +349,10 @@ impl Conversation {
                 .submit_message(recorded.clone(), &Mentioned::default())
         };
         let Ok(outgoing) = outgoing else {
-            return true;
+            return;
         };
         self.points.push(Point {
-            line: first.prompt.clone(),
+            line,
             sent: now,
             history: Some(self.chat.history().len()),
             transcript: at,
@@ -348,6 +363,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
+            None,
             outgoing,
             self.fallback.as_ref(),
             None,
@@ -358,7 +374,6 @@ impl Conversation {
         );
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
-        true
     }
 
     /// Runs the prompt of a Cron job whose time came while nothing runs and no dialog is open:
@@ -442,6 +457,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
+            None,
             outgoing,
             self.fallback.as_ref(),
             Some(draft),
@@ -493,17 +509,19 @@ impl Conversation {
     }
 
     /// Whether a background command's notification is still to come: a command the Actions
-    /// run, or one that ended with its notification queued ([`tools::Actions::running`]). While a
-    /// Turn's thread holds the Actions it is not known, and the shell looks again.
+    /// run, or one that ended with its notification queued ([`tools::Actions::running`]), or
+    /// something a teammate sent the lead. While a Turn's thread holds the Actions it is not
+    /// known, and the shell looks again.
     pub(super) fn notification_pending(&self) -> Option<bool> {
         let Some((actions, _)) = &self.actions else {
             return Some(false);
         };
-        match actions.try_lock() {
-            Ok(actions) => Some(actions.running()),
-            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().running()),
-            Err(TryLockError::WouldBlock) => None,
-        }
+        let actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(actions.running() || actions.agents.team.has_mail())
     }
 
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
@@ -1042,6 +1060,8 @@ impl Conversation {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn start(
     turns: &mut Turns,
+    // The context after the prompt, when the journal already holds them.
+    recorded_before: Option<Vec<Message>>,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
@@ -1068,6 +1088,7 @@ pub(super) fn start(
         prompt_hooks_ran: false,
         interrupt: None,
         recorded,
+        recorded_before,
         mode,
         attached,
         hooks,

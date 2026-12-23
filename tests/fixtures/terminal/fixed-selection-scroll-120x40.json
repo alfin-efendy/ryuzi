@@ -1,0 +1,12445 @@
+{
+ "case": "fixed-selection-scroll-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "039c1508-e1c3-4134-b8f9-8450534b416c",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-98 (driver/f02_98_cases.py), one launch per case and copyOnSelect value. Fresh trusted workspace and seeded profile with theme auto. Default fullscreen renderer. NO_COLOR set, so the selection is drawn in inverse video. Loopback scripted Provider.",
+  "The reply is one assistant message of text blocks: the first has 60 lines 'Line001 sierra tango' to 'Line060 sierra tango', sent at once; each tick releases the next block of three lines, which the transcript draws after a blank row, so the followed view scrolls four rows. The comparator draws a text block when it is complete, not while it streams.",
+  "Mouse reports are raw SGR 1006 input: ESC [ < button ; column ; row M for a press (button 0) or a motion with the button held (32), m for a release, and 64 or 65 for a wheel notch; column and row are one based. Every other row and column in this file is zero based. Keys are conpty-capture key names.",
+  "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) logged the text of every clipboard write the comparator made; writes are given with the snapshot that follows the input that made them (a Ctrl+C, or a release while copyOnSelect is true). No real clipboard was written.",
+  "inverse lists [row, first column, end column (exclusive)] of every inverse run, the composer's cursor cell among them. first is row 0 and last the lowest row that shows a numbered line, the transcript's first and last row. rows 30, 34 and 37 are a row the up drags end on, the spinner row and the draft row. notice is row 35 when it shows a copy notice. footer is row 39. Spinner and completion rows are {spinner} and {completion}, in the writes too."
+ ],
+ "prompt": "Say the words.",
+ "draft": "Alpha bravo charlie",
+ "reply": {
+  "format": "Line{nnn} sierra tango",
+  "blocks": [
+   [
+    1,
+    60
+   ],
+   [
+    61,
+    63
+   ],
+   [
+    64,
+    66
+   ],
+   [
+    67,
+    69
+   ],
+   [
+    70,
+    72
+   ],
+   [
+    73,
+    75
+   ],
+   [
+    76,
+    78
+   ],
+   [
+    79,
+    81
+   ],
+   [
+    82,
+    84
+   ]
+  ]
+ },
+ "cases": [
+  {
+   "name": "draft-1",
+   "scenario": "draft",
+   "copyOnSelect": true,
+   "writeCount": 2,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;9;38M\u001b[<32;12;38M\u001b[<0;12;38m"
+      }
+     ],
+     "writes": [
+      "brav"
+     ],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "shift-right",
+     "inputs": [
+      {
+       "keys": [
+        "Shift+Right"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick3",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "draft-0",
+   "scenario": "draft",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;9;38M\u001b[<32;12;38M\u001b[<0;12;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "shift-right",
+     "inputs": [
+      {
+       "keys": [
+        "Shift+Right"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick3",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "footer-1",
+   "scenario": "footer",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;5;40M\u001b[<32;13;40M\u001b[<0;13;40m"
+      }
+     ],
+     "writes": [
+      "manual mo"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ],
+      [
+       39,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ],
+      [
+       39,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ],
+      [
+       39,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "footer-0",
+   "scenario": "footer",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;5;40M\u001b[<32;13;40M\u001b[<0;13;40m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ],
+      [
+       39,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ],
+      [
+       39,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ],
+      [
+       39,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "manual mo"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "draft-held-1",
+   "scenario": "draft-held",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;9;38M\u001b[<32;12;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;18;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       18
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;18;38m"
+      }
+     ],
+     "writes": [
+      "bravo char"
+     ],
+     "inverse": [
+      [
+       37,
+       8,
+       18
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       18
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "draft-held-0",
+   "scenario": "draft-held",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;9;38M\u001b[<32;12;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;18;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       18
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;18;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       18
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       18
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "bravo char"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "up-1",
+   "scenario": "up",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;13;38M\u001b[<32;10;31M\u001b[<0;10;31m"
+      }
+     ],
+     "writes": [
+      " sierra tango\nLine059 sierra tango\nLine060 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+     ],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "up-0",
+   "scenario": "up",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;13;38M\u001b[<32;10;31M\u001b[<0;10;31m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      " sierra tango\nLine065 sierra tango\nLine066 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "up-held-1",
+   "scenario": "up-held",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;13;38M\u001b[<32;10;31M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;10;29M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       9,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;10;29m"
+      }
+     ],
+     "writes": [
+      " sierra tango\n\nLine061 sierra tango\nLine062 sierra tango\nLine063 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+     ],
+     "inverse": [
+      [
+       28,
+       9,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       9,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "up-held-0",
+   "scenario": "up-held",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;13;38M\u001b[<32;10;31M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       30,
+       9,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;10;29M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       9,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;10;29m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       9,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       9,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       13
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      " sierra tango\n\nLine064 sierra tango\nLine065 sierra tango\nLine066 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "down-1",
+   "scenario": "down",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;29M\u001b[<32;7;38M\u001b[<0;7;38m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine057 sierra tango\nLine058 sierra tango\nLine059 sierra tango\nLine060 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha"
+     ],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "down-0",
+   "scenario": "down",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;29M\u001b[<32;7;38M\u001b[<0;7;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\n\nLine064 sierra tango\nLine065 sierra tango\nLine066 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "down-held-1",
+   "scenario": "down-held",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;29M\u001b[<32;7;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;12;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;12;38m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine057 sierra tango\nLine058 sierra tango\nLine059 sierra tango\nLine060 sierra tango\n\nLine061 sierra tango\nLine062 sierra tango\nLine063 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha brav"
+     ],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       0,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "down-held-0",
+   "scenario": "down-held",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;29M\u001b[<32;7;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;12;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;12;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       24,
+       10,
+       120
+      ],
+      [
+       25,
+       0,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\n\nLine061 sierra tango\nLine062 sierra tango\nLine063 sierra tango\n\nLine064 sierra tango\nLine065 sierra tango\nLine066 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha brav"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "inside-1",
+   "scenario": "inside",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;11M\u001b[<32;16;13M\u001b[<0;16;13m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine039 sierra tango\nLine040 sierra"
+     ],
+     "inverse": [
+      [
+       10,
+       10,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick3",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick4",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line044 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line072 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line070 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line044 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line072 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line070 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "inside-0",
+   "scenario": "inside",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;11M\u001b[<32;16;13M\u001b[<0;16;13m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       10,
+       10,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick3",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick4",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line044 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line072 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line070 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine039 sierra tango\nLine040 sierra"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line044 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line072 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line070 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "inside-held-1",
+   "scenario": "inside-held",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;11M\u001b[<32;16;13M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       10,
+       10,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;16;15M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;16;15m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine039 sierra tango\nLine040 sierra tango\nLine041 sierra tango\nLine042 sierra tango\nLine043 sierra tango\nLine044 sierra tango\nLine045 sierra tango\nLine046 sierra"
+     ],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "inside-held-0",
+   "scenario": "inside-held",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;11M\u001b[<32;16;13M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       10,
+       10,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;16;15M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;16;15m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine039 sierra tango\nLine040 sierra tango\nLine041 sierra tango\nLine042 sierra tango\nLine043 sierra tango\nLine044 sierra tango\nLine045 sierra tango\nLine046 sierra"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "inside-held-out-1",
+   "scenario": "inside-held-out",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;3M\u001b[<32;16;7M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;16;9M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;16;9m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine031 sierra tango\nLine032 sierra tango\nLine033 sierra tango\nLine034 sierra tango\nLine035 sierra tango\nLine036 sierra tango\nLine037 sierra tango\nLine038 sierra tango\nLine039 sierra tango\nLine040 sierra tango\nLine041 sierra tango\nLine042 sierra tango\nLine043 sierra tango\nLine044 sierra"
+     ],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick3",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "inside-held-out-0",
+   "scenario": "inside-held-out",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;3M\u001b[<32;16;7M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;16;9M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;16;9m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick3",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine031 sierra tango\nLine032 sierra tango\nLine033 sierra tango\nLine034 sierra tango\nLine035 sierra tango\nLine036 sierra tango\nLine037 sierra tango\nLine038 sierra tango\nLine039 sierra tango\nLine040 sierra tango\nLine041 sierra tango\nLine042 sierra tango\nLine043 sierra tango\nLine044 sierra"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line040 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line069 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line067 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "wheel-draft-1",
+   "scenario": "wheel-draft",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;9;38M\u001b[<32;12;38M\u001b[<0;12;38m"
+      }
+     ],
+     "writes": [
+      "brav"
+     ],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "wheel-up",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line059 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line055 sierra tango",
+      "34": "  Line059 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "wheel-up-2",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line054 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line050 sierra tango",
+      "34": "  Line054 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "wheel-down",
+     "inputs": [
+      {
+       "raw": "\u001b[<65;31;21M\u001b[<65;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "wheel-draft-0",
+   "scenario": "wheel-draft",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;9;38M\u001b[<32;12;38M\u001b[<0;12;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "wheel-up",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line059 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line055 sierra tango",
+      "34": "  Line059 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "wheel-up-2",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line054 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line050 sierra tango",
+      "34": "  Line054 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "wheel-down",
+     "inputs": [
+      {
+       "raw": "\u001b[<65;31;21M\u001b[<65;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       12
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "brav"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "wheel-inside-1",
+   "scenario": "wheel-inside",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;29M\u001b[<32;16;32M\u001b[<0;16;32m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine057 sierra tango\nLine058 sierra tango\nLine059 sierra"
+     ],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "wheel-up",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       31,
+       10,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       2,
+       120
+      ],
+      [
+       34,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line059 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line055 sierra tango",
+      "34": "  Line059 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "wheel-up-2",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line054 sierra tango                         Jump to bottom (ctrl+End) ↓"
+     ],
+     "rows": {
+      "30": "  Line050 sierra tango",
+      "34": "  Line054 sierra tango                         Jump to bottom (ctrl+End) ↓",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "wheel-down",
+     "inputs": [
+      {
+       "raw": "\u001b[<65;31;21M\u001b[<65;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       32,
+       10,
+       120
+      ],
+      [
+       33,
+       2,
+       120
+      ],
+      [
+       34,
+       2,
+       120
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "wheel-inside-0",
+   "scenario": "wheel-inside",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;29M\u001b[<32;16;32M\u001b[<0;16;32m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       28,
+       10,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "wheel-up",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       31,
+       10,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       2,
+       120
+      ],
+      [
+       34,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line059 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line055 sierra tango",
+      "34": "  Line059 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "wheel-up-2",
+     "inputs": [
+      {
+       "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line054 sierra tango                         Jump to bottom (ctrl+End) ↓"
+     ],
+     "rows": {
+      "30": "  Line050 sierra tango",
+      "34": "  Line054 sierra tango                         Jump to bottom (ctrl+End) ↓",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "wheel-down",
+     "inputs": [
+      {
+       "raw": "\u001b[<65;31;21M\u001b[<65;31;21M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       32,
+       10,
+       120
+      ],
+      [
+       33,
+       2,
+       120
+      ],
+      [
+       34,
+       2,
+       120
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine057 sierra tango\nLine058 sierra tango\nLine059 sierra"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "❯ Say the words."
+     ],
+     "last": [
+      34,
+      "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓"
+     ],
+     "rows": {
+      "30": "  Line054 sierra tango",
+      "34": "  Line058 sierra tango                         Jump to bottom (ctrl+End) ↓",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "top-row-1",
+   "scenario": "top-row",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;1M\u001b[<32;16;3M\u001b[<0;16;3m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine029 sierra tango\nLine030 sierra"
+     ],
+     "inverse": [
+      [
+       0,
+       10,
+       120
+      ],
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       0,
+       10,
+       120
+      ],
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "top-row-0",
+   "scenario": "top-row",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;1M\u001b[<32;16;3M\u001b[<0;16;3m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       0,
+       10,
+       120
+      ],
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       0,
+       10,
+       120
+      ],
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine033 sierra tango\nLine034 sierra"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "down-held-out-1",
+   "scenario": "down-held-out",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;3M\u001b[<32;7;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;7;38m"
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine031 sierra tango\nLine032 sierra tango\nLine033 sierra tango\nLine034 sierra tango\nLine035 sierra tango\nLine036 sierra tango\nLine037 sierra tango\nLine038 sierra tango\nLine039 sierra tango\nLine040 sierra tango\nLine041 sierra tango\nLine042 sierra tango\nLine043 sierra tango\nLine044 sierra tango\nLine045 sierra tango\nLine046 sierra tango\nLine047 sierra tango\nLine048 sierra tango\nLine049 sierra tango\nLine050 sierra tango\nLine051 sierra tango\nLine052 sierra tango\nLine053 sierra tango\nLine054 sierra tango\nLine055 sierra tango\nLine056 sierra tango\nLine057 sierra tango\nLine058 sierra tango\nLine059 sierra tango\nLine060 sierra tango\n\nLine061 sierra tango\nLine062 sierra tango\nLine063 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha"
+     ],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       0,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "down-held-out-0",
+   "scenario": "down-held-out",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;11;3M\u001b[<32;7;38M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       10,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       2,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;7;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       2,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ],
+      [
+       15,
+       2,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ],
+      [
+       20,
+       2,
+       120
+      ],
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ],
+      [
+       24,
+       2,
+       120
+      ],
+      [
+       25,
+       0,
+       120
+      ],
+      [
+       26,
+       2,
+       120
+      ],
+      [
+       27,
+       2,
+       120
+      ],
+      [
+       28,
+       2,
+       120
+      ],
+      [
+       29,
+       0,
+       120
+      ],
+      [
+       30,
+       2,
+       120
+      ],
+      [
+       31,
+       2,
+       120
+      ],
+      [
+       32,
+       2,
+       120
+      ],
+      [
+       33,
+       0,
+       120
+      ],
+      [
+       34,
+       0,
+       120
+      ],
+      [
+       35,
+       0,
+       120
+      ],
+      [
+       36,
+       0,
+       120
+      ],
+      [
+       37,
+       0,
+       7
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "sierra tango\nLine031 sierra tango\nLine032 sierra tango\nLine037 sierra tango\nLine038 sierra tango\nLine039 sierra tango\nLine040 sierra tango\nLine041 sierra tango\nLine042 sierra tango\nLine043 sierra tango\nLine044 sierra tango\nLine045 sierra tango\nLine046 sierra tango\nLine047 sierra tango\nLine048 sierra tango\nLine049 sierra tango\nLine050 sierra tango\nLine051 sierra tango\nLine052 sierra tango\nLine053 sierra tango\nLine054 sierra tango\nLine055 sierra tango\nLine056 sierra tango\nLine057 sierra tango\nLine058 sierra tango\nLine059 sierra tango\nLine060 sierra tango\n\nLine061 sierra tango\nLine062 sierra tango\nLine063 sierra tango\n\nLine064 sierra tango\nLine065 sierra tango\nLine066 sierra tango\n\n{spinner}\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Alpha"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "double-draft-1",
+   "scenario": "double-draft",
+   "copyOnSelect": true,
+   "writeCount": 2,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "double",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;10;38M\u001b[<0;10;38m\u001b[<0;10;38M\u001b[<0;10;38m"
+      }
+     ],
+     "writes": [
+      "bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       8,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "shift-right",
+     "inputs": [
+      {
+       "keys": [
+        "Shift+Right"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       14
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "double-draft-0",
+   "scenario": "double-draft",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "double",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;10;38M\u001b[<0;10;38m\u001b[<0;10;38M\u001b[<0;10;38m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "shift-right",
+     "inputs": [
+      {
+       "keys": [
+        "Shift+Right"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       8,
+       14
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "bravo"
+     ],
+     "inverse": [
+      [
+       37,
+       9,
+       10
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "double-inside-held-1",
+   "scenario": "double-inside-held",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;12;11M\u001b[<0;12;11m\u001b[<0;12;11M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       10,
+       10,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;19;12M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       22
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "move-back",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;4;3M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;4;3m"
+      }
+     ],
+     "writes": [
+      "Line034 sierra tango\nLine035 sierra tango\nLine036 sierra tango\nLine037 sierra tango\nLine038 sierra"
+     ],
+     "inverse": [
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "double-inside-held-0",
+   "scenario": "double-inside-held",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "draft",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    },
+    {
+     "label": "hold",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;12;11M\u001b[<0;12;11m\u001b[<0;12;11M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       10,
+       10,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;19;12M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       6,
+       10,
+       120
+      ],
+      [
+       7,
+       2,
+       120
+      ],
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       22
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "move-back",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;4;3M"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;4;3m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       2,
+       2,
+       120
+      ],
+      [
+       3,
+       2,
+       120
+      ],
+      [
+       4,
+       2,
+       120
+      ],
+      [
+       5,
+       2,
+       120
+      ],
+      [
+       6,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line032 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line061 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       1,
+       2,
+       120
+      ],
+      [
+       2,
+       2,
+       16
+      ],
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · ctrl+c to copy"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "Line034 sierra tango\nLine035 sierra tango\nLine036 sierra tango\nLine037 sierra tango\nLine038 sierra"
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯ Alpha bravo charlie"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on"
+    }
+   ]
+  },
+  {
+   "name": "help-1",
+   "scenario": "help",
+   "copyOnSelect": true,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "help",
+     "inputs": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ]
+     ],
+     "first": [
+      0,
+      "  Line039 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;5;31M\u001b[<32;13;31M\u001b[<0;13;31m"
+      }
+     ],
+     "writes": [
+      "for shell"
+     ],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ],
+      [
+       30,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line039 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ],
+      [
+       30,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line043 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ],
+      [
+       30,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line047 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ]
+     ],
+     "first": [
+      0,
+      "  Line047 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "close",
+     "inputs": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt"
+    }
+   ]
+  },
+  {
+   "name": "help-0",
+   "scenario": "help",
+   "copyOnSelect": false,
+   "writeCount": 1,
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line028 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  Line058 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+    },
+    {
+     "label": "help",
+     "inputs": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ]
+     ],
+     "first": [
+      0,
+      "  Line039 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;5;31M\u001b[<32;13;31M\u001b[<0;13;31m"
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ],
+      [
+       30,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line039 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line060 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "tick1",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ],
+      [
+       30,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line043 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line063 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "tick2",
+     "inputs": [
+      {
+       "tick": 1
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ],
+      [
+       30,
+       4,
+       13
+      ]
+     ],
+     "first": [
+      0,
+      "  Line047 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "copy",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+C"
+       ]
+      }
+     ],
+     "writes": [
+      "for shell"
+     ],
+     "inverse": [
+      [
+       25,
+       7,
+       16
+      ]
+     ],
+     "first": [
+      0,
+      "  Line047 sierra tango"
+     ],
+     "last": [
+      21,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "37": "  For more help: https://code.claude.com/docs/en/overview"
+     },
+     "notice": null,
+     "footer": "  ←/→ to switch · Esc to close"
+    },
+    {
+     "label": "close",
+     "inputs": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "writes": [],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "first": [
+      0,
+      "  Line036 sierra tango"
+     ],
+     "last": [
+      32,
+      "  Line066 sierra tango"
+     ],
+     "rows": {
+      "30": "● Line064 sierra tango",
+      "34": "{spinner}",
+      "37": "❯"
+     },
+     "notice": null,
+     "footer": "  ⏸ manual mode on · esc to interrupt"
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 in the fullscreen renderer, each with copyOnSelect true and false and a Ctrl+C after the scroll: a finished drag in the draft and one in the footer; drags held across a tick in the draft, from the draft up into the transcript, from the transcript down into the draft and inside the transcript; a drag inside the transcript whose anchor scrolls out of view while held, and one from the transcript into the draft whose anchor does; finished drags from the draft up, from the transcript down and inside the transcript, the last scrolled out of view; wheel notches after a finished drag in the draft and in the transcript; a drag from row 0; Shift+Right after a scroll; a double click in the draft and one held in the transcript; a drag in the /help body over a held reply, which the comparator lets scroll under /help.",
+  "A selection anchored on row 0 stays on its cells as one anchored below the transcript does, and a selection anchored below row 0 is drawn from row 1 once its text scrolls up: the transcript's scroll box starts at row 1 (chunk-jejvrp4j.js followScroll, viewportTop).",
+  "Seen in runs of the same driver and not kept here: a drag onto row 0 scrolls the transcript up (auto-scroll), which this recording does not cover further; Shift+Right after wheel notches that left the selection's end below the box moves it one row below the box, and the copy then ends with the rows the wheel scrolled below.",
+  "Not recorded: the classic renderer (it has no mouse selection), 80x24, Windows Terminal, a selection under a permission or question dialog that a reply scrolls, an open menu, a dialog opened or closed after the selection, and a draft that grows or shrinks under a selection."
+ ]
+}

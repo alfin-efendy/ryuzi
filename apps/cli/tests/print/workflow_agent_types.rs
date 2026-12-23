@@ -723,7 +723,7 @@ fn disallowed_tools_leave_the_agents_offer_and_are_refused_when_called() {
 }
 
 /// A call's disallowedTools, or the type's own, may take a type's last tool: its agent runs
-/// without any. A type whose tools list names no tool is refused (ADR 0093).
+/// without any. A type whose tools list names no tool is refused (ADR 0094).
 #[test]
 fn a_call_or_a_definition_that_takes_a_types_last_tool_runs_its_agent_without_tools() {
     let case = case("tools-left");
@@ -742,7 +742,7 @@ fn a_call_or_a_definition_that_takes_a_types_last_tool_runs_its_agent_without_to
 
 /// Without a tools list, a type whose own disallowedTools take every tool runs without any. A
 /// list that also names what no tool is is refused, naming that entry and not the taken one,
-/// whether the type's own list or the call's takes the other (ADR 0093).
+/// whether the type's own list or the call's takes the other (ADR 0094).
 #[test]
 fn a_type_left_without_a_tool_is_refused_only_for_an_entry_its_denials_do_not_take() {
     let case = case("left-workflow");
@@ -768,7 +768,7 @@ fn a_type_left_without_a_tool_is_refused_only_for_an_entry_its_denials_do_not_ta
 
 /// A rule with content takes its whole tool, but does not answer for the entry of a tools list:
 /// the type is refused as left without a tool (unmeasured; chunk-4zpg8dzx.js `WBt` and `sW`,
-/// the set of bare denials; ADR 0093).
+/// the set of bare denials; ADR 0094).
 #[test]
 fn a_rule_with_content_that_takes_a_types_last_tool_refuses_the_type() {
     let calls = [

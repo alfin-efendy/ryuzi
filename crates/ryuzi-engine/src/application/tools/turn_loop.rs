@@ -682,6 +682,11 @@ pub fn run_with_hooks<E: Effects>(
                             let text = "Permission for this tool use was denied.";
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
+                        // A teammate goes on after a refusal (team-in-process-120x40.json,
+                        // t-perms: the next request carries it).
+                        Answer::No if actions.judged().teammate.is_some() => {
+                            break (ToolResult::not_run(&call.id, team::DENIED), Report::Denied);
+                        }
                         Answer::No if call.name == "Write" => {
                             rejected_write = true;
                             tool_record = Some(ToolRecord::RejectedWrite);

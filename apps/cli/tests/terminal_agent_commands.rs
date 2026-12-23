@@ -758,8 +758,14 @@ fn list_agents_and_sends(case: ListingCase) {
             send("@general-purpose", "Say AGAIN_DONE."),
         ),
         use_script("toolu_sm4", "SendMessage", send("alpha", "Say HELLO.")),
-        text_script("msg_sent", &sent),
-        text_script("msg_resumed", "RESUMED_DONE"),
+        // The resumed sub-agent's request and the main one after the sends start together.
+        routed(&[], &[CHILD], None, text_script("msg_sent", &sent)),
+        routed(
+            &[CHILD],
+            &[],
+            None,
+            text_script("msg_resumed", "RESUMED_DONE"),
+        ),
         text_script("msg_renoted", "RENOTED"),
     ];
     let mut args = Vec::new();
@@ -2465,4 +2471,70 @@ fn a_background_sub_agents_unresolvable_model_is_refused_at_its_call() {
         result.contains("Not logged in to provider: nosuch"),
         "the call's result: {result:?}"
     );
+}
+
+/// Dogfood finding 2026-12-23 02:01 (spec f12-background-and-delegated-work R12): in the shell, as
+/// in print mode, a background sub-agent whose call names a Model family runs on the comparator's
+/// Model ID of it, not on the family's name, which the Anthropic API refuses with 404.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_sub_agents_family_goes_out_as_the_comparators_model_id() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock_dir = probe.dir("mock");
+    let input = json!({
+        "description": "Probe the model",
+        "prompt": "Say MODEL_DONE.",
+        "subagent_type": "general-purpose",
+        "model": "sonnet",
+    });
+    let queue = [
+        routed(
+            &[],
+            &[CHILD, "toolu_md_1"],
+            None,
+            tool_use_script("msg_md_1", "toolu_md_1", "Agent", &input.to_string()),
+        ),
+        routed(
+            &["toolu_md_1"],
+            &[CHILD, "MAIN_AFTER"],
+            None,
+            text_script("msg_md_2", "MAIN_AFTER"),
+        ),
+        routed(&[CHILD], &[], None, text_script("msg_md_3", "MODEL_DONE")),
+        routed(
+            &["MAIN_AFTER"],
+            &[CHILD],
+            None,
+            text_script("msg_md_4", "NOTIFIED"),
+        ),
+    ];
+    let args = queued_replies(&probe, &queue);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&mock_dir, &args);
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("type-run", "Run the sub-agent."),
+        keys("submit-run", &["Enter"]),
+        wait_for_within("after-run", "MAIN_AFTER", 60_000),
+        wait_for_within("notified", "NOTIFIED", 60_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", MODEL],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    let requests = mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("notified"));
+    let bodies: Vec<Value> = requests.iter().map(body).collect();
+    let sent: Vec<&Value> = (bodies.iter())
+        .filter(|body| body.to_string().contains(CHILD))
+        .map(|body| &body["model"])
+        .collect();
+    assert_eq!(sent, [&json!("claude-sonnet-5-5")]);
 }
