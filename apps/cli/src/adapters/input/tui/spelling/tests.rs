@@ -30,6 +30,20 @@ fn prose_words_are_checked_with_their_character_ranges() {
     );
 }
 
+/// JavaScript's `\s` splits tokens at U+FEFF and not at U+0085 (chunk-7efwbsvy.js `ubt`): what
+/// stands beside U+0085 belongs to the word's token, and punctuation behind it is not an edge.
+#[test]
+fn tokens_end_at_javascripts_white_space() {
+    assert_eq!(texts("teh\u{feff}123"), ["teh"]);
+    assert_eq!(texts("teh\u{85}123"), Vec::<String>::new());
+}
+
+#[test]
+fn next_line_is_no_edge_of_a_token() {
+    assert_eq!(texts("*teh"), ["teh"]);
+    assert_eq!(texts("\u{85}*teh"), Vec::<String>::new());
+}
+
 #[test]
 fn code_names_short_words_and_unspaced_scripts_are_not_checked() {
     for text in [

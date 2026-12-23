@@ -15,6 +15,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 
 use super::highlight::edit;
+use super::javascript;
 use super::keys::Key;
 use super::markdown::{Mark, Marked};
 use crate::adapters::input::debug;
@@ -455,10 +456,7 @@ fn light_terminal(colorfgbg: Option<&str>) -> bool {
     // The comparator converts the field with Number before checking for an integer
     // (chunk-mh0vbgqm.js). A decimal fraction with a zero fractional part also qualifies.
     let background = colorfgbg.and_then(|value| {
-        let field = value
-            .rsplit(';')
-            .next()?
-            .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        let field = javascript::trim(value.rsplit(';').next()?);
         let radix = match field.as_bytes() {
             [b'0', b'x' | b'X', ..] => 16,
             [b'0', b'b' | b'B', ..] => 2,
@@ -1877,6 +1875,9 @@ mod tests {
             (Some("0;6"), false),
             (Some("0;9"), true),
             (Some("0; 15 "), true),
+            // JavaScript's Number removes U+FEFF at the ends and does not read U+0085.
+            (Some("0;\u{feff}15"), true),
+            (Some("0;15\u{85}"), false),
             (Some("0;7.0"), true),
             (Some("0;0xf"), true),
             (Some("0;1e1"), true),
