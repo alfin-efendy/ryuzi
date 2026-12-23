@@ -363,3 +363,15 @@ fn three_turns_show_the_scroll_test_and_four_do_not() {
     once.push(Entry::Group(vec![call.clone(), call]));
     assert_eq!(messages(&once), 20);
 }
+
+/// A failed Edit is a tool call like any other: its use and its result (chunk-8zjhzam1.js counts
+/// its message list).
+#[test]
+fn a_failed_change_counts_its_call_and_its_result() {
+    let failed = Entry::FileError {
+        rows: vec!["● Update(note.txt)".into()],
+        path: "note.txt".into(),
+        error: "Error: String to replace not found in file.".into(),
+    };
+    assert_eq!(messages(&[failed]), 2);
+}

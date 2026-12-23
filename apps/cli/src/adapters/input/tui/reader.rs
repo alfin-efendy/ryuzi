@@ -7,10 +7,11 @@
 
 use std::time::{Duration, Instant};
 
+use super::conversation::DIFF_INDENT;
 use super::grouped::{self, Folded, Kind};
 use super::markdown;
 use super::theme::Level;
-use super::view::{Entry, Frame, COMMAND, PRODUCT, VERSION};
+use super::view::{self, Entry, Frame, COMMAND, DETAILED_FOOTER, PRODUCT, VERSION};
 use super::wrap;
 use crate::application::tools::bash::NO_OUTPUT;
 
@@ -28,6 +29,8 @@ const KEPT_ANNOUNCEMENT_LINES: usize = 3;
 const SELECT: &str = "Then Enter to submit or Escape to cancel:";
 /// The prefix of the draft's line: a dollar sign, a no-break space and a space.
 const DRAFT: &str = "$\u{a0} ";
+/// What ends a row that left something out.
+const EXPAND: &str = " (ctrl+o to expand)";
 
 /// The mode, as it was turned on, and its timing variables (ADR 0004 names them).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,8 +160,23 @@ pub(super) fn lines(
         theme: (!frame.plain_code).then(|| frame.colours.theme_name()),
         level: Level::None,
     };
-    for entry in frame.transcript {
-        lines.extend(entry_lines(entry, width, code));
+    // Every `!` output but the last folds, until the detailed transcript reads it whole
+    // (screen-reader-details-120x40.json, shell).
+    let latest_shell = frame
+        .transcript
+        .iter()
+        .rposition(|entry| matches!(entry, Entry::Shell { .. }));
+    for (index, entry) in frame.transcript.iter().enumerate() {
+        let older = !frame.detailed && latest_shell.is_some_and(|last| index < last);
+        match older.then(|| view::shell_preview(entry, width)).flatten() {
+            Some(folded) => {
+                lines.extend(entry_lines(&folded, width, code, false));
+                if let Some(more) = lines.last_mut() {
+                    more.push_str(EXPAND);
+                }
+            }
+            None => lines.extend(entry_lines(entry, width, code, frame.detailed)),
+        }
     }
     // A running group is read as one call: its count and hint, `tool error:` once a call of it
     // failed (screen-reader-questions-and-groups-120x40.json, r1-active and r3-active).
@@ -173,7 +191,7 @@ pub(super) fn lines(
                 extra
                     .ran
                     .iter()
-                    .flat_map(|entry| entry_lines(entry, width, code)),
+                    .flat_map(|entry| entry_lines(entry, width, code, frame.detailed)),
             );
         }
         (None, Some((call, state))) => {
@@ -190,6 +208,16 @@ pub(super) fn lines(
         let (rows, answer) = panel_lines(panel, extra);
         caret = answer.map(|(row, column)| (lines.len() + row, column));
         lines.extend(rows);
+    } else if frame.detailed {
+        // The detailed transcript has no draft, footer or notice
+        // (screen-reader-details-120x40.json, the detail snapshots).
+        let action = if frame.show_all {
+            "collapse"
+        } else {
+            "show all"
+        };
+        let footer = DETAILED_FOOTER.trim_start();
+        lines.push(format!("{footer} · ctrl+e to {action} verbose"));
     } else {
         if let Some(spinner) = &frame.spinner {
             lines.extend(spinner_line(spinner));
@@ -221,12 +249,55 @@ pub(super) fn lines(
 }
 
 /// The lines of an entry of the transcript: the prompt after `you:`, the reply's Markdown rows
-/// without colours after the command's name, a tool call after `tool:` with its state, and every
-/// other row without its glyph. A reply keeps its blank rows and draws a fence as the reply
-/// renderer does, its language name on a row of its own when `code` finds no grammar for it
+/// without colours after the command's name, a tool call after `tool:` with its state, a `!`
+/// command after `!` and two spaces with its output, and every other row without its glyph. A
+/// reply keeps its blank rows and draws a fence as the reply renderer does, its language name on
+/// a row of its own when `code` finds no grammar for it
 /// (fixtures/terminal/mermaid-fences-120x40.json, `seed-reader-*` and `default-reader-*`).
-fn entry_lines(entry: &Entry, width: usize, code: markdown::Code) -> Vec<String> {
+/// `detailed` reads what the collapsed rows leave out
+/// (fixtures/terminal/screen-reader-details-120x40.json).
+fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool) -> Vec<String> {
     match entry {
+        Entry::Summary(summary) if detailed => std::iter::once("Compact summary")
+            .chain(summary.lines().map(str::trim_end))
+            .map(str::to_owned)
+            .collect(),
+        Entry::Summary(_) => Vec::new(),
+        Entry::ToolError(error) if detailed => error.clone(),
+        Entry::ToolError(_) => vec!["Invalid tool parameters".into()],
+        Entry::Shell { line, result } => format!("!  {line}")
+            .split('\n')
+            .chain(result.iter().map(|row| row.trim_end()))
+            .map(str::to_owned)
+            .collect(),
+        Entry::FileChange { rows, .. } => {
+            // The error of a missing tool that joined the change's rows is not one of its lines.
+            let joined = |row: &&String| row.starts_with("  ⎿ ");
+            let mut lines = entry.transcript_rows(width, detailed, false);
+            let end = lines.iter().skip(2).position(|row| joined(&row));
+            lines.truncate(end.map_or(lines.len(), |end| end + 2));
+            let errors = rows.iter().skip(2).filter(joined);
+            let mut lines = change_lines(&lines);
+            lines.extend(errors.filter_map(|row| flat(row)));
+            lines
+        }
+        Entry::FileError { rows, path, error } => {
+            let mut title = rows.first().cloned().unwrap_or_default();
+            // The detailed transcript names the whole path, and its error stands for the row
+            // that says what failed.
+            if let Some((verb, _)) = title
+                .split_once('(')
+                .filter(|_| detailed && !path.is_empty())
+            {
+                title = format!("{verb}({path})");
+            }
+            let error = error.lines().filter(|_| detailed).map(str::to_owned);
+            let after = rows.iter().skip(if detailed { 2 } else { 1 });
+            std::iter::once(format!("{} {}", label(true), call(&title)))
+                .chain(error)
+                .chain(after.filter_map(|row| flat(row)))
+                .collect()
+        }
         Entry::Submitted { line, result } => {
             let mut lines: Vec<String> = line
                 .split('\n')
@@ -239,15 +310,18 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code) -> Vec<String>
             lines.extend(result.iter().filter_map(|row| flat(row)));
             lines
         }
-        Entry::Reply { text, .. } => markdown::marked_with(text, width, width, false, code)
-            .0
-            .into_iter()
-            .enumerate()
-            .map(|(index, line)| match index {
-                0 => format!("{COMMAND}: {}", line.trim_end()),
-                _ => line.trim_end().to_owned(),
-            })
-            .collect(),
+        Entry::Reply { text, label } => {
+            let reply = markdown::marked_with(text, width, width, false, code)
+                .0
+                .into_iter()
+                .enumerate()
+                .map(|(index, line)| match index {
+                    0 => format!("{COMMAND}: {}", line.trim_end()),
+                    _ => line.trim_end().to_owned(),
+                });
+            let stamp = label.iter().filter(|_| detailed).cloned();
+            stamp.chain(reply).collect()
+        }
         Entry::Tool {
             summary,
             title,
@@ -268,17 +342,27 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code) -> Vec<String>
             lines.extend(rows.filter_map(|row| flat(row)));
             lines
         }
-        Entry::Group(members) => group_lines(members),
+        Entry::Group(members) => group_lines(members, detailed),
         // A question's answers keep their bullets (screen-reader-questions-and-groups-120x40.json,
-        // q-done and e-esc).
-        Entry::Answered { row, result } => flat(row)
-            .into_iter()
-            .chain(
-                (result.iter().flat_map(|line| line.lines()))
-                    .map(|line| line.trim().to_owned())
-                    .filter(|line| !line.is_empty()),
-            )
-            .collect(),
+        // q-done and e-esc). A file change that no longer applied is a failed call.
+        Entry::Answered { row, result } => {
+            let failed = ["● Update(", "● Write(", "● Edit Notebook("]
+                .iter()
+                .any(|name| row.starts_with(name))
+                && result.first().is_some_and(|row| row.starts_with("Error: "));
+            let title = match failed {
+                true => Some(format!("{} {}", label(true), call(row))),
+                false => flat(row),
+            };
+            title
+                .into_iter()
+                .chain(
+                    (result.iter().flat_map(|line| line.lines()))
+                        .map(|line| line.trim().to_owned())
+                        .filter(|line| !line.is_empty()),
+                )
+                .collect()
+        }
         entry => entry
             .rows(width)
             .iter()
@@ -296,11 +380,53 @@ fn label(failed: bool) -> &'static str {
     }
 }
 
+/// A file change's rows: its call after `tool:`, the row that counts its lines, and its lines in
+/// a column of their own, without the result's indent and with a space after a diff's sign
+/// (screen-reader-details-120x40.json, short, sixty, edit, hunks and huge).
+fn change_lines(rows: &[String]) -> Vec<String> {
+    let mut rows = rows.iter();
+    let title = rows
+        .next()
+        .map(|row| format!("{} {}", label(false), call(row)));
+    let counted = rows.next().and_then(|row| flat(row));
+    let diff = counted
+        .as_deref()
+        .is_some_and(|row| row.starts_with("Added ") || row.starts_with("Removed "));
+    let indent = " ".repeat(DIFF_INDENT);
+    let numbered = rows.map(|row| {
+        let row = row.strip_prefix(&indent).unwrap_or(row);
+        match row.starts_with("… +") {
+            true => format!("{row}{EXPAND}"),
+            false if diff => signed(row),
+            false => row.to_owned(),
+        }
+    });
+    title.into_iter().chain(counted).chain(numbered).collect()
+}
+
+/// A diff's row, ` 3 -mark`, as ` 3 - mark`. A row without a number, such as the one that parts
+/// two hunks, stays as it is.
+fn signed(row: &str) -> String {
+    let text = row.trim_start();
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    // The gutter's space and the sign follow the number.
+    let at = row.len() - text.len() + digits + 2;
+    match row.split_at_checked(at) {
+        Some((head, rest)) if digits > 0 => format!("{head} {rest}"),
+        _ => row.to_owned(),
+    }
+}
+
 /// A call read on its own: `tool: Bash (printf hello)` and its output, or `Done` when it had
 /// none; a failed one after `tool error:` with its error (screen-reader-120x40.json and
 /// screen-reader-questions-and-groups-120x40.json, b1, b2 and o1).
 fn call_lines(title: &str, result: &[String], failed: bool) -> Vec<String> {
-    let mut lines = vec![format!("{} {}", label(failed), call(title))];
+    result_lines(&call(title), result, failed)
+}
+
+/// [`call_lines`] with the call's words as they are read.
+fn result_lines(call: &str, result: &[String], failed: bool) -> Vec<String> {
+    let mut lines = vec![format!("{} {call}", label(failed))];
     let output: Vec<String> = match result {
         [only] if only == NO_OUTPUT => Vec::new(),
         // expanded_result holds the command's own lines, without any UI markers.
@@ -316,20 +442,28 @@ fn call_lines(title: &str, result: &[String], failed: bool) -> Vec<String> {
 /// A group as the screen-reader mode reads it once it ended: each run of reads, searches and
 /// listings as its count with `(ctrl+o to expand)` and any failures, and a shell command between
 /// them as its own call (chunk-xghz0rbr.js, `SCe` without `gm`; screen-reader-questions-and-
-/// groups-120x40.json, r1 to r4 and b3).
-fn group_lines(members: &[Folded]) -> Vec<String> {
+/// groups-120x40.json, r1 to r4 and b3). The detailed transcript reads each call with its
+/// result, without the space between its name and what it acts on
+/// (screen-reader-details-120x40.json, group and missing).
+fn group_lines(members: &[Folded], detailed: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let mut run: Vec<Folded> = Vec::new();
     let flush = |run: &mut Vec<Folded>, lines: &mut Vec<String>| {
         if !run.is_empty() {
             let summary = grouped::summary(run);
-            lines.push(format!("{} (ctrl+o to expand)", summary.trim()));
+            let expand = if detailed { "" } else { EXPAND };
+            lines.push(format!("{}{expand}", summary.trim()));
             run.clear();
         }
     };
     for member in members {
-        match (&member.detail, member.kind) {
-            (Some((title, result)), Kind::Command) => {
+        match &member.detail {
+            Some((title, result)) if detailed => {
+                flush(&mut run, &mut lines);
+                let title = flat(title).unwrap_or_default();
+                lines.extend(result_lines(&title, result, member.failed));
+            }
+            Some((title, result)) if member.kind == Kind::Command => {
                 flush(&mut run, &mut lines);
                 lines.extend(call_lines(title, result, member.failed));
             }
@@ -394,7 +528,12 @@ fn notice(text: &str) -> Option<String> {
 /// the prompt.
 fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, usize)>) {
     let rows: Vec<String> = panel.iter().filter_map(|row| flat(row)).collect();
-    let Some(first) = rows.iter().position(|row| is_choice(row)) else {
+    // The choices are numbered from the last "1.": what stands above them may be numbered too,
+    // as the phases of a Workflow review are.
+    // A scrolled list may start past it.
+    let first = (rows.iter().rposition(|row| row.starts_with("1. ")))
+        .or_else(|| rows.iter().position(|row| is_choice(row)));
+    let Some(first) = first else {
         return (rows, None);
     };
     // A choice wrapped in the panel continues on the rows below its number.
@@ -447,7 +586,10 @@ fn is_choice(row: &str) -> bool {
 fn panel_choice_rows(panel: &[String]) -> Vec<(usize, String)> {
     let mut rows = Vec::new();
     let mut started = false;
-    for (index, row) in panel.iter().enumerate() {
+    let first = panel
+        .iter()
+        .rposition(|row| flat(row).is_some_and(|text| text.starts_with("1. ")));
+    for (index, row) in panel.iter().enumerate().skip(first.unwrap_or_default()) {
         let Some(text) = flat(row) else {
             if started {
                 break;
@@ -792,6 +934,53 @@ fn erase(count: usize) -> String {
 mod tests {
     use super::*;
 
+    /// A Workflow review numbers its phases above its choices: the answer line counts the
+    /// choices alone.
+    #[test]
+    fn a_numbered_list_above_a_prompts_choices_is_no_choice() {
+        let panel = [
+            " Run a dynamic workflow?",
+            "",
+            "  Phases:",
+            "    1. Ask",
+            "    2. Answer",
+            "",
+            "  Dynamic workflows can use a lot of tokens quickly.",
+            "",
+            "  ❯ 1. Yes, run it",
+            "    2. No",
+            "",
+            "  Esc to cancel · Tab to amend",
+        ]
+        .map(str::to_owned);
+        let extra = Extra {
+            permission: true,
+            ..Extra::default()
+        };
+        let (lines, _) = panel_lines(&panel, &extra);
+        let answer = lines
+            .iter()
+            .position(|line| line.starts_with("Select with numbers"))
+            .unwrap();
+        assert!(
+            lines[answer].starts_with("Select with numbers [1-2]."),
+            "{lines:?}"
+        );
+        assert_eq!(lines[answer - 2..answer], ["1. Yes, run it", "2. No"]);
+        assert!(lines.contains(&"> 1. Ask".to_owned()), "{lines:?}");
+    }
+
+    /// A list scrolled past its first choice still has its answer line: the model picker shows
+    /// only the entries around the focused one.
+    #[test]
+    fn a_scrolled_list_keeps_its_answer_line() {
+        let panel = ["  Select a model", "    7. One", "  ❯ 8. Two", ""].map(str::to_owned);
+        let (lines, caret) = panel_lines(&panel, &Extra::default());
+        assert!(caret.is_some(), "{lines:?}");
+        assert_eq!(lines[1..3], ["7. One", "8. Two"]);
+        assert!(lines[3].starts_with("Select with numbers"), "{lines:?}");
+    }
+
     #[test]
     fn yes_or_no_reads_the_shared_table() {
         for &(value, expected) in crate::adapters::input::variable::CASES {
@@ -1039,8 +1228,9 @@ mod tests {
     #[test]
     fn calls_and_groups_are_read_as_recorded() {
         let read = |path, failed| member(Kind::Read, path, failed);
+        let group = |members: &[Folded]| group_lines(members, false);
         assert_eq!(
-            group_lines(&[
+            group(&[
                 read(Some("sample.txt"), false),
                 read(Some("missing.txt"), true)
             ]),
@@ -1051,7 +1241,7 @@ mod tests {
             ..member(Kind::Command, None, false)
         };
         assert_eq!(
-            group_lines(&[
+            group(&[
                 read(None, false),
                 shell,
                 read(Some("sample.txt"), false),
@@ -1078,7 +1268,8 @@ mod tests {
             entry_lines(
                 &entry("  Ran 1 shell command", "● Bash(mkdir made)", &[NO_OUTPUT]),
                 120,
-                code
+                code,
+                false
             ),
             ["tool: Bash (mkdir made)", "Done"]
         );
@@ -1086,7 +1277,8 @@ mod tests {
             entry_lines(
                 &entry("  Ran 1 shell command", "● Bash(printf hello)", &["hello"]),
                 120,
-                code
+                code,
+                false
             ),
             ["tool: Bash (printf hello)", "hello"]
         );
@@ -1101,7 +1293,8 @@ mod tests {
                     ]
                 ),
                 120,
-                code
+                code,
+                false
             ),
             [
                 "tool error: Bash (mkdir made)",
@@ -1131,7 +1324,7 @@ mod tests {
             theme: Some("dark"),
             level: Level::None,
         };
-        let read = |text: &str| entry_lines(&Entry::reply(text.into()), 120, code);
+        let read = |text: &str| entry_lines(&Entry::reply(text.into()), 120, code, false);
         assert_eq!(
             read("Before flow\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter flow"),
             [
@@ -1157,5 +1350,319 @@ mod tests {
         let rows = read(&format!("Wide\n\n```mermaid\nA[{}]\n```", "W".repeat(121)));
         assert_eq!(rows[3], format!("A[{}", "W".repeat(118)));
         assert_eq!(rows[4], "WWW]");
+    }
+
+    fn entry(entry: &Entry, detailed: bool) -> Vec<String> {
+        let code = markdown::Code {
+            theme: Some("dark"),
+            level: Level::None,
+        };
+        entry_lines(entry, 120, code, detailed)
+    }
+
+    fn change(path: &str, rows: &[&str], full: Option<Vec<String>>) -> Entry {
+        Entry::FileChange {
+            rows: owned(rows),
+            path: path.to_owned(),
+            full,
+            added: 0,
+            removed: 0,
+        }
+    }
+
+    /// fixtures/terminal/screen-reader-details-120x40.json, short, sixty, edit, hunks and huge:
+    /// a file change is a tool call, its lines numbered in a column of their own and a space after
+    /// each sign; the detailed transcript names the whole path and reads every line.
+    #[test]
+    fn a_file_change_is_read_as_a_tool_with_its_numbered_rows() {
+        let write = change(
+            r"C:\ws\note.txt",
+            &[
+                "● Write(note.txt)",
+                "  ⎿ \u{a0}Wrote 2 lines to note.txt",
+                "      1 line 00",
+                "      2 line 01",
+            ],
+            None,
+        );
+        assert_eq!(
+            entry(&write, false),
+            [
+                "tool: Write (note.txt)",
+                "Wrote 2 lines to note.txt",
+                " 1 line 00",
+                " 2 line 01",
+            ]
+        );
+        assert_eq!(
+            entry(&write, true),
+            [
+                r"tool: Write (C:\ws\note.txt)",
+                r"Wrote 2 lines to C:\ws\note.txt",
+                " 1 line 00",
+                " 2 line 01",
+            ]
+        );
+        let all: Vec<String> = (0..12)
+            .map(|n| format!("     {:>3} line {n:02}", n + 1))
+            .collect();
+        let mut rows = vec![
+            "● Write(long.txt)".to_owned(),
+            "  ⎿ \u{a0}Wrote 12 lines to long.txt".to_owned(),
+        ];
+        rows.extend(all[..10].iter().cloned());
+        rows.push("     … +2 lines".to_owned());
+        let long = Entry::FileChange {
+            rows,
+            path: "long.txt".to_owned(),
+            full: Some(all),
+            added: 12,
+            removed: 0,
+        };
+        let short = entry(&long, false);
+        assert_eq!(short.len(), 13, "{short:?}");
+        assert_eq!(short[11], " 10 line 09");
+        assert_eq!(short[12], "… +2 lines (ctrl+o to expand)");
+        let full = entry(&long, true);
+        assert_eq!(full.len(), 14, "{full:?}");
+        assert_eq!(full[13], " 12 line 11");
+
+        let edit = change(
+            r"C:\ws\note.txt",
+            &[
+                "● Update(note.txt)",
+                "  ⎿ \u{a0}Added 2 lines, removed 2 lines",
+                "      2  row 01",
+                "      3 -mark",
+                "      3 +done",
+                "     ...",
+                "       9  row 08",
+                "      12 -  mark",
+            ],
+            None,
+        );
+        assert_eq!(
+            entry(&edit, false),
+            [
+                "tool: Update (note.txt)",
+                "Added 2 lines, removed 2 lines",
+                " 2   row 01",
+                " 3 - mark",
+                " 3 + done",
+                "...",
+                "  9   row 08",
+                " 12 -   mark",
+            ]
+        );
+        let huge = change(
+            r"C:\ws\note.txt",
+            &[
+                "● Update(note.txt)",
+                "  ⎿ \u{a0}Added 2 lines, removed 1 line",
+                "     … +3 lines (~44 KB)",
+            ],
+            Some(owned(&[
+                "      1 -old",
+                "      1 +fresh 0000",
+                "      2 +fresh 0001",
+            ])),
+        );
+        assert_eq!(
+            entry(&huge, false)[2..],
+            ["… +3 lines (~44 KB) (ctrl+o to expand)"]
+        );
+        assert_eq!(
+            entry(&huge, true)[2..],
+            [" 1 - old", " 1 + fresh 0000", " 2 + fresh 0001"]
+        );
+    }
+
+    /// The error of a tool this build lacks joins the rows of the change before it
+    /// (`multi_edit_after_a_write_joins_its_rows`): it is read without its glyph, and the
+    /// detailed transcript, which reads the change's kept lines, does not lose it.
+    #[test]
+    fn a_missing_tools_error_after_a_change_is_read_without_its_glyph() {
+        let refused = "  ⎿ \u{a0}Error: No such tool available: MultiEdit";
+        let said = "Error: No such tool available: MultiEdit";
+        let write = change(
+            "new.txt",
+            &[
+                "● Write(new.txt)",
+                "  ⎿ \u{a0}Wrote 1 line to new.txt",
+                "      1 new line",
+                refused,
+            ],
+            None,
+        );
+        assert_eq!(entry(&write, false)[2..], [" 1 new line", said]);
+        assert_eq!(entry(&write, true)[2..], [" 1 new line", said]);
+        let huge = change(
+            "new.txt",
+            &[
+                "● Update(new.txt)",
+                "  ⎿ \u{a0}Added 1 line",
+                "     … +1 line (~9 KB)",
+                refused,
+            ],
+            Some(owned(&["      1 +new line"])),
+        );
+        assert_eq!(
+            entry(&huge, false)[2..],
+            ["… +1 line (~9 KB) (ctrl+o to expand)", said]
+        );
+        assert_eq!(entry(&huge, true)[2..], [" 1 + new line", said]);
+    }
+
+    /// fixtures/terminal/screen-reader-details-120x40.json, error: a failed change is read after
+    /// `tool error:`, its whole error only in the detailed transcript (chunk-cmp2kfjv.js, `Ipe`).
+    #[test]
+    fn a_failed_change_is_read_as_a_tool_error() {
+        let failed = Entry::FileError {
+            rows: owned(&["● Update(note.txt)", "  ⎿ \u{a0}Couldn't edit file"]),
+            path: r"C:\ws\note.txt".to_owned(),
+            error: "Error: String to replace not found in file.\nString: absent 00\nabsent 01"
+                .to_owned(),
+        };
+        assert_eq!(
+            entry(&failed, false),
+            ["tool error: Update (note.txt)", "Couldn't edit file"]
+        );
+        assert_eq!(
+            entry(&failed, true),
+            [
+                r"tool error: Update (C:\ws\note.txt)",
+                "Error: String to replace not found in file.",
+                "String: absent 00",
+                "absent 01",
+            ]
+        );
+        // A change that no longer applies is a failed call too; a question's answers are not.
+        let stale = Entry::Answered {
+            row: "● Update(note.txt)".to_owned(),
+            result: owned(&["Error: File has been modified since read."]),
+        };
+        assert_eq!(
+            entry(&stale, false),
+            [
+                "tool error: Update (note.txt)",
+                "Error: File has been modified since read."
+            ]
+        );
+        let answered = Entry::Answered {
+            row: "● User answered Ryuzi's questions:".to_owned(),
+            result: owned(&["· Which color? → Red"]),
+        };
+        assert_eq!(
+            entry(&answered, false),
+            ["User answered Ryuzi's questions:", "· Which color? → Red"]
+        );
+    }
+
+    fn read(transcript: &[Entry], detailed: bool) -> Vec<String> {
+        let frame = Frame {
+            transcript,
+            detailed,
+            ..Frame::default()
+        };
+        let (lines, _) = lines(&frame, &Extra::default(), 120);
+        lines[1..].to_vec()
+    }
+
+    const DETAILED: &str =
+        "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose";
+
+    /// fixtures/terminal/screen-reader-details-120x40.json, shell: every `!` output but the last
+    /// folds after its third row, and the detailed transcript, which has no draft, reads it whole.
+    #[test]
+    fn older_shell_output_folds_until_the_detailed_transcript() {
+        let shell = |line: &str, result: Vec<String>| Entry::Shell {
+            line: line.to_owned(),
+            result,
+        };
+        let numbers: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
+        let first = shell("seq 1 20", numbers.clone());
+        let alone = read(std::slice::from_ref(&first), false);
+        assert_eq!(alone[0], "!  seq 1 20");
+        assert_eq!(alone[1..21], numbers[..]);
+        let transcript = [first, shell("echo tail", owned(&["tail"]))];
+        assert_eq!(
+            read(&transcript, false),
+            [
+                "!  seq 1 20",
+                "1",
+                "2",
+                "3",
+                "… +17 lines (ctrl+o to expand)",
+                "!  echo tail",
+                "tail",
+                "$",
+            ]
+        );
+        let detailed = read(&transcript, true);
+        assert_eq!(detailed[1..21], numbers[..]);
+        assert_eq!(detailed[21..], ["!  echo tail", "tail", DETAILED]);
+    }
+
+    /// fixtures/terminal/screen-reader-details-120x40.json, compact, invalid-search, missing and
+    /// invalid-read: what the collapsed rows leave out is read with Ctrl+O and only then.
+    #[test]
+    fn the_detailed_flag_reads_what_the_rows_left_out() {
+        let call = |kind, failed, title: &str, result: &[&str]| Folded {
+            detail: Some((title.to_owned(), owned(result))),
+            ..member(kind, None, failed)
+        };
+        let transcript = [
+            Entry::Summary("Summary:\nFIRST\n\nSECOND".to_owned()),
+            Entry::ToolError(owned(&[
+                "Error: InputValidationError: ToolSearch failed due to the following issue:",
+                "The required parameter `query` is missing",
+            ])),
+            Entry::Group(vec![
+                call(Kind::Read, false, r"● Read(C:\ws\a.txt)", &["Read 3 lines"]),
+                call(Kind::Read, true, "● Read", &["Error: InputValidationError"]),
+                call(
+                    Kind::Search,
+                    false,
+                    "● Search(pattern: \"needle\")",
+                    &["Found 1 file", "a.txt"],
+                ),
+            ]),
+            Entry::Reply {
+                text: "CASE-DONE".to_owned(),
+                label: Some("05:07 AM claude-opus-5-5".to_owned()),
+            },
+        ];
+        let reply = format!("{COMMAND}: CASE-DONE");
+        assert_eq!(
+            read(&transcript, false),
+            [
+                "Invalid tool parameters",
+                "Searched for 1 pattern, read 2 files · 1 failed (ctrl+o to expand)",
+                &reply,
+                "$",
+            ]
+        );
+        assert_eq!(
+            read(&transcript, true),
+            [
+                "Compact summary",
+                "Summary:",
+                "FIRST",
+                "",
+                "SECOND",
+                "Error: InputValidationError: ToolSearch failed due to the following issue:",
+                "The required parameter `query` is missing",
+                r"tool: Read(C:\ws\a.txt)",
+                "Read 3 lines",
+                "tool error: Read",
+                "Error: InputValidationError",
+                "tool: Search(pattern: \"needle\")",
+                "Found 1 file",
+                "a.txt",
+                "05:07 AM claude-opus-5-5",
+                &reply,
+                DETAILED,
+            ]
+        );
     }
 }

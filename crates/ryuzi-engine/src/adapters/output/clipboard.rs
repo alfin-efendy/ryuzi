@@ -3,8 +3,9 @@
 //! chunk-bctwy7r5.js; fixtures/terminal/image-paste-120x40.json). `powershell`, found through
 //! PATH, saves the clipboard's image as a PNG in a new folder of the temporary directory, which is
 //! read and then removed; without an image a second `powershell` prints the clipboard's text.
-//! A stand-in first on PATH answers both in the tests (tools/clipboard-stand-in). Other systems
-//! read nothing here.
+//! A stand-in first on PATH answers both in the tests (tools/clipboard-stand-in). On other systems
+//! the image paste key reads nothing here. A right click reads the text alone, on WSL and Linux
+//! too ([`text`]).
 
 use std::path::{Path, PathBuf};
 
@@ -64,10 +65,25 @@ pub fn read() -> Clipboard {
     if let Some(image) = read_image() {
         return Clipboard::Image(image);
     }
-    match read_text() {
+    let text = if cfg!(windows) {
+        read_text(System::Windows)
+    } else {
+        None
+    };
+    match text {
         Some(text) if !text.is_empty() && !binary(&text) => Clipboard::Text(text),
         _ => Clipboard::Nothing,
     }
+}
+
+/// The clipboard's text alone, as a right click pastes it: none when it is empty, and none in an
+/// SSH session, named by `SSH_CONNECTION`, whose machine's clipboard is not the one the user
+/// copied to (chunk-g2fmx5fx.js `sGt`, `K8o`).
+pub fn text() -> Option<String> {
+    if std::env::var_os("SSH_CONNECTION").is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    read_text(System::current()?).filter(|text| !text.is_empty())
 }
 
 #[cfg(windows)]
@@ -78,7 +94,11 @@ fn read_image() -> Option<Vec<u8>> {
     let file = folder.join("clipboard.png");
     let command = image_command(&file)?;
     std::fs::create_dir_all(&folder).ok()?;
-    let ran = run(&image_arguments(&command), Duration::from_secs(30));
+    let ran = run(
+        "powershell",
+        &image_arguments(&command),
+        Duration::from_secs(30),
+    );
     // Any other exit, NO_IMAGE among them, reads no image.
     let image = match ran {
         Some((0, _)) => std::fs::read(&file).ok().filter(|bytes| !bytes.is_empty()),
@@ -94,15 +114,70 @@ fn read_image() -> Option<Vec<u8>> {
     None
 }
 
-#[cfg(windows)]
-fn read_text() -> Option<String> {
-    let (code, out) = run(&text_arguments(), std::time::Duration::from_secs(2))?;
-    (code == 0).then(|| normalize(&String::from_utf8_lossy(&out)))
+fn read_text(system: System) -> Option<String> {
+    text_from(system, |program, args| {
+        run(program, args, std::time::Duration::from_secs(2))
+    })
 }
 
-#[cfg(not(windows))]
-fn read_text() -> Option<String> {
-    None
+/// The systems whose clipboard text a right click pastes (chunk-2qqmv79k.js `E`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum System {
+    Windows,
+    Wsl,
+    Linux,
+}
+
+impl System {
+    /// `None` on a system where a right click pastes nothing.
+    fn current() -> Option<System> {
+        let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        let wsl_kernel = || {
+            std::fs::read_to_string("/proc/version").is_ok_and(|version| {
+                let version = version.to_lowercase();
+                version.contains("microsoft") || version.contains("wsl")
+            })
+        };
+        if cfg!(windows) {
+            Some(System::Windows)
+        } else if !cfg!(target_os = "linux") {
+            None
+        } else if set("WSL_DISTRO_NAME") || set("WSL_INTEROP") || wsl_kernel() {
+            Some(System::Wsl)
+        } else {
+            Some(System::Linux)
+        }
+    }
+}
+
+/// The clipboard's text on `system`, where `run` runs a program and gives its exit code and
+/// stdout: the output of the first program that succeeds (chunk-g2fmx5fx.js `sGt`). WSL reads
+/// the clipboard of Windows. Only text from Windows has its line ends changed.
+fn text_from(
+    system: System,
+    mut run: impl FnMut(&str, &[&str]) -> Option<(i32, Vec<u8>)>,
+) -> Option<String> {
+    let powershell = text_arguments();
+    let programs: &[(&str, &[&str])] = match system {
+        System::Windows => &[("powershell", &powershell)],
+        System::Wsl => &[("powershell.exe", &powershell)],
+        System::Linux => &[
+            ("wl-paste", &["--no-newline"]),
+            ("xclip", &["-selection", "clipboard", "-o"]),
+            ("xsel", &["--clipboard", "--output"]),
+        ],
+    };
+    let out = programs
+        .iter()
+        .find_map(|(program, args)| match run(program, args) {
+            Some((0, out)) => Some(out),
+            _ => None,
+        })?;
+    let text = String::from_utf8_lossy(&out);
+    Some(match system {
+        System::Linux => text.into_owned(),
+        System::Windows | System::Wsl => normalize(&text),
+    })
 }
 
 /// CRLF made LF, and one final LF taken off.
@@ -125,14 +200,13 @@ fn binary(text: &str) -> bool {
     replaced as f64 / head.len() as f64 > 0.05
 }
 
-/// Runs `powershell` with `args`, stdin empty and stderr dropped, and returns its exit code and
+/// Runs `program` with `args`, stdin empty and stderr dropped, and returns its exit code and
 /// stdout, or `None` when it could not start or ran past `limit` and was stopped.
-#[cfg(windows)]
-fn run(args: &[&str], limit: std::time::Duration) -> Option<(i32, Vec<u8>)> {
+fn run(program: &str, args: &[&str], limit: std::time::Duration) -> Option<(i32, Vec<u8>)> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::Instant;
-    let mut child = Command::new("powershell")
+    let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -290,6 +364,72 @@ mod tests {
         assert_eq!(normalize("clipboard words\r\n"), "clipboard words");
         assert_eq!(normalize("a\r\nb\r\n\r\n"), "a\nb\n");
         assert_eq!(normalize(""), "");
+    }
+
+    /// The programs [`text_from`] ran on `system`, each with its arguments, and what it read.
+    /// `answers` names the programs that are there, with their exit code and output.
+    fn reads(
+        system: System,
+        answers: &[(&str, i32, &str)],
+    ) -> (Vec<(String, String)>, Option<String>) {
+        let mut ran = Vec::new();
+        let text = text_from(system, |program, args| {
+            ran.push((program.to_owned(), args.join(" ")));
+            let (_, code, out) = answers.iter().find(|(name, ..)| *name == program)?;
+            Some((*code, out.as_bytes().to_vec()))
+        });
+        (ran, text)
+    }
+
+    /// chunk-g2fmx5fx.js `sGt`: WSL reads the clipboard of Windows, and its text as Windows
+    /// does.
+    #[test]
+    fn windows_and_wsl_read_the_text_through_powershell() {
+        let args = format!("-NoProfile -NonInteractive -Command {TEXT_COMMAND}");
+        for (system, program) in [
+            (System::Windows, "powershell"),
+            (System::Wsl, "powershell.exe"),
+        ] {
+            assert_eq!(
+                reads(system, &[(program, 0, "one\r\ntwo\r\n")]),
+                (
+                    vec![(program.to_owned(), args.clone())],
+                    Some("one\ntwo".into())
+                )
+            );
+            assert_eq!(reads(system, &[(program, 1, "words")]).1, None);
+            assert_eq!(reads(system, &[]).1, None);
+        }
+    }
+
+    /// chunk-g2fmx5fx.js `sGt`: the first program that succeeds answers, with its output
+    /// unchanged; an empty output is an answer too.
+    #[test]
+    fn linux_reads_the_text_of_the_first_program_that_answers() {
+        let wayland = ("wl-paste".to_owned(), "--no-newline".to_owned());
+        let xclip = ("xclip".to_owned(), "-selection clipboard -o".to_owned());
+        let xsel = ("xsel".to_owned(), "--clipboard --output".to_owned());
+        let all = vec![wayland.clone(), xclip.clone(), xsel];
+        assert_eq!(
+            reads(
+                System::Linux,
+                &[("wl-paste", 0, "one\ntwo\n"), ("xclip", 0, "no")]
+            ),
+            (vec![wayland.clone()], Some("one\ntwo\n".into()))
+        );
+        assert_eq!(
+            reads(System::Linux, &[("wl-paste", 1, "no"), ("xclip", 0, "x")]),
+            (vec![wayland.clone(), xclip], Some("x".into()))
+        );
+        assert_eq!(
+            reads(System::Linux, &[("xsel", 0, "words")]),
+            (all.clone(), Some("words".into()))
+        );
+        assert_eq!(
+            reads(System::Linux, &[("wl-paste", 0, ""), ("xclip", 0, "no")]),
+            (vec![wayland], Some(String::new()))
+        );
+        assert_eq!(reads(System::Linux, &[]), (all, None));
     }
 
     #[test]

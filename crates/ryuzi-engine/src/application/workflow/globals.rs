@@ -86,6 +86,12 @@ pub trait Callbacks: Send + Sync {
     fn ignores_model(&self) -> bool {
         false
     }
+
+    /// Where the chain of replay keys that ends in `key` goes on from instead, when the call
+    /// with that key took the place of another outcome of it in a resumed run.
+    fn replaced(&self, _key: &str) -> Option<String> {
+        None
+    }
 }
 
 /// One `agent()` call.
@@ -662,6 +668,7 @@ impl Host for Globals {
             ("release", Returns::Value),
             ("key", Returns::Value),
             ("link", Returns::Value),
+            ("replaced", Returns::Value),
         ];
         if self.child.is_none() {
             functions.push(("resolve", Returns::Deferred));
@@ -710,6 +717,14 @@ impl Host for Globals {
                 let key = |last: &str| journal::key(last, &prompt, &options);
                 (_, self.key) = self.extend(chain, key);
                 answer.value(Some(json!(self.key)));
+            }
+            "replaced" => {
+                let (chain, key) = (next(), text(next()));
+                let moved = self.shared.callbacks.replaced(&key).map(|to| {
+                    let go_on = |last: &str| if last == key { to } else { last.to_owned() };
+                    self.extend(chain, go_on).1
+                });
+                answer.value(moved.map(Value::String));
             }
             "link" => {
                 let (chain, helper, by) = (next(), text(next()), next());

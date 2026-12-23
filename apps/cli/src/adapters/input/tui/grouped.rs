@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::view::Entry;
+use super::view::{Entry, Laid};
 
 /// What a folded call counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,18 +147,24 @@ pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str
 /// classic renderer draws a shell command that does none of the others as its own call, and each
 /// run of the others as one row with '(ctrl+o to expand)' after it.
 pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Vec<String> {
+    laid(members, width, verbose, classic).rows
+}
+
+/// [`rows`] with what a selection copies of them.
+pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Laid {
     if !verbose && !classic {
-        return vec![summary(members)];
+        return vec![summary(members)].into();
     }
-    let mut parts: Vec<Vec<String>> = Vec::new();
+    let mut parts: Vec<Laid> = Vec::new();
     let mut run: Vec<Folded> = Vec::new();
-    let flush = |run: &mut Vec<Folded>, parts: &mut Vec<Vec<String>>| {
+    let flush = |run: &mut Vec<Folded>, parts: &mut Vec<Laid>| {
         if !run.is_empty() {
             let row = summary(run);
-            parts.push(vec![match verbose {
+            let row = match verbose {
                 true => row,
                 false => format!("{row} (ctrl+o to expand)"),
-            }]);
+            };
+            parts.push(vec![row].into());
             run.clear();
         }
     };
@@ -168,7 +174,7 @@ pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> V
             (Some(detail), false) if member.kind == Kind::Command && !member.failed => Some(detail),
             (None, false) if member.kind == Kind::Command => {
                 flush(&mut run, &mut parts);
-                parts.push(vec![summary(std::slice::from_ref(member))]);
+                parts.push(vec![summary(std::slice::from_ref(member))].into());
                 continue;
             }
             _ => None,
@@ -184,10 +190,17 @@ pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> V
             result: result.clone(),
             loaded: Vec::new(),
         };
-        parts.push(call.transcript_rows(width, verbose, classic));
+        parts.push(call.laid(width, verbose, classic));
     }
     flush(&mut run, &mut parts);
-    parts.join(&String::new())
+    let mut laid = Laid::default();
+    for (index, part) in parts.into_iter().enumerate() {
+        if index > 0 {
+            laid.push(String::new());
+        }
+        laid.append(part);
+    }
+    laid
 }
 
 #[cfg(test)]

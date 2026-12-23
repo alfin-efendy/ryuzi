@@ -203,6 +203,7 @@ impl Conversation {
             transcript.push(Entry::Wrapped(web_permission_text(&row, true).into_owned()));
         }
         let hooks = self.turn_hooks();
+        self.settle_waiting(transcript);
         self.send_unprompted(vec![prompt], at, hooks, now);
         true
     }

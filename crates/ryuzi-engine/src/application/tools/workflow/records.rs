@@ -30,6 +30,8 @@ pub trait Records: Send + Sync {
     fn append(&self, path: &Path, line: &str) -> Result<(), String>;
     /// Writes `text` as the file at `path`, with its folders.
     fn write(&self, path: &Path, text: &str) -> Result<(), String>;
+    /// The text of the file at `path`, or `None` when there is none.
+    fn read(&self, path: &Path) -> Result<Option<String>, String>;
     /// The journal at `path` of a conversation of a Session in `cwd`.
     fn conversation(&self, path: PathBuf, cwd: &Path) -> Box<dyn Journal>;
     /// The time `ms` milliseconds after the Unix epoch as the snapshot writes it.
@@ -82,7 +84,7 @@ impl Book {
     }
 
     pub fn journal(&self) -> PathBuf {
-        self.folder().join("journal.jsonl")
+        super::resume::journal_file(&self.place.folder, &self.run)
     }
 
     pub fn run(&self) -> &str {
@@ -197,6 +199,8 @@ pub struct Told {
     /// An earlier attempt stalled.
     pub retried: bool,
     pub last_tool: Option<String>,
+    /// A resumed run was given the call's result: no agent ran for it.
+    pub cached: bool,
     pub tokens: u64,
     pub tool_calls: usize,
     /// The [`preview`] of what it answered.
@@ -235,6 +239,13 @@ pub struct Progressed {
 }
 
 impl Progressed {
+    /// Whether a call's latest attempt is the agent `agent`.
+    pub fn ran(&self, agent: &str) -> bool {
+        self.calls
+            .iter()
+            .any(|told| told.agent.as_deref() == Some(agent))
+    }
+
     /// Names the phase `title` of the run's `meta` or of a call, the first time it is named.
     pub fn phase(&mut self, title: &str) {
         let at = self.numbered(title, false);
@@ -357,6 +368,14 @@ impl Progressed {
         }
         let started = call.started.map(|at| at.saturating_sub(call.held));
         put("startedAt", json!(started));
+        // A saved result's entry has members of its own order and no attempt.
+        if call.cached {
+            put("lastProgressAt", json!(call.changed));
+            put("cached", json!(true));
+            put("resultPreview", json!(call.result));
+            put("promptPreview", json!(call.prompt));
+            return Value::Object(entry);
+        }
         put("queuedAt", json!(call.queued));
         if !unstarted {
             put("attempt", json!(call.attempt));

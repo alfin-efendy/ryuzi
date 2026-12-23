@@ -305,7 +305,14 @@ impl Conversation {
                 continue;
             }
             let mut summary = format!("● {}", web_permission_text(&ended.summary, false));
-            if ended.ended.launched.is_some() && self.agents.enabled() {
+            if ended.workflow {
+                // One row, a failure's lines joined, then the run's time
+                // (workflow-shell-120x40.json, t-inline and t-throw).
+                let took = self.workflows.told(&ended.ended.task.id);
+                let took = took.unwrap_or_else(|| ended.ended.shell.started.elapsed());
+                let row = workflows::end_row(&ended.summary);
+                summary = format!("{row} · {}", duration(took));
+            } else if ended.ended.launched.is_some() && self.agents.enabled() {
                 let elapsed = ended.ended.shell.started.elapsed();
                 if ended.code == 0 {
                     summary.push_str(&format!(" · {}", duration(elapsed)));
@@ -314,9 +321,23 @@ impl Conversation {
             }
             transcript.push(Entry::Wrapped(summary));
         }
+        self.settle_waiting(transcript);
         let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
         self.send_unprompted(prompts, at, hooks, now);
         true
+    }
+
+    /// With no run left to tell, the detailed transcript shows the waiting rows as the
+    /// completion rows they stand for.
+    pub(super) fn settle_waiting(&self, transcript: &mut [Entry]) {
+        if self.workflows.pending() > 0 {
+            return;
+        }
+        for entry in transcript {
+            if let Entry::Waiting { settled, .. } = entry {
+                *settled = true;
+            }
+        }
     }
 
     /// Starts a Turn with `texts`, which no one typed: background commands' notifications, a
@@ -528,6 +549,17 @@ impl Conversation {
     /// unmeasured. Keep the mode alone there. Agent rows stay under it
     /// (terminal/background-controls-120x40.json, busy-agent-*, drafted).
     pub fn shell_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
+        let footer = self.mode_footer(mode, empty, width, switching);
+        // The workflow runs' rows stand under it, after a blank row or under the agents' own.
+        let runs = self.workflows.rows(width);
+        if runs.is_empty() {
+            return footer;
+        }
+        let gap = if footer.contains('\n') { "\n" } else { "\n\n" };
+        format!("{footer}{gap}{}", runs.join("\n"))
+    }
+
+    fn mode_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
         let busy = self.busy() || switching;
         let count = self.background_count().unwrap_or(self.footer_shells.len());
         let mut row = match mode {

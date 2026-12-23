@@ -84,6 +84,8 @@ pub enum Effect {
     BackslashReturn,
     EditDraft,
     EditPlan,
+    /// Edit the script of the open Workflow review.
+    EditScript,
     Exit,
     Focus(String),
     /// Switches to this renderer, run by this command.

@@ -1235,7 +1235,9 @@ fn run<E: Effects>(
             };
             // What the background sub-agents this Turn starts at their calls run with: they send
             // on the Model that answers the Turn then, a fallback's after a fallback.
-            let starts = actions.starts_agents() || actions.starts_teammates();
+            let starts = actions.starts_agents()
+                || actions.starts_workflow_agents()
+                || actions.starts_teammates();
             let sub_hooks = hooks.as_ref().map(TurnHooks::for_sub_agents);
             let launching = |outgoing: &Outgoing| {
                 if starts {
@@ -2458,21 +2460,24 @@ impl<E: Effects + Send + 'static> Handle<E> {
 
     /// Starts the agents of each workflow run of the Session's main conversation on the shared
     /// child runner, beside the main conversation, at most `limit` of a run's agents at once
-    /// (print mode; F12 R66, ticket 44): each attempt runs on Actions of its own on `effects`,
+    /// (F12 R66, tickets 44 and 53): each attempt runs on Actions of its own on `effects`,
     /// on the Provider, account and Model that answered the Session's last Turn. Each run's
     /// journal, agents' conversations and snapshot are written with `records`, without the
-    /// credentials `mask` knows (ticket 47).
+    /// credentials `mask` knows (ticket 47). Their questions go on `ask`; without one nobody
+    /// answers them.
     pub fn start_workflow_agents(
         &self,
         effects: impl Fn() -> E + Send + Sync + 'static,
         limit: usize,
         records: Arc<dyn Records>,
         mask: CredentialMask,
+        ask: Option<mpsc::Sender<launcher::Asked>>,
     ) {
         let Some(actions) = &self.actions else {
             return;
         };
-        let spawner = launcher::workflow_spawner(self.owner.session.clone(), Arc::new(effects));
+        let session = self.owner.session.clone();
+        let spawner = launcher::workflow_spawner(session, Arc::new(effects), ask);
         let session = self.owner.session.clone();
         let model = move || {
             let launching = lock(&session.launching);

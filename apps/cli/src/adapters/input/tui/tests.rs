@@ -503,6 +503,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
+        right_press: None,
+        clipboard_text: || None,
         workflow_warning: None,
     }
 }

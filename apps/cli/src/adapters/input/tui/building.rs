@@ -24,15 +24,15 @@ use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
-    agents, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers, plugins,
-    profile, settings, tools,
+    agents, clipboard, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers,
+    plugins, profile, settings, tools,
 };
 use crate::application::assembly::{self, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::Effects;
+use crate::application::tools::{workflow, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Places, Rule, Source};
@@ -620,6 +620,25 @@ pub(super) fn session<P: Profile>(
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
+    // A workflow's agents, at most a limit of a run's at once, those of the same prompt prefix
+    // waiting for the first one's reply (F12 R66), as print mode runs them.
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let limit = workflow::agents::limit(
+        processors,
+        std::env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS")
+            .ok()
+            .as_deref(),
+    );
+    let hold = workflow::stagger::hold(
+        std::env::var("RYUZI_WORKFLOW_PREFIX_STAGGER_MS")
+            .ok()
+            .as_deref(),
+    );
+    conversation.workflow_agents(
+        || Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)),
+        limit,
+        hold,
+    );
     if let Some(data) = profile::data_dir() {
         conversation.hooks = Some(ToolHooks::new(
             assembled.hooks,
@@ -745,6 +764,8 @@ pub(super) fn session<P: Profile>(
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
+        right_press: None,
+        clipboard_text: clipboard::text,
         workflow_warning: None,
     };
     if shell.reader.is_some() {

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/102
 type: story
 title: "Select a whole URL with a double click"
-status: ready-for-agent
+status: done
 blocked_by: [101]
 covers: [R22]
 areas: [screen/url-under-pointer]

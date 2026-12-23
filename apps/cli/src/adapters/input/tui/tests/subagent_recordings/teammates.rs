@@ -310,6 +310,34 @@ fn a_view_whose_teammate_is_gone_takes_no_more_lines() {
     }
 }
 
+/// The Turn a team's mail starts is one no one typed, as a notification's is: with no run left
+/// to tell, the detailed transcript then shows a waiting row as its Turn's completion row.
+#[test]
+fn a_teams_turn_settles_a_waiting_row_with_no_run_left() {
+    let alpha = task("alpha");
+    let mut boot = Boot::default();
+    let (mut shell, _record, replies) = team_shell(&mut boot, &["Go.", &alpha]);
+    replies[0].send(vec![spawn("alpha")]).unwrap();
+    shell.enter("Go.");
+    shell.wait(|s| !s.conversation.busy() && agents(s).len() == 1);
+    shell.transcript.push(Entry::Waiting {
+        row: "✻ Waiting for 1 dynamic workflow to finish".into(),
+        worked: "✻ Worked for 7s".into(),
+        settled: false,
+    });
+    // The teammate's Turn ends, so its idle notice reaches the lead.
+    replies[1].send(text("ALPHA-DONE")).unwrap();
+    let told = |s: &Shell<'_>| {
+        let rows = s.screen();
+        rows.iter()
+            .any(|row| row.contains("Teammate @alpha finished"))
+    };
+    shell.wait(|s| told(s) && !s.conversation.busy());
+    shell.key(Key::CtrlO);
+    let screen = shell.screen();
+    assert!(screen.contains(&"✻ Worked for 7s".into()), "{screen:#?}");
+}
+
 /// A teammate the lead stops while it asks takes its question with it.
 #[test]
 fn a_stopped_teammates_question_leaves_the_screen() {

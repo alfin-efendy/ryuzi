@@ -129,17 +129,14 @@ impl Conversation {
                 " Enter to select · Esc to cancel".into(),
             ]),
             Panel::Permission(prompt) => {
-                let agent = self
-                    .agents
-                    .asking_name()
-                    .map(str::to_owned)
-                    .or_else(|| tools::judged(&self.judgement).active_agent.clone());
-                Some(permission_rows_from(
-                    prompt,
-                    width,
-                    height,
-                    agent.as_deref(),
-                ))
+                let from = self.agents.asking_from().or_else(|| {
+                    let judged = tools::judged(&self.judgement);
+                    judged
+                        .active_agent
+                        .as_ref()
+                        .map(|name| format!("from the {name} agent"))
+                });
+                Some(permission_rows_from(prompt, width, height, from.as_deref()))
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,
