@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/31
 type: story
 title: "The workflow switches, the size guideline and the ultracode keyword"
-status: ready-for-agent
+status: done
 blocked_by: [43, 44, 53]
 covers: [R67, R68, R70]
 areas: [workflow-switches]

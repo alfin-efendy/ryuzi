@@ -236,14 +236,16 @@ const UNLISTED: [&str; 27] = [
 ];
 
 /// The built-in commands that are bundled skills in the comparator, outside its table of built-in
-/// commands, so that a project's workflow can have their names.
-const BUNDLED_SKILLS: [&str; 9] = [
+/// commands, so that a project's workflow can have their names (`loop` in
+/// fixtures/background/workflow-commands-print.json, p-names).
+const BUNDLED_SKILLS: [&str; 10] = [
     "artifact-capabilities",
     "artifact-diagramming",
     "claude-in-chrome",
     "debug",
     "design",
     "design-sync",
+    "loop",
     "schedule",
     "slides",
     "web-setup",
@@ -263,6 +265,9 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     // register before the built-in commands, which their place in a filter's ties shows
     // (fixtures/discovery/menu-keys-80x24.json, '/he').
     ("debug", "Turn on debug logging and investigate problems", &[], "[issue description]", Origin::Prompt),
+    // The bundled /loop (fixtures/background/loop-print.json); its prompt and description are
+    // Ryuzi's own. Its place among the bundled skills is not recorded.
+    (super::looping::NAME, super::looping::DESCRIPTION, &[], "[interval] [prompt]", Origin::Prompt),
     ("add-dir", "Add a working directory", &[], "<path>", Origin::Local),
     ("auto-mode-setup", "Teach auto mode about your environment", &[], "", Origin::Local),
     ("autocompact", "Set how full the context gets before auto-summarizing", &[], "[auto|<tokens>]", Origin::Local),
@@ -540,6 +545,15 @@ impl Catalog {
                 command.description = description.to_owned();
             }
         }
+    }
+
+    /// The catalog without the built-in command `name`: /loop is not offered with the Cron tools
+    /// off, nor /workflows with workflows off.
+    pub fn without(mut self, name: &str) -> Catalog {
+        let built_in = |command: &Command| command.name == name && command.file.is_none();
+        self.all.retain(|command| !built_in(command));
+        self.commands.retain(|command| !built_in(command));
+        self
     }
 
     /// Offers the commands of the classic renderer, or of the fullscreen one.
@@ -1384,16 +1398,41 @@ mod tests {
         };
         let catalog = Catalog::new(vec![user("deploy", "Deploy")], vec![project], false);
         let listed = names(&catalog, &catalog.listed());
-        assert_eq!(listed.len(), 66);
+        assert_eq!(listed.len(), 67);
         assert!(!listed.iter().any(|name| name == "models"));
         assert_eq!(listed[..3], ["add-dir", "auto-mode-setup", "autocompact"]);
         assert_eq!(listed[58..61], ["workflows", "deploy", "build"]);
         assert_eq!(
             listed[61..],
-            ["debug", "init", "insights", "statusline", "team-onboarding"]
+            [
+                "debug",
+                "init",
+                "insights",
+                "loop",
+                "statusline",
+                "team-onboarding"
+            ]
         );
         let classic = Catalog::new(Vec::new(), Vec::new(), true);
-        assert_eq!(classic.listed().len(), 63);
+        assert_eq!(classic.listed().len(), 64);
+        // loop-print.json, loop-cron-off: with the Cron tools off /loop is not offered; a file
+        // of that name stays.
+        let file = Command {
+            file: Some(PromptFile {
+                path: "commands/loop.md".into(),
+                skill: false,
+                user_invocable: true,
+                model_invocable: false,
+                workflow: None,
+            }),
+            ..user("loop", "The user's own")
+        };
+        let without = Catalog::new(Vec::new(), Vec::new(), false).without("loop");
+        assert_eq!(without.find("loop"), None);
+        // Every built-in but that one.
+        assert_eq!(without.listed().len(), 64);
+        let own = Catalog::new(vec![file.clone()], Vec::new(), false).without("loop");
+        assert_eq!(own.find("loop"), Some(&file));
     }
 
     #[test]

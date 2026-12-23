@@ -799,6 +799,8 @@ pub fn run_with_hooks<E: Effects>(
                     actions.judged().run_task(call, grant, &mut tool_record)
                 } else if cron::is_tool(&call.name) {
                     actions.run_cron(call, grant)
+                } else if call.name == wakeup::NAME {
+                    actions.run_wakeup(call, grant)
                 } else if let Some(structured) = actions
                     .structured()
                     .filter(|_| call.name == structured_output::NAME)

@@ -7,8 +7,10 @@ use std::thread;
 use std::time::Instant;
 
 use super::skill_panel::Skill;
+use crate::adapters::input::debug::truthy;
 use crate::adapters::output::{commands, plugins, workflows};
 use crate::domain::command::{Catalog, Command, Origin};
+use crate::domain::looping;
 
 use commands::watch::Watch;
 
@@ -283,7 +285,13 @@ fn catalog(
 ) -> Catalog {
     let (user, project) =
         commands::contributions(workspace, data_dir, |folder| watch.watches(folder));
-    Catalog::new(user, project, false)
+    let catalog = Catalog::new(user, project, false)
         .with_workflows(workflows::commands(workspace, false))
-        .with_plugins(plugins)
+        .with_plugins(plugins);
+    // With the Cron tools off there is no /loop (fixtures/background/loop-print.json,
+    // loop-cron-off).
+    match truthy(std::env::var("RYUZI_DISABLE_CRON").ok()) {
+        true => catalog.without(looping::NAME),
+        false => catalog,
+    }
 }

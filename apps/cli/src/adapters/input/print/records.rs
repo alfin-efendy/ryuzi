@@ -42,6 +42,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::command::Origin;
+use crate::domain::looping;
 use crate::domain::model::ModelRef;
 use crate::domain::peer;
 use crate::domain::permission::{Grant, Mode, Source};
@@ -283,6 +284,12 @@ impl Records {
                 }
             }
             skills.extend(plugins.iter().map(|skill| skill.name.as_str()));
+            // The bundled /loop, which the comparator lists after the user's and the plugins'
+            // entries (fixtures/background/loop-print.json, dynamic;
+            // fixtures/extensions/plugin-dir-print.json).
+            if looping::offered(catalog) {
+                slash_commands.push(looping::NAME);
+            }
         }
         let errors = self
             .plugin_errors
@@ -1188,11 +1195,13 @@ impl Records {
             }
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch; the Cron tools' refusals in
-            // fixtures/background/cron-print.json, main; Workflow's in
+            // fixtures/background/cron-print.json, main; ScheduleWakeup's in
+            // fixtures/background/wakeup-print.json, calls; Workflow's in
             // fixtures/background/workflow-paths-print.json, refused).
             Report::Refused
                 if tools::worktree::is_tool(&call.name)
                     || tools::cron::is_tool(&call.name)
+                    || call.name == tools::wakeup::NAME
                     || call.name == tools::workflow::SPEC.name =>
             {
                 let text = result

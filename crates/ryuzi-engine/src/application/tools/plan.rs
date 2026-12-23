@@ -1076,6 +1076,7 @@ mod exit_plan_tests {
                 "Grep",
                 "ListAgents",
                 "Read",
+                "ScheduleWakeup",
                 "ToolSearch",
                 "Write"
             ]
@@ -1119,6 +1120,8 @@ mod exit_plan_tests {
                               an image. Give offset and limit to read part of a long file.",
                 schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"offset":{"type":"integer","minimum":0,"description":"The first line to read, counted from 1"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"How many lines to read"},"allow_large":{"type":"boolean","description":"Raise the size limit when you need the entire text file"}},"required":["file_path"],"additionalProperties":false}"#,
             },
+            // fixtures/background/wakeup-print.json offers ScheduleWakeup eagerly.
+            super::super::wakeup::SPEC,
             ToolSpec {
                 name: "ToolSearch",
                 description: "Load deferred tools before calling them. Use select:<name>,<name> for exact \

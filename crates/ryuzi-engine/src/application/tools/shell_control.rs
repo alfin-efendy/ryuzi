@@ -608,6 +608,12 @@ impl<E: Effects> Actions<E> {
         batch
     }
 
+    /// How many notifications wait to be taken, those of the tasks that ended by now included.
+    pub fn waiting_notifications(&mut self) -> usize {
+        self.taken = std::iter::from_fn(|| self.notification()).collect();
+        self.taken.len()
+    }
+
     /// Takes the next notification without blocking. Clients wait between
     /// polls after releasing the Session's Actions.
     pub fn notification(&mut self) -> Option<Notification> {

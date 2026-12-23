@@ -58,6 +58,7 @@ pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
 use specs::{BASH_FOREGROUND, DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;
 mod tool_search;
+pub mod wakeup;
 pub mod web_fetch;
 pub mod web_search;
 pub mod workflow;
@@ -2727,6 +2728,7 @@ mod tests {
                     "Monitor",
                     "NotebookEdit",
                     "Read",
+                    "ScheduleWakeup",
                     "SendMessage",
                     "TaskStop",
                     "WebFetch",

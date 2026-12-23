@@ -1,0 +1,161 @@
+{
+ "case": "ultracode-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/31, case files driver/f12_31_print.py and driver/f12_31_tty.py of the comparator harness, normalized by driver/f12_31_fixture.py",
+ "summary": "In the shell a prompt with the word ultracode, in any case, adds a system-role message that opts the Turn into the Workflow tool, unless workflowKeywordTriggerEnabled is false or workflows are off. The word does not count after / \\ or -, before / \\ - or ?, before a dot and a letter, inside quotes, backticks or brackets, or inside a longer word. With the ultracode setting the first prompt carries the standing instruction.",
+ "model": "claude-opus-5-5",
+ "cases": [
+  {
+   "case": "kw",
+   "turns": [
+    {
+     "prompt": "The ultracoder lists the files.",
+     "added": []
+    },
+    {
+     "prompt": "ultracode: list the files.",
+     "added": [
+      "keyword"
+     ]
+    },
+    {
+     "prompt": "Ultracode again.",
+     "added": [
+      "keyword"
+     ]
+    },
+    {
+     "prompt": "Say hello.",
+     "added": []
+    },
+    {
+     "prompt": "Say \"ultracode\" once.",
+     "added": []
+    }
+   ]
+  },
+  {
+   "case": "kw-false",
+   "userSettings": {
+    "workflowKeywordTriggerEnabled": false
+   },
+   "turns": [
+    {
+     "prompt": "ultracode: list the files.",
+     "added": []
+    }
+   ]
+  },
+  {
+   "case": "kw-off",
+   "userSettings": {
+    "disableWorkflows": true
+   },
+   "turns": [
+    {
+     "prompt": "ultracode: list the files.",
+     "added": []
+    }
+   ]
+  },
+  {
+   "case": "uc-shell",
+   "userSettings": {
+    "ultracode": true
+   },
+   "turns": [
+    {
+     "prompt": "Say hello.",
+     "added": [
+      "full"
+     ]
+    },
+    {
+     "prompt": "Say hello again.",
+     "added": []
+    }
+   ]
+  },
+  {
+   "case": "kw-edges",
+   "turns": [
+    {
+     "prompt": "Open src/ultracode now.",
+     "added": []
+    },
+    {
+     "prompt": "Open ultracode-notes now.",
+     "added": []
+    },
+    {
+     "prompt": "What is ultracode?",
+     "added": []
+    },
+    {
+     "prompt": "Open ultracode.rs now.",
+     "added": []
+    },
+    {
+     "prompt": "List with ultracode.",
+     "added": [
+      "keyword"
+     ]
+    },
+    {
+     "prompt": "The ultracode's files.",
+     "added": [
+      "keyword"
+     ]
+    },
+    {
+     "prompt": "Read (ultracode) now.",
+     "added": []
+    },
+    {
+     "prompt": "Explain `ultracode` now.",
+     "added": []
+    },
+    {
+     "prompt": "Say \"ultracode once.",
+     "added": [
+      "keyword"
+     ]
+    },
+    {
+     "prompt": "Please ULTRACODE, list.",
+     "added": [
+      "keyword"
+     ]
+    },
+    {
+     "prompt": "Open ultracode\\x now.",
+     "added": []
+    }
+   ]
+  },
+  {
+   "case": "uc-kw",
+   "userSettings": {
+    "ultracode": true
+   },
+   "turns": [
+    {
+     "prompt": "ultracode: list the files.",
+     "added": [
+      "keyword",
+      "full"
+     ]
+    }
+   ]
+  }
+ ],
+ "seen": {
+  "typingNotice": {
+   "35": "                                                            Dynamic workflow requested for this turn · alt+w to ignore"
+  }
+ },
+ "coverage": "Recorded: the keyword forms above, trigger false, workflows off, the setting with and without the keyword. Seen and not compared: the notice above the composer while the word is typed, the ultracode labels of the composer and footer, and the loaded workflow-authoring skill."
+}

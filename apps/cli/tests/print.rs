@@ -69,8 +69,12 @@ mod teammates;
 #[cfg(windows)]
 #[path = "print/teams.rs"]
 mod teams;
+#[path = "print/wakeup.rs"]
+mod wakeup;
 #[path = "print/workflow_model.rs"]
 mod workflow_model;
+#[path = "print/workflow_switches.rs"]
+mod workflow_switches;
 
 #[path = "print/workflow.rs"]
 mod workflow;
@@ -1069,8 +1073,8 @@ fn print_joins_the_argument_and_stdin() {
 /// between two nonempty parts, stdin's CRLF is kept unchanged, an empty part adds no separator, and
 /// the streams, JSON result's recorded fields and key order, headers, model, prompt block and
 /// entries are compared with the recording. The recording's `toolsOffered` names 14 tools; Ryuzi
-/// offers 11 in the same relative order (Agent, Bash, Edit, Glob, Grep, ListAgents, Read, Skill,
-/// ToolSearch, Workflow, Write), omitting ReportFindings, ScheduleWakeup and
+/// offers 12 in the same relative order (Agent, Bash, Edit, Glob, Grep, ListAgents, Read,
+/// ScheduleWakeup, Skill, ToolSearch, Workflow, Write), omitting ReportFindings and
 /// DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
@@ -1127,8 +1131,8 @@ fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
 /// fixtures/print/input-limit.json: the recorded prefix, repeated line and suffix make 2,250,000,
 /// 2,500,000 and 2,750,000 bytes of stdin that reach the Provider unchanged as one prompt block,
 /// with the recorded reply, result and prompt block offsets. The recording's `toolsOffered` names
-/// 14 tools; Ryuzi offers 11 in the same relative order (Agent, Bash, Edit, Glob, Grep,
-/// ListAgents, Read, Skill, ToolSearch, Workflow, Write), omitting ReportFindings, ScheduleWakeup
+/// 14 tools; Ryuzi offers 12 in the same relative order (Agent, Bash, Edit, Glob, Grep,
+/// ListAgents, Read, ScheduleWakeup, Skill, ToolSearch, Workflow, Write), omitting ReportFindings
 /// and DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_input_limit_cases_reach_the_provider_unchanged() {
@@ -4318,6 +4322,7 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "Monitor",
                         "NotebookEdit",
                         "Read",
+                        "ScheduleWakeup",
                         "SendMessage",
                         "Skill",
                         "TaskStop",
@@ -4329,6 +4334,10 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                     ]
                     .map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
+                }
+                // The bundled /loop (fixtures/background/loop-print.json).
+                "{builtInInventory}" if path == "slash_commands" => {
+                    assert_eq!(actual.strings(), ["loop"], "{path}")
                 }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),
                 other => panic!("{path}: no rule for {other}"),
