@@ -1458,3 +1458,30 @@ fn the_session_step_returns_the_notice_of_a_server_that_failed_to_start() {
         "{notices:?}"
     );
 }
+
+/// `--proactivity proactive` sets the mode a launch starts in over the settings' default mode
+/// (proactivity-print.json, noauto-proactive-settings-*), and a shell's reopened journal still
+/// restores the plan mode it saved over it; a picker opening keeps its own rules.
+#[test]
+fn a_proactive_launch_starts_in_accept_edits_and_a_resume_still_restores_plan_mode() {
+    use crate::application::assembly::permissions::policy;
+    use crate::domain::proactivity::Level;
+    use Mode::{AcceptEdits, BypassPermissions, Plan};
+    let launch = Launch {
+        proactivity: Some(Level::Proactive),
+        ..Launch::default()
+    };
+    let bypass = SourceSettings {
+        default_mode: Some(Some(BypassPermissions)),
+        ..SourceSettings::default()
+    };
+    let sources = [(Source::User, &bypass)];
+    let reopen = Reopen::Resume("0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2".to_owned());
+    let at_launch = Opening::Launch(Entrypoint::Shell, &reopen);
+    let mode =
+        |saved, opening| policy(Entrypoint::Shell, &launch, &sources, true, saved, opening).mode;
+    assert_eq!(mode(None, at_launch), AcceptEdits);
+    assert_eq!(mode(Some(SavedMode::PromptOrKey(Plan)), at_launch), Plan);
+    // Without consent the settings' bypass is not available to a picker opening either.
+    assert_eq!(mode(None, Opening::Picker), Mode::Default);
+}

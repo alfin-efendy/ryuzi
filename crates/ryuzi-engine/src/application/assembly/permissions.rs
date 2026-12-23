@@ -121,6 +121,14 @@ pub fn policy(
     opening: Opening<'_>,
 ) -> Policy {
     let mut policy = Policy::new(launch, sources, trusted);
+    // `--proactivity proactive` starts in acceptEdits unless the launch names a mode: the
+    // settings' default mode does not keep it (proactivity-print.json, the noauto-* cases). A
+    // shell's reopened journal still restores its saved mode after it.
+    if launch.mode.is_none() && !launch.skip && matches!(opening, Opening::Launch(..)) {
+        if let Some(mode) = launch.proactivity.and_then(|level| level.start_mode()) {
+            policy.mode = mode;
+        }
+    }
     if entrypoint == Entrypoint::Print {
         return policy;
     }

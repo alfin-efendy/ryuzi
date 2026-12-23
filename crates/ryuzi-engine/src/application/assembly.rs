@@ -29,6 +29,7 @@ use crate::domain::context::{Context, Instruction, SystemOptions};
 use crate::domain::journal::{Record, Reopened, SavedMode};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
+use crate::domain::proactivity::Level;
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::workspace::{PrintValues, ProjectValues};
@@ -686,13 +687,22 @@ pub fn actions<E: Effects>(
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let (policy, places) = permissions(grants, &sources, saved, opening, folders);
+    let launch = Launch {
+        proactivity: Level::in_effect(grants.launch.proactivity, environment),
+        ..grants.launch.clone()
+    };
+    let grants = Grants {
+        launch: &launch,
+        ..*grants
+    };
+    let (policy, places) = permissions(&grants, &sources, saved, opening, folders);
     if discard_outputs {
         effects.discard_outputs_on_exit();
     }
     Actions::new(policy, places, effects)
         .with_tool_search(environment)
         .with_cron(environment)
+        .with_proactivity(launch.proactivity)
         .with_question_previews(environment)
         .with_timeouts(Timeouts::from_env(environment))
         // RYUZI_AUTO_BACKGROUND_TASKS, RYUZI_MCP_AUTO_BACKGROUND_MS and

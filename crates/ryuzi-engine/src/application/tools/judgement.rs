@@ -1,6 +1,7 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::proactivity;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The text of the system message that announces working directories added to the Session, as
@@ -131,6 +132,8 @@ pub struct Judgement {
     /// With RYUZI_LOOP_PERSISTENT set to a true value: /loop's autonomous check keeps the loop
     /// alive when there is nothing to do.
     pub persistent_loops: bool,
+    /// The level of `--proactivity`, told to every conversation of the Session.
+    pub(super) proactivity: Option<proactivity::Level>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -364,13 +367,34 @@ impl Judgement {
             .then_some(self.agent_list.as_str())
             .filter(|list| !list.is_empty());
         let team = self.team_block.as_deref().filter(|_| !child);
-        for text in [self.skill_listing(), agents, announcement, team]
-            .into_iter()
-            .flatten()
+        let level = self.proactivity_text();
+        for text in [
+            self.skill_listing(),
+            agents,
+            announcement,
+            level.as_deref(),
+            team,
+        ]
+        .into_iter()
+        .flatten()
         {
             environment.push_str("\n\n");
             environment.push_str(text);
         }
+    }
+
+    /// What `--proactivity` tells this conversation, which speaks of the tools it has, the
+    /// deferred ones included.
+    fn proactivity_text(&self) -> Option<String> {
+        let has = |name: &str| !self.disabled(name);
+        self.proactivity.map(|level| {
+            level.text(proactivity::Tools {
+                ask_user_question: has(question::SPEC.name),
+                enter_plan_mode: has(plan::ENTER.name),
+                schedule_wakeup: has(wakeup::NAME),
+                cron_create: has(cron::CREATE.name),
+            })
+        })
     }
 
     fn skill_listing(&self) -> Option<&str> {
@@ -751,6 +775,7 @@ impl<E: Effects> Actions<E> {
                 no_cron: false,
                 keep_loops: false,
                 persistent_loops: false,
+                proactivity: None,
             })),
             effects,
             mcp: None,
@@ -812,6 +837,12 @@ impl<E: Effects> Actions<E> {
             judged.keep_loops = on("RYUZI_LOOP_KEEPALIVE");
             judged.persistent_loops = on("RYUZI_LOOP_PERSISTENT");
         }
+        self
+    }
+
+    /// The level of `--proactivity` the Session's conversations are told.
+    pub fn with_proactivity(self, level: Option<proactivity::Level>) -> Self {
+        self.judged().proactivity = level;
         self
     }
 

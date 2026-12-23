@@ -475,8 +475,28 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
-    let Some((rest, options)) = hidden::teammate(&args)? else {
-        return parse_messaging(&args);
+    let Some((rest, level)) = hidden::proactivity(&args)? else {
+        return parse_teammate(&args);
+    };
+    let mut invocation = parse_teammate(&rest)?;
+    match &mut invocation {
+        Invocation::Interactive { permissions, .. } => permissions.proactivity = Some(level),
+        Invocation::Print(print) => print.permissions.proactivity = Some(level),
+        // These answer the same with the option.
+        Invocation::Version { .. }
+        | Invocation::Help
+        | Invocation::Refused { .. }
+        | Invocation::ShellRefused { .. } => {}
+        // Any other launch with it is parsed as before.
+        _ => return parse_teammate(&args),
+    }
+    Ok(invocation)
+}
+
+/// [`parse_words`] once the screen reader and proactivity options are taken out.
+fn parse_teammate(args: &[&str]) -> Result<Invocation, UsageError> {
+    let Some((rest, options)) = hidden::teammate(args)? else {
+        return parse_messaging(args);
     };
     let mut invocation = parse_messaging(&rest)?;
     match &mut invocation {
@@ -488,12 +508,12 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
         | Invocation::Refused { .. }
         | Invocation::ShellRefused { .. } => {}
         // Any other launch with them is parsed as before.
-        _ => return parse_messaging(&args),
+        _ => return parse_messaging(args),
     }
     Ok(invocation)
 }
 
-/// [`parse_words`] once the screen reader and teammate options are taken out.
+/// [`parse_words`] once the screen reader, proactivity and teammate options are taken out.
 fn parse_messaging(args: &[&str]) -> Result<Invocation, UsageError> {
     // `--messaging-socket-path <path>` names the inbox of an interactive launch; any other use
     // parses as before (chunk-ht86dyvc.js).

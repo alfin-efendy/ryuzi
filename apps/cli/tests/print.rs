@@ -43,6 +43,8 @@ mod monitor;
 #[cfg(windows)]
 #[path = "print/observers.rs"]
 mod observers;
+#[path = "print/proactivity.rs"]
+mod proactivity;
 #[cfg(windows)]
 #[path = "print/progress.rs"]
 mod progress;

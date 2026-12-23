@@ -164,6 +164,8 @@ pub struct Launch {
     pub bypass_confirmed: bool,
     /// `--permission-mode`.
     pub mode: Option<Mode>,
+    /// `--proactivity`.
+    pub proactivity: Option<crate::domain::proactivity::Level>,
     /// `--allowedTools` and `--disallowedTools`.
     pub allow: Vec<Rule>,
     pub deny: Vec<Rule>,
