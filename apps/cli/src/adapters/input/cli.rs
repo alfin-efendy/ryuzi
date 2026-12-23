@@ -480,8 +480,8 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     };
     let mut invocation = parse_messaging(&rest)?;
     match &mut invocation {
-        Invocation::Interactive { teammate, .. } => *teammate = Box::new(options),
-        Invocation::Print(print) => print.teammate = Box::new(options),
+        Invocation::Interactive { teammate, .. } => **teammate = options,
+        Invocation::Print(print) => *print.teammate = options,
         // These answer the same with the options.
         Invocation::Version { .. }
         | Invocation::Help

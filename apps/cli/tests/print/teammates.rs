@@ -146,7 +146,7 @@ fn run_with(case: &Value, scripts: Option<Vec<String>>) -> Ran {
     argv.extend(given);
     let mut command = dirs.command(&argv);
     command
-        .env("RYUZI_CONFIG_DIR", &profile)
+        .env("RYUZI_CONFIG_DIR", profile)
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .envs(dirs.git_guard());
