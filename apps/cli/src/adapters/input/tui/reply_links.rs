@@ -179,9 +179,10 @@ pub(super) fn under<'a>(
 /// The URL under `column` of row `at` of the drawn `rows` below the transcript, on a screen
 /// `width` columns wide. `text` is what an open panel shows, as it was given: the panel wraps a
 /// long line in a column of its own, after an indent or between bars, and `text` says whether a
-/// URL goes on over those rows (fixtures/terminal/url-clicks-120x40.json, permission_wrap). A URL
-/// that `text` does not hold whole is read from its row alone, and is none where the row shows, or
-/// near its end may show, a part of it only.
+/// URL goes on over those rows (fixtures/terminal/url-clicks-120x40.json, permission_wrap). Any
+/// other URL is read from its row alone. Near the row's end that may be a part of one, as that of
+/// a question the screen's edge cuts: the URL is then the only one of `text` that starts with that
+/// part, or none (question_wrap).
 pub(super) fn below(
     rows: &[String],
     at: usize,
@@ -220,29 +221,35 @@ pub(super) fn below(
     let whole = (0..rows.len() - at)
         .rev()
         .filter_map(|down| read(at, down))
-        .find(|url| holds(held, url));
+        .find(|url| starting_with(held, url).contains(url));
     if whole.is_some() {
         return whole;
     }
     let alone = under(|offset| (offset == 0).then_some(rows[at]), column)?;
+    if alone.to + MARGIN < right {
+        return Some(alone.url);
+    }
+    let mut longer = starting_with(held, &alone.url);
+    longer.dedup();
+    if let Some(url) = longer.pop() {
+        return longer.is_empty().then_some(url);
+    }
     let goes_on = || read(at, rows.len()).as_ref() != Some(&alone.url);
-    let part = alone.to + 1 >= width
-        || held.contains(&alone.url)
-        || text.is_some() && alone.to + MARGIN >= right && goes_on();
+    let part = alone.to + 1 >= width || text.is_some() && goes_on();
     (!part).then_some(alone.url)
 }
 
-/// Whether a line of `text` has `url` as a URL of its own, and not as a part of a longer one.
-fn holds(text: &str, url: &str) -> bool {
-    text.lines().any(|line| {
-        line.match_indices(url).any(|(at, _)| {
-            let found = under(
-                |offset| (offset == 0).then_some((line, 0)),
-                wrap::cells(&line[..at]),
-            );
-            found.is_some_and(|found| found.url == url)
-        })
-    })
+/// The URLs of `text` that start with `part`, in its order.
+fn starting_with(text: &str, part: &str) -> Vec<String> {
+    let of_line = |line: &str| {
+        let starts = line.match_indices(part);
+        let urls = starts.filter_map(|(at, _)| {
+            let column = wrap::cells(&line[..at]);
+            Some(under(|offset| (offset == 0).then_some((line, 0)), column)?.url)
+        });
+        urls.collect::<Vec<_>>()
+    };
+    text.lines().flat_map(of_line).collect()
 }
 
 /// The first `width` cells of `row`.
@@ -399,7 +406,15 @@ dd ee",
             assert_eq!(opened(0, Some(text)), url(first), "{text}");
             assert_eq!(opened(1, Some(text)), second.and_then(url), "{text}");
         }
-        assert_eq!(opened(0, Some("http://a.invalid/bbccd")), None);
+        // One URL of the text starts with what a cut row shows, or more than one does.
+        let cut = rows(&["  http://a.invalid/bb"]);
+        let edge = |text| below(&cut, 0, 3, 21, Some(text));
+        let long = "http://a.invalid/bbcc";
+        assert_eq!(edge("see http://a.invalid/bbcc."), whole(long));
+        assert_eq!(edge("http://a.invalid/bbcc http://a.invalid/bbdd"), None);
+        // Far from the edge the row shows all of its URL.
+        let other = below(&cut, 0, 3, 80, Some("http://a.invalid/bbcc"));
+        assert_eq!(other, whole("http://a.invalid/bb"));
         assert_eq!(opened(0, Some("")), None);
         // Far from the edge the next row is another line, and below the composer always.
         let far = below(&wrapped, 0, 3, 80, Some(""));

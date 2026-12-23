@@ -440,10 +440,10 @@ fn url_clicks_in_a_question() {
 }
 
 /// The comparator wraps a question too long for its row behind a bar and opens its URL whole
-/// (question_wrap). Ryuzi draws it on one row that the screen's edge cuts, so no click there
-/// opens the part it shows.
+/// (question_wrap). Ryuzi draws it on one row that the screen's edge cuts, and a click there
+/// opens what the recorded one does.
 #[test]
-fn url_clicks_on_a_question_the_screen_cuts_open_nothing() {
+fn url_clicks_on_a_question_the_screen_cuts_open_the_whole_url() {
     let mut boot = Boot::default();
     let case = url_case("question_wrap");
     let mut shell = recorded(&mut boot, &case);
@@ -458,7 +458,8 @@ fn url_clicks_on_a_question_the_screen_cuts_open_nothing() {
     let click = format!("\x1b[<16;20;{0}M\x1b[<16;20;{0}m", row + 1);
     report(&mut shell, &click, now);
     shell.tick(now + Duration::from_secs(1));
-    assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
+    let expected = case["steps"][0]["opened"][0].as_str().unwrap();
+    assert_eq!(*opened.lock().unwrap(), [expected]);
 }
 
 /// The VS Code cases and the reply frames, in a process of their own with `TERM_PROGRAM=vscode`:
