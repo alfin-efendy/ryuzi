@@ -8,8 +8,7 @@
 //! Each case's files are written in a layout of its own folders, with `.claude` read as `.ryuzi`
 //! and the profile as `RYUZI_CONFIG_DIR` (ADR 0004 and 0005): the recording's run folder `{run}`
 //! is the fresh workspace folder, its `{ws}` a folder `ws` inside it where Ryuzi runs, and `{case}`
-//! the fresh folders' own root above it. The comparator's built-in `deep-research` is ticket 55's
-//! and is not among Ryuzi's names. A run's end that arrives while the Turn still calls tools is
+//! the fresh folders' own root above it. A run's end that arrives while the Turn still calls tools is
 //! told in that Turn, any other in a Turn of its own: which of the two depends on how fast the run
 //! is, so the tool results and the notifications are compared by their call, and the request that
 //! told an end only by what holds however fast it came ([`assert_told`]).
@@ -24,9 +23,6 @@ use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::FreshDirs;
 use serde_json::{json, Value};
-
-/// The names the comparator has built in, which Ryuzi does not have yet (ticket 55).
-const BUILT_IN: [&str; 1] = ["deep-research"];
 
 fn recorded() -> Value {
     serde_json::from_str(include_str!(
@@ -308,15 +304,6 @@ fn recorded_notes(case: &Value) -> BTreeMap<String, (String, String, Option<Stri
         .collect()
 }
 
-/// A recorded list of available names without the comparator's built-in ones.
-fn without_built_in(text: &str) -> String {
-    let mut text = text.to_owned();
-    for name in BUILT_IN {
-        text = text.replace(&format!("{name}, "), "").replace(name, "");
-    }
-    text
-}
-
 /// The result's text a launch gives names its summary; a refusal's text is compared by what it
 /// is: the recorded not-found text with the names there are, the recorded review and rule texts
 /// exactly, and the first sentence of a file's control character, of an invalid script and of a
@@ -345,7 +332,7 @@ fn assert_result(name: &str, id: &str, recorded: &(bool, String), got: &(bool, S
     ];
     let unmarked = recorded.trim_start_matches("<tool_use_error>");
     if exact.iter().any(|start| unmarked.starts_with(start)) {
-        assert_eq!(*got, without_built_in(recorded), "{name} {id}");
+        assert_eq!(got, recorded, "{name} {id}");
     } else if let Some(start) = first_sentences.iter().find(|s| recorded.starts_with(**s)) {
         assert!(got.starts_with(start), "{name} {id}: {got}");
         assert!(got.ends_with("</tool_use_error>"), "{name} {id}: {got}");
@@ -508,10 +495,7 @@ fn a_script_calls_named_children_one_level_deep() {
     };
     let (got, want) = (value(&parent.2), value(result));
     assert_eq!(got["a"], want["a"]);
-    assert_eq!(
-        got["unknown"].as_str().unwrap(),
-        without_built_in(want["unknown"].as_str().unwrap())
-    );
+    assert_eq!(got["unknown"], want["unknown"]);
     for (key, start) in [("deep", "nested-refused: "), ("deepThrow", "threw: ")] {
         let text = got[key].as_str().unwrap();
         assert!(want[key].as_str().unwrap().starts_with(start));

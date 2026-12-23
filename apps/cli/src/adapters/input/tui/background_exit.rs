@@ -2,6 +2,7 @@
 
 use super::keys::Key;
 use super::option_clicks::Options;
+use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::RunningShell;
 
 #[derive(Default, PartialEq)]
@@ -20,15 +21,18 @@ pub(super) struct Dialog {
 impl Dialog {
     /// The list stays as it was when the dialog opened, even as a command
     /// finishes (composer-shell-background-120x40.json, exit-2 and wait-exit).
-    pub fn open(shells: &[RunningShell]) -> Self {
+    /// The moved MCP calls follow the commands (bg-mcp-task-tty-120x40.json, exit-stop).
+    pub fn open(shells: &[RunningShell], calls: &[McpRow]) -> Self {
+        let listed = |kind: &str, description: &str| {
+            let description = description.replace(char::is_control, " ");
+            format!("{kind} · {}", super::view::cut(&description, 50))
+        };
         // two-shells-120x40.json lists shells in launch order here, newest last.
+        let shells = shells.iter().rev();
+        let calls = calls.iter().rev();
         let descriptions = shells
-            .iter()
-            .rev()
-            .map(|shell| {
-                let description = shell.description.replace(char::is_control, " ");
-                super::view::cut(&description, 50)
-            })
+            .map(|shell| listed("shell", &shell.description))
+            .chain(calls.map(|call| listed("MCP task", &call.description)))
             .collect();
         Self {
             focus: Choice::default(),
@@ -42,10 +46,11 @@ impl Dialog {
         match key {
             Key::Up => self.focus = Choice::Exit,
             Key::Down => self.focus = Choice::Stay,
-            Key::Esc => return true,
+            // A digit takes the option of that number, wherever the focus is
+            // (fixtures/authorization/exit-dialog-digits-120x40.json).
+            Key::Esc | Key::Char('2') => return true,
             Key::Enter if self.focus == Choice::Stay => return true,
-            Key::Char('1') if self.focus == Choice::Exit => self.confirmed = true,
-            Key::Enter => self.confirmed = true,
+            Key::Char('1') | Key::Enter => self.confirmed = true,
             _ => {}
         }
         false
@@ -72,7 +77,7 @@ impl Dialog {
             String::new(),
         ];
         for description in &self.descriptions {
-            rows.push(format!("  shell · {description}"));
+            rows.push(format!("  {description}"));
         }
         rows.push(String::new());
         for (choice, label) in [

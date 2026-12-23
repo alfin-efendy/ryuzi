@@ -1,0 +1,6939 @@
+{
+ "case": "bg-mcp-task-tty-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost), 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/f12-62/driver/f12_62_mcp.py",
+  "peerFile": "stock/f12-62/driver/f12_62_peer.py",
+  "fixtureFile": "stock/f12-62/driver/f12_62_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-62 -File driver/f12_62_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "runsPerCase": 1,
+  "date": "2026-12-23"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, every unscripted request answered 'ok'); proxy variables name a dead loopback port; telemetry and nonessential traffic off; no sign-in; one launch at a time. NO_COLOR is set, so no colour is recorded.",
+  "The peer is a scripted stdio MCP server (f12_62_peer.py), named 'peer' in the workspace's mcp.json, passed with --mcp-config mcp.json and started by the comparator as the absolute py314 python.exe with -I and the script as arguments, without a shell. Its one tool, slow, answers 'slow done: <text>' workMs after the call. Each case's peer member names its mode: none and tasks use the initialize handshake (tasks offers the 2025-11-25 Tasks for tools/call); modern-tasks answers server/discover with 2026-07-28 and the io.modelcontextprotocol/tasks extension, and answers a tools/call that declares the extension with a task at once.",
+  "The case's env is set under the reference's names (CLAUDE_CODE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004). No case sets CLAUDE_AUTO_BACKGROUND_TASKS.",
+  "Every case allows mcp__peer__slow with --allowedTools."
+ ],
+ "summary": "The shell moves a call of the main conversation to the background after 120000 ms (CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS in its place, 0 and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS never), without the automatic switch; the move's result and the completion notification are those of print mode, the footer and the completion row count MCP tasks, /tasks lists them and shows one, x stops it (notifications/cancelled) and a stopped notice goes with the next message. A 2025-11-25 Tasks peer is treated as one without Tasks. A 2026-07-28 peer with the tasks extension gets the extension declared on its call, and its task answer moves the call at once: the task is polled every pollIntervalMs, its end is the notification (summary under the server's task id), x sends tasks/cancel and leaving sends nothing. CLAUDE_CODE_DISABLE_MCP_TASKS declares nothing; CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND, or no delay, polls the task as part of the call. A prompt submitted while a call runs does not move it.",
+ "coverage": "Recorded: the interactive shell, one run per case, real waits of up to 150 s. Not recorded, read from the source: a task that asks for input (ticket 61), tasks over HTTP, a task whose polls fail, the ctrl+b move (an F02 action), the limit on tasks moved since the user last wrote, a resumed Session's saved tasks, an interrupt of a task polled as part of its call, TaskStop by the Model (the mock cannot name a generated id), and the cell styles (NO_COLOR).",
+ "normalizations": [
+  "{root} stands for the run's folder, {temp} for its temporary directory, {taskId} and {taskId2} for the moved calls' IDs in the order they moved ({taskId:8} for the 8 characters a list row shows), {shellId} for a background command's ID, {clock} for the time of a completion row.",
+  "Screen rows are [row number, text] from the first prompt row down, without trailing blanks and empty rows; a snapshot equal to the one before it is written \"as before\". The spinner row's word is the reference's own.",
+  "Prose the reference sends the Model (the move's result, the notification's preface and a stop's summary) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079); what a screen shows is kept as text.",
+  "Request numbers start at 1; atSeconds counts from the first request."
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "cases": [
+  {
+   "name": "control",
+   "about": "No switch; the answer comes after 100 s, before the 120000 ms delay.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "none",
+    "workMs": 100000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_co_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 100.2,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_co_slow",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t3",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "● Calling peer · 10s…"
+       ],
+       [
+        34,
+        "✽ Noodling… (11s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t70",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 1m 13s…"
+       ],
+       [
+        34,
+        "· Noodling… (1m 14s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Done."
+       ],
+       [
+        16,
+        "✻ Worked for 1m 40s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "slow",
+   "about": "No switch; a peer without Tasks answers after 150 s. The call moves at 120 s.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "none",
+    "workMs": 150000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_sl_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 120.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_sl_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 319,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 120
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 150.1,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task {taskId} (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t3",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 10s…"
+       ],
+       [
+        34,
+        "* Thinking… (11s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t30",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 41s…"
+       ],
+       [
+        34,
+        "✻ Thinking… (42s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t70",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "● Calling peer · 1m 26s…"
+       ],
+       [
+        34,
+        "✻ Thinking… (1m 26s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t110",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 2m 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": "as before"
+     },
+     {
+      "label": "running-list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 2m 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        31,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        32,
+        "  peer/slow"
+       ],
+       [
+        33,
+        "  MCP task"
+       ],
+       [
+        35,
+        "  Status:   working"
+       ],
+       [
+        36,
+        "  Runtime:  11s"
+       ],
+       [
+        37,
+        "  Task:     {taskId}"
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "running-detail",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 2m 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "running-closed",
+      "rows": "as before"
+     },
+     {
+      "label": "running-closed2",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 2m 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Churned for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after-list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 2m 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Churned for 0s · done {clock}"
+       ],
+       [
+        32,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        33,
+        "  Background"
+       ],
+       [
+        35,
+        "  No tasks currently running"
+       ],
+       [
+        37,
+        "  ❯ Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "after-detail",
+      "rows": "as before"
+     },
+     {
+      "label": "after-closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 2m 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Churned for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after-closed2",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "slow-tasks",
+   "about": "As slow, with a peer that offers the 2025-11-25 Tasks for tools/call: no task is asked for.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "tasks",
+    "workMs": 150000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_st_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 120.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_st_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 319,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 120
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 150.1,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task {taskId} (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t3",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 10s…"
+       ],
+       [
+        34,
+        "✻ Germinating… (11s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t30",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 41s…"
+       ],
+       [
+        34,
+        "* Germinating… (42s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t70",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 1m 25s…"
+       ],
+       [
+        34,
+        "* Germinating… (1m 26s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "t110",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 2m 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": "as before"
+     },
+     {
+      "label": "running-list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 2m 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        31,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        32,
+        "  peer/slow"
+       ],
+       [
+        33,
+        "  MCP task"
+       ],
+       [
+        35,
+        "  Status:   working"
+       ],
+       [
+        36,
+        "  Runtime:  11s"
+       ],
+       [
+        37,
+        "  Task:     {taskId}"
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "running-detail",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 2m 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "running-closed",
+      "rows": "as before"
+     },
+     {
+      "label": "running-closed2",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 2m 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Baked for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after-list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 2m 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Baked for 0s · done {clock}"
+       ],
+       [
+        32,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        33,
+        "  Background"
+       ],
+       [
+        35,
+        "  No tasks currently running"
+       ],
+       [
+        37,
+        "  ❯ Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "after-detail",
+      "rows": "as before"
+     },
+     {
+      "label": "after-closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 2m 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Baked for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after-closed2",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "slow-modern-tasks",
+   "about": "No switch; a 2026-07-28 peer with the tasks extension answers tools/call with a task that ends after 140 s.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 140000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mt_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_mt_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 140.2,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task peer-task-1 (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 29
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 29,
+     "medianPollGapMs": 5002
+    },
+    "screens": [
+     {
+      "label": "t3",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "t10",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "running-list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        28,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        29,
+        "  peer/slow"
+       ],
+       [
+        30,
+        "  MCP task"
+       ],
+       [
+        32,
+        "  Status:       working"
+       ],
+       [
+        33,
+        "  Runtime:      13s · checks every 5s"
+       ],
+       [
+        34,
+        "  Task:         {taskId}"
+       ],
+       [
+        35,
+        "  Server task:  peer-task-1"
+       ],
+       [
+        37,
+        "  Runs on the server, and keeps running after you exit this session."
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "running-detail",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "running-closed",
+      "rows": "as before"
+     },
+     {
+      "label": "running-closed2",
+      "rows": "as before"
+     },
+     {
+      "label": "t70",
+      "rows": "as before"
+     },
+     {
+      "label": "t125",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Brewed for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after-list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Brewed for 0s · done {clock}"
+       ],
+       [
+        32,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        33,
+        "  Background"
+       ],
+       [
+        35,
+        "  No tasks currently running"
+       ],
+       [
+        37,
+        "  ❯ Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "after-detail",
+      "rows": "as before"
+     },
+     {
+      "label": "after-closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Brewed for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after-closed2",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "short",
+   "about": "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=3000 without the automatic switch; the answer comes after 9 s.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 9000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_sh_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_sh_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 9.1,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task {taskId} (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Worked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Worked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Worked for 3s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Baked for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "short-disabled",
+   "about": "As short with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1: the call stays in the foreground.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000",
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 9000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_sd_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 9.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_sd_slow",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t5",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Done."
+       ],
+       [
+        16,
+        "✻ Sautéed for 9s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ms-zero",
+   "about": "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0: the call stays in the foreground.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 9000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mz_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 9.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_mz_slow",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t5",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Done."
+       ],
+       [
+        16,
+        "✻ Churned for 9s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "fail",
+   "about": "A moved call that answers with a tool error.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 8000,
+    "flags": [
+     "--fail"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_fa_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.5,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_fa_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 8.1,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "failed",
+         "summary": "MCP task {taskId} (peer/slow) failed.",
+         "result": "Task failed: slow failed: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 3s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) failed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Brewed for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-quick",
+   "about": "A server task polled every second that completes after 6 s.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 6000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tq_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tq_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 6.2,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task peer-task-1 (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 7
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 7,
+     "medianPollGapMs": 1002
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Churned for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-tool-error",
+   "about": "A server task that completes with a tool error.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 6000,
+    "flags": [
+     "--poll-ms",
+     "1000",
+     "--fail"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_te_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_te_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 6.2,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "failed",
+         "summary": "MCP task peer-task-1 (peer/slow) failed.",
+         "result": "Task failed: slow failed: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 7
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 7,
+     "medianPollGapMs": 1003
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Churned for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) failed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Baked for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-failed",
+   "about": "A server task that ends failed.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 6000,
+    "flags": [
+     "--poll-ms",
+     "1000",
+     "--end",
+     "failed"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tf_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tf_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 6.2,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "failed",
+         "summary": "MCP task peer-task-1 (peer/slow) failed.",
+         "result": "Task failed: slow broke: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 7
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 7,
+     "medianPollGapMs": 1002
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) failed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Cogitated for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-cancelled",
+   "about": "A server task that the server cancels.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 6000,
+    "flags": [
+     "--poll-ms",
+     "1000",
+     "--end",
+     "cancelled"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tc_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tc_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 6.2,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "cancelled",
+         "summary": "MCP task peer-task-1 (peer/slow) cancelled.",
+         "result": "Task cancelled: Task was cancelled by the server"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 7
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 7,
+     "medianPollGapMs": 1003
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Crunched for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Crunched for 0s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task peer-task-1 (peer/slow) cancelled."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Cogitated for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "tasks-off",
+   "about": "CLAUDE_CODE_DISABLE_MCP_TASKS=1 against the tasks peer: no task support is declared.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000",
+    "CLAUDE_CODE_DISABLE_MCP_TASKS": "1"
+   },
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 9000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_to_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_to_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 9.1,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task {taskId} (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": false
+    },
+    "screens": [
+     {
+      "label": "t1",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Sautéed for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-bg-off",
+   "about": "CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1 against the tasks peer: the task is polled as part of the call, which moves at its delay like any call.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000",
+    "CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND": "1"
+   },
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 9000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tb_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tb_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 9.2,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "task-id": "{taskId}",
+         "status": "completed",
+         "summary": "MCP task {taskId} (peer/slow) completed.",
+         "result": "slow done: one"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 10
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 10,
+     "medianPollGapMs": 1003
+    },
+    "screens": [
+     {
+      "label": "t5",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Done."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Done."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock}"
+       ],
+       [
+        18,
+        "● MCP task {taskId} (peer/slow) completed."
+       ],
+       [
+        20,
+        "● Noted."
+       ],
+       [
+        22,
+        "✻ Cogitated for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "later",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-ms-zero",
+   "about": "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0 against the tasks peer: the task is polled as part of the call, in the foreground.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0"
+   },
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 9000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tz_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 9.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tz_slow",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 10
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 10,
+     "medianPollGapMs": 1003
+    },
+    "screens": [
+     {
+      "label": "t5",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Done."
+       ],
+       [
+        16,
+        "✻ Churned for 9s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "stop",
+   "about": "A moved call stopped with x in its detail, then a next message.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 60000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_sp_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_sp_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 5,
+      "atSeconds": 20.3,
+      "notifications": [
+       {
+        "role": "system",
+        "element": {
+         "task-id": "{taskId}",
+         "tool-use-id": "toolu_sp_slow",
+         "status": "killed",
+         "summaryFacts": {
+          "names the call as server/tool": true,
+          "the user stopped it": true,
+          "no result will follow": true,
+          "the server may have done some of the work or may still finish it": true,
+          "seconds since the task started": null
+         }
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": true
+        }
+       }
+      ],
+      "newUserTexts": [
+       "Status?"
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "notifications/cancelled": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [
+      {
+       "requestId": 2,
+       "reason": "AbortError: The operation was aborted."
+      }
+     ],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "detail",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        31,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        32,
+        "  peer/slow"
+       ],
+       [
+        33,
+        "  MCP task"
+       ],
+       [
+        35,
+        "  Status:   working"
+       ],
+       [
+        36,
+        "  Runtime:  4s"
+       ],
+       [
+        37,
+        "  Task:     {taskId}"
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "x",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock}"
+       ],
+       [
+        32,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        33,
+        "  Background"
+       ],
+       [
+        35,
+        "  No tasks currently running"
+       ],
+       [
+        37,
+        "  ❯ Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "after-x",
+      "rows": "as before"
+     },
+     {
+      "label": "closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "idle",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cogitated for 3s · done {clock}"
+       ],
+       [
+        18,
+        "❯ Status?"
+       ],
+       [
+        20,
+        "● Task \"peer/slow\" was stopped by the user. No result will follow. The MCP server may already have done some of the"
+       ],
+       [
+        21,
+        "  work, or may still finish it."
+       ],
+       [
+        23,
+        "● Noted."
+       ],
+       [
+        25,
+        "✻ Churned for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-stop",
+   "about": "A server task stopped with x in its detail, then a next message.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 60000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_ts_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.3,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_ts_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 5,
+      "atSeconds": 17.6,
+      "notifications": [
+       {
+        "role": "system",
+        "element": {
+         "task-id": "{taskId}",
+         "tool-use-id": "toolu_ts_slow",
+         "status": "killed",
+         "summaryFacts": {
+          "names the call as server/tool": true,
+          "the user stopped it": true,
+          "no result will follow": true,
+          "the server may have done some of the work or may still finish it": true,
+          "seconds since the task started": 5
+         }
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": true
+        }
+       }
+      ],
+      "newUserTexts": [
+       "Status?"
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 6,
+      "tasks/cancel": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [
+      {
+       "method": "tasks/cancel",
+       "params": {
+        "taskId": "peer-task-1"
+       }
+      }
+     ],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 6,
+     "medianPollGapMs": 1009
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "detail",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        28,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        29,
+        "  peer/slow"
+       ],
+       [
+        30,
+        "  MCP task"
+       ],
+       [
+        32,
+        "  Status:       working"
+       ],
+       [
+        33,
+        "  Runtime:      4s · checks every 1s"
+       ],
+       [
+        34,
+        "  Task:         {taskId}"
+       ],
+       [
+        35,
+        "  Server task:  peer-task-1"
+       ],
+       [
+        37,
+        "  Runs on the server, and keeps running after you exit this session."
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "x",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        32,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        33,
+        "  Background"
+       ],
+       [
+        35,
+        "  No tasks currently running"
+       ],
+       [
+        37,
+        "  ❯ Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "after-x",
+      "rows": "as before"
+     },
+     {
+      "label": "closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "idle",
+      "rows": "as before"
+     },
+     {
+      "label": "done",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock}"
+       ],
+       [
+        18,
+        "❯ Status?"
+       ],
+       [
+        20,
+        "● Task \"peer/slow\" was stopped by the user. That was 5 seconds after the task started. No result will follow. The MCP"
+       ],
+       [
+        21,
+        "  server may already have done some of the work, or may still finish it."
+       ],
+       [
+        23,
+        "● Noted."
+       ],
+       [
+        25,
+        "✻ Sautéed for 0s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "mixed",
+   "about": "A background Bash command and a moved call at once: the footer, the completion row, the list and both details.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 60000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_mx_bash",
+      "name": "Bash",
+      "input": {
+       "command": "sleep 40",
+       "description": "Wait a while",
+       "run_in_background": true
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_mx_slow_one",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Ack."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.7,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_mx_bash",
+        "is_error": false,
+        "content": "{backgroundCommandLaunch}"
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 3.8,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_mx_slow_one",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 5,
+      "atSeconds": 40.8,
+      "notifications": [
+       {
+        "role": "user",
+        "element": {
+         "status": "completed",
+         "what": "the background command's end"
+        },
+        "prefaceFacts": {
+         "it is no user input": true,
+         "delivered with the user's message": false
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 2 background tasks · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        27,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        28,
+        "  Background"
+       ],
+       [
+        29,
+        "  2 background tasks"
+       ],
+       [
+        31,
+        "    Shells"
+       ],
+       [
+        32,
+        "  ❯ ● sleep 40    running"
+       ],
+       [
+        34,
+        "    MCP tasks"
+       ],
+       [
+        35,
+        "    ● peer/slow   working · {taskId:8}"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        28,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        29,
+        "  Wait a while"
+       ],
+       [
+        30,
+        "  shell"
+       ],
+       [
+        32,
+        "  Status:   running"
+       ],
+       [
+        33,
+        "  Runtime:  10s"
+       ],
+       [
+        34,
+        "  Command:  sleep 40"
+       ],
+       [
+        36,
+        "  Output"
+       ],
+       [
+        37,
+        "  No output yet"
+       ],
+       [
+        39,
+        "  ← to go back · x to stop · Enter/Space to close · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "back",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        27,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        28,
+        "  Background"
+       ],
+       [
+        29,
+        "  2 background tasks"
+       ],
+       [
+        31,
+        "    Shells"
+       ],
+       [
+        32,
+        "  ❯ ● sleep 40    running"
+       ],
+       [
+        34,
+        "    MCP tasks"
+       ],
+       [
+        35,
+        "    ● peer/slow   working · {taskId:8}"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "down",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        27,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        28,
+        "  Background"
+       ],
+       [
+        29,
+        "  2 background tasks"
+       ],
+       [
+        31,
+        "    Shells"
+       ],
+       [
+        32,
+        "    ● sleep 40    running"
+       ],
+       [
+        34,
+        "    MCP tasks"
+       ],
+       [
+        35,
+        "  ❯ ● peer/slow   working · {taskId:8}"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "enter2",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        31,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        32,
+        "  peer/slow"
+       ],
+       [
+        33,
+        "  MCP task"
+       ],
+       [
+        35,
+        "  Status:   working"
+       ],
+       [
+        36,
+        "  Runtime:  14s"
+       ],
+       [
+        37,
+        "  Task:     {taskId}"
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "esc",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        27,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        28,
+        "  Background"
+       ],
+       [
+        29,
+        "  2 background tasks"
+       ],
+       [
+        31,
+        "    Shells"
+       ],
+       [
+        32,
+        "    ● sleep 40    running"
+       ],
+       [
+        34,
+        "    MCP tasks"
+       ],
+       [
+        35,
+        "  ❯ ● peer/slow   working · {taskId:8}"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "esc2",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer, ran 1 shell command"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Brewed for 3s · done {clock} · 2 background tasks still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 2 background tasks · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "closed",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two",
+   "about": "Two server tasks at once.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 60000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tw_slow_one",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_tw_slow_two",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "two"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Ack."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.2,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tw_slow_one",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 0.2,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_tw_slow_two",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-2",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 2,
+      "tasks/get": 86
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      },
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 86,
+     "medianPollGapMs": 100
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 2 MCP tasks · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "list",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        29,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        30,
+        "  Background"
+       ],
+       [
+        31,
+        "  2 MCP tasks"
+       ],
+       [
+        33,
+        "    MCP tasks"
+       ],
+       [
+        34,
+        "  ❯ ● peer/slow   working · peer-tas"
+       ],
+       [
+        35,
+        "    ● peer/slow   working · peer-tas"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        28,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        29,
+        "  peer/slow"
+       ],
+       [
+        30,
+        "  MCP task"
+       ],
+       [
+        32,
+        "  Status:       working"
+       ],
+       [
+        33,
+        "  Runtime:      7s · checks every 1s"
+       ],
+       [
+        34,
+        "  Task:         {taskId2}"
+       ],
+       [
+        35,
+        "  Server task:  peer-task-2"
+       ],
+       [
+        37,
+        "  Runs on the server, and keeps running after you exit this session."
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "back",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        29,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        30,
+        "  Background"
+       ],
+       [
+        31,
+        "  2 MCP tasks"
+       ],
+       [
+        33,
+        "    MCP tasks"
+       ],
+       [
+        34,
+        "  ❯ ● peer/slow   working · peer-tas"
+       ],
+       [
+        35,
+        "    ● peer/slow   working · peer-tas"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "down",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        29,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        30,
+        "  Background"
+       ],
+       [
+        31,
+        "  2 MCP tasks"
+       ],
+       [
+        33,
+        "    MCP tasks"
+       ],
+       [
+        34,
+        "    ● peer/slow   working · peer-tas"
+       ],
+       [
+        35,
+        "  ❯ ● peer/slow   working · peer-tas"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "enter2",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        28,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        29,
+        "  peer/slow"
+       ],
+       [
+        30,
+        "  MCP task"
+       ],
+       [
+        32,
+        "  Status:       working"
+       ],
+       [
+        33,
+        "  Runtime:      15s · checks every 1s"
+       ],
+       [
+        34,
+        "  Task:         {taskId}"
+       ],
+       [
+        35,
+        "  Server task:  peer-task-1"
+       ],
+       [
+        37,
+        "  Runs on the server, and keeps running after you exit this session."
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "esc",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        29,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        30,
+        "  Background"
+       ],
+       [
+        31,
+        "  2 MCP tasks"
+       ],
+       [
+        33,
+        "    MCP tasks"
+       ],
+       [
+        34,
+        "    ● peer/slow   working · peer-tas"
+       ],
+       [
+        35,
+        "  ❯ ● peer/slow   working · peer-tas"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "esc2",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer 2 times"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Cooked for 0s · done {clock} · 2 MCP tasks still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 2 MCP tasks · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "closed",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "detail-keys",
+   "about": "One moved call: /tasks, Esc to the list, Down to the earlier row, Esc.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 60000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_dk_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_dk_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "detail",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        31,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        32,
+        "  peer/slow"
+       ],
+       [
+        33,
+        "  MCP task"
+       ],
+       [
+        35,
+        "  Status:   working"
+       ],
+       [
+        36,
+        "  Runtime:  4s"
+       ],
+       [
+        37,
+        "  Task:     {taskId}"
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "esc",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        30,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        31,
+        "  Background"
+       ],
+       [
+        32,
+        "  1 MCP task"
+       ],
+       [
+        34,
+        "    MCP tasks"
+       ],
+       [
+        35,
+        "  ❯ ● peer/slow   working · {taskId:8}"
+       ],
+       [
+        37,
+        "      Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "down",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        30,
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"
+       ],
+       [
+        31,
+        "  Background"
+       ],
+       [
+        32,
+        "  1 MCP task"
+       ],
+       [
+        34,
+        "    MCP tasks"
+       ],
+       [
+        35,
+        "    ● peer/slow   working · {taskId:8}"
+       ],
+       [
+        37,
+        "  ❯   Earlier in this session (0)"
+       ],
+       [
+        39,
+        "  ↑/↓ to navigate · Esc to close"
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "rows": "as before"
+     },
+     {
+      "label": "esc2",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "esc3",
+      "rows": "as before"
+     },
+     {
+      "label": "closed",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "exit-stop",
+   "about": "The footer's chip by Down and Enter, then Ctrl+C twice and Exit and stop tasks while a moved call runs.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "peer": {
+    "mode": "none",
+    "workMs": 60000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_es1_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 3.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_es1_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true,
+          "seconds it had run": 3
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "down",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · enter to view tasks"
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        31,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        32,
+        "  peer/slow"
+       ],
+       [
+        33,
+        "  MCP task"
+       ],
+       [
+        35,
+        "  Status:   working"
+       ],
+       [
+        36,
+        "  Runtime:  6s"
+       ],
+       [
+        37,
+        "  Task:     {taskId}"
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "asked",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Baked for 3s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        29,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        30,
+        "  Background work is running"
+       ],
+       [
+        31,
+        "  The following will stop when you exit:"
+       ],
+       [
+        33,
+        "  MCP task · peer/slow"
+       ],
+       [
+        35,
+        "  ❯ 1. Exit and stop tasks"
+       ],
+       [
+        36,
+        "    2. Move to background and exit"
+       ],
+       [
+        37,
+        "    3. Stay"
+       ],
+       [
+        39,
+        "  Enter to confirm · Esc to cancel"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-exit-stop",
+   "about": "As exit-stop with a server task: no cancel is sent.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "modern-tasks",
+    "workMs": 60000,
+    "flags": [
+     "--poll-ms",
+     "1000"
+    ]
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_es2_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 0.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_es2_slow",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 341,
+         "facts": {
+          "names the call as server/tool": true,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "other work can go on": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": false,
+          "server's task id": "peer-task-1",
+          "keeps running on the server": true
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "tasks/get": 13
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": true
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true,
+     "taskPolls": 13,
+     "medianPollGapMs": 1003
+    },
+    "screens": [
+     {
+      "label": "moved",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ← for agents · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "down",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        35,
+        "                                                                                                    ◐ medium · /effort"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · enter to view tasks"
+       ]
+      ]
+     },
+     {
+      "label": "enter",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        28,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        29,
+        "  peer/slow"
+       ],
+       [
+        30,
+        "  MCP task"
+       ],
+       [
+        32,
+        "  Status:       working"
+       ],
+       [
+        33,
+        "  Runtime:      6s · checks every 1s"
+       ],
+       [
+        34,
+        "  Task:         {taskId}"
+       ],
+       [
+        35,
+        "  Server task:  peer-task-1"
+       ],
+       [
+        37,
+        "  Runs on the server, and keeps running after you exit this session."
+       ],
+       [
+        39,
+        "  x to stop · Enter/Space to close · Esc to go back"
+       ]
+      ]
+     },
+     {
+      "label": "closed",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on · 1 MCP task · ↓ to manage"
+       ]
+      ]
+     },
+     {
+      "label": "asked",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "● Started."
+       ],
+       [
+        16,
+        "✻ Sautéed for 0s · done {clock} · 1 MCP task still running"
+       ],
+       [
+        29,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        30,
+        "  Background work is running"
+       ],
+       [
+        31,
+        "  The following will stop when you exit:"
+       ],
+       [
+        33,
+        "  MCP task · peer/slow"
+       ],
+       [
+        35,
+        "  ❯ 1. Exit and stop tasks"
+       ],
+       [
+        36,
+        "    2. Move to background and exit"
+       ],
+       [
+        37,
+        "    3. Stay"
+       ],
+       [
+        39,
+        "  Enter to confirm · Esc to cancel"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "esc",
+   "about": "Esc while the call still runs in the foreground.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "none",
+    "workMs": 60000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_es_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1,
+      "notifications/cancelled": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [
+      {
+       "requestId": 2,
+       "reason": "AbortError: user-cancel"
+      }
+     ],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t3",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 10s…"
+       ],
+       [
+        34,
+        "✻ Improvising… (11s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "esc",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  No result recorded for 1 call"
+       ],
+       [
+        13,
+        "  ⎿  peer - slow (MCP)(text: \"one\")"
+       ],
+       [
+        14,
+        "  ⎿  Interrupted · What should Claude do instead?"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "after",
+      "rows": "as before"
+     }
+    ]
+   }
+  },
+  {
+   "name": "queued",
+   "about": "A prompt submitted while the call runs: the call is not moved for it.",
+   "argv": [
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {},
+   "peer": {
+    "mode": "none",
+    "workMs": 20000,
+    "flags": []
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_qu_slow",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "stepFailures": [],
+     "processesLeft": [],
+     "nonLoopback": []
+    },
+    "requestOrder": "Request 1 is the title request.",
+    "requests": [
+     {
+      "request": 2,
+      "atSeconds": 0.0
+     },
+     {
+      "request": 3,
+      "atSeconds": 20.1,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_qu_slow",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ],
+      "newUserTexts": [
+       "{midTurnMessage: Are you there?}"
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": {
+      "server/discover": 1,
+      "initialize": 1,
+      "notifications/initialized": 1,
+      "tools/list": 1,
+      "tools/call": 1
+     },
+     "toolCalls": [
+      {
+       "taskMember": false,
+       "declaresTasksExtension": false
+      }
+     ],
+     "taskRequests": [],
+     "cancellations": [],
+     "discoverDeclaresTasks": true
+    },
+    "screens": [
+     {
+      "label": "t3",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Calling peer · 10s…"
+       ],
+       [
+        34,
+        "✻ Baking… (10s · ↓ 5 tokens)"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       ]
+      ]
+     },
+     {
+      "label": "sent",
+      "rows": [
+       [
+        10,
+        "❯ Run the slow tool."
+       ],
+       [
+        12,
+        "  Called peer"
+       ],
+       [
+        14,
+        "❯ Are you there?"
+       ],
+       [
+        16,
+        "● Done."
+       ],
+       [
+        18,
+        "✻ Churned for 20s · done {clock}"
+       ],
+       [
+        36,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        37,
+        "❯"
+       ],
+       [
+        38,
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+       ],
+       [
+        39,
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       ]
+      ]
+     },
+     {
+      "label": "done",
+      "rows": "as before"
+     }
+    ]
+   }
+  }
+ ]
+}

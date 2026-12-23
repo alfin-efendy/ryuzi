@@ -1152,17 +1152,22 @@ fn inline_session_start_respects_settings() {
         );
         assert_eq!(body.to_string().contains("c10-plugin:hello:"), loaded);
         let skill = "c10-plugin:c10-plugin-skill";
+        // The bundled deep-research workflow comes before the plugin's entries.
         assert_eq!(
             records[0]["skills"],
-            if loaded { json!([skill]) } else { json!([]) }
+            if loaded {
+                json!(["deep-research", skill])
+            } else {
+                json!(["deep-research"])
+            }
         );
         // The bundled /loop follows the plugin's commands (fixtures/background/loop-print.json).
         assert_eq!(
             records[0]["slash_commands"],
             if loaded {
-                json!(["c10-plugin:hello", skill, "loop"])
+                json!(["deep-research", "c10-plugin:hello", skill, "loop"])
             } else {
-                json!(["loop"])
+                json!(["deep-research", "loop"])
             }
         );
         assert!(!body.to_string().contains("PluginSessionStart"));

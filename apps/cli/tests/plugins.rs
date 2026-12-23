@@ -152,14 +152,14 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
     let init = records.init();
     let registration = &fixture["cases"][1]["expect"]["init"];
     let measured = &registration["plugins"][0];
-    // The plugin's entries, then the bundled /loop, which the comparator lists after them
-    // (fixtures/background/loop-print.json).
+    // The bundled deep-research workflow, the plugin's entries, then the bundled /loop, which the
+    // comparator lists after them (fixtures/background/loop-print.json).
     let (bundled, own) = init["slash_commands"].array().split_last().unwrap();
-    assert_eq!(own, &registration["slash_commandsStart"].array()[1..3]);
+    assert_eq!(own, &registration["slash_commandsStart"].array()[..3]);
     assert_eq!(bundled.str(), "loop");
     assert_eq!(
         init["skills"].array(),
-        &registration["skillsStart"].array()[1..2]
+        &registration["skillsStart"].array()[..2]
     );
     let path = dirs.workspace.join("c10-plugin");
     assert_eq!(
@@ -254,10 +254,10 @@ fn invalid_manifests_contribute_nothing() {
     let records = Print::new(&dirs, &args);
     assert!(!dirs.workspace.join("hook-ran").exists());
     let init = records.init();
-    for field in ["plugins", "skills"] {
-        assert!(init[field].array().is_empty(), "{field}");
-    }
-    assert_eq!(init["slash_commands"].strings(), ["loop"]);
+    assert!(init["plugins"].array().is_empty());
+    // The bundled ones alone: the deep-research workflow and /loop.
+    assert_eq!(init["skills"].strings(), ["deep-research"]);
+    assert_eq!(init["slash_commands"].strings(), ["deep-research", "loop"]);
     let errors = init["plugin_errors"].array();
     assert_eq!(errors.len(), 4);
     for (i, error) in errors.iter().enumerate() {
@@ -362,8 +362,8 @@ fn an_invalid_manifest_is_reported_only_in_plugin_errors() {
     assert_eq!(records.code, Some(0), "{}", records.stdout);
     let init = records.init();
     assert_eq!(init["plugins"], Json::Array(Vec::new()));
-    assert!(init["skills"].array().is_empty());
-    assert_eq!(init["slash_commands"].strings(), ["loop"]);
+    assert_eq!(init["skills"].strings(), ["deep-research"]);
+    assert_eq!(init["slash_commands"].strings(), ["deep-research", "loop"]);
     // The message shows the Workspace's path by the display rule (runs of spaces as one, a cut
     // at 500 UTF-16 units), which src/domain/plugin.rs checks; here the measured words around
     // it are compared, so the test root's letters and length do not decide the outcome.
@@ -426,8 +426,8 @@ fn enabled_plugins_false_unloads_a_plugin_dir_plugin() {
         assert_eq!(records.stderr, "", "{file}");
         let init = records.init();
         assert_eq!(init["plugins"], Json::Array(Vec::new()), "{file}");
-        assert!(init["skills"].array().is_empty());
-        assert_eq!(init["slash_commands"].strings(), ["loop"]);
+        assert_eq!(init["skills"].strings(), ["deep-research"]);
+        assert_eq!(init["slash_commands"].strings(), ["deep-research", "loop"]);
         assert_eq!(init.get("plugin_errors"), None, "{file}");
         assert!(plugin_entries(&dirs).is_empty(), "{file}");
     }

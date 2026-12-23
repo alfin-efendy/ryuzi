@@ -369,6 +369,7 @@ impl Conversation {
                 Event::Stopped(left) => background::stopped(
                     &mut self.panel,
                     &mut self.footer_shells,
+                    &mut self.footer_mcp,
                     &mut self.shell_focus,
                     left,
                     transcript,
@@ -544,8 +545,9 @@ impl Conversation {
                 return None;
             }
             let mut row = worked_row(elapsed, &clock);
-            if conversation.background_count() == Some(1) {
-                row.push_str(STILL_RUNNING);
+            let counts = conversation.background_counts();
+            if let Some(tail) = counts.and_then(|(s, c)| background::still_running(s, c)) {
+                row.push_str(&tail);
             }
             Some(Entry::Row(row))
         };

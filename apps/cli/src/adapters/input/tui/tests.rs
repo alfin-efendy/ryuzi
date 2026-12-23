@@ -60,6 +60,7 @@ mod connect_tests;
 mod default_footer;
 mod description_recordings;
 mod dialog_clicks;
+mod dialog_digits;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;
@@ -69,6 +70,7 @@ mod help_recordings;
 mod highlighting;
 mod hooks;
 mod lifecycle_hooks;
+mod mcp_move;
 mod mcp_recordings;
 mod mcp_task_check;
 mod mention_recordings;
@@ -97,6 +99,7 @@ mod slash_recordings;
 mod status;
 mod subagent_recordings;
 mod vim_turn_keys;
+mod window_activation;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -473,6 +476,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
         first_composer: true,
         announcement_layout: None,
+        printed_errors: 0,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
@@ -15193,6 +15197,73 @@ fn classic_keeps_a_group_in_the_frame_between_calls() {
     assert_eq!(frame[0], read);
 }
 
+/// missing-tool-after-change-120x40.json, write-classic: a missing tool's error that joins a
+/// printed change is printed once, over the blank row under the change, and not again when an
+/// entry printed below the change is taken back.
+#[test]
+fn classic_prints_a_joined_error_once() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    shell.composer.classic = true;
+    shell.transcript = vec![Entry::FileChange {
+        rows: vec![
+            "● Write(a.txt)".into(),
+            "  ⎿ \u{a0}Wrote 1 line to a.txt".into(),
+            "      1 one".into(),
+        ],
+        full: None,
+        path: "a.txt".into(),
+        added: 1,
+        removed: 0,
+    }];
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    // The rows printed above the frame, and how many rows over the last frame they start.
+    let mut draw = |shell: &mut Shell| {
+        let mut above = Vec::new();
+        let mut over = 0;
+        let Screen::Classic(frame) = drawing.screen else {
+            unreachable!("the classic renderer")
+        };
+        drawing.shown = None;
+        shell
+            .draw_with(
+                &mut drawing,
+                || Ok((WIDTH, HEIGHT)),
+                |drawn, printed, rows| {
+                    above.extend_from_slice(printed);
+                    over = *drawn - frame;
+                    *drawn = rows.len();
+                    Ok(())
+                },
+            )
+            .unwrap();
+        (above, over)
+    };
+    let error = |tool: &str| format!("  ⎿ \u{a0}Error: No such tool available: {tool}");
+    let join = |shell: &mut Shell, tool: &str| {
+        let Entry::FileChange { rows, .. } = &mut shell.transcript[0] else {
+            unreachable!("the change")
+        };
+        rows.push(error(tool));
+    };
+    let (change, _) = draw(&mut shell);
+    assert_eq!(change[2..], ["      1 one", ""]);
+    for tool in ["MultiEdit", "NotebookRead"] {
+        join(&mut shell, tool);
+        assert_eq!(draw(&mut shell), (vec![error(tool), String::new()], 1));
+        assert_eq!(draw(&mut shell), (Vec::new(), 0));
+    }
+    shell.transcript.push(Entry::Row("below".into()));
+    assert_eq!(draw(&mut shell), (vec!["below".into(), String::new()], 0));
+    shell.transcript.pop();
+    assert_eq!(draw(&mut shell), (Vec::new(), 0));
+}
+
 /// Not recorded: classic cannot redraw rows that scrolled off the screen, so a group that does
 /// not fit above the frame is printed between calls, as before the group was kept in the frame,
 /// and stays printed once the screen grows. With verbose on, a group's rows hold each call's
@@ -15458,6 +15529,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
         view::Entry::PeerMessage {
             name: p(),
             body: p(),
+        },
+        view::Entry::AgentPrompt {
+            from_main: true,
+            prompt: p(),
         },
         view::Entry::Group(vec![Folded {
             kind: Kind::Command,

@@ -448,6 +448,11 @@ macro_rules! strings {
                 $each(prompt, Source::Output);
                 $each(label, Source::Output);
             }
+            // A sub-agent's prompt is the main Model's text, as an agent row's prompt is.
+            Entry::AgentPrompt {
+                from_main: _,
+                prompt,
+            } => $each(prompt, Source::Output),
             Entry::ApprovedPlan { text, path } => {
                 $each(text, Source::Markdown);
                 if let Some(path) = path {

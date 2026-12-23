@@ -1148,7 +1148,7 @@ impl Call {
         // Its row alone, while it is reviewed and until it is answered
         // (workflow-shell-120x40.json, r-rich).
         if let Some((title, _)) = &self.workflow {
-            return view::call_rows(blink, title, width).into();
+            return view::call_rows(blink, title, width);
         }
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
@@ -1297,6 +1297,26 @@ impl Call {
             failed: self.failed,
             detail: self.expanded_result(),
         })
+    }
+
+    /// Whether the call has rows of its own while it runs.
+    pub(super) fn shows_running(&self) -> bool {
+        !matches!(
+            self.tool.as_str(),
+            "ToolSearch"
+                | "AskUserQuestion"
+                | "ExitPlanMode"
+                | "EnterPlanMode"
+                | "ListAgents"
+                | "SendMessage"
+                | "ScheduleWakeup"
+        )
+    }
+
+    /// The command of a Bash call that neither searches, reads nor lists.
+    pub(super) fn plain_command(&self) -> Option<&str> {
+        let plain = self.tool == "Bash" && self.kind() == Some(grouped::Kind::Command);
+        self.command.as_deref().filter(|_| plain)
     }
 
     /// What the call leaves for its group's active row: its command, file or pattern. A Bash
@@ -1722,7 +1742,7 @@ fn tool_error(content: &str) -> String {
 /// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`
 /// cells broken by cell (a wide character that does not fit the last cell starting the next row),
 /// each row after the first `lead` cells in (fixtures/terminal/tool-call-rows-wide-120x40.json).
-fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
+pub(super) fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
     let at = row.char_indices().nth(lead).map_or(row.len(), |(at, _)| at);
     let (head, text) = row.split_at(at);
     Laid::wrapped(text, width.saturating_sub(lead), head, &" ".repeat(lead))

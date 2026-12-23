@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/121
 type: story
 title: "Digits choose in the fullscreen offer and the exit dialog"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R8, R60]
 areas: [dialogs/digit-choices]

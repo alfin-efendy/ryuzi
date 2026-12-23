@@ -1,5 +1,6 @@
 //! Help at 120x40. The discovery cases refer to the snapshots in these two recordings.
 use super::*;
+use crate::domain::command::Command;
 use serde_json::Value;
 
 fn user_commands() -> Value {
@@ -51,9 +52,14 @@ fn list(custom: bool) -> Vec<String> {
     if custom {
         return recorded(&user_commands()["launches"][0]["steps"][10]["rows"], 28);
     }
+    commands_tab(vec![])
+}
+
+/// The Commands tab of a shell whose discovered commands among the built-in prompts are `found`.
+fn commands_tab(found: Vec<Command>) -> Vec<String> {
     let mut expected = recorded(&filter()["steps"][6]["rows"], 2);
     // As in help::right_to_commands, substitute Ryuzi's alphabetical catalog.
-    let catalog = Catalog::new(vec![], vec![], false);
+    let catalog = Catalog::new(found, vec![], false);
     let mut commands: Vec<_> = catalog
         .listed()
         .iter()
@@ -63,8 +69,8 @@ fn list(custom: bool) -> Vec<String> {
     for (row, cmd) in expected[5..33].iter_mut().zip(&commands) {
         let marker = &row[..row.find('/').unwrap()];
         let text = &cmd.description;
-        let description = if text.len() > 84 {
-            format!("{}…", &text[..83])
+        let description = if text.chars().count() > 84 {
+            format!("{}…", text.chars().take(83).collect::<String>())
         } else {
             text.clone()
         };
@@ -72,6 +78,15 @@ fn list(custom: bool) -> Vec<String> {
     }
     expected[33] = format!("    ↓ {} more", commands.len() - 28);
     expected
+}
+
+/// The bundled workflow's command, which a shell that discovers its commands lists among the
+/// built-in prompts, as the recorded Commands tab does (filter-and-help.json, F12 R79, R80).
+fn bundled() -> Vec<Command> {
+    let definitions = crate::application::workflow::bundled::definitions();
+    (definitions.iter())
+        .filter_map(|definition| crate::adapters::output::workflows::command(definition, false))
+        .collect()
 }
 
 fn assert_panel(shell: &Shell, expected: &[String], snapshot: &Value) {
@@ -123,7 +138,7 @@ fn replay(raw: &str) {
         assert!(shell.key(Key::Right).is_empty());
         if custom {
             // The Commands tab excludes the three entries on Custom commands.
-            assert_eq!(&shell.screen()[2..], list(false));
+            assert_eq!(&shell.screen()[2..], commands_tab(bundled()));
             assert!(shell.key(Key::Right).is_empty());
         }
         let mut expected = list(custom);

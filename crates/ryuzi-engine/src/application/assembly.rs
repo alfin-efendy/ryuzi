@@ -715,6 +715,9 @@ pub fn actions<E: Effects>(
         // RYUZI_DISABLE_BACKGROUND_TASKS: the comparator's CLAUDE_AUTO_BACKGROUND_TASKS,
         // CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS (ADR 0004).
         .with_mcp_move(super::tools::mcp_task::auto_background(environment))
+        // The shell moves without the automatic switch, and RYUZI_DISABLE_MCP_TASKS and
+        // RYUZI_DISABLE_MCP_TASK_BACKGROUND say what a server's Task of a call may do.
+        .with_shell_mcp(super::tools::mcp_task::shell_move(environment))
 }
 
 #[cfg(test)]

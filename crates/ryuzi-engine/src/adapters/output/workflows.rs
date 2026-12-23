@@ -17,12 +17,13 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::workflow::QuickJs;
-use super::{files, profile};
+use super::{files, profile, settings};
 use crate::application::workflow::lookup::{self, Definition, Found, Source};
-use crate::application::workflow::validation;
 use crate::application::workflow::SCRIPT_BYTES;
+use crate::application::workflow::{bundled, validation};
 use crate::application::workspace::{untrusted_owners, Profile};
 use crate::domain::command::{Command, Origin};
+use crate::domain::orchestration::Switches;
 use crate::domain::workflow_command::NamedWorkflow;
 use crate::domain::workspace::TrustRoot;
 
@@ -70,20 +71,33 @@ pub fn discover(cwd: &Path, print: bool) -> Discovered {
     }
 }
 
-/// The commands of the workflows a lookup from `cwd` finds (F12 R80; ticket 58).
+/// Whether workflows are on in `cwd` (F12 R67): the settings files' `disableWorkflows` and
+/// `enableWorkflows`, and the variables `RYUZI_DISABLE_WORKFLOWS` and `RYUZI_WORKFLOWS`.
+pub fn enabled(cwd: &Path) -> bool {
+    let variable = |name: &str| std::env::var(name).ok();
+    Switches::new(settings::workflow_settings(cwd), variable).on
+}
+
+/// The commands of the bundled workflows and of those a lookup from `cwd` finds (F12 R80;
+/// tickets 55, 58). Where workflows are off, no workflow is a command (chunk-g2z69syr.js
+/// `getWorkflowCommands`).
 pub fn commands(cwd: &Path, print: bool) -> Vec<Command> {
+    if !enabled(cwd) {
+        return Vec::new();
+    }
     commands_of(discover(cwd, print).found)
 }
 
-/// The commands of the custom definitions `found`, one for the definition each name runs
-/// (chunk-g2z69syr.js `v`). The Model may load each through the Skill tool.
+/// The commands of the bundled definitions and the custom ones `found`, one for the definition
+/// each name runs (chunk-g2z69syr.js `v`). The Model may load each through the Skill tool but
+/// the bundled ones, which it may only call by name (chunk-5zsab5k8.js `disableModelInvocation`).
 fn commands_of(found: Found) -> Vec<Command> {
     let runtime = QuickJs::default();
     let valid =
         |script: &str| validation::validate(script, validation::Origin::Stored, &runtime).is_ok();
-    let catalog = lookup::Catalog::new(Vec::new(), Vec::new(), found, valid);
+    let catalog = lookup::Catalog::new(bundled::definitions(), Vec::new(), found, valid);
     (catalog.definitions())
-        .filter_map(|definition| command(definition, true))
+        .filter_map(|definition| command(definition, definition.source != Source::BuiltIn))
         .collect()
 }
 
@@ -268,8 +282,9 @@ mod tests {
         let listed: Vec<(&str, &str, Origin)> = (commands.iter())
             .map(|c| (c.name.as_str(), c.description.as_str(), c.origin))
             .collect();
+        // After the bundled one, which is listed first.
         assert_eq!(
-            listed,
+            listed[1..],
             [
                 ("dup", "Second", Origin::Project),
                 ("flow", "Flow", Origin::Project),
@@ -277,7 +292,7 @@ mod tests {
                 ("twin", "Project twin", Origin::Project),
             ]
         );
-        let file = commands[1].file.as_ref().unwrap();
+        let file = commands[2].file.as_ref().unwrap();
         assert_eq!(file.path, flows("p").join("flow.js"));
         assert!(!file.skill && file.user_invocable && file.model_invocable);
         let workflow = file.workflow.as_deref().unwrap();
@@ -310,8 +325,53 @@ mod tests {
         assert_eq!(workflow.phases, [("Find".to_owned(), None)]);
     }
 
+    /// F12 R79, R80 (ticket 55; fixtures/background/deep-research-120x40.json): the bundled
+    /// workflow is a command among the built-in prompts that the Model may not load, its
+    /// description and phases those a person reads in the menu and the review.
+    #[test]
+    fn the_bundled_workflow_is_a_command_the_model_cannot_load() {
+        let commands = commands_of(Found::default());
+
+        let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["deep-research"]);
+        assert_eq!(commands[0].origin, Origin::Prompt);
+        assert_eq!(
+            commands[0].description,
+            "Deep research harness \u{2014} fan-out web searches, fetch sources, adversarially \
+             verify claims, synthesize a cited report."
+        );
+        let file = commands[0].file.as_ref().unwrap();
+        assert!(file.user_invocable && !file.model_invocable);
+        let phases = &file.workflow.as_deref().unwrap().phases;
+        let phases: Vec<(&str, &str)> = (phases.iter())
+            .map(|(title, detail)| (title.as_str(), detail.as_deref().unwrap_or_default()))
+            .collect();
+        assert_eq!(
+            phases,
+            [
+                (
+                    "Scope",
+                    "Decompose question (from args) into 5 search angles"
+                ),
+                ("Search", "5 parallel WebSearch agents, one per angle"),
+                (
+                    "Fetch",
+                    "URL-dedup, fetch top 15 sources, extract falsifiable claims"
+                ),
+                (
+                    "Verify",
+                    "3-vote adversarial verification per claim (need 2/3 refutes to kill)"
+                ),
+                (
+                    "Synthesize",
+                    "Merge semantic dupes, rank by confidence, cite sources"
+                ),
+            ]
+        );
+    }
+
     /// A built-in definition is listed with the built-in prompts, and may disable Model
-    /// selection (ticket 55 supplies the real one).
+    /// selection.
     #[test]
     fn a_built_in_definition_makes_a_built_in_prompt_command() {
         let definition = Definition {

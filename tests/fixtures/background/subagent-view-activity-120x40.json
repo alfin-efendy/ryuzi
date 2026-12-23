@@ -1,0 +1,730 @@
+{
+  "case": "subagent-view-activity-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "f12-72: driver/f12_72_view.py, cases activity (run-2) and mixed (run-1), pin 22c67de30d21ccd5",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness uses a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory.",
+    "The local settings of the workspace hold permissions.allow [\"Bash(*)\"]. User settings are theme auto and disableAutoMode disable.",
+    "PATH contains only Windows system directories. The HTTP and HTTPS proxies point to an unused loopback endpoint.",
+    "The running Bash call is `ping` to 127.0.0.1 with its output discarded and then `echo sub-one`, so that it runs long enough to look at.",
+    "Run 1 of activity had a shorter call (ping -n 25) that returned before Ctrl+O was pressed; its other screens agree with run 2.",
+    "The mixed case seeds note.txt of two lines in the workspace."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model, shared by the main conversation and its agent. Title and progress summary requests use the fixed reply."
+  },
+  "comparatorEnvironment": {
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "NO_COLOR": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "summary": "The view of a background sub-agent lays out its conversation as the main transcript lays out its own, under '› From main' and its prompt: its replies; its calls grouped and counted ('Read 1 file', 'Ran 2 shell commands'); while a shell command runs, 'Running N shell commands · Ns…' with the command and its time under it, counting the calls of the group that already returned; then the group's row once the calls returned, and the final reply once, as the sub-agent's last reply. Ctrl+O inside the view shows the detailed transcript of that conversation: each reply with its time and Model above it, each call with its result, and a running call as 'Running… (Ns)'.",
+  "launches": [
+    {
+      "label": "activity-run-2",
+      "case": "activity",
+      "note": "One reply with a text block and a Bash call, then the final reply.",
+      "queue": [
+        {
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_va_1",
+              "name": "Agent",
+              "input": {
+                "description": "Say SUB_VIEW",
+                "prompt": "Say SUB_VIEW.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "VIEW_LAUNCHED"
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "SUB_SAYS I run it."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_va_bash",
+              "name": "Bash",
+              "input": {
+                "command": "ping -n 46 127.0.0.1 >/dev/null; echo sub-one",
+                "description": "Echo sub-one after a pause"
+              }
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "SUB_VIEW done"
+            }
+          ],
+          "heldMs": 25000
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "VIEW_NOTIFIED"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "label": "launched",
+          "atMs": 7858,
+          "input": "Enter after 'Run the sub-agent.'",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_VIEW)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● VIEW_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{pad100}◐ medium · /effort",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Say SUB_VIEW{pad69}2s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "enter",
+          "atMs": 13910,
+          "input": "Down, Down, Enter after VIEW_LAUNCHED",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "● Running 1 shell command · 8s…",
+            "12": "  ⎿  $ ping -n 46 127.0.0.1 >/dev/null; echo sub-one (8s)",
+            "30": "✻ Infusing… (8s · ↓ 17 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_VIEW{pad69}8s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "running-later",
+          "atMs": 17624,
+          "input": "3 s more",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "● Running 1 shell command · 11s…",
+            "12": "  ⎿  $ ping -n 46 127.0.0.1 >/dev/null; echo sub-one (12s)",
+            "30": "✽ Infusing… (12s · ↓ 17 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_VIEW{pad68}12s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "running-detail-open",
+          "atMs": 20337,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "{pad95}{clock} claude-opus-5-5",
+            "10": "● SUB_SAYS I run it.",
+            "12": "● Bash(ping -n 46 127.0.0.1 >/dev/null; echo sub-one)",
+            "13": "  ⎿  Running… (14s)",
+            "38": "{rule120}",
+            "39": "  working · Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts"
+          }
+        },
+        {
+          "label": "running-detail-close",
+          "atMs": 23358,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Running 1 shell command · 17s…",
+            "12": "  ⎿  $ ping -n 46 127.0.0.1 >/dev/null; echo sub-one (17s)",
+            "30": "✻ Infusing… (18s · ↓ 17 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_VIEW{pad68}17s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "returned",
+          "atMs": 57305,
+          "input": "none; the Bash call has returned and the reply after it is held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Ran 1 shell command",
+            "30": "✻ Infusing… (52s · ↑ 17 tokens)",
+            "31": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad78}51s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "returned-detail-open",
+          "atMs": 59699,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "{pad95}{clock} claude-opus-5-5",
+            "10": "● SUB_SAYS I run it.",
+            "12": "● Bash(ping -n 46 127.0.0.1 >/dev/null; echo sub-one)",
+            "13": "  ⎿  sub-one",
+            "38": "{rule120}",
+            "39": "  working · Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts"
+          }
+        },
+        {
+          "label": "returned-detail-close",
+          "atMs": 62700,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Ran 1 shell command",
+            "30": "· Infusing… (57s · ↑ 17 tokens)",
+            "31": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad78}56s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended",
+          "atMs": 78504,
+          "input": "none; the sub-agent has ended",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Ran 1 shell command",
+            "13": "● SUB_VIEW done",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad75}1m 11s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended-later",
+          "atMs": 81917,
+          "input": "3 s more",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Ran 1 shell command",
+            "13": "● SUB_VIEW done",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad75}1m 11s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended-detail-open",
+          "atMs": 84294,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "{pad95}{clock} claude-opus-5-5",
+            "10": "● SUB_SAYS I run it.",
+            "12": "● Bash(ping -n 46 127.0.0.1 >/dev/null; echo sub-one)",
+            "13": "  ⎿  sub-one",
+            "15": "{pad95}{clock} claude-opus-5-5",
+            "16": "● SUB_VIEW done",
+            "38": "{rule120}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "ended-detail-close",
+          "atMs": 86692,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Ran 1 shell command",
+            "13": "● SUB_VIEW done",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad75}1m 11s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 89063,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● SUB_SAYS I run it.",
+            "11": "  Ran 1 shell command",
+            "13": "● SUB_VIEW done",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  ok{pad75}1m 11s · ↓ 17 tokens"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "arrivalMs": 4920,
+          "conversation": "side request (title or progress summary)",
+          "messages": 1
+        },
+        {
+          "seq": 2,
+          "arrivalMs": 4921,
+          "conversation": "main",
+          "messages": 2
+        },
+        {
+          "seq": 3,
+          "arrivalMs": 5020,
+          "conversation": "main",
+          "messages": 4
+        },
+        {
+          "seq": 4,
+          "arrivalMs": 5084,
+          "conversation": "sub-agent",
+          "messages": 2
+        },
+        {
+          "seq": 5,
+          "arrivalMs": 35000,
+          "conversation": "side request (title or progress summary)",
+          "messages": 1
+        },
+        {
+          "seq": 6,
+          "arrivalMs": 51086,
+          "conversation": "sub-agent",
+          "messages": 5
+        },
+        {
+          "seq": 7,
+          "arrivalMs": 65010,
+          "conversation": "side request (title or progress summary)",
+          "messages": 1
+        },
+        {
+          "seq": 8,
+          "arrivalMs": 76177,
+          "conversation": "main",
+          "messages": 6
+        }
+      ]
+    },
+    {
+      "label": "mixed-run-1",
+      "case": "mixed",
+      "note": "A Read with no text, then one reply with a text block and two Bash calls, then the final reply.",
+      "queue": [
+        {
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_va_1",
+              "name": "Agent",
+              "input": {
+                "description": "Say SUB_VIEW",
+                "prompt": "Say SUB_VIEW.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "VIEW_LAUNCHED"
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_vm_read",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ],
+          "heldMs": 3000
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "SUB_SAYS two calls."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_vm_bash",
+              "name": "Bash",
+              "input": {
+                "command": "echo sub-two",
+                "description": "Echo sub-two"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_vm_long",
+              "name": "Bash",
+              "input": {
+                "command": "ping -n 30 127.0.0.1 >/dev/null; echo sub-one",
+                "description": "Echo sub-one after a pause"
+              }
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "SUB_VIEW done"
+            }
+          ],
+          "heldMs": 12000
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "VIEW_NOTIFIED"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "label": "enter",
+          "atMs": 13161,
+          "input": "Down, Down, Enter after VIEW_LAUNCHED",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "  Read 1 file",
+            "11": "● SUB_SAYS two calls.",
+            "13": "  Running 2 shell commands · 5s…",
+            "14": "  ⎿  $ ping -n 30 127.0.0.1 >/dev/null; echo sub-one (5s)",
+            "30": "✻ Flummoxing… (8s · ↓ 17 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_VIEW{pad69}8s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "running",
+          "atMs": 16879,
+          "input": "3 s more; a Read and one Bash call returned, the second Bash call runs",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "  Read 1 file",
+            "11": "● SUB_SAYS two calls.",
+            "13": "  Running 2 shell commands · 9s…",
+            "14": "  ⎿  $ ping -n 30 127.0.0.1 >/dev/null; echo sub-one (8s)",
+            "30": "* Flummoxing… (12s · ↓ 17 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_VIEW{pad68}12s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "running-detail-open",
+          "atMs": 19588,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● Read({ws}\\note.txt)",
+            "10": "  ⎿  Read 2 lines",
+            "12": "{pad95}{clock} claude-opus-5-5",
+            "13": "● SUB_SAYS two calls.",
+            "15": "● Bash(echo sub-two)",
+            "16": "  ⎿  sub-two",
+            "18": "  Bash(ping -n 30 127.0.0.1 >/dev/null; echo sub-one)",
+            "19": "  ⎿  Running… (11s)",
+            "38": "{rule120}",
+            "39": "  working · Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts"
+          }
+        },
+        {
+          "label": "running-detail-close",
+          "atMs": 22589,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "  Read 1 file",
+            "11": "● SUB_SAYS two calls.",
+            "13": "● Running 2 shell commands · 15s…",
+            "14": "  ⎿  $ ping -n 30 127.0.0.1 >/dev/null; echo sub-one (14s)",
+            "30": "· Flummoxing… (18s · ↓ 17 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Say SUB_VIEW{pad68}17s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended",
+          "atMs": 59373,
+          "input": "none; the sub-agent has ended",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "  Read 1 file",
+            "11": "● SUB_SAYS two calls.",
+            "13": "  Ran 2 shell commands",
+            "15": "● SUB_VIEW done",
+            "33": "{rule105} Say SUB_VIEW ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad78}45s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended-detail-open",
+          "atMs": 61754,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ Say SUB_VIEW.",
+            "9": "● Read({ws}\\note.txt)",
+            "10": "  ⎿  Read 2 lines",
+            "12": "{pad95}{clock} claude-opus-5-5",
+            "13": "● SUB_SAYS two calls.",
+            "15": "● Bash(echo sub-two)",
+            "16": "  ⎿  sub-two",
+            "18": "● Bash(ping -n 30 127.0.0.1 >/dev/null; echo sub-one)",
+            "19": "  ⎿  sub-one",
+            "21": "{pad95}{clock} claude-opus-5-5",
+            "22": "● SUB_VIEW done",
+            "38": "{rule120}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        }
+      ],
+      "requests": [
+        {
+          "seq": 1,
+          "arrivalMs": 4176,
+          "conversation": "side request (title or progress summary)",
+          "messages": 1
+        },
+        {
+          "seq": 2,
+          "arrivalMs": 4178,
+          "conversation": "main",
+          "messages": 2
+        },
+        {
+          "seq": 3,
+          "arrivalMs": 4279,
+          "conversation": "main",
+          "messages": 4
+        },
+        {
+          "seq": 4,
+          "arrivalMs": 4334,
+          "conversation": "sub-agent",
+          "messages": 2
+        },
+        {
+          "seq": 5,
+          "arrivalMs": 7432,
+          "conversation": "sub-agent",
+          "messages": 5
+        },
+        {
+          "seq": 6,
+          "arrivalMs": 34254,
+          "conversation": "side request (title or progress summary)",
+          "messages": 1
+        },
+        {
+          "seq": 7,
+          "arrivalMs": 37248,
+          "conversation": "sub-agent",
+          "messages": 7
+        },
+        {
+          "seq": 8,
+          "arrivalMs": 49367,
+          "conversation": "main",
+          "messages": 6
+        }
+      ]
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in header row 1. Opus 5.5 in row 2.",
+      "model": "claude-opus-5-5 in the detailed transcript."
+    }
+  },
+  "normalizations": [
+    "Rows are zero-based in the alternate buffer; blank rows are left out and shown rows are right-trimmed. {ws} is the workspace. {clock} replaces a local time of day. {padN} is N spaces and {ruleN} N box drawing dashes.",
+    "The bullet of a running row blinks between '●' and a space. Elapsed seconds, token counts, spinner and completion verbs, tips and the progress summary that replaces the agent's description in its footer row ('ok', the mock's fixed reply) are observations only."
+  ],
+  "coverage": "A sub-agent that replies, reads a file and runs shell commands in the foreground of its own conversation. Not recorded: a call that waits for permission, a failed or stopped sub-agent's view with calls, a resumed sub-agent's view, a Write or an Edit, and a nested sub-agent."
+}
