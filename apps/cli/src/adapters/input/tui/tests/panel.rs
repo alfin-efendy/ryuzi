@@ -508,7 +508,7 @@ fn tool_search_rule_dialog_and_remember_choice() {
 }
 
 /// Run the picker fixture's prompts, mirroring the in-memory tools to disk between turns.
-fn rewind_shell<'a>(
+pub(super) fn rewind_shell<'a>(
     boot: &'a mut Boot,
     scratch: &Scratch,
     count: usize,
@@ -1692,7 +1692,7 @@ fn seeded() -> (Launch, Vec<(Source, SourceSettings)>) {
 
 /// A shell in D:\p\ws whose Session runs under the rules of `launch` and `sources`, whose panel
 /// saves into a log, with `files` for the Session's effects to find (a file's folder exists).
-fn panel_shell<'a>(
+pub(super) fn panel_shell<'a>(
     boot: &'a mut Boot,
     turns: Vec<Vec<Content>>,
     rules: (Launch, Vec<(Source, SourceSettings)>),
@@ -3066,7 +3066,7 @@ fn add_dir_dialog(folder: &str, focus: usize) -> Vec<String> {
     rows
 }
 
-fn extra_files() -> Vec<(PathBuf, Vec<u8>)> {
+pub(super) fn extra_files() -> Vec<(PathBuf, Vec<u8>)> {
     vec![
         (PathBuf::from(r"D:\p\extraA\a.txt"), b"alpha\n".to_vec()),
         (PathBuf::from(r"D:\p\extraB\b.txt"), b"beta\n".to_vec()),

@@ -1809,6 +1809,24 @@ impl Frame<'_> {
         });
     }
 
+    /// The rows of `bottom`, which ends the screen, that a screen `height` rows tall shows, and
+    /// how many are above them: a panel scrolled up, or taller than the screen.
+    fn placed(&self, bottom: Vec<String>, height: usize) -> (Vec<String>, usize) {
+        if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
+            let start = bottom.len().saturating_sub(height + self.scroll);
+            (bottom.into_iter().skip(start).take(height).collect(), start)
+        } else {
+            fitted(bottom, height)
+        }
+    }
+
+    /// The panel's row, counted from its first, that a screen `height` rows tall shows on `row`.
+    pub(super) fn panel_row(&self, row: usize, height: usize) -> Option<usize> {
+        let (shown, hidden) = self.placed(self.panel.clone()?, height);
+        let top = height.saturating_sub(shown.len());
+        (top..height).contains(&row).then(|| row - top + hidden)
+    }
+
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
     fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
@@ -1840,13 +1858,7 @@ impl Frame<'_> {
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
-            let (bottom, hidden) =
-                if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
-                    let start = bottom.len().saturating_sub(height + self.scroll);
-                    (bottom.into_iter().skip(start).take(height).collect(), start)
-                } else {
-                    fitted(bottom, height)
-                };
+            let (bottom, hidden) = self.placed(bottom, height);
             if let Some(plan) = &self.plan {
                 plan.rendered(hidden, width, height);
             }

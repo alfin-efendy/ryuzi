@@ -59,6 +59,7 @@ mod combo_carry;
 mod connect_tests;
 mod default_footer;
 mod description_recordings;
+mod dialog_clicks;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;
@@ -74,6 +75,7 @@ mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
 mod model_picker;
+mod option_clicks;
 mod orchestration;
 mod panel;
 mod peer_messages;
@@ -15091,7 +15093,7 @@ fn a_draft_click_uses_the_previous_clicks_view_even_before_a_draw() {
     }
     assert_eq!(shell.screen()[23], "  row08");
     let mut start = Instant::now();
-    shell.expanded.batch = Some((Vec::new(), shell.scroll));
+    shell.expanded.batch = Some((Vec::new(), shell.scroll, 0));
     for (reports, marker, expected) in [
         ("\x1b[<0;5;24M\x1b[<0;5;24m", 'A', "roAw08"),
         ("\x1b[<0;4;24M\x1b[<0;4;24m", 'B', "rBow01"),
@@ -15138,7 +15140,7 @@ fn a_draft_click_in_the_same_read_as_a_result_click() {
         .position(|line| line == "  Ran 1 shell command")
         .unwrap()
         + 1;
-    shell.expanded.batch = Some((Vec::new(), shell.scroll));
+    shell.expanded.batch = Some((Vec::new(), shell.scroll, 0));
     let read = format!("\x1b[<0;5;{row}M\x1b[<0;5;{row}m\x1b[<0;11;38M\x1b[<0;11;38m");
     for input in keys::Parser::default().push(&read) {
         shell.input(input, start, WIDTH, HEIGHT);
