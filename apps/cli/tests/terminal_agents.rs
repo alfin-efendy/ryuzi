@@ -734,31 +734,30 @@ fn options_footer(label: &str, step: &str) -> String {
     screen_of(&recorded(launch), step)[39].clone()
 }
 
-/// The one Session `agents --json` lists, once it is idle: its short id and its job.
-fn idle_session(case: &Case) -> (String, Value) {
+/// The one Session `agents --json` lists, once it has sent `model` a request and is idle: its
+/// short id, its job and that request. A Session also reads idle before its first Turn starts.
+fn answered_session(case: &Case, model: &str) -> (String, Value, Value) {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let (status, listed) = case.piped(&["agents", "--json"]);
         assert_eq!(status, 0, "{listed}");
         let listed: Value = serde_json::from_str(&listed).unwrap();
-        if listed[0]["status"] == "idle" {
-            assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
-            let short = listed[0]["id"].as_str().unwrap().to_owned();
-            let job = case.read(&format!("jobs/{short}/state.json")).unwrap();
-            return (short, job);
+        let request = (case.mock.log().iter())
+            .filter(|record| record["type"].str() == "request")
+            .filter_map(|record| serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok())
+            .find(|body| body["model"] == model && body["tools"].is_array());
+        match request {
+            Some(request) if listed[0]["status"] == "idle" => {
+                assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+                let short = listed[0]["id"].as_str().unwrap().to_owned();
+                let job = case.read(&format!("jobs/{short}/state.json")).unwrap();
+                return (short, job, request);
+            }
+            _ => {}
         }
-        assert!(Instant::now() < deadline, "waiting for idle: {listed}");
+        assert!(Instant::now() < deadline, "waiting for a Turn: {listed}");
         std::thread::sleep(Duration::from_millis(100));
     }
-}
-
-/// The first request for `model` that offers tools.
-fn first_request(case: &Case, model: &str) -> Value {
-    (case.mock.log().iter())
-        .filter(|record| record["type"].str() == "request")
-        .filter_map(|record| serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok())
-        .find(|body| body["model"] == model && body["tools"].is_array())
-        .expect("the Session's first request")
 }
 
 fn tool_names(request: &Value) -> Vec<&str> {
@@ -814,7 +813,7 @@ fn the_views_model_effort_agent_and_mode_reach_its_session() {
         if record["label"].str() != "dispatched" {
             return;
         }
-        let (short, job) = idle_session(&case);
+        let (short, job, request) = answered_session(&case, OTHER);
         assert_eq!(
             job["respawnFlags"],
             json!([
@@ -829,7 +828,6 @@ fn the_views_model_effort_agent_and_mode_reach_its_session() {
                 "plan"
             ])
         );
-        let request = first_request(&case, OTHER);
         assert_eq!(request["output_config"]["effort"], "low", "{request}");
         let system = request["system"].to_string();
         assert!(system.contains("AVO_AGENT_INSTRUCTION"), "{system}");
@@ -874,6 +872,56 @@ fn the_views_model_effort_agent_and_mode_reach_its_session() {
     }
 }
 
+/// Writes `mcp.json`, holding the server `avocfg`, beside the Workspace and adds the server
+/// `avouser` at the user scope. A server writes its log once it is started.
+fn two_servers(case: &Case) {
+    let home = &case.probe.home;
+    let log = |name: &str| home.join(format!("{name}.jsonl"));
+    let given = json!({"command": mcp_peer::peer(), "args": ["--log", log("avocfg")]});
+    fs::write(
+        home.join("mcp.json"),
+        json!({"mcpServers": {"avocfg": given}}).to_string(),
+    )
+    .unwrap();
+    let peer = mcp_peer::peer().to_string_lossy().into_owned();
+    let user = log("avouser").to_string_lossy().into_owned();
+    let (status, added) = case.piped(&[
+        "mcp", "add", "--scope", "user", "avouser", "--", &peer, "--log", &user,
+    ]);
+    assert_eq!(status, 0, "{added}");
+}
+
+/// agent-view-options-120x40.json `mcp`: without --strict-mcp-config the server the view was
+/// given joins the user's own in the Session it dispatches.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn the_views_servers_join_the_users_without_strict() {
+    let case = Case::new("AVO_DONE");
+    two_servers(&case);
+    let args = ["--mcp-config", r"..\mcp.json"];
+    let mut steps = vec![wait_for("view", "describe a task for a new session")];
+    steps.extend(dispatched());
+    let mut checked = false;
+    let capture = case.launch(&args, &steps, |record| {
+        if record["label"].str() != "dispatched" {
+            return;
+        }
+        let (short, job, request) = answered_session(&case, MODEL);
+        let config = case.probe.home.join("mcp.json");
+        assert_eq!(
+            job["respawnFlags"],
+            json!(["--dispatched", "--mcp-config", config.to_string_lossy()])
+        );
+        let request = request.to_string();
+        assert!(request.contains("mcp__avocfg__echo"), "{request}");
+        assert!(request.contains("mcp__avouser__echo"), "{request}");
+        case.stop(&short);
+        checked = true;
+    });
+    assert!(checked, "the checkpoint's checks ran");
+    assert_eq!(capture.exit_code(), 0);
+}
+
 /// agent-view-options-120x40.json `add-dir-relative`, `mcp-strict`, `allow-bypass`, `inherit` and
 /// `bad-agent`: the view asks for bypass consent before it opens; its Session takes the folder
 /// without a question, starts only the server given, starts in the inherited mode with bypass in
@@ -886,20 +934,9 @@ fn the_views_folder_servers_and_modes_reach_its_session() {
     let extra = home.join("extra");
     fs::create_dir_all(&extra).unwrap();
     fs::write(extra.join("avo-extra.txt"), "AVO_EXTRA_FILE\n").unwrap();
+    // The strict launch leaves the user's server out.
+    two_servers(&case);
     let log = |name: &str| home.join(format!("{name}.jsonl"));
-    let given = json!({"command": mcp_peer::peer(), "args": ["--log", log("avocfg")]});
-    fs::write(
-        home.join("mcp.json"),
-        json!({"mcpServers": {"avocfg": given}}).to_string(),
-    )
-    .unwrap();
-    // A server of the user scope, which the strict launch leaves out.
-    let peer = mcp_peer::peer().to_string_lossy().into_owned();
-    let user = log("avouser").to_string_lossy().into_owned();
-    let (status, added) = case.piped(&[
-        "mcp", "add", "--scope", "user", "avouser", "--", &peer, "--log", &user,
-    ]);
-    assert_eq!(status, 0, "{added}");
     let args = [
         "agents",
         "--add-dir",
@@ -927,7 +964,7 @@ fn the_views_folder_servers_and_modes_reach_its_session() {
         if record["label"].str() != "dispatched" {
             return;
         }
-        let (short, job) = idle_session(&case);
+        let (short, job, request) = answered_session(&case, MODEL);
         let folder = extra.to_string_lossy().into_owned();
         let config = home.join("mcp.json").to_string_lossy().into_owned();
         assert_eq!(
@@ -946,7 +983,7 @@ fn the_views_folder_servers_and_modes_reach_its_session() {
                 "--allow-dangerously-skip-permissions"
             ])
         );
-        let request = first_request(&case, MODEL).to_string();
+        let request = request.to_string();
         assert!(request.contains(&folder.replace('\\', "\\\\")), "{request}");
         assert!(request.contains("mcp__avocfg__echo"), "{request}");
         assert!(!request.contains("mcp__avouser__"), "{request}");
@@ -1004,7 +1041,7 @@ fn skipping_permissions_in_the_view_starts_its_session_in_bypass() {
         if record["label"].str() != "dispatched" {
             return;
         }
-        let (short, job) = idle_session(&case);
+        let (short, job, _) = answered_session(&case, MODEL);
         assert_eq!(
             job["respawnFlags"],
             json!(["--dispatched", "--permission-mode", "bypassPermissions"])
