@@ -39,6 +39,14 @@ pub const OFFERED: [&str; 11] = [
     "Workflow",
     "Write",
 ];
+/// The tools a Session and its sub-agents have besides Read, and besides Agent and Workflow,
+/// which start them: with these denied, a type whose own list takes Read and Agent is left none.
+pub const ALL_BUT_READ: &str = concat!(
+    "Bash,Edit,Glob,Grep,Skill,Write,EnterWorktree,ExitWorktree,NotebookEdit,TaskStop,",
+    "WebFetch,WebSearch,ListAgents,SendMessage,Monitor,",
+    "CronCreate,CronDelete,CronList"
+);
+
 /// A foreground sub-agent's offer in fixtures/background/subagent-run-print.json (run-2, request
 /// 2), restricted to Ryuzi: Agent too, below the spawn depth limit
 /// (f12-background-and-delegated-work/02), and ListAgents, but no Workflow, which only the main

@@ -44,20 +44,13 @@ fn recorded_keys(case: &Value) -> Vec<(String, String)> {
 }
 
 /// Every call of the recorded `keys` script gets the recorded key, whatever its options: the
-/// keys are chained, so each one also holds those before it. The two calls the comparator
-/// refuses for their bashCommandClamp entries before it keys them are left out of the script:
-/// Ryuzi does not refuse them yet (ticket 49).
+/// keys are chained, so each one also holds those before it. The two calls refused for their
+/// bashCommandClamp entries are not keyed, and no later key holds them.
 #[test]
 fn the_recorded_calls_get_the_recorded_keys() {
     let case = recorded("keys");
-    let body: String = body(&case)
-        .lines()
-        .filter(|line| !line.contains("bashCommandClamp: ['git status'"))
-        .filter(|line| !line.contains("label: 'k10'"))
-        .collect::<Vec<_>>()
-        .join("\n");
     let recorder = Recorder::echoing();
-    let mut run = Run::launch(&recorder, &body, None, TEST, Stop::default());
+    let mut run = Run::launch(&recorder, &body(&case), None, TEST, Stop::default());
     run.returned();
     let mut keys: Vec<String> = recorder.keys().into_iter().map(|(_, key)| key).collect();
     // The comparator refuses k16's remote isolation after it keyed the call: its journal holds

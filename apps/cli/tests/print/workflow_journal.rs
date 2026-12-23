@@ -40,13 +40,13 @@ fn queued(case: &Value, entry: usize, name: &str) -> String {
 }
 
 /// What a finished run left in its Session's folder.
-struct Left {
+pub(super) struct Left {
     session: PathBuf,
     session_id: String,
     run: String,
     task: String,
     /// The journal's lines.
-    journal: Vec<String>,
+    pub(super) journal: Vec<String>,
 }
 
 impl Left {
@@ -55,7 +55,7 @@ impl Left {
     }
 
     /// What the run whose stream is `records` left.
-    fn from(records: Vec<Value>) -> Left {
+    pub(super) fn from(records: Vec<Value>) -> Left {
         let used = records
             .iter()
             .find_map(|record| record.get("tool_use_result"))
@@ -73,7 +73,7 @@ impl Left {
         }
     }
 
-    fn folder(&self) -> PathBuf {
+    pub(super) fn folder(&self) -> PathBuf {
         self.session
             .join("subagents")
             .join("workflows")
@@ -87,7 +87,7 @@ impl Left {
     }
 
     /// The agents' IDs in the order the journal first names them.
-    fn agents(&self) -> Vec<String> {
+    pub(super) fn agents(&self) -> Vec<String> {
         let mut agents: Vec<String> = Vec::new();
         for entry in self.entries() {
             if let Some(agent) = entry["agentId"].as_str() {
@@ -100,7 +100,7 @@ impl Left {
     }
 
     /// `text` with this run's IDs under the recording's names.
-    fn named(&self, text: &str) -> String {
+    pub(super) fn named(&self, text: &str) -> String {
         // The project's folder, as the snapshot's JSON writes it.
         let project = self
             .session
@@ -146,7 +146,7 @@ impl Left {
         files
     }
 
-    fn snapshot(&self) -> Value {
+    pub(super) fn snapshot(&self) -> Value {
         let file = self
             .session
             .join("workflows")
@@ -202,7 +202,7 @@ fn recorded_files(case: &Value) -> Vec<String> {
 
 /// A snapshot with its run's times named as the recording names them, its error cut after its
 /// first line, and without what Ryuzi does not write.
-fn comparable(snapshot: &Value) -> Value {
+pub(super) fn comparable(snapshot: &Value) -> Value {
     fn walk(value: &mut Value) {
         match value {
             Value::Object(members) => {

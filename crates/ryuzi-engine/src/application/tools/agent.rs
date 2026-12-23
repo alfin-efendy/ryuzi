@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::messaging::{Inbox, Listed, Status};
 use super::structured_output;
 use super::team::{self, Team};
-use super::workflow::agents::{Isolate, Isolation};
+use super::workflow::agents::{Isolate, Isolation, Requested};
 
 use super::coordinator::Coordinator;
 use super::{
@@ -25,12 +25,14 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
-use crate::domain::permission::Mode;
+use crate::domain::permission::{parsed_entry, Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Usage};
 use crate::domain::worktree;
 
+mod denied;
+mod narrowed;
 mod nesting;
 pub mod observers;
 pub use nesting::Limits;
@@ -1266,9 +1268,15 @@ impl<E: Effects> Actions<E> {
             let mut judged = self.judged();
             judged.teams = switches.teams;
             judged.agents = Scope::Main;
-            judged.agent_list = list(&agents, &built_ins);
+            judged.agent_list = list(&agents, &built_ins, &judged.policy);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
-            judged.agent_spec = match (general, fork) {
+            // Beside a deny rule for the fork type the tool does not describe it
+            // (workflow-agent-types-print.json, agent-fork).
+            let told = match denied::rule(&judged.policy, FORK) {
+                Some(_) if fork == Fork::Offered => Fork::Off,
+                _ => fork,
+            };
+            judged.agent_spec = match (general, told) {
                 (true, Fork::Offered) => None,
                 (true, Fork::Off) => Some(WITHOUT_FORK),
                 (true, Fork::Apart) => Some(APART),
@@ -1279,7 +1287,7 @@ impl<E: Effects> Actions<E> {
             if foreground {
                 judged.no_background = true;
                 judged.agent_spec = Some(
-                    FOREGROUND[match (general, fork) {
+                    FOREGROUND[match (general, told) {
                         (true, Fork::Off) => 1,
                         (true, _) => 0,
                         (false, Fork::Off) => 3,
@@ -1380,10 +1388,12 @@ fn types<'a>(agents: &'a [Agent], built_ins: &[BuiltIn]) -> Vec<(&'a str, Kind<'
 /// The list of agent types the environment message carries while the Agent tool is offered: a
 /// file's agent with its description and tools in the comparator's form
 /// (fixtures/background/subagent-custom-print.json, entry), a built-in type with Ryuzi's own
-/// line. Empty without any type: the environment then has no list
+/// line. Without the types the rules of `policy` take away (workflow-agent-types-print.json,
+/// denied-types). Empty without any type: the environment then has no list
 /// (subagent-types-print.json, disable-builtin-gp).
-fn list(agents: &[Agent], built_ins: &[BuiltIn]) -> String {
-    let types = types(agents, built_ins);
+fn list(agents: &[Agent], built_ins: &[BuiltIn], policy: &Policy) -> String {
+    let mut types = types(agents, built_ins);
+    types.retain(|(name, kind)| denied::denied(policy, name, kind).is_none());
     if types.is_empty() {
         return String::new();
     }
@@ -1396,6 +1406,12 @@ fn list(agents: &[Agent], built_ins: &[BuiltIn]) -> String {
     });
     let lines: Vec<String> = std::iter::once(HEADING.to_owned()).chain(lines).collect();
     lines.join("\n")
+}
+
+/// The names of those `types` that the rules of `policy` leave.
+fn left<'a>(types: &[(&'a str, Kind)], policy: &Policy) -> Vec<&'a str> {
+    let left = (types.iter()).filter(|(name, kind)| denied::denied(policy, name, kind).is_none());
+    left.map(|(name, _)| *name).collect()
 }
 
 /// The names of `types`, joined, or `none` (subagent-types-print.json, disable-builtin-gp).
@@ -1631,9 +1647,28 @@ impl<E: Effects> Actions<E> {
 /// name is that of `given`. Otherwise the refusal: no such type, with the types there are, or
 /// several, with their names.
 fn find<'a>(agents: &'a [Agent], built_ins: &[BuiltIn], given: &str) -> Result<Kind<'a>, String> {
+    find_under(&Policy::default(), agents, built_ins, given)
+}
+
+/// As [`find`], under the rules of `policy`: a type they take away is refused, and the refusal of
+/// an unknown one does not list it (chunk-g998fret.js `dn`).
+fn find_under<'a>(
+    policy: &Policy,
+    agents: &'a [Agent],
+    built_ins: &[BuiltIn],
+    given: &str,
+) -> Result<Kind<'a>, String> {
+    if let Some(source) = denied::rule(policy, given) {
+        return Err(denied::by_rule(given, source));
+    }
     let types = types(agents, built_ins);
-    if let Some((_, kind)) = types.iter().find(|(name, _)| *name == given) {
-        return Ok(*kind);
+    let allowed = |name: &str, kind| match denied::denied(policy, name, &kind) {
+        None => Ok(kind),
+        Some(denied::Denied::Rule(source)) => Err(denied::by_rule(name, source)),
+        Some(denied::Denied::Tools) => Err(denied::without_tools(name)),
+    };
+    if let Some((name, kind)) = types.iter().find(|(name, _)| *name == given) {
+        return allowed(name, *kind);
     }
     let names = |types: Vec<(&str, Kind)>| -> Vec<String> {
         types.iter().map(|(name, _)| (*name).to_owned()).collect()
@@ -1645,10 +1680,10 @@ fn find<'a>(agents: &'a [Agent], built_ins: &[BuiltIn], given: &str) -> Result<K
         .filter(|(name, _)| !wanted.is_empty() && normalized(name) == wanted)
         .collect();
     match matches[..] {
-        [(_, kind)] => Ok(kind),
+        [(name, kind)] => allowed(name, kind),
         [] => Err(format!(
             "Agent type '{given}' not found. Available agents: {}",
-            names_of(types.iter().map(|(name, _)| *name))
+            names_of(left(&types, policy).into_iter())
         )),
         _ => {
             let names = names(matches);
@@ -1677,11 +1712,14 @@ fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str>
     tools
 }
 
-fn zero_tools(agent: &Agent, entries: &[String]) -> String {
-    let (unavailable, unrecognized): (Vec<_>, Vec<_>) = entries
-        .iter()
-        .map(String::as_str)
-        .partition(|entry| tool_name(entry) == SPEC.name);
+/// The refusal of `agent`, whose tools list came to nothing for `entries`. One whose tool is in
+/// `pool`, the tools before its denials, was taken by a rule with content.
+fn zero_tools(agent: &Agent, entries: &[String], pool: &[&str]) -> String {
+    let (unavailable, unrecognized): (Vec<_>, Vec<_>) =
+        entries.iter().map(String::as_str).partition(|entry| {
+            let name = tool_name(entry);
+            name == SPEC.name || agent.disallows(name) && pool.contains(&name)
+        });
     let reasons = [
         ("unrecognized", unrecognized),
         ("not available to subagents", unavailable),
@@ -1697,32 +1735,49 @@ fn zero_tools(agent: &Agent, entries: &[String]) -> String {
     )
 }
 
+/// Narrows `child` to the tools the `tools` and `disallowedTools` of `file` leave it. A tools
+/// list that leaves none refuses the launch, naming the entries whose tool no denial without rule
+/// content names (chunk-4zpg8dzx.js `WBt` and `sW`). When there is no such entry, and without a
+/// tools list, the sub-agent runs without tools (ADR 0094).
 fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
+    let tools = |child: &super::Judgement| -> Vec<&'static str> {
+        let (offered, pool) = (child.offered(shell), child.pool());
+        offered.iter().chain(&pool).map(|tool| tool.name).collect()
+    };
+    let pool = tools(child);
     for tool in &super::TOOLS {
         if file.disallows(tool.name) && !child.agent_exclusions.contains(&tool.name) {
             child.agent_exclusions.push(tool.name);
         }
     }
-    let entries = match &file.tools {
-        Tools::All => &file.disallowed_tools,
-        Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text))),
+    let declared = match &file.tools {
+        Tools::All => return Ok(()),
+        Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text), &[])),
         Tools::Only(declared) => {
             // A sub-agent's declared Agent resolves to nothing, as before it was offered one
             // (ADR 0066).
             let child_agent =
                 |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
-            let inventory: Vec<_> = (child.offered(shell).iter())
-                .chain(&child.pool())
-                .map(|tool| tool.name)
-                .filter(|name| !child_agent(name))
-                .collect();
+            let mut inventory = tools(child);
+            inventory.retain(|name| !child_agent(name));
             child.agent_tools = Some(resolve(declared, &inventory));
             declared
         }
     };
     // ToolSearch itself disappears when the restricted pool has no deferred tool.
-    if !entries.is_empty() && child.offered(shell).is_empty() {
-        return Err(zero_tools(file, entries));
+    if child.offered(shell).is_empty() {
+        let named = |entry: &str| {
+            let tool = parsed_entry(entry).0.trim();
+            (file.disallowed_tools.iter()).any(|denial| {
+                let (name, content) = parsed_entry(denial);
+                content.is_none() && name.trim() == tool
+            })
+        };
+        let kept = declared.iter().filter(|entry| !named(entry));
+        let kept: Vec<String> = kept.cloned().collect();
+        if !kept.is_empty() {
+            return Err(zero_tools(file, &kept, &pool));
+        }
     }
     Ok(())
 }
@@ -1939,18 +1994,27 @@ fn prepare<E: Effects>(
 ) -> Result<Child, String> {
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
+    let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
-    let forked = given == Some(FORK) && runner.fork != Fork::Off;
+    let forked = given.is_some_and(|given| normalized(given) == FORK) && runner.fork != Fork::Off;
     let kind = match given {
-        _ if forked => None,
-        Some(given) => Some(find(agents, built_ins, given)?),
-        None => Some(find(agents, built_ins, GENERAL).map_err(|_| {
+        _ if forked => match denied::rule(&policy, FORK) {
+            Some(source) => return Err(denied::by_rule(FORK, source)),
+            None => None,
+        },
+        Some(given) => Some(find_under(&policy, agents, built_ins, given)?),
+        None if find(agents, built_ins, GENERAL).is_err() => {
             let fork = (runner.fork != Fork::Off && call.text("isolation") != Some("remote"))
-                .then_some(FORK);
+                .then_some(FORK)
+                .filter(|fork| denied::rule(&policy, fork).is_none());
             let types = types(agents, built_ins);
-            let names = fork.into_iter().chain(types.iter().map(|(name, _)| *name));
-            format!("{REQUIRED_TYPE}. Available agents: {}", names_of(names))
-        })?),
+            let names = fork.into_iter().chain(left(&types, &policy));
+            return Err(format!(
+                "{REQUIRED_TYPE}. Available agents: {}",
+                names_of(names)
+            ));
+        }
+        None => Some(find_under(&policy, agents, built_ins, GENERAL)?),
     };
     let built_in = match kind {
         Some(Kind::BuiltIn(built_in)) => Some(built_in),
@@ -2214,18 +2278,19 @@ You must give your final answer through the StructuredOutput tool: call it exact
 
 That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
 
-/// What the agents of a workflow run start from (F12 R66; ticket 44): the main conversation's
-/// Actions as the Workflow call found them, readied for the default `workflow-subagent` type:
-/// every tool of the main conversation but SendUserMessage, Agent and Workflow, the Session's
-/// permission mode and rules with its live policy, and the type's instructions
-/// (fixtures/background/workflow-agents-print.json, one, agentRequest). Each agent is a worker
-/// of its own made from it ([`Template::worker`]); none is a task of the Agent tool.
+/// What the agents of a workflow run start from (F12 R66; tickets 44 and 49): the main
+/// conversation's Actions as the Workflow call found them, with the agent types and the
+/// Session's permission mode and rules with its live policy. Each agent is a worker of its own
+/// made from it ([`Template::worker`]), of the type its call names or of the default
+/// `workflow-subagent`: every tool of the main conversation but SendUserMessage, Agent and
+/// Workflow (fixtures/background/workflow-agents-print.json, one, agentRequest). None is a task
+/// of the Agent tool.
 pub struct Template {
     places: crate::domain::permission::Places,
     runner: Runner,
     live: SharedJudgement,
     judgement: super::Judgement,
-    context: Arc<Context>,
+    context: Context,
     session: Option<(String, PathBuf)>,
     timeouts: bash::Timeouts,
     expand_skill: Option<super::ExpandSkill>,
@@ -2240,40 +2305,9 @@ pub struct Template {
 impl<E: Effects> Actions<E> {
     /// What the agents of the run the Workflow `call` launches start from.
     pub(super) fn workflow_template(&self, call: &str) -> Template {
-        let shell = self.has_shell();
-        let kind = Agent {
-            name: super::workflow::agents::NAME.to_owned(),
-            description: String::new(),
-            instructions: WORKFLOW.to_owned(),
-            tools: Tools::All,
-            disallowed_tools: (super::workflow::agents::LEFT_OUT.iter())
-                .map(|tool| (*tool).to_owned())
-                .collect(),
-            source: crate::domain::agent::Source::User,
-            definition: Default::default(),
-        };
-        let mut context = self.agents.context.clone();
         let mut child = self.judged().clone();
         child.agents = Scope::Child(Vec::new());
-        child.active_agent = Some(kind.name.clone());
         child.mcp_tools.clear();
-        // A workflow's agent is offered ListAgents, as a foreground sub-agent is
-        // (fixtures/background/workflow-agents-print.json, one: agentRequest.toolsOffered).
-        child.foreground_child = true;
-        // Every tool is declared, so only the left-out ones change the offer.
-        let _ = restrict(&mut child, &kind, shell);
-        if let Some(main) = context.system.get_mut(2) {
-            main.text = format!("{}\n\n{FRAME}", kind.instructions);
-        }
-        if !child.offered(shell).iter().any(|tool| tool.name == "Bash") {
-            let attribution = attribution_reminder();
-            context
-                .reminders
-                .retain(|reminder| *reminder != attribution);
-        }
-        if let Some(environment) = &mut context.environment {
-            child.append_listings(environment, child.announcement().as_deref());
-        }
         Template {
             places: self.places(),
             // The progress summaries are the Agent tool's background sub-agents' alone: the
@@ -2285,14 +2319,14 @@ impl<E: Effects> Actions<E> {
             },
             live: self.agents.live.clone().unwrap_or_else(|| self.judgement()),
             judgement: child,
-            context: Arc::new(context),
+            context: self.agents.context.clone(),
             session: self.session.clone(),
             timeouts: self.timeouts,
             expand_skill: self.expand_skill,
             find_skills: self.find_skills,
             tool_results: self.tool_results.clone(),
             read: self.read.clone(),
-            shell,
+            shell: self.has_shell(),
             call: call.to_owned(),
         }
     }
@@ -2327,30 +2361,20 @@ impl Template {
     }
 
     /// A worker for one attempt of a workflow agent, on `effects`: Actions of its own that hold
-    /// the agent, its task `prompt` and its `label`, ready for the shared child runner, and the
-    /// agent as the task the runner names it by. Its requests name the Model ID `model` and ask
-    /// for the effort `effort`, each when its call or the variables chose it. With `structured`,
-    /// the tool of a call with `schema`, the agent is offered it and told to answer through it.
-    /// An isolated agent works in the worktree at `folder`.
+    /// the agent `asked` for, its task `prompt` and its `label`, ready for the shared child
+    /// runner, and the agent as the task the runner names it by. An isolated agent works in the
+    /// worktree at `folder`. Or why no such agent starts.
     pub fn worker<E: Effects>(
         &self,
         effects: E,
         prompt: String,
         label: &str,
-        (model, effort): (Option<String>, Option<String>),
-        structured: Option<structured_output::Structured>,
+        asked: &Requested,
         folder: Option<&Path>,
-    ) -> (Actions<E>, Background) {
+    ) -> Result<(Actions<E>, Background), narrowed::Refusal> {
+        let ready = self.ready(asked)?;
         let mut worker = Actions::new(Default::default(), self.places.clone(), effects);
-        let mut context = self.context.clone();
-        let mut judgement = self.judgement.clone();
-        if let Some(structured) = structured {
-            if let Some(main) = Arc::make_mut(&mut context).system.get_mut(2) {
-                main.text = format!("{WORKFLOW_SCHEMA}\n\n{FRAME}");
-            }
-            judgement.structured = Some(structured);
-        }
-        let judgement = Arc::new(Mutex::new(judgement));
+        let judgement = Arc::new(Mutex::new(ready.judgement));
         worker.judgement = judgement.clone();
         worker.agents = self.runner.for_worker();
         worker.agents.live = Some(self.live.clone());
@@ -2363,14 +2387,14 @@ impl Template {
         worker.goes_on_after_no = true;
         let started = Instant::now();
         let mut child = Child {
-            turn: AgentTurn::chosen(task_id(started), model, effort),
+            turn: AgentTurn::chosen(task_id(started), ready.model, ready.effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
-            kind: super::workflow::agents::NAME.to_owned(),
-            built_in: true,
+            kind: ready.kind,
+            built_in: ready.built_in,
             prompt,
-            context,
+            context: Arc::new(ready.context),
             judgement,
             shell: self.shell,
             limit: self.runner.max_turns,
@@ -2399,7 +2423,7 @@ impl Template {
         };
         let task = queued.task(None, Vec::new());
         worker.agents.queued.push_back(queued);
-        (worker, task)
+        Ok((worker, task))
     }
 }
 
@@ -2746,6 +2770,7 @@ fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) 
     swap(&mut session.active_agent, &mut child.active_agent);
     swap(&mut session.agent_tools, &mut child.agent_tools);
     swap(&mut session.agent_exclusions, &mut child.agent_exclusions);
+    swap(&mut session.clamp, &mut child.clamp);
     swap(&mut session.mcp_tools, &mut child.mcp_tools);
     swap(&mut session.discovery, &mut child.discovery);
 }
@@ -3609,7 +3634,7 @@ mod tests {
     #[test]
     fn the_list_names_each_type_in_the_order_of_the_names() {
         let built_in = [HEADING, EXPLORE_LINE, GENERAL_LINE, PLAN_LINE, STATUS_LINE];
-        assert_eq!(list(&[], ALL), built_in.join("\n"));
+        assert_eq!(list(&[], ALL, &Policy::default()), built_in.join("\n"));
         let agents = merged(
             vec![agent("Zeta", "Last"), agent("alpha", "First")],
             vec![declaring("probe-agent", &["Read", "Bogus", "Bash(git *)"])],
@@ -3624,8 +3649,8 @@ mod tests {
             STATUS_LINE,
             "- Zeta: Last (Tools: All tools)",
         ];
-        assert_eq!(list(&agents, ALL), expected.join("\n"));
-        assert_eq!(list(&[], &[]), "");
+        assert_eq!(list(&agents, ALL, &Policy::default()), expected.join("\n"));
+        assert_eq!(list(&[], &[], &Policy::default()), "");
     }
 
     #[test]
@@ -3638,11 +3663,12 @@ mod tests {
             PLAN_LINE,
             STATUS_LINE,
         ];
-        assert_eq!(list(&agents, ALL), expected.join("\n"));
+        assert_eq!(list(&agents, ALL, &Policy::default()), expected.join("\n"));
         assert_eq!(find(&agents, ALL, GENERAL), Ok(Kind::File(&agents[0])));
         assert_eq!(find(&[], ALL, GENERAL), Ok(Kind::BuiltIn(BuiltIn::General)));
         let agents = [declaring("Explore", &["Read"])];
-        assert!(list(&agents, ALL).contains("\n- Explore: Described (Tools: Read)\n"));
+        assert!(list(&agents, ALL, &Policy::default())
+            .contains("\n- Explore: Described (Tools: Read)\n"));
         assert_eq!(find(&agents, ALL, "Explore"), Ok(Kind::File(&agents[0])));
         assert_eq!(
             find(&[], ALL, "explore"),

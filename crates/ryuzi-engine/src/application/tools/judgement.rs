@@ -61,6 +61,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
+    /// The Bash rules a workflow agent's call clamps its commands to (F12 R66): a command they
+    /// do not admit is denied before the Session's rules judge it.
+    pub(super) clamp: Option<permission::Clamp>,
     /// Whether this sub-agent runs within its Agent call, or is a workflow's agent: it is offered
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
@@ -701,6 +704,7 @@ impl<E: Effects> Actions<E> {
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
+                clamp: None,
                 foreground_child: false,
                 teammate: None,
                 teams: false,

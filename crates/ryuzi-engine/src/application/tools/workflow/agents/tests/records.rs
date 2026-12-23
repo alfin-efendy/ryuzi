@@ -77,7 +77,7 @@ pub(super) fn recording(
     let start: Start = Arc::new(move |attempt: Attempt| {
         let n = started.fetch_add(1, Ordering::SeqCst) + 1;
         let id = format!("a{n}");
-        let recorder = (attempt.begin)(&id, "model-1", "model-1");
+        let recorder = (attempt.begin)(default_agent(&id));
         assert!(recorder.is_none(), "the Session is not saved");
         let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
         Box::new(move || Spawned { id, ..ends(&task) })
@@ -110,6 +110,17 @@ fn keep(agents: &Agents) -> Arc<Memory> {
     };
     agents.keep_records(keeping, place);
     memory
+}
+
+/// The agent `id` of the default type.
+pub(super) fn default_agent(id: &str) -> Began<'_> {
+    Began {
+        id,
+        kind: NAME,
+        built_in: true,
+        model: "model-1",
+        turn: "model-1",
+    }
 }
 
 /// Waits until the `n` calls of `agents` ended.
@@ -249,7 +260,7 @@ fn a_schema_call_is_journaled_with_its_object_or_as_failed() {
             .next()
             .unwrap()
             .to_owned();
-        let _ = (attempt.begin)(&format!("a-{task}"), "model-1", "model-1");
+        let _ = (attempt.begin)(default_agent(&format!("a-{task}")));
         let tool = attempt.structured.expect("the call has a schema");
         let inputs = match task.as_str() {
             "good" => vec![json!({"count": 3})],
@@ -479,7 +490,7 @@ fn keyed(agents: &Agents, prompt: &str, key: &str) -> crate::application::workfl
 fn an_agent_that_fails_as_its_run_stops_is_not_journaled_as_failed() {
     let (began, begun) = mpsc::channel();
     let start: Start = Arc::new(move |attempt: Attempt| {
-        assert!((attempt.begin)("a1", "model-1", "model-1").is_none());
+        assert!((attempt.begin)(default_agent("a1")).is_none());
         began.send(()).unwrap();
         Box::new(move || {
             let deadline = std::time::Instant::now() + WAIT;

@@ -333,7 +333,10 @@ impl Progressed {
     /// The entry of the call at `at`, its members in the comparator's order.
     fn entry(&self, at: usize) -> Value {
         let call = &self.calls[at];
-        let ended = matches!(call.stage, Stage::Done | Stage::Error);
+        // A call that failed before an agent of it started tells only why
+        // (workflow-agent-records-print.json, types-refused; chunk-dy1shxyf.js `Mt`).
+        let unstarted = call.stage == Stage::Error && call.started.is_none();
+        let ended = matches!(call.stage, Stage::Done | Stage::Error) && !unstarted;
         let mut entry = Map::new();
         let mut put = |name: &str, value: Value| {
             if !value.is_null() {
@@ -348,7 +351,9 @@ impl Progressed {
             put("phaseTitle", json!(phase));
         }
         put("agentId", json!(call.agent));
-        put("agentType", json!(call.agent_type));
+        if !unstarted {
+            put("agentType", json!(call.agent_type));
+        }
         put("isolation", json!(call.isolated.then_some("worktree")));
         put("model", json!(call.model));
         let stage = match call.stage {
@@ -358,6 +363,9 @@ impl Progressed {
             Stage::Error => "error",
         };
         put("state", json!(stage));
+        if unstarted {
+            put("error", json!(call.error));
+        }
         let started = call.started.map(|at| at.saturating_sub(call.held));
         put("startedAt", json!(started));
         // A saved result's entry has members of its own order and no attempt.
@@ -369,7 +377,9 @@ impl Progressed {
             return Value::Object(entry);
         }
         put("queuedAt", json!(call.queued));
-        put("attempt", json!((call.attempt > 0).then_some(call.attempt)));
+        if !unstarted {
+            put("attempt", json!(call.attempt));
+        }
         put(
             "lastAttemptReason",
             json!(call.retried.then_some("stalled")),
@@ -378,8 +388,8 @@ impl Progressed {
         put("promptPreview", json!(call.prompt));
         put("promptFramed", json!(call.started.map(|_| true)));
         put("lastProgressAt", json!(call.changed));
-        put("error", json!(call.error));
-        if ended && call.attempt > 0 {
+        if ended {
+            put("error", json!(call.error));
             put("tokens", json!(call.tokens));
             put("toolCalls", json!(call.tool_calls));
             let started = call.started.unwrap_or(call.queued);

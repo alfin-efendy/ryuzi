@@ -74,6 +74,8 @@ mod workflow_model;
 
 #[path = "print/workflow.rs"]
 mod workflow;
+#[path = "print/workflow_agent_types.rs"]
+mod workflow_agent_types;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
 #[cfg(windows)]
