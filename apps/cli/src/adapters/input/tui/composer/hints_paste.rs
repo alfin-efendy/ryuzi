@@ -104,7 +104,7 @@ impl Composer {
             self.refresh(false, now);
         }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
-        self.bypass_notice = self.bypass_notice.filter(|end| now < *end);
+        self.mode_notice = self.mode_notice.filter(|(end, _)| now < *end);
         self.key_notice = self.key_notice.take().filter(|(end, _)| now < *end);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
@@ -138,7 +138,7 @@ impl Composer {
             self.exit.map(|(_, since)| since + EXIT_WINDOW),
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
-            self.bypass_notice,
+            self.mode_notice.map(|(end, _)| end),
             self.chords.deadline(),
             self.key_notice.as_ref().map(|(end, _)| *end),
             self.effort_notice.as_ref().map(|(end, _)| *end),
@@ -155,7 +155,17 @@ impl Composer {
     /// The disabled notice precedes the effort indicator on row 35. The
     /// snapshots bracket its timeout between 6.5 and 9.9 seconds.
     pub fn bypass_disabled(&mut self) {
-        self.bypass_notice = Some(Instant::now() + Duration::from_secs(8));
+        self.post_mode("Bypass permissions mode was disabled by settings");
+    }
+
+    /// `--proactivity ask` with the levels turned off, told in the same place for as long
+    /// (fixtures/background/proactivity-120x40.json, tty-disable).
+    pub fn ask_unavailable(&mut self) {
+        self.post_mode("--proactivity ask isn't available here · Started in manual mode");
+    }
+
+    fn post_mode(&mut self, notice: &'static str) {
+        self.mode_notice = Some((Instant::now() + Duration::from_secs(8), notice));
     }
 
     /// The launch or a picker can post a timed effort notice; a panel clears it.
@@ -203,8 +213,8 @@ impl Composer {
             Some(text.clone())
         } else if self.esc.is_some() {
             Some("esc again to clear".into())
-        } else if self.bypass_notice.is_some() {
-            Some("Bypass permissions mode was disabled by settings".into())
+        } else if let Some((_, text)) = self.mode_notice {
+            Some(text.into())
         } else {
             self.editor_hint
                 .map(|_| format!("ctrl+g to edit in {}", editor_name()))

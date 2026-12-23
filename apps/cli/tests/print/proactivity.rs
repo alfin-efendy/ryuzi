@@ -327,11 +327,14 @@ fn proactive_starts_in_accept_edits_unless_the_launch_names_a_mode() {
         "noauto-proactive-settings-plan",
         "noauto-proactive-local-mode",
         "noauto-proactive-disabled",
+        // The second launch resumes the first one's Session with the level, or without it.
+        "noauto-resume-proactive",
+        "noauto-resume-unset",
     ] {
-        let (_dirs, ran) = run(name, &replies(1));
-        let modes: Vec<&Value> = ran[0]
-            .records
+        let (_dirs, ran) = run(name, &replies(2));
+        let modes: Vec<&Value> = ran
             .iter()
+            .flat_map(|launch| &launch.records)
             .filter(|record| record["subtype"] == "init")
             .map(|record| &record["permissionMode"])
             .collect();

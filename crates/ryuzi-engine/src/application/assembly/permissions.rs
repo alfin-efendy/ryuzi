@@ -68,7 +68,17 @@ impl<E: Effects> SessionActions for Mutex<Actions<E>> {
             .iter()
             .map(|(source, settings)| (*source, settings))
             .collect();
-        let (policy, places) = permissions(grants, &sources, saved, Opening::Picker, folders);
+        let mut launch = grants.launch.clone();
+        let shown = self.lock().unwrap_or_else(PoisonError::into_inner).mode();
+        // A mode the user changed to is no longer the level's (chunk-cw4tx8gp.js `s1`).
+        if launch.level_mode().is_some_and(|mode| mode != shown) {
+            launch.proactivity = None;
+        }
+        let grants = Grants {
+            launch: &launch,
+            ..*grants
+        };
+        let (policy, places) = permissions(&grants, &sources, saved, Opening::Picker, folders);
         let mut actions = self.lock().unwrap_or_else(PoisonError::into_inner);
         let mode = policy.mode;
         actions.restore_permissions(policy, places, web_search);
@@ -121,14 +131,6 @@ pub fn policy(
     opening: Opening<'_>,
 ) -> Policy {
     let mut policy = Policy::new(launch, sources, trusted);
-    // `--proactivity proactive` starts in acceptEdits unless the launch names a mode: the
-    // settings' default mode does not keep it (proactivity-print.json, the noauto-* cases). A
-    // shell's reopened journal still restores its saved mode after it.
-    if launch.mode.is_none() && !launch.skip && matches!(opening, Opening::Launch(..)) {
-        if let Some(mode) = launch.proactivity.and_then(|level| level.start_mode()) {
-            policy.mode = mode;
-        }
-    }
     if entrypoint == Entrypoint::Print {
         return policy;
     }
@@ -143,7 +145,8 @@ pub fn policy(
 }
 
 /// The mode a shell Session starts in: `start`, the mode of the launch and the settings, or the
-/// `saved` mode of the journal it reopens where the comparator's shell restores it.
+/// `saved` mode of the journal it reopens where the comparator's shell restores it. The mode of
+/// `--proactivity` stands over any saved one (chunk-rh5zq3bb.js; not recorded).
 pub fn resumed_mode(
     start: Mode,
     saved: Option<SavedMode>,
@@ -153,7 +156,7 @@ pub fn resumed_mode(
     use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
     use Opening::{Launch, Picker};
     use Reopen::{Continue, Fork, Resume};
-    if launch.skip || start == BypassPermissions {
+    if launch.skip || start == BypassPermissions || launch.level_mode().is_some() {
         return start;
     }
     // MEASURED-5 and MEASURED-6. Only a direct resume also overrides dontAsk.

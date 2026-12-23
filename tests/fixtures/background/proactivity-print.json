@@ -23,7 +23,7 @@
   "tools": "the text names those of AskUserQuestion, EnterPlanMode, ScheduleWakeup and CronCreate that the conversation has, deferred ones included.",
   "limits": "it says that it does not override plan mode, the permission mode or the rules about destructive and hard-to-reverse actions.",
   "switches": "CLAUDE_CODE_DISABLE_PROACTIVITY true: no text and no mode change; '0' is not true. CLAUDE_CODE_PROACTIVE changes nothing. CLAUDE_CODE_DISABLE_ATTACHMENTS: no text and no mode change.",
-  "modeWithoutAutoMode": "proactive starts in acceptEdits unless --permission-mode or --dangerously-skip-permissions is given; a settings defaultMode and --allow-dangerously-skip-permissions do not prevent it. ask and default change no mode, and ask does not make an edit prompt where the mode or a rule allows it.",
+  "modeWithoutAutoMode": "proactive starts in acceptEdits unless --permission-mode or --dangerously-skip-permissions is given; a settings defaultMode and --allow-dangerously-skip-permissions do not prevent it. default changes no mode; ask was recorded without a settings defaultMode only and starts in default. ask does not make an edit prompt where the mode or a rule allows it.",
   "modeWithAutoMode": "ask and proactive start in auto mode, default does not.",
   "choices": "an unknown value, an empty one included, ends with status 1 and no request.",
   "resume": "a resumed Session announces a level only when it differs from the last announced; a launch without a level after one withdraws it (with auto mode unavailable as well)."

@@ -941,6 +941,7 @@ const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
     (&["--fork-session"], Values::None, false),
     (&[SCREEN_READER], Values::None, true),
     (&[TEAMMATE_MODE], Values::One, true),
+    (&[hidden::PROACTIVITY], Values::One, true),
 ];
 
 /// The option that names where teammates run.
@@ -1000,8 +1001,8 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
 /// option that is not the shell's (chunk-z762jbtw.js, static reading; evidence
 /// 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--permission-mode acceptEdits`, three options
 /// in their order, `--plugin-dir` twice, and none after `--allowedTools "Bash(git log:*)"`). Of the
-/// comparator's `--option=value` spellings only `--teammate-mode=`'s starts a shell of Ryuzi, and
-/// no other is read.
+/// comparator's `--option=value` spellings only those of `--teammate-mode=` and `--proactivity=`
+/// start a shell of Ryuzi, and no other is read.
 pub fn resume_flags(args: &[OsString]) -> String {
     let Some(args) = args
         .iter()
@@ -1030,7 +1031,8 @@ pub fn resume_flags(args: &[OsString]) -> String {
             .iter()
             .find(|(names, ..)| names.contains(&word))
             .map(|(_, values, repeated)| (*values, *repeated));
-        let joined = (word.split_once('=')).is_some_and(|(name, _)| name == TEAMMATE_MODE);
+        let joined = (word.split_once('='))
+            .is_some_and(|(name, _)| [TEAMMATE_MODE, hidden::PROACTIVITY].contains(&name));
         let Some((values, repeated)) = option.or(joined.then_some((Values::None, true))) else {
             return String::new();
         };
@@ -2173,6 +2175,12 @@ mod tests {
         );
         assert_eq!(flags(&["--teammate-mode=tmux"]), "--teammate-mode=tmux");
         assert_eq!(flags(&["--model", "m", "--agent-name", "alpha"]), "");
+        // The level goes along (fixtures/background/proactivity-120x40.json, resumeCommand).
+        assert_eq!(
+            flags(&["--proactivity", "ask", "--permission-mode", "acceptEdits"]),
+            "--proactivity ask --permission-mode acceptEdits"
+        );
+        assert_eq!(flags(&["--proactivity=ask"]), "--proactivity=ask");
         // The Session options are left out with their values; any other option ends it.
         assert_eq!(
             flags(&["--resume", "3b9c2f4e", "--fork-session", "--model", "m"]),

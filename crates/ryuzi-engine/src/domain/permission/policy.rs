@@ -1166,7 +1166,8 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
 }
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
-/// `--permission-mode` and the merged settings' `defaultMode`, a later source winning; else the
+/// `--permission-mode`, the mode of `--proactivity` (proactivity-print.json, the noauto-* cases)
+/// and the merged settings' `defaultMode`, a later source winning; else the
 /// default mode. bypassPermissions is not acceptable when any source disables it, nor as a
 /// project or local default (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json).
@@ -1187,6 +1188,7 @@ pub(super) fn start_mode(
     let candidates = [
         launch.skip.then_some(Mode::BypassPermissions),
         launch.mode,
+        launch.level_mode(),
         configured,
     ];
     candidates

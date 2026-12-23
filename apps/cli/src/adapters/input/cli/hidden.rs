@@ -358,6 +358,9 @@ pub(super) fn teammate<'a>(
     }
 }
 
+/// The option that says how much the Session acts alone.
+pub(super) const PROACTIVITY: &str = "--proactivity";
+
 /// The words of a launch without its `--proactivity <level>` options, and the level of the last,
 /// when the launch has one and does not start with a command word. Every value is checked, unless
 /// the version is told before the bad one (fixtures/background/proactivity-print.json, bogus). An
@@ -365,7 +368,7 @@ pub(super) fn teammate<'a>(
 pub(super) fn proactivity<'a>(
     args: &[&'a str],
 ) -> Result<Option<(Vec<&'a str>, Level)>, UsageError> {
-    const OPTION: &str = "--proactivity";
+    const OPTION: &str = PROACTIVITY;
     if args.first().is_some_and(|word| may_name_command(word)) {
         return Ok(None);
     }

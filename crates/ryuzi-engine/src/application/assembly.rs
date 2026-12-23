@@ -29,7 +29,6 @@ use crate::domain::context::{Context, Instruction, SystemOptions};
 use crate::domain::journal::{Record, Reopened, SavedMode};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
-use crate::domain::proactivity::Level;
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::workspace::{PrintValues, ProjectValues};
@@ -687,10 +686,8 @@ pub fn actions<E: Effects>(
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let launch = Launch {
-        proactivity: Level::in_effect(grants.launch.proactivity, environment),
-        ..grants.launch.clone()
-    };
+    let mut launch = grants.launch.clone();
+    launch.settle_proactivity(environment);
     let grants = Grants {
         launch: &launch,
         ..*grants

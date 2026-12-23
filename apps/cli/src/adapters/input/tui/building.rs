@@ -386,6 +386,7 @@ pub(super) fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
+    let ask_is_off = permissions.settle_proactivity(|name| std::env::var(name).ok());
     view::set_max_prose_width(settings::max_prose_width(&workspace));
     super::hidden::set_shown(super::hidden::from_env());
     let user_file = settings::user_settings_file();
@@ -701,6 +702,9 @@ pub(super) fn session<P: Profile>(
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
     if bypass_blocked {
         composer.bypass_disabled();
+    }
+    if ask_is_off {
+        composer.ask_unavailable();
     }
     composer.set_mcp_configured(has_mcp);
     if conversation.hosted {

@@ -12,14 +12,17 @@
  ],
  "normalizations": [
   "{ws} is the run's workspace.",
+  "{sid} is the Session's id.",
   "The text the level adds is the comparator's prose: it is given by its place, its heading, which of the four tool names it holds and which limits it states (ADR 0025, ADR 0079)."
  ],
  "case": "proactivity-120x40",
  "host": "conhost pseudo console, 120x40, through tools/conpty-capture",
- "summary": "--proactivity in the shell: the footer's mode and the text the request carries.",
+ "summary": "--proactivity in the shell: the footer's mode, the notice of a level that is turned off, the resume command at exit and the text the request carries.",
  "expected": {
   "mode": "proactive starts in 'accept edits on' unless --permission-mode is given.",
-  "text": "as in print mode, with AskUserQuestion and EnterPlanMode named."
+  "text": "as in print mode, with AskUserQuestion and EnterPlanMode named.",
+  "notice": "ask with CLAUDE_CODE_DISABLE_PROACTIVITY true says on row 35 that it started in manual mode; seen first 2.5 s after the launch, it still stood at 8.2 s and was gone once the second prompt was sent.",
+  "resume": "the resume command repeats --proactivity as typed."
  },
  "coverage": "Covered: the launch. Not covered: the level changed during a Session (keys and /proactivity are F02's).",
  "cases": [
@@ -36,6 +39,7 @@
      "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
      "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
     },
+    "resumeCommand": "claude --resume {sid}",
     "requests": [
      {
       "attachment": []
@@ -63,6 +67,7 @@
      "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
      "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
     },
+    "resumeCommand": "claude --proactivity ask --resume {sid}",
     "requests": [
      {
       "attachment": [
@@ -119,6 +124,7 @@
      "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
      "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
     },
+    "resumeCommand": "claude --resume {sid}",
     "requests": [
      {
       "attachment": []
@@ -148,6 +154,8 @@
      "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
      "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
     },
+    "noticeRow35": "                                                       --proactivity ask isn't available here · Started in manual mode",
+    "resumeCommand": "claude --proactivity ask --resume {sid}",
     "requests": [
      {
       "attachment": []
@@ -175,6 +183,7 @@
      "start": "⏵⏵ accept edits on (shift+tab to cycle) · ← for agents",
      "first": "⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
     },
+    "resumeCommand": "claude --proactivity proactive --resume {sid}",
     "requests": [
      {
       "attachment": [
@@ -217,6 +226,7 @@
      "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
      "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
     },
+    "resumeCommand": "claude --proactivity proactive --permission-mode manual --resume {sid}",
     "requests": [
      {
       "attachment": [
@@ -259,6 +269,7 @@
      "start": "⏵⏵ accept edits on (shift+tab to cycle) · ← for agents",
      "first": "⏵⏵ accept edits on (shift+tab to cycle)"
     },
+    "resumeCommand": "claude --proactivity ask --permission-mode acceptEdits --resume {sid}",
     "requests": [
      {
       "attachment": [

@@ -1,6 +1,6 @@
 //! `--proactivity`: how much the Session acts on its own between prompts (F12 R75). A level
-//! adds a paragraph to the environment message, and `proactive` changes the permission mode a
-//! Session starts in (fixtures/background/proactivity-print.json and proactivity-120x40.json).
+//! adds a paragraph to the environment message, and `ask` and `proactive` set the permission mode
+//! a Session starts in (fixtures/background/proactivity-print.json and proactivity-120x40.json).
 //! The paragraph is Ryuzi's own wording (ADR 0025, ADR 0079); its heading is the comparator's.
 
 use super::permission::Mode;
@@ -15,6 +15,14 @@ pub enum Level {
 
 /// The level's names, in the order the parser's error lists them.
 pub const NAMES: [&str; 3] = ["ask", "default", "proactive"];
+
+/// Whether the variables `var` turn the levels off: RYUZI_DISABLE_PROACTIVITY, the comparator's
+/// CLAUDE_CODE_DISABLE_PROACTIVITY (ADR 0004), holds a true value.
+pub fn turned_off(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("RYUZI_DISABLE_PROACTIVITY")
+        .map(|value| value.trim().to_ascii_lowercase())
+        .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"))
+}
 
 /// Which of the tools the paragraph speaks of the conversation has, deferred ones included.
 #[derive(Debug, Clone, Copy, Default)]
@@ -35,20 +43,15 @@ impl Level {
         }
     }
 
-    /// `level` as a launch with the variables `var` applies it: none where
-    /// RYUZI_DISABLE_PROACTIVITY, the comparator's CLAUDE_CODE_DISABLE_PROACTIVITY (ADR 0004),
-    /// holds a true value.
-    pub fn in_effect(level: Option<Level>, var: impl Fn(&str) -> Option<String>) -> Option<Level> {
-        let off = var("RYUZI_DISABLE_PROACTIVITY")
-            .map(|value| value.trim().to_ascii_lowercase())
-            .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"));
-        level.filter(|_| !off)
-    }
-
     /// The mode a Session of this level starts in where the launch names none, whatever the
-    /// settings' default mode is. Without an auto mode, `ask` and `default` keep the mode.
+    /// settings' default mode is, without an auto mode (chunk-7n4mfxe1.js `Oot` and `Kbo`).
+    /// `default` keeps the settings' mode.
     pub fn start_mode(self) -> Option<Mode> {
-        (self == Level::Proactive).then_some(Mode::AcceptEdits)
+        match self {
+            Level::Ask => Some(Mode::Default),
+            Level::Default => None,
+            Level::Proactive => Some(Mode::AcceptEdits),
+        }
     }
 
     /// The paragraph a conversation with `tools` is told.
@@ -79,8 +82,8 @@ fn ask(tools: Tools) -> String {
     format!(
         "- Get agreement before changing anything, file edits included: {plan} before you build, \
          and {question} when the intent, the scope or the approach can be read in more than one \
-         way. In this mode file edits raise a permission prompt for the user; do not get around \
-         it by writing files through the shell or a script.\n\
+         way. Where a file edit raises a permission prompt, do not get around it by writing \
+         files through the shell or a script.\n\
          - A small, clear request, or one that needs no change, needs neither: do it, or say so.\n\
          - Do not commit, push, or open or update a pull request until the user tells you to in \
          this conversation; a finished task is not that confirmation.\n\
@@ -113,22 +116,14 @@ fn proactive(tools: Tools) -> String {
         ways.push("a check-in through ScheduleWakeup");
     }
     if tools.cron_create {
-        ways.push("a recurring CronCreate job (the /loop skill)");
+        ways.push("a recurring CronCreate job");
     }
-    let (wait, later) = match ways.is_empty() {
-        true => (
-            String::new(),
-            "Where nothing can bring you back, tell the user what to check and when.".to_owned(),
-        ),
-        false => (
-            format!(
-                " Do not sit waiting for something slow (CI, a deployment, a long job, a \
-                 reviewer): arrange {} and take the work up again when it fires.",
-                ways.join(" or ")
-            ),
-            "Arrange the check-in with a means that will still fire then, with a prompt a new \
-             session could act on."
-                .to_owned(),
+    let wait = match ways.is_empty() {
+        true => String::new(),
+        false => format!(
+            " Do not sit waiting for something slow (CI, a deployment, a long job, a reviewer): \
+             arrange {} and take the work up again when it fires.",
+            ways.join(" or ")
         ),
     };
     format!(
@@ -145,13 +140,40 @@ fn proactive(tools: Tools) -> String {
          up to date, tie up your loose ends and take on the follow-up the task brought to light. \
          Leave to the user anything that would change what they asked for.{wait}\n\
          - A result that arrives later is still yours to see in. For an experiment or A/B test, \
-         shipping the code is only the beginning: check in a day after it gets traffic. {later} \
-         At each check-in, verify the logged exposures and metrics and the traffic split, repair, \
-         ramp, restart or extend as the data says, and arrange the next. Where you lack access, \
-         give the user the exact change. When it has run its planned length and the outcome is \
-         clear either way, show the numbers and the arm you propose; shipping it is the user's \
-         decision.\n\
+         shipping the code is only the beginning: check in a day after it gets traffic, by a \
+         means that will still fire then; where you have none, tell the user what to check and \
+         when. At each check-in, verify the logged exposures and metrics and the traffic split, \
+         repair, ramp, restart or extend as the data says, and arrange the next. Where you lack \
+         access, give the user the exact change. When it has run its planned length and the \
+         outcome is clear either way, show the numbers and the arm you propose; shipping it is the \
+         user's decision.\n\
          - Keep the user informed with short statements of what you did and what comes next, \
          not with requests for permission."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Model is told no more than Ryuzi does: under acceptEdits, bypass or an allow rule an
+    /// edit raises no prompt (proactivity-print.json, noauto-ask-*-write), the Skill tool does not
+    /// load /loop, and a job runs in its own Session only.
+    #[test]
+    fn the_text_promises_nothing_ryuzi_lacks() {
+        let all = Tools {
+            ask_user_question: true,
+            enter_plan_mode: true,
+            schedule_wakeup: true,
+            cron_create: true,
+        };
+        for tools in [all, Tools::default()] {
+            let ask = Level::Ask.text(tools);
+            assert!(!ask.contains("file edits raise a permission prompt"));
+            assert!(ask.contains("Where a file edit raises a permission prompt"));
+            let proactive = Level::Proactive.text(tools);
+            assert!(!proactive.contains("skill"));
+            assert!(proactive.contains("tell the user what to check and when"));
+        }
+    }
 }
