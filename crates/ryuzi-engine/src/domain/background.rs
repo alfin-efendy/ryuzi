@@ -279,7 +279,12 @@ impl Launch {
     /// Workspace, its times and its state. A job without a prompt waits idle for one; one the agent
     /// view dispatched shows its prompt as its detail.
     pub fn job(&self, now: u64) -> Value {
-        let asks = self.options.iter().any(|option| option == REPLY_ON_RESUME);
+        // The request to answer again is the last option: a value before it may read like it.
+        let kept = match &self.options[..] {
+            [kept @ .., last] if last == REPLY_ON_RESUME => kept,
+            options => options,
+        };
+        let asks = kept.len() < self.options.len();
         let idle = self.prompt.is_none() && !asks;
         let handed = self.handed.as_ref();
         let detail = match (&self.prompt, self.source) {
@@ -313,11 +318,7 @@ impl Launch {
         // A handed-over Session keeps the shell's options for when it is woken.
         if self.source == Source::Slash {
             job["interactiveLineage"] = true.into();
-            job["respawnFlags"] = (self.options.iter())
-                .filter(|option| *option != REPLY_ON_RESUME)
-                .cloned()
-                .collect::<Vec<_>>()
-                .into();
+            job["respawnFlags"] = kept.into();
             if idle {
                 job["needs"] = "send a prompt to start".into();
             }
@@ -1443,6 +1444,16 @@ mod tests {
             options.map(str::to_owned)
         );
         assert_eq!(with_kept_options(woken.clone(), &json!({})), woken);
+        // Only the last option asks: a system prompt may read like it.
+        let mut quoting = handed.clone();
+        quoting.options = ["--append-system-prompt", REPLY_ON_RESUME]
+            .into_iter()
+            .chain(options)
+            .map(str::to_owned)
+            .collect();
+        let job = quoting.job(9);
+        assert_eq!(job["tempo"], "blocked");
+        assert_eq!(job["respawnFlags"], json!(quoting.options));
     }
 
     /// agent-view-dispatch-120x40.json: the job the view dispatches is `working` with its prompt

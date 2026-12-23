@@ -180,7 +180,9 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 /// and the prompt after `--` for a Session that goes on or is woken, or with a restart's
 /// permission mode (domain::background::Launch::restart_arguments). A Session a shell handed
 /// over takes that shell's launch options in place of the Session options, its prompt after `--`
-/// only. `job` is the Session's short id.
+/// only. The words of an option's value can read like the marks, so these are read where they
+/// stand: `--` before the last word, and `--reply-on-resume` as the last. `job` is the Session's
+/// short id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
     let (resume, id, rest) = match args {
         ["--resume", id, rest @ ..] => (true, *id, rest),
@@ -196,36 +198,31 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         }
         _ => (None, rest),
     };
-    let (words, marked) = match rest.iter().position(|word| *word == "--") {
-        Some(end) => (&rest[..end], Some(&rest[end + 1..])),
-        None => (rest, None),
+    let (words, marked) = match rest {
+        [words @ .., "--", prompt] => (words, Some(*prompt)),
+        _ => (rest, None),
     };
-    let marked = match marked {
-        Some([prompt]) => Some(*prompt),
-        Some(_) => return None,
-        None => None,
+    let (words, reply) = match words {
+        [words @ .., background::REPLY_ON_RESUME] if fork_of.is_some() && marked.is_none() => {
+            (words, true)
+        }
+        _ => (words, false),
     };
-    let reply = words.contains(&background::REPLY_ON_RESUME);
-    let words: Vec<&str> = (words.iter().copied())
-        .filter(|word| *word != background::REPLY_ON_RESUME)
-        .collect();
-    let (mut options, taken) = background::leading_options(&words).ok()?;
-    // The worktree of a resumed Session is where its worker started it.
-    if resume && options.worktree.is_some() {
+    let (mut options, taken) = background::leading_options(words).ok()?;
+    // A resumed Session, and a copy, works where its worker starts it.
+    let conversation = resume || fork_of.is_some();
+    if conversation && options.worktree.is_some() {
         return None;
     }
     let mut carried = Vec::new();
     let prompt = match &words[taken..] {
         [] => marked,
-        [prompt] if !resume && marked.is_none() && !prompt.starts_with('-') => Some(*prompt),
+        [prompt] if !resume && !reply && marked.is_none() && !prompt.starts_with('-') => {
+            Some(*prompt)
+        }
         // A shell's launch options, read as that shell read them.
-        _ if resume || fork_of.is_some() => {
-            let Invocation::Interactive { worktree, .. } = shell_options(&words)? else {
-                return None;
-            };
-            if resume && worktree.is_some() {
-                return None;
-            }
+        _ if conversation => {
+            shell_options(words).filter(|_| handed_words(words))?;
             carried = words.iter().map(|word| (*word).to_owned()).collect();
             options = Default::default();
             marked
@@ -241,6 +238,20 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         carried,
         reply,
     })
+}
+
+/// Whether `words` are options as a shell hands them over: those that go along, its Model if it
+/// has one, and its permission mode, which ends them.
+fn handed_words(words: &[&str]) -> bool {
+    let [words @ .., "--permission-mode", _] = words else {
+        return false;
+    };
+    let words = match words {
+        [words @ .., "--model", _] => words,
+        words => words,
+    };
+    let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+    carried_flags(&words) == words
 }
 
 /// The interactive shell the launch options `words` ask for, when they name no Session.
@@ -1245,6 +1256,104 @@ mod tests {
         for refused in [&["--nonsense"][..], &["-w", "c12wt"]] {
             let launch = [&woken[..], refused].concat();
             assert_eq!(taken(&launch), None, "{refused:?}");
+        }
+    }
+
+    /// A handed-over launch is read by where its marks stand, so an option's value may read like
+    /// one of them: the shell takes any word as a system prompt.
+    #[test]
+    fn a_handed_over_sessions_process_takes_a_value_that_reads_like_a_mark() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let taken = |args: &[&str]| match hosted(args, Some("0c12c12c")) {
+            Some(Invocation::Hosted {
+                prompt,
+                carried,
+                reply,
+                ..
+            }) => Some((prompt, carried, reply)),
+            _ => None,
+        };
+        for value in ["--", "--reply-on-resume"] {
+            let launch = ["--append-system-prompt", value];
+            assert!(
+                matches!(
+                    super::super::parse(&launch.map(Into::into)),
+                    Ok(Invocation::Interactive { .. })
+                ),
+                "{value}"
+            );
+            let options = [&launch[..], &["--model", "m", "--permission-mode", "plan"]].concat();
+            let carried: Vec<String> = options.iter().map(|word| (*word).to_owned()).collect();
+            let fork = [
+                &["--session-id", id, "--fork-session", "--resume", "x"],
+                &options[..],
+            ]
+            .concat();
+            assert_eq!(
+                taken(&[&fork[..], &["--reply-on-resume"]].concat()),
+                Some((None, carried.clone(), true)),
+                "{value}"
+            );
+            assert_eq!(
+                taken(&[&fork[..], &["--", "Go on."]].concat()),
+                Some((Some("Go on.".to_owned()), carried.clone(), false)),
+                "{value}"
+            );
+            assert_eq!(
+                taken(&[&["--resume", id], &options[..]].concat()),
+                Some((None, carried, false)),
+                "{value}"
+            );
+        }
+    }
+
+    /// Words that neither the service nor a shell that hands its Session over writes are not
+    /// taken: a worktree in any form, an option that stays behind, and a Turn to answer beside a
+    /// prompt or in a Session that goes on.
+    #[test]
+    fn the_sessions_process_refuses_words_no_launch_of_it_has() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let resume = ["--resume", id];
+        let fork = ["--session-id", id, "--fork-session", "--resume", "x"];
+        let mode = ["--permission-mode", "plan"];
+        for launch in [&resume[..], &fork] {
+            assert!(hosted(&[launch, &mode].concat(), Some("0c12c12c")).is_some());
+            for refused in [
+                &["-w"][..],
+                &["-w", "c12wt"],
+                &["-wc12wt"],
+                &["--worktree"],
+                &["--worktree", "c12wt"],
+                &["--worktree=c12wt"],
+                &["--dangerously-skip-permissions"],
+                &["--yolo"],
+                &["--continue"],
+                &["-c"],
+                &["--session-id", id],
+                &["--name", "n"],
+                &["--name=n"],
+                &["--permission-mode=plan"],
+                &["--model=m"],
+            ] {
+                for words in [
+                    [launch, refused].concat(),
+                    [launch, refused, &mode].concat(),
+                    [launch, &["--strict-mcp-config"], refused, &mode].concat(),
+                    [launch, &["--strict-mcp-config"], &mode, refused].concat(),
+                ] {
+                    let taken = hosted(&words, Some("0c12c12c"));
+                    assert!(taken.is_none(), "{words:?}");
+                }
+            }
+        }
+        let new = ["--session-id", id];
+        for words in [
+            [&resume[..], &mode, &["--reply-on-resume"]].concat(),
+            [&new[..], &mode, &["--reply-on-resume"]].concat(),
+            [&fork[..], &mode, &["--reply-on-resume", "--", "Go on."]].concat(),
+            [&fork[..], &["Go on.", "--reply-on-resume"]].concat(),
+        ] {
+            assert!(hosted(&words, Some("0c12c12c")).is_none(), "{words:?}");
         }
     }
 

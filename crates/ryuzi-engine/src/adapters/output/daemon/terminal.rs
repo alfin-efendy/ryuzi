@@ -643,7 +643,6 @@ impl Terminal {
     }
 
     /// Sends the Client `client` the console's `output` on `file` until it is let go, then why:
-    /// Sends the Client `client` the console's `output` on `file` until it is let go, then why:
     /// another Client took its place, the Session sent it to the agent view, or the console
     /// ended. A Client that waits for the screen of a crashed Session's next console is told so.
     pub(super) fn forward(&self, mut file: File, output: Receiver<Vec<u8>>, client: u64) {

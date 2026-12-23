@@ -1091,10 +1091,7 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
     bench.status(&short, "idle");
 
     let taken = |screen: &Json, request: &Value| {
-        let rows = shown(screen).join(
-            "
-",
-        );
+        let rows = shown(screen).join("\n");
         assert!(rows.contains("plan mode on"), "{rows}");
         let system = request["system"].to_string();
         assert!(system.contains("APPENDED-RULE"), "{system}");
