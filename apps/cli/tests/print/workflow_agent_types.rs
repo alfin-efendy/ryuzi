@@ -521,13 +521,12 @@ fn a_named_type_runs_with_its_instructions_the_workflow_note_and_its_tools() {
     run.assert_records("roles");
 }
 
-/// A definition's Model and effort are its agent's. Ryuzi has no aliases of its own (ADR 0001),
-/// so the definition names the Model ID the recorded `sonnet` stands for.
+/// A definition's Model and effort are its agent's. The recorded `sonnet` is a family name,
+/// which a sub-agent resolves as the comparator does (R12, `ModelRef::family_member`).
 #[test]
 fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
-    let mut case = case("typed-model");
+    let case = case("typed-model");
     assert_eq!(case["agents"]["modeled"]["model"], "sonnet");
-    case["agents"]["modeled"]["model"] = json!("claude-sonnet-5-5");
     let mut scenario = Scenario::recorded(&case, &[]);
     scenario.agents = vec![says("modeled", "ok")];
     let run = scenario.run();
@@ -1120,4 +1119,18 @@ fn a_refused_type_makes_no_worktree_and_a_refused_remote_call_moves_no_phase() {
     let file = left.folder().join(format!("agent-{}.meta.json", agents[0]));
     let meta: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     assert_eq!(meta["workflowPhase"], "Later", "{meta}");
+}
+
+/// The check before a call's worktree refuses nothing the call's agent would not be refused: a
+/// type's Model that names no Provider is not asked for while the workflow variable gives the
+/// Model, so the isolated call gets as far as its worktree.
+#[test]
+fn a_types_model_that_is_pinned_over_does_not_refuse_an_isolated_call() {
+    let calls_of = [("far", "{ agentType: 'reviewer', isolation: 'worktree' }")];
+    let mut scenario = Scenario::unmeasured(&calls_of, &[], Vec::new());
+    scenario.args = reviewer(json!({"model": "nowhere::m"}));
+    scenario.envs = vec![("RYUZI_WORKFLOW_SUBAGENT_MODEL", "claude-haiku-5-5")];
+    let returned = scenario.run().returned();
+    let far = returned["far"].as_str().unwrap();
+    assert!(far.starts_with("WorktreeIsolationError: "), "{far}");
 }
