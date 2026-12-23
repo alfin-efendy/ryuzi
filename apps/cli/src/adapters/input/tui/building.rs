@@ -592,6 +592,7 @@ pub(super) fn session<P: Profile>(
     .with_reduced_motion(settings::reduced_motion(&workspace))
     .with_announcement(&settings::company_announcements(&workspace))
     .with_powerup_banner(offer == Some(powerup::Offer::Banner))
+    .with_tmux(|name| std::env::var(name).ok())
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)

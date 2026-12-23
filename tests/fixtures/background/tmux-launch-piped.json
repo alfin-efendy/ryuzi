@@ -1,0 +1,509 @@
+{
+ "case": "tmux-launch-piped",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "e871dd8e-9583-5071-997d-256fa7e693ae",
+ "platform": "Windows",
+ "host": "a pipe with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline harness on the host, driver f12_24_tmux.py. A tmux.cmd stub that logs its arguments and exits 0 is first on the PATH, then Git's cmd folder and the system folders.",
+  "The working folder is a fresh git repository with one empty commit, except where repository is false, and trusted except where trusted is false."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "On Windows --tmux never runs tmux and never makes a worktree. With -w it is refused before everything else; without -w a root launch asks for --worktree and a subcommand, help and version ignore it.",
+ "cases": [
+  {
+   "name": "p-worktree",
+   "note": "-w and --tmux.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-classic",
+   "note": "The classic form.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux=classic",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-equals",
+   "note": "--worktree=name.",
+   "args": [
+    "--worktree=c12wt",
+    "--tmux",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-unnamed",
+   "note": "-w last, without a name.",
+   "args": [
+    "--tmux",
+    "-p",
+    "Say hi.",
+    "-w"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-bare",
+   "note": "No -p.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-no-repo",
+   "note": "Outside a git repository.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "-p",
+    "Say hi."
+   ],
+   "repository": false,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-bad-name",
+   "note": "A worktree name that -w refuses.",
+   "args": [
+    "-w",
+    "../x",
+    "--tmux",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-untrusted",
+   "note": "An untrusted folder.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": false,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Workspace trust not yet accepted. Run `claude` once in this directory and accept the trust dialog, then retry with --worktree.\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-untrusted-bare",
+   "note": "An untrusted folder without -p.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux"
+   ],
+   "repository": true,
+   "trusted": false,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Workspace trust not yet accepted. Run `claude` once in this directory and accept the trust dialog, then retry with --worktree.\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-no-worktree",
+   "note": "--tmux without -w.",
+   "args": [
+    "--tmux",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux requires --worktree\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-classic-no-worktree",
+   "note": "The classic form without -w.",
+   "args": [
+    "--tmux=classic",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "error: unknown option '--tmux=classic'\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-other-value",
+   "note": "Another value with -w.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux=other",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "error: unknown option '--tmux=other'\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-other-value-no-worktree",
+   "note": "Another value without -w.",
+   "args": [
+    "--tmux=other",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "error: unknown option '--tmux=other'\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-unknown",
+   "note": "An unknown option without -w.",
+   "args": [
+    "--tmux",
+    "--no-such-flag",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "error: unknown option '--no-such-flag'\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-worktree-unknown",
+   "note": "An unknown option with -w.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "--no-such-flag",
+    "-p",
+    "Say hi."
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-help",
+   "note": "--help without -w.",
+   "args": [
+    "--tmux",
+    "--help"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": "{the output of the same words without --tmux}"
+   }
+  },
+  {
+   "name": "p-worktree-help",
+   "note": "--help with -w.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "--help"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-version",
+   "note": "-v without -w.",
+   "args": [
+    "--tmux",
+    "-v"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": "2.1.337 (Claude Code)\n"
+   }
+  },
+  {
+   "name": "p-worktree-version",
+   "note": "-v with -w.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "-v"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-subcommand",
+   "note": "Before a subcommand without -w.",
+   "args": [
+    "--tmux",
+    "mcp",
+    "list"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": "{the output of the same words without --tmux}"
+   }
+  },
+  {
+   "name": "p-nested-subcommand",
+   "note": "Before a nested subcommand without -w.",
+   "args": [
+    "--tmux",
+    "plugin",
+    "marketplace",
+    "list"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": "{the output of the same words without --tmux}"
+   }
+  },
+  {
+   "name": "p-classic-subcommand",
+   "note": "The classic form before a subcommand.",
+   "args": [
+    "--tmux=classic",
+    "mcp",
+    "list"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "error: unknown option '--tmux=classic'\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-worktree-subcommand",
+   "note": "With -w before a subcommand.",
+   "args": [
+    "-w",
+    "c12wt",
+    "--tmux",
+    "mcp",
+    "list"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --tmux is not supported on Windows\n",
+    "requestCount": 0,
+    "stubRan": false,
+    "worktreeMade": false,
+    "stdout": ""
+   }
+  },
+  {
+   "name": "p-after-dashes",
+   "note": "--tmux after -- is the prompt.",
+   "args": [
+    "-w",
+    "c12wt",
+    "-p",
+    "--",
+    "--tmux"
+   ],
+   "repository": true,
+   "trusted": true,
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stubRan": false,
+    "worktreeMade": true,
+    "stdout": "tmux probe reply\n"
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "claude in the trust sentence and Claude Code in the version line."
+  }
+ },
+ "normalizations": [
+  "{the output of the same words without --tmux}: the output is the command's own and holds nothing about tmux."
+ ],
+ "coverage": "One run per case on Windows. Unmeasured: tmux and iTerm2 panes (the comparator refuses the launch on Windows), other platforms, a terminal launch. --bg with -w and --tmux started the background service and is not kept."
+}

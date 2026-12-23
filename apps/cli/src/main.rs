@@ -138,6 +138,8 @@ fn main() -> ExitCode {
         },
         Ok(Invocation::Version { verbose }) => cli::answer(&cli::version(verbose)),
         Ok(Invocation::Help) => cli::answer(&cli::help()),
+        // Refused before any worktree is made (fixtures/background/tmux-launch-piped.json).
+        Ok(Invocation::TmuxWorktree) => cli::refuse(tmux_refusal(), 1),
         Ok(Invocation::Interactive {
             slash_commands,
             model,
@@ -1175,6 +1177,17 @@ fn enter_worktree(name: Option<&str>) -> Result<domain::worktree::Session, ExitC
             &format!("Error creating worktree: {detail}"),
             1,
         )),
+    }
+}
+
+/// Why `--tmux` with `--worktree` makes nothing on Windows: the Workspace's trust comes first.
+fn tmux_refusal() -> &'static str {
+    match workspace_trusted() {
+        true => "Error: --tmux is not supported on Windows",
+        false => {
+            "Workspace trust not yet accepted. Run `ryuzi` once in this directory and accept \
+             the trust dialog, then retry with --worktree."
+        }
     }
 }
 

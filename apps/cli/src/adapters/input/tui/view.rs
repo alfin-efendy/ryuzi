@@ -1617,8 +1617,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     /// The company announcement under the header, after [`STARTUP`].
     pub announcement: Option<String>,
-    /// The notice under the header that only the detailed transcript shows.
-    pub hidden_notice: Option<String>,
+    /// The notices under the header that only the detailed transcript shows.
+    pub hidden_notices: Vec<String>,
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
@@ -2163,7 +2163,7 @@ struct LayoutInputs {
     info: Option<String>,
     startup: Option<String>,
     announcement: Option<String>,
-    hidden_notice: Option<String>,
+    hidden_notices: Vec<String>,
     detailed: bool,
     focus: bool,
     verbose: bool,
@@ -2196,7 +2196,7 @@ impl Frame<'_> {
             info: self.info.clone(),
             startup: self.startup.clone(),
             announcement: self.announcement.clone(),
-            hidden_notice: self.hidden_notice.clone(),
+            hidden_notices: self.hidden_notices.clone(),
             detailed: self.detailed,
             focus: self.focus,
             verbose: self.verbose,
@@ -2241,7 +2241,7 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
         above.extend(hidden_notice_rows(
-            self.hidden_notice.as_deref(),
+            &self.hidden_notices,
             self.detailed,
             width,
         ));
@@ -3006,21 +3006,28 @@ pub(super) fn announcement_rows(announcement: Option<&str>, width: usize) -> Vec
         .collect()
 }
 
-/// A notice that only the detailed transcript shows: there after a blank row, two cells in, and
-/// elsewhere folded into one row that says so (fixtures/terminal/powerup-120x40.json, b-banner).
-fn hidden_notice_rows(notice: Option<&str>, detailed: bool, width: usize) -> Vec<String> {
-    let Some(text) = notice else {
-        return Vec::new();
-    };
+/// Notices that only the detailed transcript shows: there each after a blank row, two cells in,
+/// and elsewhere folded into one row that counts them (fixtures/terminal/powerup-120x40.json,
+/// b-banner).
+fn hidden_notice_rows(notices: &[String], detailed: bool, width: usize) -> Vec<String> {
     if !detailed {
-        return vec!["  1 more notice hidden (ctrl+o to expand)".into()];
+        let noun = match notices.len() {
+            0 => return Vec::new(),
+            1 => "notice",
+            _ => "notices",
+        };
+        let count = notices.len();
+        return vec![format!("  {count} more {noun} hidden (ctrl+o to expand)")];
     }
-    let mut rows = vec![String::new()];
-    rows.extend(
-        wrap::words(text, width.saturating_sub(2).max(1))
-            .into_iter()
-            .map(|row| format!("  {row}")),
-    );
+    let mut rows = Vec::new();
+    for text in notices {
+        rows.push(String::new());
+        rows.extend(
+            wrap::words(text, width.saturating_sub(2).max(1))
+                .into_iter()
+                .map(|row| format!("  {row}")),
+        );
+    }
     rows
 }
 

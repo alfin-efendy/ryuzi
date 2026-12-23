@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod plugin;
 mod suggest;
 mod terminal;
+mod tmux;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -183,6 +184,8 @@ pub enum Invocation {
     Logs {
         words: Vec<String>,
     },
+    /// `--tmux` with `--worktree` on Windows, refused after the Workspace trust check.
+    TmuxWorktree,
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -475,6 +478,9 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
+    if let Some(launch) = tmux::parse(&args) {
+        return launch;
+    }
     let Some((rest, options)) = hidden::teammate(&args)? else {
         return parse_messaging(&args);
     };

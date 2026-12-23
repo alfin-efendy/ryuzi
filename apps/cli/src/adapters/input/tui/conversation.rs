@@ -257,6 +257,8 @@ pub struct Conversation {
     pub(super) announcement: Option<String>,
     /// The notice under the header that only the detailed transcript shows.
     pub(super) hidden_notice: Option<String>,
+    /// The notice naming the tmux session the shell runs in.
+    tmux: Option<String>,
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
@@ -1877,6 +1879,7 @@ impl Conversation {
             origin: None,
             announcement: None,
             hidden_notice: None,
+            tmux: None,
             launch_error: None,
             fallback: None,
             pin,
@@ -2355,6 +2358,13 @@ impl Conversation {
         if offered {
             self.hidden_notice = Some(super::powerup::BANNER.to_owned());
         }
+        self
+    }
+
+    /// Adds the notice of the tmux session that the variables `var` reads name
+    /// (fixtures/background/tmux-hints-120x40.json).
+    pub fn with_tmux(mut self, var: impl Fn(&str) -> Option<String>) -> Conversation {
+        self.tmux = super::tmux::notice(var);
         self
     }
 
@@ -2922,9 +2932,22 @@ impl Conversation {
         Some(view::model_label(id, billing))
     }
 
-    /// The notice under the header.
+    /// The notice under the header. The tmux notice takes the place only when no other
+    /// information notice holds it: the announcement and the Model's origin go first.
     pub fn startup(&self) -> Option<String> {
-        self.origin.as_ref().map(|(_, text)| text.clone())
+        match &self.origin {
+            Some((_, text)) => Some(text.clone()),
+            None => self.tmux.clone().filter(|_| self.announcement.is_none()),
+        }
+    }
+
+    /// The notices under the header that only the detailed transcript shows.
+    pub fn hidden_notices(&self) -> Vec<String> {
+        let crowded = self.origin.is_some() || self.announcement.is_some();
+        (self.tmux.iter().filter(|_| crowded))
+            .chain(&self.hidden_notice)
+            .cloned()
+            .collect()
     }
 
     pub fn detailed(&self) -> bool {
