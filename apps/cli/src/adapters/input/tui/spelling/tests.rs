@@ -83,6 +83,17 @@ fn the_colour_is_a_terminal_name_or_a_colour_value() {
     assert_eq!(colour(Some("ansi256(208)")), Some(Color::Indexed(208)));
     assert_eq!(colour(Some("ansi:cyan")), Some(Color::Indexed(6)));
     assert_eq!(colour(Some("notacolor")), None);
+    // JavaScript's white space goes; U+0085 is none and leaves a value that names no colour.
+    let red = Some(Color::Rgb(255, 0, 0));
+    for (value, expected) in [
+        ("\u{feff}#ff0000\u{feff}", red),
+        ("rgb(255,\u{feff}0,0)", red),
+        ("\u{85}#ff0000", None),
+        ("red\u{85}", None),
+        ("rgb(255,\u{85}0,0)", None),
+    ] {
+        assert_eq!(colour(Some(value)), expected, "{value:?}");
+    }
 }
 
 #[derive(Default)]

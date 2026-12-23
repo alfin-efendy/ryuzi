@@ -141,7 +141,11 @@ fn at_cursor(word: &Word, chars: &[char], cursor: usize) -> bool {
 /// parentheses are dropped, when it names a colour; else none, for the theme's error colour
 /// (`a1o`).
 pub fn colour(color: Option<&str>) -> Option<Color> {
-    let color = color?.trim();
+    let color = javascript::trim(color?);
+    // No colour holds U+0085, which JavaScript keeps and `custom::colour` would trim.
+    if color.contains('\u{85}') {
+        return None;
+    }
     let mut compact = String::new();
     let mut depth = 0usize;
     for c in color.chars() {
@@ -150,7 +154,7 @@ pub fn colour(color: Option<&str>) -> Option<Color> {
             ')' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        if !(c.is_whitespace() && depth > 0) {
+        if !(javascript::space(c) && depth > 0) {
             compact.push(c);
         }
     }
