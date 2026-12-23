@@ -2942,7 +2942,7 @@ impl Shell<'_> {
                 let elapsed = conversation::duration(task.shell.started.elapsed());
                 format!("✽ Working… ({elapsed})")
             });
-            group = Some(conversation::teammate_view(member, width));
+            group = Some(conversation::teammate_view(member, width).into());
         } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
