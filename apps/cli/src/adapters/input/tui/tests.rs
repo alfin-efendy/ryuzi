@@ -15411,3 +15411,136 @@ fn tool_and_file_text_is_drawn_without_control_characters() {
         .find(|c| (c.is_control() && *c != '\n') || *c == '\u{202e}');
     assert_eq!(found, None, "{copied:?}");
 }
+
+/// Every kind of transcript entry is drawn by both renderers and read by the screen reader
+/// without the control characters of its text (fixtures/terminal/control-characters-120x40.json).
+#[test]
+fn every_kind_of_entry_loses_its_control_characters() {
+    use super::grouped::{Folded, Kind};
+    use super::reader;
+    use crate::application::tools::team::Part;
+    let p = || "A\x1b[31mB\x1b]52;c;x\x07C\u{9d}D\u{9c}\u{202e}E\x1b".to_owned();
+    let v = || vec![p()];
+    let agent = |managed| view::Entry::Agent {
+        managed,
+        row: p(),
+        result: Some(p()),
+        prompt: p(),
+        label: p(),
+    };
+    let entries = [
+        view::Entry::Summary(p()),
+        view::Entry::ToolError(v()),
+        view::Entry::Folded(Box::new(view::Entry::Notice(p()))),
+        view::Entry::Refusal(p()),
+        view::Entry::Pasted(p()),
+        view::Entry::Notice(p()),
+        view::Entry::Row(p()),
+        view::Entry::Wrapped(p()),
+        view::Entry::Framed {
+            title: p(),
+            parts: vec![Part::Text(p()), Part::Ruled(p()), Part::Gap],
+        },
+        view::Entry::Cut(p()),
+        view::Entry::PeerMessage {
+            name: p(),
+            body: p(),
+        },
+        view::Entry::Group(vec![Folded {
+            kind: Kind::Command,
+            path: None,
+            failed: true,
+            detail: Some((p(), v())),
+        }]),
+        view::Entry::Rows(v()),
+        view::Entry::SuccessfulCall(v()),
+        view::Entry::FileError {
+            rows: vec![p(), p()],
+            path: p(),
+            error: p(),
+            lines: None,
+        },
+        view::Entry::FileChange {
+            rows: vec![p(), p()],
+            path: p(),
+            full: None,
+            added: 1,
+            removed: 0,
+        },
+        view::Entry::Tool {
+            summary: p(),
+            title: p(),
+            result: v(),
+            loaded: v(),
+        },
+        view::Entry::Workflow {
+            title: p(),
+            detail: p(),
+            task: None,
+            result: v(),
+        },
+        view::Entry::Waiting {
+            row: p(),
+            worked: p(),
+            settled: true,
+        },
+        agent(false),
+        agent(true),
+        view::Entry::ApprovedPlan {
+            text: p(),
+            path: Some(p()),
+        },
+        view::Entry::RejectedPlan {
+            preceding: v(),
+            text: p(),
+        },
+        view::Entry::Submitted {
+            line: p(),
+            result: v(),
+        },
+        view::Entry::Shell {
+            line: p(),
+            result: v(),
+        },
+        view::Entry::Answered {
+            row: p(),
+            result: v(),
+        },
+        view::Entry::Reply {
+            text: p(),
+            label: Some(p()),
+        },
+    ];
+    let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+    let clean = |context: &str, rows: &[String]| {
+        for row in rows {
+            assert!(!row.contains("[31m"), "{context}: {row:?}");
+            let row = style.replace_all(row, "");
+            let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
+            assert_eq!(found, None, "{context}: {row:?}");
+        }
+    };
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    for detailed in [false, true] {
+        if shell.conversation.detailed() != detailed {
+            shell.key(Key::CtrlO);
+        }
+        for entry in &entries {
+            shell.transcript = vec![entry.clone()];
+            let context = format!("detailed {detailed}, {entry:?}");
+            // What the classic renderer's rewrite_inline is given.
+            clean(&context, &classic_rows_now(&mut shell));
+            clean(&context, &shell.screen_at(WIDTH, 100));
+            let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
+            let (lines, caret) = reader::lines(&frame, &reader::Extra::default(), WIDTH);
+            clean(&context, &lines);
+            let now = Instant::now();
+            let settings = reader::Settings::read(true, |_| None).unwrap();
+            let mut writer = reader::Writer::new(settings, now, (WIDTH, HEIGHT));
+            writer.end_quiet();
+            let written = writer.render(lines, caret, (WIDTH, HEIGHT), now).text;
+            assert!(!written.contains("\x1b]"), "{context}: {written:?}");
+        }
+    }
+}
