@@ -161,12 +161,16 @@ impl Launch {
     }
 
     /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
-    /// with: with the agent view's options that the job keeps, and without a prompt of its own,
-    /// with the one the job was started with and never sent (chunk-jf5bp8cv.js `Aqi`, `intent`).
+    /// with: with the agent view's options or the permission mode that the job keeps, and without
+    /// a prompt of its own, with the one the job was started with and never sent
+    /// (chunk-jf5bp8cv.js `Aqi`, `intent`). A shell's other launch options go with its
+    /// conversation only.
     pub fn start_anew(&mut self, job: &Value) {
         self.resumed = None;
-        if job["respawnFlags"][0] == DISPATCHED {
-            self.options = kept_options(job);
+        let kept = kept_options(job);
+        let mode = matches!(kept.as_slice(), [option, _] if option == "--permission-mode");
+        if job["respawnFlags"][0] == DISPATCHED || mode {
+            self.options = kept;
         }
         if self.prompt.is_none() {
             self.prompt = (job["intent"].as_str())
@@ -197,16 +201,21 @@ impl Launch {
         })
     }
 
+    /// The last `--permission-mode <mode>` among its options, if any.
+    fn permission_mode_option(&self) -> Vec<String> {
+        (self.options.iter())
+            .rposition(|word| word == "--permission-mode")
+            .and_then(|at| self.options.get(at..at + 2))
+            .map(<[String]>::to_vec)
+            .unwrap_or_default()
+    }
+
     /// The arguments a crashed Session's process starts again with (chunk-dmyq58fg.js `gt`): with
     /// a journal, its conversation is resumed under the launch's permission mode and nothing is
     /// submitted again; without one, it starts as it was launched. `in_worktree` says that its
     /// worktree is made already, so it is not asked for again. The agent view's options stay.
     pub fn restart_arguments(&self, journaled: bool, in_worktree: bool) -> Vec<String> {
-        let mode = (self.options.iter())
-            .rposition(|word| word == "--permission-mode")
-            .and_then(|at| self.options.get(at..at + 2))
-            .map(<[String]>::to_vec)
-            .unwrap_or_default();
+        let mode = self.permission_mode_option();
         if journaled {
             let mut arguments = vec!["--resume".to_owned(), self.session_id.clone()];
             arguments.extend(mode);
@@ -339,9 +348,13 @@ impl Launch {
             "createdAt": self.created_at,
             "updatedAt": now,
         });
-        // A handed-over Session and one the view gave options keep them for when they are woken.
+        // A handed-over Session and one the view gave options keep them for when they are woken;
+        // a shell's keeps its permission mode (respawn-piped.json `expected.fresh`).
+        let mode = self.permission_mode_option();
         if self.has_launch_options() {
             job["respawnFlags"] = kept.into();
+        } else if !mode.is_empty() {
+            job["respawnFlags"] = mode.into();
         }
         if self.source == Source::Slash {
             job["interactiveLineage"] = true.into();
@@ -841,6 +854,13 @@ fn read_as(job: &Value, held: bool, now: u64) -> Value {
     job
 }
 
+/// Whether a listing reads the job `job` as ended, a worker holding it when `held`: one that
+/// `respawn --all` leaves alone (chunk-06334fgv.js `lRc`).
+pub fn read_as_ended(job: &Value, held: bool, now: u64) -> bool {
+    let job = read_as(job, held, now);
+    matches!(job["state"].as_str(), Some("done" | "failed" | "stopped"))
+}
+
 /// The state a listing gives a job whose Session, if any, has `status` (chunk-2jcy6e18.js `A`).
 fn state_of(job: &Value, status: Option<&str>) -> &'static str {
     if status == Some("busy") {
@@ -1203,6 +1223,32 @@ pub fn restarting(job: &Value, stage: Restarting<'_>, now: u64) -> Value {
     job
 }
 
+/// The job `job` once `respawn` started its Session again at `now` (respawn-piped.json). One that
+/// had ended runs again, and one that waited for its crash restart runs with what it says of the
+/// crash. A Turn the restart `interrupted` is not run again, so its job waits for a prompt. Any
+/// other job keeps its state.
+pub fn respawned(job: &Value, interrupted: bool, now: u64) -> Value {
+    let mut job = job.clone();
+    if settled(&job) {
+        if let Some(record) = job.as_object_mut() {
+            for key in ["needs", "block", "inFlight", "lastTerminalAt"] {
+                record.remove(key);
+            }
+        }
+        job["state"] = "running".into();
+        job["detail"] = "".into();
+        job["tempo"] = "idle".into();
+    } else if matches!(job["state"].as_str(), Some("crashed" | "resuming")) {
+        job["state"] = "running".into();
+        job["tempo"] = "idle".into();
+    } else if interrupted {
+        job["tempo"] = "blocked".into();
+        job["needs"] = "send a prompt to start".into();
+    }
+    job["updatedAt"] = now.into();
+    job
+}
+
 /// The worktree a restarted Session of `workspace` runs in: the `worktreePath` of its `job`, when
 /// it lies under the `.ryuzi\worktrees` of the Workspace or of a folder above it, where `-w`
 /// makes it (ADR 0087).
@@ -1561,6 +1607,70 @@ mod tests {
         };
         assert_eq!(plain.arguments()[2..], ["Say hello."]);
         assert!(plain.job(9)["respawnFlags"].is_null());
+    }
+
+    /// respawn-piped.json `expected.fresh`: a shell's permission mode stays with its job, so that a
+    /// restart and a wake of the stopped Session take it again; its worktree is made only once.
+    #[test]
+    fn a_shells_permission_mode_stays_with_its_job() {
+        let mut shell = launch(Some("Say hello."));
+        shell.options = ["-w", "c12wt", "--permission-mode", "plan"]
+            .map(str::to_owned)
+            .into();
+        let job = shell.job(9);
+        assert_eq!(job["respawnFlags"], json!(["--permission-mode", "plan"]));
+        // Without a conversation it starts anew with its mode and the prompt it never sent.
+        let mut anew = Launch {
+            resumed: Some(Resumed {
+                from: shell.session_id.clone(),
+                copy: false,
+            }),
+            ..launch(None)
+        };
+        anew.start_anew(&job);
+        assert_eq!(
+            anew.arguments()[2..],
+            ["--permission-mode", "plan", "Say hello."]
+        );
+        shell.options.truncate(2);
+        assert!(shell.job(9)["respawnFlags"].is_null());
+    }
+
+    /// respawn-piped.json `expected.respawn`, `stopped`, `crashed` and `heldTurn`: what `respawn`
+    /// leaves of the job whose Session it started again.
+    #[test]
+    fn a_respawned_job_changes_only_where_its_session_had_ended_crashed_or_been_in_a_turn() {
+        let job = |state: &str, tempo: &str| {
+            json!({"state": state, "detail": "exit 1; respawning", "tempo": tempo,
+                "updatedAt": 1, "firstTerminalAt": 3})
+        };
+        let mut idle = job("working", "idle");
+        let after = respawned(&idle, false, 9);
+        idle["updatedAt"] = 9.into();
+        assert_eq!(after, idle);
+
+        let mut turn = job("working", "active");
+        let after = respawned(&turn, true, 9);
+        turn["updatedAt"] = 9.into();
+        turn["tempo"] = "blocked".into();
+        turn["needs"] = "send a prompt to start".into();
+        assert_eq!(after, turn);
+
+        let mut stopped = job("stopped", "idle");
+        stopped["lastTerminalAt"] = 4.into();
+        assert_eq!(
+            respawned(&stopped, false, 9),
+            json!({"state": "running", "detail": "", "tempo": "idle", "updatedAt": 9,
+                "firstTerminalAt": 3})
+        );
+
+        for crashed in [job("crashed", "idle"), job("resuming", "active")] {
+            let mut running = crashed.clone();
+            running["state"] = "running".into();
+            running["tempo"] = "idle".into();
+            running["updatedAt"] = 9.into();
+            assert_eq!(respawned(&crashed, false, 9), running);
+        }
     }
 
     #[test]

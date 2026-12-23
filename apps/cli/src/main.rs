@@ -821,6 +821,7 @@ fn main() -> ExitCode {
             cwd,
             options,
         }) => cli::background::agents(json, all, cwd, options),
+        Ok(Invocation::Respawn { words }) => cli::background::respawn(&words),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
         Ok(Invocation::Logs { words }) => cli::background::logs(&words),

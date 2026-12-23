@@ -15,6 +15,8 @@ mod common;
 mod logs;
 #[path = "background/messaging.rs"]
 mod messaging;
+#[path = "background/respawn.rs"]
+mod respawn;
 #[path = "background/restart.rs"]
 mod restart;
 #[path = "background/resume.rs"]

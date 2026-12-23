@@ -966,6 +966,45 @@ mod tests {
     use crate::application::session::Journal;
     use crate::domain::action::ToolResult;
 
+    /// A print run and the shell bind one account, endpoint and Session alike, and only the shell
+    /// marks its records. A history both wrote stays bound, or every later resume asks before
+    /// sending it where it already went; print mode still takes a shell history by title only.
+    #[test]
+    fn a_history_print_and_the_shell_wrote_keeps_one_recipient() {
+        let scratch = Scratch::new("print-then-shell");
+        let mut print = writer(&scratch);
+        print.bind_recipient(Some("binding"));
+        print.append(&prompt("From print.")).unwrap();
+        let journal = print.journal.clone();
+        drop(print);
+        let open = |entrypoint| {
+            let (writer, _) = Writer::open(journal.clone(), Path::new(r"D:\w\ws"), entrypoint)
+                .unwrap_or_else(|_| panic!("the journal does not open"));
+            writer
+        };
+        let mut shell = open(Entrypoint::Shell);
+        assert_eq!(shell.recipient.as_deref(), Some("binding"));
+        shell.bind_recipient(Some("binding"));
+        shell.append(&prompt("From the shell.")).unwrap();
+        drop(shell);
+
+        let reopened = Reopened {
+            recipient: open(Entrypoint::Shell).recipient.clone(),
+            id: Some("s1".into()),
+            ..Reopened::default()
+        };
+        assert!(matches_recipient(&reopened, Some("binding"), true));
+        assert!(!matches_recipient(&reopened, Some("binding"), false));
+        assert!(!matches_recipient(&reopened, Some("other"), true));
+
+        // Another recipient's record still leaves the history with no common one.
+        let mut other = open(Entrypoint::Print);
+        other.bind_recipient(Some("other"));
+        other.append(&prompt("Sent elsewhere.")).unwrap();
+        drop(other);
+        assert_eq!(open(Entrypoint::Shell).recipient, None);
+    }
+
     #[test]
     fn only_the_forking_prompt_shares_the_copied_prompt_id() {
         let scratch = Scratch::new("fork-prompt-id");

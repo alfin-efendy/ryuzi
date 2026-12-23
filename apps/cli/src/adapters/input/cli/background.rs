@@ -1,10 +1,11 @@
 //! `--bg`: a new Session handed to the profile's background service, the service's own roles in
-//! the one executable (ADR 0089), `agents` and `stop`, which list and stop the profile's
-//! Sessions, `attach`, which opens one in this terminal, and `logs`, which prints its screen.
+//! the one executable (ADR 0089), `agents`, `respawn` and `stop`, which list, restart and stop
+//! the profile's Sessions, `attach`, which opens one in this terminal, and `logs`, which prints
+//! its screen.
 //! What they print follows the recordings (fixtures/background/bg-launch-piped.json,
-//! agents-list-piped.json, agents-cwd-piped.json, stop-and-kill.json, attach-120x40.json and
-//! logs-piped.json) with Ryuzi's name (ADR 0003); the faults no recording shows are reported in
-//! Ryuzi's words.
+//! agents-list-piped.json, agents-cwd-piped.json, respawn-piped.json, stop-and-kill.json,
+//! attach-120x40.json and logs-piped.json) with Ryuzi's name (ADR 0003); the faults no recording
+//! shows are reported in Ryuzi's words.
 
 use std::env;
 use std::io::{self, IsTerminal};
@@ -56,6 +57,12 @@ static AGENTS_FLAGS: [&str; 6] = [
 ];
 /// The usage line of `stop` and `kill` (chunk-06334fgv.js `Fe`).
 const STOP_USAGE: &str = "Usage: ryuzi stop <id>";
+/// The usage line of `respawn` after an option it does not take (chunk-06334fgv.js `lRc`).
+const RESPAWN_USAGE: &str = "Usage: ryuzi respawn <id>|--all";
+/// `respawn` without its operand (respawn-piped.json `expected.usage`).
+const RESPAWN_MISSING: &str = "usage: ryuzi respawn <id>|--all";
+/// A Session whose process could not be ended for its restart (chunk-06334fgv.js `lRc`).
+const STILL_RUNNING: &str = "still running — couldn't confirm restart, retry in a moment";
 /// The usage line of `attach` (chunk-06334fgv.js `aRc`).
 const ATTACH_USAGE: &str = "Usage: ryuzi attach <id|name>";
 /// The usage line of `logs` (chunk-06334fgv.js `iRc`).
@@ -568,11 +575,13 @@ pub fn shell(
     shell
 }
 
-/// `agents`, `stop` (alias `kill`), `attach` and `logs`, or `None` for any other command line.
+/// `agents`, `respawn`, `stop` (alias `kill`), `attach` and `logs`, or `None` for any other
+/// command line.
 pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let words = |rest: &[&str]| rest.iter().map(|word| (*word).to_owned()).collect();
     match args {
         ["agents", rest @ ..] => Some(agents_options(rest)),
+        ["respawn", rest @ ..] => Some(Ok(Invocation::Respawn { words: words(rest) })),
         ["stop" | "kill", rest @ ..] => Some(Ok(Invocation::Stop { words: words(rest) })),
         ["attach", rest @ ..] => Some(Ok(Invocation::Attach { words: words(rest) })),
         ["logs", rest @ ..] => Some(Ok(Invocation::Logs { words: words(rest) })),
@@ -732,6 +741,101 @@ pub fn stop(words: &[String]) -> ExitCode {
             )
         }
     }
+}
+
+/// `respawn <id>` and `respawn --all` (chunk-06334fgv.js `lRc`): the Session of the job whose
+/// id starts with `<id>`, or of every job that has not ended, is started again under its id by
+/// the service, which is started when none runs. Words after the operand are ignored with a
+/// warning, and a missing operand or another option is refused with the usage line. Help is not
+/// built.
+pub fn respawn(words: &[String]) -> ExitCode {
+    let extra = ignored(words.get(1..).unwrap_or_default());
+    if !extra.is_empty() {
+        report(format!(
+            "warning: extra arguments ignored: {}",
+            extra.join(" ")
+        ));
+    }
+    let operand = words.first().map(String::as_str).unwrap_or_default();
+    match operand {
+        "--help" | "-h" => return unsupported(),
+        "" => return refuse(RESPAWN_MISSING, 1),
+        "--all" => {}
+        option if option.starts_with('-') => {
+            return refuse(&format!("unknown option '{option}'\n{RESPAWN_USAGE}"), 1)
+        }
+        _ => {}
+    }
+    let Some(profile) = daemon::Profile::current() else {
+        return unsupported();
+    };
+    // An id that selects no one job starts no service.
+    let chosen = match operand {
+        "--all" => None,
+        id => match daemon::matching(&profile, id).as_slice() {
+            [short] => Some(short.clone()),
+            [] => return refuse(&format!("No session matching '{id}'"), 1),
+            found => {
+                return refuse(
+                    &format!("'{id}' matches more than one session: {}", found.join(", ")),
+                    1,
+                )
+            }
+        },
+    };
+    if !daemon::SUPPORTED {
+        return refuse(UNSUPPORTED, 1);
+    }
+    let Ok(workspace) = env::current_dir() else {
+        return unsupported();
+    };
+    if let Err(failure) = start_service(&profile, &workspace, || report(STARTING)) {
+        return refuse(&failed(failure), 1);
+    }
+    if let Some(short) = chosen {
+        return match restart(&profile, &short) {
+            Ok(()) => answer(&format!("restarted {short}\n")),
+            Err(daemon::Unrestarted::Refused(reason)) => refuse(&reason, 1),
+            Err(_) => refuse(&format!("{short}: {STILL_RUNNING}"), 1),
+        };
+    }
+    let shorts = daemon::unended(&profile);
+    if shorts.is_empty() {
+        return answer("no running sessions to restart\n");
+    }
+    let mut status = ExitCode::SUCCESS;
+    for short in shorts {
+        let failure = match restart(&profile, &short) {
+            Ok(()) => {
+                let printed = answer(&format!("restarted {short}\n"));
+                if printed != ExitCode::SUCCESS {
+                    status = printed;
+                }
+                continue;
+            }
+            Err(daemon::Unrestarted::Refused(reason)) => reason,
+            Err(_) => STILL_RUNNING.to_owned(),
+        };
+        report(format!("{short}: {failure}"));
+        status = ExitCode::FAILURE;
+    }
+    status
+}
+
+/// Has the service start the Session `short` again, asking again while it is shutting down.
+fn restart(profile: &daemon::Profile, short: &str) -> Result<(), daemon::Unrestarted> {
+    for _ in 0..40 {
+        match daemon::respawn(profile, short) {
+            Err(daemon::Unrestarted::Unavailable) => {
+                thread::sleep(Duration::from_millis(250));
+                serving(profile)
+                    .map_err(|failure| daemon::Unrestarted::Refused(failed(failure)))?;
+            }
+            done => return done,
+        }
+    }
+    let silent = "the background service didn't answer".to_owned();
+    Err(daemon::Unrestarted::Refused(silent))
 }
 
 /// `attach <id|name>` (chunk-06334fgv.js `aRc`): the Session the id or a word of its name selects
@@ -1801,6 +1905,19 @@ mod tests {
             let launch = [&woken[..], refused].concat();
             assert_eq!(taken(&launch), None, "{refused:?}");
         }
+    }
+
+    /// `respawn` hands its words to the command, which checks them itself.
+    #[test]
+    fn respawn_keeps_its_words() {
+        match command(&["respawn", "--all", "extra"]) {
+            Some(Ok(Invocation::Respawn { words })) => assert_eq!(words, ["--all", "extra"]),
+            _ => panic!("no respawn command"),
+        }
+        assert!(matches!(
+            command(&["respawn"]),
+            Some(Ok(Invocation::Respawn { words })) if words.is_empty()
+        ));
     }
 
     /// `stop` and `kill` hand their words to the command, which checks them itself.

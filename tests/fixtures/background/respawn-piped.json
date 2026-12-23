@@ -1,0 +1,254 @@
+{
+  "case": "respawn-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "6380490e-803e-48fd-a989-d3a5dd326706",
+  "platform": "Windows",
+  "host": "Piped with CREATE_NO_WINDOW, stdin closed at once and separate stdout and stderr pipes. One Windows job per command; the background service is found by daemon.lock.",
+  "conditions": [
+    "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5. Inside a command sandbox with a fresh home, profile, AppData and temporary directory per run, one run for each case in expected. One loopback mock per run.",
+    "Working directory {ws} unless specified. The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved dummy key suffix and hasTrustDialogAccepted true for {ws}. User settings.json holds {\"theme\":\"auto\"}. PATH contains Windows system directories, Wbem and Windows PowerShell. Both proxies point to the same dead loopback endpoint. No non-loopback connection recorded.",
+    "Conversations are seeded with -p --session-id <UUID> SEED_x and taken with --bg --resume <UUID>, so every short id is known: {a} = a1900000, {b} = b2000000, {c} = a1910000. Each case ends by stopping its Sessions and waiting for the service's idle exit."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "HTTPS_PROXY": "http://127.0.0.1:9",
+    "HTTP_PROXY": "http://127.0.0.1:9",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": ["respawn", "{a}"],
+  "stdinUtf8": "",
+  "summary": "respawn <id> starts the named Session again under its id with a new process, whether it runs, waits for a crash restart or is stopped; it sends no request. --all does so for every job that has not ended, in id order. A Session in a Turn is restarted at once: its reply is lost, its prompt stays in the journal and the job waits for a prompt. A folder that is not trusted is refused before the running process is ended.",
+  "expected": {
+    "usage": {
+      "argv": ["respawn"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "usage: claude respawn <id>|--all\n",
+      "serviceStarted": false
+    },
+    "unknownId": {
+      "argv": ["respawn", "00000000"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "No session matching '00000000'\n",
+      "serviceStarted": false
+    },
+    "unknownOption": {
+      "argv": ["respawn", "--bogus"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "unknown option '--bogus'\nUsage: claude respawn <id>|--all\n",
+      "serviceStarted": false
+    },
+    "fullId": {
+      "argv": ["respawn", "{S}"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "No session matching '{S}'\n"
+    },
+    "ambiguous": {
+      "argv": ["respawn", "a19"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "'a19' matches more than one session: a1900000, a1910000\n"
+    },
+    "allNoJobs": {
+      "argv": ["respawn", "--all"],
+      "exitCode": 0,
+      "stdoutUtf8": "no running sessions to restart\n",
+      "stderrUtf8": "Starting background service…\n",
+      "againStderrUtf8": "",
+      "note": "The service is started even with no job. With it running, the second call's stderr is empty."
+    },
+    "respawn": {
+      "argv": ["respawn", "{a}"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted {a}\n",
+      "stderrUtf8": "",
+      "conditions": "Case one: {a} and {b} idle after their Turns RSP_A and RSP_B. 0.47 s. {a} has a new process id, {b} keeps its own. Same sessionId, id and name. No request. No new user or assistant entry in either journal."
+    },
+    "extraArguments": {
+      "argv": ["respawn", "{a}", "extra"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted {a}\n",
+      "stderrUtf8": "warning: extra arguments ignored: extra\n"
+    },
+    "respawnAll": {
+      "argv": ["respawn", "--all"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted a1900000\nrestarted b2000000\n",
+      "stderrUtf8": "",
+      "conditions": "Case all: b2000000 launched first with the prompt RSP_B, then a1900000 without a prompt. Id order, not launch order. No request. Both keep their sessionId. a1900000 stays listed blocked."
+    },
+    "respawnAllOneStopped": {
+      "argv": ["respawn", "--all"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted a1900000\nrestarted a1910000\n",
+      "stderrUtf8": "",
+      "conditions": "b2000000 stopped: it is left out and stays stopped."
+    },
+    "stopped": {
+      "argv": ["respawn", "b2000000"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted b2000000\n",
+      "stderrUtf8": "",
+      "job": {
+        "atReturn": {
+          "state": "starting",
+          "detail": "",
+          "lastTerminalAt": "removed"
+        },
+        "after": {
+          "state": "running",
+          "detail": ""
+        }
+      },
+      "note": "The stopped Session runs again with its conversation and is listed working, idle. No request."
+    },
+    "respawnAllAllStopped": {
+      "argv": ["respawn", "--all"],
+      "exitCode": 0,
+      "stdoutUtf8": "no running sessions to restart\n",
+      "stderrUtf8": ""
+    },
+    "coldService": {
+      "argv": ["respawn", "{a}"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted {a}\n",
+      "stderrUtf8": "Starting background service…\n",
+      "conditions": "Case cold: {a} stopped and the service exited. respawn --all first printed the respawnAllAllStopped stdout with the Starting line. No request."
+    },
+    "dead": {
+      "conditions": "Case fail: the service and its workers ended with taskkill /T /F, then {ws}\\gone, the folder of b2000000, removed. agents --json --all lists both Sessions failed.",
+      "respawnAll": {
+        "argv": ["respawn", "--all"],
+        "exitCode": 0,
+        "stdoutUtf8": "no running sessions to restart\n",
+        "stderrUtf8": "Starting background service…\n"
+      },
+      "goneFolder": {
+        "argv": ["respawn", "b2000000"],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Starting background service…\nWorkspace not trusted. {ws}\\gone could not be resolved on disk.\n",
+        "note": "The job is not changed."
+      }
+    },
+    "untrusted": {
+      "conditions": "Case untrusted: b2000000 runs in {other}, whose trust entry is removed while it runs.",
+      "respawnAll": {
+        "argv": ["respawn", "--all"],
+        "exitCode": 1,
+        "stdoutUtf8": "restarted a1900000\n",
+        "stderrUtf8": "b2000000: Workspace not trusted. Run `claude` in {other} once and accept the trust prompt, then retry.\n"
+      },
+      "respawn": {
+        "argv": ["respawn", "b2000000"],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Workspace not trusted. Run `claude` in {other} once and accept the trust prompt, then retry.\n"
+      },
+      "note": "b2000000 is not ended: it keeps its process id and its job."
+    },
+    "heldTurn": {
+      "argv": ["respawn", "{a}"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted {a}\n",
+      "stderrUtf8": "",
+      "conditions": "Case held: --bg --resume {S} HELD_PROMPT, its reply held 20 s. respawn issued 3.52 s after the request and returned 3.99 s after it.",
+      "providerRequests": "None after respawn. The held reply's connection is closed by the ended process.",
+      "job": {
+        "before": {
+          "state": "working",
+          "tempo": "active",
+          "detail": "starting…"
+        },
+        "after": {
+          "state": "working",
+          "tempo": "blocked",
+          "needs": "send a prompt to start",
+          "detail": "starting…"
+        }
+      },
+      "journal": "41 lines, each JSON, the last ending with a line break. The user entry HELD_PROMPT stays, no assistant entry follows it. respawn adds two cost-state lines and nothing else.",
+      "agentsJson": "Before: busy, working, name HELD_PROMPT. After: idle, blocked, name {a}."
+    },
+    "fresh": {
+      "conditions": "Case fresh: --bg --permission-mode plan, no prompt, so no conversation.",
+      "argv": ["respawn", "{short}"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted {short}\n",
+      "stderrUtf8": "",
+      "sessionProcess": "Both starts: --session-id {S} --permission-mode plan, the second with --model claude-opus-5-5 too. The job's respawnFlags keep --permission-mode plan.",
+      "agentsJson": "Same id and sessionId, a new pid, idle, blocked."
+    },
+    "crashed": {
+      "argv": ["respawn", "{a}"],
+      "exitCode": 0,
+      "stdoutUtf8": "restarted {a}\n",
+      "stderrUtf8": "",
+      "conditions": "Case crashed: the Session's process ended with taskkill, respawn issued 1.5 s later, during the 10 s before its restart.",
+      "job": {
+        "before": {
+          "state": "crashed",
+          "detail": "exit 1; respawning",
+          "tempo": "idle"
+        },
+        "after": {
+          "state": "running",
+          "detail": "exit 1; respawning",
+          "tempo": "idle"
+        }
+      },
+      "note": "The Session is idle again 1.0 s after the command, not after the 10 s. No second restart within 12 s. No request."
+    },
+    "agentsJson": {
+      "argv": ["agents", "--json"],
+      "case one": "After respawn {a} has a new pid and startedAt, so it is listed after {b}. Both idle, working. {b}'s entry does not change.",
+      "case all": "After --all each entry has a new pid, the same sessionId, id and name. a1900000 stays blocked, b2000000 working.",
+      "atReturn": "A listing taken as respawn returns may show the new process under a passing sessionId, without status."
+    },
+    "files": {
+      "workspace": [],
+      "journal": "respawn appends only records the process writes at its exit and start (cost-state, ai-title, agent-name), never a user or assistant entry.",
+      "daemonLog": ["bg settled {a} (killed)", "bg spawned {a} (fleet)"]
+    }
+  },
+  "negativePaths": [
+    {
+      "when": "usage, unknownId, unknownOption, fullId, ambiguous, dead.goneFolder and untrusted in expected.",
+      "effect": "Exit 1, stdout empty except the restarted lines of --all, no job changed and no process ended."
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "commands": "claude in the usage and trust lines.",
+      "provider": "The model identifiers and CLAUDE_ and ANTHROPIC_ environment names are captured identifiers."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory, {other} a second directory beside it, {profile} its profile and {temp} its temporary directory. {dummyKey} is the disposable credential, {dummyGuid} the WT_SESSION value, {mockPort} the loopback port and {sshStub} the Git SSH command.",
+    "{a}, {b} and {c} are short job ids, {S} a full session id and {short} the id of the launch without a prompt. Process ids and times are observations and are not listed."
+  ],
+  "coverage": "One run for each case. Not produced: a stop that respawn cannot confirm (the still running line), a job whose saved state is missing, a background service that cannot be reached, respawn --help, and an attached Client during a respawn. --all in case all restarted no job that was in a Turn. No terminal case."
+}

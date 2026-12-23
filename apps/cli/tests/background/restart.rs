@@ -26,7 +26,7 @@ const DELAY: Duration = Duration::from_secs(10);
 const SLACK: Duration = Duration::from_secs(30);
 
 /// The job's state, detail and tempo.
-fn job_state(probe: &Probe, short: &str) -> Value {
+pub(super) fn job_state(probe: &Probe, short: &str) -> Value {
     let job = probe.job(short);
     json!({"state": job["state"], "detail": job["detail"], "tempo": job["tempo"]})
 }
@@ -39,7 +39,7 @@ fn job_becomes(probe: &Probe, short: &str, state: &Value) {
 }
 
 /// The registration of a Session process of `short` other than those of `seen`, once it is idle.
-fn idle_session(probe: &Probe, short: &str, seen: &[u64]) -> Value {
+pub(super) fn idle_session(probe: &Probe, short: &str, seen: &[u64]) -> Value {
     wait_for(DELAY + SLACK, "an idle Session process", || {
         let entries = fs::read_dir(probe.profile.join("sessions")).ok()?;
         (entries.flatten())
@@ -68,14 +68,14 @@ fn replacement(probe: &Probe, short: &str, old: (u32, u64)) -> (u32, u64) {
 }
 
 /// Every request the mock has logged, whatever its Model.
-fn requests(mock: &MockProvider) -> usize {
+pub(super) fn requests(mock: &MockProvider) -> usize {
     (mock.log().iter())
         .filter(|record| record["type"].str() == "request")
         .count()
 }
 
 /// The journal's user and assistant entries: each one's type and message content.
-fn conversation(probe: &Probe, session: &str) -> Vec<(String, Value)> {
+pub(super) fn conversation(probe: &Probe, session: &str) -> Vec<(String, Value)> {
     let journal = probe.journal(session).expect("the journal");
     (journal.lines())
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -116,7 +116,7 @@ fn listing(
 
 /// A launched Session with its prompt's Turn done: its short id, once its process is idle and its
 /// reply `reply` is journaled.
-fn after_a_turn(
+pub(super) fn after_a_turn(
     probe: &Probe,
     mock: &MockProvider,
     owned: &mut Owned,
