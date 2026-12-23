@@ -446,17 +446,10 @@ fn transcript(
                     entries.extend(entry);
                     continue;
                 }
-                if let Some(row) = workflows::ended_row(prompt) {
-                    entries.push(Entry::Wrapped(row));
-                    continue;
-                }
-                entries.push(match bash::summary_of(prompt) {
-                    Some(summary) => Entry::Row(format!("● {summary}")),
-                    None => Entry::Submitted {
-                        line: prompt.clone(),
-                        result: Vec::new(),
-                    },
-                });
+                entries.push(told_row(prompt).unwrap_or_else(|| Entry::Submitted {
+                    line: prompt.clone(),
+                    result: Vec::new(),
+                }));
             }
             Record::Prompt {
                 message: Message::UserBlocks(blocks),
@@ -467,6 +460,9 @@ fn transcript(
                     if let Content::Text(text) = block {
                         if let Some(entry) = peers::replayed(text) {
                             entries.extend(entry);
+                        } else if let Some(row) = told_row(text) {
+                            // Ends told together are a block each.
+                            entries.push(row);
                         } else if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
                             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
                         } else {
@@ -670,6 +666,12 @@ fn transcript(
     }
     unrecorded(&mut calls, &mut entries);
     entries
+}
+
+/// The row a reopened Session shows for the notification `prompt`, or none for any other prompt.
+fn told_row(prompt: &str) -> Option<Entry> {
+    let ended = workflows::ended_row(prompt).map(Entry::Wrapped);
+    ended.or_else(|| Some(Entry::Row(format!("● {}", bash::summary_of(prompt)?))))
 }
 
 /// A refused key belongs under the prompt (fixtures/terminal/error-401-120x40.json).

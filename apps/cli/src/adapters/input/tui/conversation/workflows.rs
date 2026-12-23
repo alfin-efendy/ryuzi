@@ -364,6 +364,11 @@ pub(super) fn reopened(
     }
 }
 
+/// The row of a run's end that `summary` tells, a failure's lines joined.
+pub(super) fn end_row(summary: &str) -> String {
+    format!("● {}", one_line(summary))
+}
+
 /// The row of the end of the run that the notification `prompt` of a reopened Session tells of,
 /// or none when it tells of no run.
 pub(super) fn ended_row(prompt: &str) -> Option<String> {
@@ -374,8 +379,7 @@ pub(super) fn ended_row(prompt: &str) -> Option<String> {
     let summary = bash::summary_of(prompt)?;
     // The notification holds these as entities (`tools::monitor::escape`).
     let summary = summary.replace("&lt;", "<").replace("&gt;", ">");
-    let summary = one_line(&summary.replace("&amp;", "&"));
-    Some(format!("● {summary}"))
+    Some(end_row(&summary.replace("&amp;", "&")))
 }
 
 /// The row of a Turn that ended while `agents` background sub-agents run or `workflows` runs are

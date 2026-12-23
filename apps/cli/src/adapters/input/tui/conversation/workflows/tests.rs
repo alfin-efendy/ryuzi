@@ -169,3 +169,55 @@ fn a_reopened_end_reads_as_it_did_live() {
     assert_eq!(row(bash::NOTICE, "Background command \"x\" failed"), None);
     assert_eq!(ended_row("typed"), None);
 }
+
+/// The row of a run's end is one row, live and reopened, whatever its name holds: a character
+/// that draws nothing shows its code in both, and an emoji sequence is whole in both.
+#[test]
+fn an_end_row_shows_the_same_live_and_reopened() {
+    let row = |name: &str| format!("Dynamic workflow \"{name}\" completed");
+    let summary = row("\u{26a0}\u{fe0f} a\u{3164}b");
+    let file = std::path::Path::new("w1.output");
+    let notice = bash::notice(
+        tools::workflow::NOTICE,
+        "w1",
+        "call",
+        file,
+        "completed",
+        &tools::monitor::escape(&summary),
+        &[],
+    );
+    let coded = format!("\u{26a0}\u{fe0f} a{}b", r"\u{3164}");
+    let shown = format!("● {}", row(&coded));
+    assert_eq!(end_row(&summary), shown);
+    assert_eq!(ended_row(&bash::notification(&notice)), Some(shown));
+}
+
+/// Ends that one Turn told together are a prompt of several blocks: a reopened Session shows
+/// each as its row, not as text the user typed.
+#[test]
+fn ends_told_together_are_each_a_row_in_a_reopened_session() {
+    let told = |sentence: &str, summary: &str| {
+        let file = std::path::Path::new("t.output");
+        let notice = bash::notice(sentence, "t", "call", file, "completed", summary, &[]);
+        Content::Text(bash::notification(&notice))
+    };
+    let prompt = Record::Prompt {
+        message: Message::UserBlocks(vec![
+            told(tools::workflow::NOTICE, "Dynamic workflow one completed"),
+            told(bash::NOTICE, "Background command two completed"),
+            Content::Text("typed".into()),
+        ]),
+        model: "anthropic::example".into(),
+    };
+    assert_eq!(
+        preview(&[prompt]),
+        [
+            Entry::Wrapped("● Dynamic workflow one completed".into()),
+            Entry::Row("● Background command two completed".into()),
+            Entry::Submitted {
+                line: "typed".into(),
+                result: Vec::new()
+            },
+        ]
+    );
+}

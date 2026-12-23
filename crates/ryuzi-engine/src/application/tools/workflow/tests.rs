@@ -931,10 +931,10 @@ fn the_rules_for_a_name_decide_its_run_as_recorded() {
 }
 
 /// A run whose engine thread cannot start is no run: the Client is not left with its watch,
-/// which would show it running for good.
+/// which would show it running for good, though it takes the watches up at any moment.
 #[test]
 fn a_run_that_cannot_start_leaves_no_watch() {
-    struct NoThread(QuickJs);
+    struct NoThread(QuickJs, Launched);
     impl Runner for NoThread {
         fn start(
             &self,
@@ -943,6 +943,12 @@ fn a_run_that_cannot_start_leaves_no_watch() {
             _stop: Stop,
             _ended: Box<dyn FnOnce(Outcome) + Send>,
         ) -> std::io::Result<JoinHandle<()>> {
+            if let Ok(watches) = self.1.try_lock() {
+                assert!(
+                    watches.is_empty(),
+                    "the Client can take up a run that never starts"
+                );
+            }
             Err(std::io::Error::other("no thread"))
         }
 
@@ -965,7 +971,7 @@ fn a_run_that_cannot_start_leaves_no_watch() {
 return 1;";
     let failed = launch(
         &workflow(json!({ "script": script })),
-        Arc::new(NoThread(QuickJs::default())),
+        Arc::new(NoThread(QuickJs::default(), runs.launched.clone())),
         &mut runs,
         None,
         None,

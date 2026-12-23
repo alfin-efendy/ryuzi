@@ -297,3 +297,44 @@ fn characters_that_draw_nothing_are_shown_by_their_code() {
     has(&prompt, r"const \u{3164} = 1;");
     has(&prompt, r"agent('p\u{2800}p\u{fe0f}')");
 }
+
+/// An emoji sequence is drawn whole: its selector, joiners and tags hide nothing (source only,
+/// chunk-sgwgm3b0.js `pf`, which leaves the registered sequences as they are).
+#[test]
+fn an_emoji_sequence_is_shown_whole() {
+    for emoji in [
+        "\u{26a0}\u{fe0f}",
+        "1\u{fe0f}\u{20e3}",
+        "\u{1f44d}\u{1f3fd}",
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+        "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}",
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}",
+    ] {
+        let text = format!("a{emoji} {emoji}b");
+        assert_eq!(visible(&text, false), text);
+        assert_eq!(one_line(&text), text);
+    }
+}
+
+/// What no emoji sequence holds is shown by its code, beside an emoji too, as are the characters
+/// that draw nothing and are no default ignorables (chunk-9w54w8k8.js `uBi`, chunk-sgwgm3b0.js
+/// `sf`).
+#[test]
+fn a_hidden_character_beside_an_emoji_is_shown() {
+    for (before, hidden, code) in [
+        // Tags spell text after any emoji but the flags of three nations.
+        ("\u{1f600}", "\u{e0041}", r"\u{e0041}"),
+        ("\u{1f3f4}", "\u{e0041}\u{e007f}", r"\u{e0041}\u{e007f}"),
+        ("\u{26a0}\u{fe0f}", "\u{fe0f}", r"\u{fe0f}"),
+        ("\u{1f600}", "\u{200d}", r"\u{200d}"),
+        ("1", "\u{fe0f}", r"\u{fe0f}"),
+        ("a", "\u{200d}", r"\u{200d}"),
+        ("a", "\u{1107f}", r"\u{1107f}"),
+        ("a", "\u{16fe4}", r"\u{16fe4}"),
+        ("a", "\u{10eeee}", r"\u{10eeee}"),
+        ("a", "\u{378}", r"\u{378}"),
+    ] {
+        let shown = visible(&format!("{before}{hidden}b"), false);
+        assert_eq!(shown, format!("{before}{code}b"));
+    }
+}

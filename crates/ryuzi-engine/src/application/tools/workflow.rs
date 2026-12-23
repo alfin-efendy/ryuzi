@@ -673,13 +673,14 @@ impl Runs {
                 on_end();
             }
         };
-        lock(&self.launched).push(run.watch());
+        // Held until the run is listed: its agents may ask at once, and one that does not start
+        // is never listed.
+        let mut launched = lock(&self.launched);
         let thread = runner
             .start(script, Box::new(host), stop, Box::new(ended))
-            .map_err(|error| {
-                lock(&self.launched).retain(|watch| watch.task != run.task);
-                error.to_string()
-            })?;
+            .map_err(|error| error.to_string())?;
+        launched.push(run.watch());
+        drop(launched);
         run.thread = Some(thread);
         self.list.push(run);
         Ok(())

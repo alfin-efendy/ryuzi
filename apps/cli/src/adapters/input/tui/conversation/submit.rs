@@ -307,15 +307,10 @@ impl Conversation {
             if ended.workflow {
                 // One row, a failure's lines joined, then the run's time
                 // (workflow-shell-120x40.json, t-inline and t-throw).
-                let words = ended.summary.split_whitespace().collect::<Vec<_>>();
                 let took = self.workflows.told(&ended.ended.task.id);
                 let took = took.unwrap_or_else(|| ended.ended.shell.started.elapsed());
-                let words = words.join(" ");
-                summary = format!(
-                    "● {} · {}",
-                    web_permission_text(&words, false),
-                    duration(took)
-                );
+                let row = workflows::end_row(&ended.summary);
+                summary = format!("{row} · {}", duration(took));
             } else if ended.ended.launched.is_some() && self.agents.enabled() {
                 let elapsed = ended.ended.shell.started.elapsed();
                 if ended.code == 0 {

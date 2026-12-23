@@ -293,17 +293,26 @@ impl Review {
 }
 
 /// `text` with each control, format character and character that draws nothing shown by its code,
-/// so that nothing of what the user approves is hidden; line feeds stay in a `multiline` text.
+/// so that nothing of what the user approves is hidden; line feeds stay in a `multiline` text. An
+/// emoji sequence keeps the selector, joiners and tags it is made of (chunk-sgwgm3b0.js `Iae`,
+/// `pf`; chunk-9w54w8k8.js `uBi`).
 fn visible(text: &str, multiline: bool) -> String {
-    static BLANK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"[\p{Default_Ignorable_Code_Point}\u{2800}]").expect("a fixed pattern")
+    static HIDDEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        // A keycap, a flag of two letters or of a nation the reference keeps, or emoji joined.
+        let one = r"(?:\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|[\p{Emoji}--[0-9\#*]]\u{FE0F}|\p{Emoji_Presentation})";
+        let nation = r"\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}";
+        let emoji = format!(
+            r"[0-9\#*]\u{{FE0F}}\u{{20E3}}|\p{{Regional_Indicator}}{{2}}|\u{{1F3F4}}{nation}|{one}(?:\u{{200D}}{one})*"
+        );
+        let hidden = r"[\p{Cc}\p{Cf}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u{2800}\u{1107F}\u{16FE4}\u{10EEEE}]";
+        regex::Regex::new(&format!(r"(?<emoji>{emoji})|\r\n|{hidden}")).expect("a fixed pattern")
     });
-    let text = web_permission_text(text, multiline);
-    let code = |found: &regex::Captures<'_>| {
-        let chars = found[0].chars();
-        chars.flat_map(char::escape_unicode).collect::<String>()
+    let shown = |found: &regex::Captures<'_>| match &found[0] {
+        "\r\n" | "\n" if multiline => "\n".to_owned(),
+        emoji if found.name("emoji").is_some() => emoji.to_owned(),
+        hidden => hidden.chars().flat_map(char::escape_default).collect(),
     };
-    BLANK.replace_all(&text, code).into_owned()
+    HIDDEN.replace_all(text, shown).into_owned()
 }
 
 /// `text` as one row's worth of words: white space runs as one space, and controls and format
