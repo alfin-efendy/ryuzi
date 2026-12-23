@@ -607,10 +607,9 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
             agent_type,
             setting,
         }) => {
-            if actions.run_as(&mut context, agent_type).is_err() {
-                if let Some(name) = setting {
-                    let _ = actions.run_as(&mut context, name);
-                }
+            let typed = actions.run_as(&mut context, agent_type);
+            if let (Err(_), Some(name)) = (typed, setting) {
+                let _ = actions.run_as(&mut context, name);
             }
         }
         None => {}
