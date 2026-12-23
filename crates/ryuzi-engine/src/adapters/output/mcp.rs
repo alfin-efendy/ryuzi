@@ -408,6 +408,13 @@ const POLL_LIMIT: Duration = Duration::from_secs(60);
 /// The questions in a row about a server's Task that may fail before it does
 /// (chunk-ag3qv0ee.js `H`).
 const POLL_FAILURES: usize = 5;
+/// How long after that a Task followed in the background is still asked about
+/// (chunk-7meashx7.js `jt`).
+const POLL_LOST: Duration = if cfg!(test) {
+    Duration::from_secs(3)
+} else {
+    Duration::from_secs(300)
+};
 /// The longest ID of a server's Task (chunk-j3jw9afn.js `Xtt`).
 const TASK_ID_MOST: usize = 1024;
 /// The most tools a server has: a listing stops here, and over a Session a list after a change
@@ -1637,19 +1644,24 @@ impl PipeCall {
     /// Asks the server about its `task` of a call until the Task ends: what the call is answered
     /// with. The first question goes at once, each later one after the time the server asks for;
     /// one that fails as a server's passing trouble does is asked again, up to [`POLL_FAILURES`]
-    /// in a row. A stop cancels the Task on the server with `stop`, unless the Session leaves it
-    /// there. So do an answer no Task has and a Task that asks for input, which Ryuzi cannot give
-    /// (F12 R36, ticket 61); both fail.
+    /// in a row. A Task that was `told` is then asked about for [`POLL_LOST`] more, and as long
+    /// when the server says it does not know its ID (chunk-7meashx7.js `qs`). A stop cancels the
+    /// Task on the server with `stop`, unless the Session leaves it there. So do an answer no Task
+    /// has and a Task that asks for input, which Ryuzi cannot give (F12 R36, ticket 61); both fail.
     fn follow(
         &self,
         task: &ServerTask,
+        told: bool,
         stop: Value,
         cancel: &Cancel,
         apart: &Mutex<Left>,
     ) -> Answer {
         let failed = |why: String| Answer::Done(Err(why));
         let said = |text: &Value| text.as_str().map(|text| self.process.clean(text));
+        let limit = if told { POLL_LOST } else { Duration::ZERO };
         let mut failures = 0;
+        // Since when the server gives no state of the Task.
+        let mut lost: Option<Instant> = None;
         let mut gap = task.poll;
         let mut wait = Duration::ZERO;
         loop {
@@ -1667,8 +1679,13 @@ impl PipeCall {
                 Ok(state) => state,
                 Err(error) => {
                     failures += 1;
-                    let again = live && may_pass(&error);
-                    if again && failures < POLL_FAILURES {
+                    let unknown =
+                        told && matches!(&error, Error::Rpc(error) if error["code"] == -32602);
+                    if unknown || failures == POLL_FAILURES {
+                        lost.get_or_insert_with(Instant::now);
+                    }
+                    let again = live && (unknown || may_pass(&error));
+                    if again && lost.is_none_or(|lost| lost.elapsed() < limit) {
                         continue;
                     }
                     // A stdio request never fails as HTTP, which alone names its server.
@@ -1683,6 +1700,7 @@ impl PipeCall {
                 }
             };
             failures = 0;
+            lost = None;
             if let Some(ms) = state["pollIntervalMs"].as_f64() {
                 gap = poll_gap(Some(ms));
                 wait = gap;
@@ -2105,7 +2123,7 @@ impl Peer {
                         if tasks == Tasks::Apart {
                             let _ = send.send(Answer::Task(task.clone()));
                         }
-                        call.follow(&task, stop, &cancel, &apart)
+                        call.follow(&task, tasks == Tasks::Apart, stop, &cancel, &apart)
                     }
                     Ok(Replied::Result(result)) => {
                         let result = cleaned(result, |text| call.process.clean(text));

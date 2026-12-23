@@ -953,13 +953,13 @@ mod tests {
     /// second tasks/get with a status, a result and an answer that no Task has. `deaf` never
     /// answers tasks/get or tasks/cancel, `rude` never tasks/cancel, and `busy` never a call that
     /// declares no Tasks. `asleep` reads nothing more once called. `code:<n>` answers the first
-    /// tasks/get with the error `n`, `lost` each with one, and `id:<id>` names the Task `id`.
-    /// Every line it receives goes to the file `requests`.
+    /// tasks/get with the error `n`, `flaky` the first seven with one, `lost` each, and `id:<id>`
+    /// names the Task `id`. Every line it receives goes to the file `requests`.
     fn tasks_peer(end: &str) {
         let mut log = fs::File::create("requests").unwrap();
         let task = end.strip_prefix("id:").unwrap_or("task-1");
         let code: Option<i64> = match end {
-            "lost" => Some(-32000),
+            "lost" | "flaky" => Some(-32000),
             end => end.strip_prefix("code:").map(|code| code.parse().unwrap()),
         };
         let mut polls = 0;
@@ -992,7 +992,12 @@ mod tests {
                     assert_eq!(params["taskId"], task);
                     assert!(declared);
                     polls += 1;
-                    if let Some(code) = code.filter(|_| end == "lost" || polls == 1) {
+                    let failing = match end {
+                        "lost" => usize::MAX,
+                        "flaky" => 7,
+                        _ => 1,
+                    };
+                    if let Some(code) = code.filter(|_| polls <= failing) {
                         let error = json!({"code":code,"message":"not now"});
                         println!("{}", json!({"jsonrpc":"2.0","id":id,"error":error}));
                         continue;
@@ -1284,9 +1289,10 @@ mod tests {
         }
     }
 
-    /// A question about a Task that a server answers with an error that may pass is asked again,
-    /// up to five times in a row; any other error ends the Task at once. Neither cancels it
-    /// (chunk-ag3qv0ee.js, and `x2o` of chunk-5fbtktph.js; read from the source).
+    /// A question about a Task followed as part of its call that a server answers with an error
+    /// that may pass is asked again, up to five times in a row; any other error ends it at once.
+    /// Neither cancels it (chunk-ag3qv0ee.js, and `x2o` of chunk-5fbtktph.js; read from the
+    /// source).
     #[test]
     fn a_question_about_a_task_is_asked_again_after_a_passing_error() {
         for (end, ends, asked) in [
@@ -1305,6 +1311,32 @@ mod tests {
             }
             let requests = requests(&scratch);
             assert_eq!(sent(&requests, "tasks/get").len(), asked, "{end}");
+            assert!(sent(&requests, "tasks/cancel").is_empty(), "{end}");
+        }
+    }
+
+    /// A Task followed in the background outlasts more failures: it is asked about until none was
+    /// answered for five minutes (here three seconds), also when the server does not know its ID.
+    /// An error that is neither ends it at once (chunk-7meashx7.js `qs`, read from the source).
+    #[test]
+    fn a_background_task_is_asked_about_through_five_minutes_of_failures() {
+        for (end, ends, least, most) in [
+            ("flaky", true, 8, 8),
+            ("code:-32602", true, 2, 2),
+            ("code:-32601", false, 1, 1),
+            ("lost", false, 7, 20),
+        ] {
+            let scratch = Scratch::new(&format!("mcp-task-told-{}", end.replace(':', "")));
+            let mut client = tasks_client(end, &scratch);
+            let answers = apart(&mut client, &Default::default(), Tasks::Apart);
+            assert!(matches!(next(&answers), Answer::Task(_)), "{end}");
+            match done(next(&answers)) {
+                Ok(_) => assert!(ends, "{end}"),
+                Err(why) => assert!(!ends && why.contains("not now"), "{end}: {why}"),
+            }
+            let requests = requests(&scratch);
+            let asked = sent(&requests, "tasks/get").len();
+            assert!((least..=most).contains(&asked), "{end}: {asked}");
             assert!(sent(&requests, "tasks/cancel").is_empty(), "{end}");
         }
     }

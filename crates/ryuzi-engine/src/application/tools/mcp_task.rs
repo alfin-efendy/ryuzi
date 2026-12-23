@@ -473,7 +473,9 @@ impl McpTasks {
     /// Task of a call stays on the server.
     pub(super) fn stop_all(&mut self) -> Vec<McpTask> {
         let mut tasks = std::mem::take(&mut self.tasks);
-        for task in &tasks {
+        for task in &mut tasks {
+            // A Task made since the last look is one of the server's too.
+            task.poll();
             if let Some(remote) = &task.remote {
                 remote.left.store(true, Ordering::SeqCst);
             }
@@ -1764,7 +1766,7 @@ mod tests {
 
     /// A server that makes its Task of a call that already moved at its delay: the row and the
     /// call's end then name that Task, and its stop tells how long after the start it came
-    /// (chunk-t1jddts1.js, `adoptRegistryId`; read from the source, not recorded).
+    /// (chunk-7meashx7.js `gYs`, `adoptRegistryId`; read from the source, not recorded).
     #[test]
     fn a_moved_call_takes_up_the_task_its_server_makes_later() {
         for stop in [false, true] {
@@ -1800,6 +1802,22 @@ mod tests {
                 "MCP task peer-task-1 (peer/slow) completed.".to_owned()
             );
         }
+    }
+
+    /// A Session left just after the server made its Task of a moved call, before the shell looked
+    /// again, leaves that Task on the server as any other.
+    #[test]
+    fn a_task_made_just_before_the_session_is_left_stays_on_the_server() {
+        let (send, answers) = mpsc::channel();
+        let (fake, handle) = slow(answers);
+        let mut memory = Memory::default();
+        let mut actions = shell_actions(&mut memory, Some(1), Tasks::Apart).with_mcp(fake);
+        one_call(&mut actions, &Cancel::default());
+        let left = Arc::default();
+        send.send(server_task(&left)).unwrap();
+        actions.leave_session();
+        assert!(handle.lock().unwrap().as_ref().unwrap().is_cancelled());
+        assert!(left.load(Ordering::SeqCst), "the server is told nothing");
     }
 
     /// A server's long Task ID is shown cut to 128 characters wherever the client writes it, and
