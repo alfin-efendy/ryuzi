@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/48
 type: story
 title: "Select the Model and effort for workflow agents"
-status: ready-for-agent
+status: done
 blocked_by: [04, 44]
 covers: [R66]
 areas: [workflow-model]

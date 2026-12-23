@@ -783,6 +783,13 @@ pub enum Entry {
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
+    /// A message another Session sent, under the name it gives: its first line, drawn dim, and
+    /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    PeerMessage {
+        name: String,
+        body: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -810,6 +817,22 @@ pub enum Entry {
         title: String,
         result: Vec<String>,
         loaded: Vec<String>,
+    },
+    /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
+    /// the Task whose run its result rows follow while that run is listed, and those rows.
+    Workflow {
+        title: String,
+        detail: String,
+        task: Option<String>,
+        result: Vec<String>,
+    },
+    /// The row of a Turn that ended with workflows still to be told: the waiting row, which the
+    /// detailed transcript shows as the Turn's completion row once they were
+    /// (fixtures/background/workflow-shell-120x40.json, t-inline, verbose and done-verbose).
+    Waiting {
+        row: String,
+        worked: String,
+        settled: bool,
     },
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
@@ -910,11 +933,13 @@ impl Entry {
             Entry::Refusal(line) | Entry::Pasted(line) => {
                 result_rows(std::slice::from_ref(line), width)
             }
-            Entry::Summary(summary) => summary
-                .lines()
-                .flat_map(|line| wrap::hard(line, width))
-                .collect::<Vec<_>>()
-                .into(),
+            Entry::Summary(summary) => {
+                let mut laid = Laid::default();
+                for line in summary.lines() {
+                    laid.append(Laid::wrapped(line, width, "", ""));
+                }
+                laid
+            }
             Entry::Notice(text) => {
                 let width = width.saturating_sub(NOTICE_MARGIN);
                 Laid::wrapped(text, width, NOTICE, "  ").selectable()
@@ -950,8 +975,69 @@ impl Entry {
                 laid
             }
             Entry::Row(row) => vec![row.clone()].into(),
+            Entry::Waiting {
+                row,
+                worked,
+                settled,
+            } => vec![if verbose && *settled { worked } else { row }.clone()].into(),
+            Entry::Workflow {
+                title,
+                detail,
+                result,
+                ..
+            } => {
+                let title = if verbose { detail } else { title };
+                let mut laid = Laid::from(call_rows("● ", title, width)).selectable_call();
+                laid.append(result_rows(result, width));
+                laid
+            }
             Entry::Cut(row) => vec![cut(row, width)].into(),
-            Entry::Wrapped(row) => wrapped_at_words(row, width),
+            Entry::PeerMessage { name, body } if verbose => {
+                let column = width.saturating_sub(2);
+                let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+                let body = mermaid::shown(body, Some(width));
+                let code = markdown::Code {
+                    theme: Some("dark"),
+                    level: theme::Level::None,
+                };
+                let (body, _, soft) = markdown::layout(&body, column, prose, false, code);
+                let mut laid = Laid::from(vec![format!("@ {name}❯")]);
+                // The body's rows start after their two cells, as a reply's do.
+                laid.copying.append(soft, laid.rows.len(), 2);
+                laid.rows
+                    .extend(body.into_iter().map(|row| format!("  {row}")));
+                laid
+            }
+            Entry::PeerMessage { name, body } => {
+                let line = body.lines().find(|line| !line.trim().is_empty());
+                let line = line.unwrap_or_default().split_whitespace();
+                let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
+                let preview = match preview.is_empty() {
+                    true => preview,
+                    false => format!(": {preview}"),
+                };
+                let name = peer_handle(name);
+                let text = format!("Message from @{name}{preview} (ctrl+o to expand)");
+                Laid::wrapped(&text, width.saturating_sub(2), "› ", "  ")
+            }
+            Entry::Wrapped(row) => {
+                // Lines of its own after the first start two cells in: a teammate's result
+                // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
+                let (row, under) = (row.split_once('\n'))
+                    .map_or((row.as_str(), None), |(first, under)| (first, Some(under)));
+                let mut laid = wrapped_at_words(row, width);
+                for line in under.iter().flat_map(|under| under.lines()) {
+                    let pieces = wrap::words(line, width.saturating_sub(2));
+                    let left = wrap::left_out(line, &pieces);
+                    for (index, (piece, skipped)) in pieces.into_iter().zip(left).enumerate() {
+                        if index > 0 {
+                            laid.join(skipped, 2);
+                        }
+                        laid.push(format!("  {piece}"));
+                    }
+                }
+                laid
+            }
             Entry::FileChange {
                 rows, path, full, ..
             } => {
@@ -973,7 +1059,7 @@ impl Entry {
                 laid
             }
             Entry::ApprovedPlan { text, path } => {
-                super::plan::approved_rows(text, path.as_deref(), width).into()
+                super::plan::approved_rows(text, path.as_deref(), width)
             }
             Entry::RejectedPlan { preceding, text } => {
                 let mut rows = preceding.clone();
@@ -1098,6 +1184,29 @@ fn changed_lines(entry: &Entry) -> Option<(usize, usize)> {
     }
 }
 
+/// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
+const PEER_PREVIEW: usize = 120;
+
+/// The Session called `name` in a received message's row: each run of characters that are no
+/// letter, digit, dot, underscore or hyphen as one hyphen, at most 20 characters
+/// (chunk-sgwgm3b0.js `jPe`).
+fn peer_handle(name: &str) -> String {
+    let mut handle = String::new();
+    for c in name.chars() {
+        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            handle.push(c);
+        } else if !handle.ends_with('-') {
+            handle.push('-');
+        }
+    }
+    let handle = handle.trim_matches(['.', '_', '-']);
+    match handle.char_indices().nth(20) {
+        _ if handle.is_empty() => "peer".into(),
+        Some((end, _)) => format!("{}…", &handle[..end]),
+        None => handle.into(),
+    }
+}
+
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
 /// result's, a reply's first row, and the rows of tool calls and the completion row.
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
@@ -1125,6 +1234,8 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         Entry::Tool { .. }
         | Entry::Group(_)
         | Entry::Row(_)
+        | Entry::Waiting { .. }
+        | Entry::Workflow { .. }
         | Entry::Wrapped(_)
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1155,8 +1266,17 @@ pub fn export(
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Waiting { row, .. } => Entry::Row(redact(row)),
+            Entry::Workflow { title, result, .. } => Entry::Answered {
+                row: redact(&format!("● {title}")),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+                name: redact(name),
+                body: redact(body),
+            },
             Entry::Rows(rows)
             | Entry::SuccessfulCall(rows)
             | Entry::FileError { rows, .. }
@@ -1524,7 +1644,7 @@ pub struct Frame<'a> {
     pub scroll: usize,
     pub(super) anchor: Option<ScrollAnchor>,
     /// The running Turn's thinking group, drawn after the transcript.
-    pub group: Option<Vec<String>>,
+    pub(super) group: Option<Laid>,
     /// The theme's colours, their level and whether struck text is drawn struck through.
     pub colours: Colours,
     /// The Session colour /color set for the composer's rules, none for the theme's own.
@@ -1991,6 +2111,22 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
     (rows.split_off(hidden), hidden)
 }
 
+/// A tool call's row whose title, `Name(arguments)`, is wider than the screen: the arguments
+/// broken at their words in a column that starts under their opening parenthesis, as their own
+/// lines are (fixtures/background/workflow-shell-120x40.json, r-rich and t-inline, verbose).
+pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Vec<String> {
+    let (name, arguments) = title.split_at(title.find('(').unwrap_or(title.len()));
+    let indent = wrap::cells(bullet) + wrap::cells(name);
+    wrap::hard(arguments, width.saturating_sub(indent))
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| match index {
+            0 => format!("{bullet}{name}{line}"),
+            _ => format!("{}{line}", " ".repeat(indent)),
+        })
+        .collect()
+}
+
 /// The rows above the composer, with what [`Frame::above`] knows of each.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Above {
@@ -2037,7 +2173,7 @@ struct LayoutInputs {
     plain_code: bool,
     colours: Colours,
     opened: Vec<usize>,
-    group: Option<Vec<String>>,
+    group: Option<Laid>,
     panel: bool,
     ruler: bool,
     spinner: bool,
@@ -2298,7 +2434,13 @@ impl Frame<'_> {
                         if opened && in_summary.is_none_or(|(_, last)| index == last) {
                             laid.push(String::new());
                         }
-                        let entry_roles = entry_roles(entry, laid.rows.len(), width);
+                        let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
+                        if matches!(entry, Entry::PeerMessage { .. }) {
+                            match verbose {
+                                true => entry_roles[0] = Role::Sender,
+                                false => entry_roles.fill(Role::Received),
+                            }
+                        }
                         (laid, entry_roles)
                     });
                     let rows = laid.rows;
@@ -2380,6 +2522,13 @@ impl Frame<'_> {
         above.extend(agent_label);
         if let Some(group) = &self.group {
             above.push(String::new());
+            // The cells a selection leaves out are those the rows' glyphs and indents say, in a
+            // waiting prompt too.
+            let joins = Copying {
+                joins: group.copying.joins.clone(),
+                gutters: Vec::new(),
+            };
+            copying.append(joins, above.len(), 0);
             above.extend(group.iter().cloned());
         }
         if self.scroll_test == Some(true) && !self.detailed {
@@ -2586,32 +2735,21 @@ impl Frame<'_> {
         })
     }
 
-    /// The URL under the screen cell (`row`, `column`), with its first and last columns in that
-    /// row. A transcript's URL also reads the rows on the screen that a wrap joins to it; a row
-    /// below the transcript, the draft's among them, is read alone
-    /// (fixtures/terminal/double-click-url-120x40.json).
+    /// The URL under the cell (`row`, `column`) of a screen row the transcript shows, with its
+    /// first and last columns in that row. It is also read from the rows on the screen that a
+    /// wrap joins to that row (fixtures/terminal/double-click-url-120x40.json).
     pub(super) fn url_at(
         &self,
-        (above, skipped, shown): &(Rc<Above>, usize, usize),
+        view: &(Rc<Above>, usize, usize),
         screen: (usize, usize),
         row: usize,
         column: usize,
     ) -> Option<super::reply_links::Url> {
-        if row >= *shown {
-            let rows = self.fixed_rows(above, screen, row);
-            let line = rows.first()?.as_str();
-            return super::reply_links::under(|offset| (offset == 0).then_some((line, 0)), column);
-        }
+        let (above, skipped, shown) = view;
         let at = skipped + row;
-        let covered = !self.detailed && {
-            let room = match (&self.panel, &self.menu) {
-                (None, Some(_)) => self.room(screen.0, screen.1)?.1,
-                _ => *shown,
-            };
-            first_row_covered(above, *skipped, above.rows.len().saturating_sub(room))
-        };
         // The rows whose text the screen shows.
-        let drawn = skipped + usize::from(covered)..skipped + shown;
+        let drawn =
+            skipped + usize::from(self.first_row_is_covered(view, screen)?)..skipped + shown;
         super::reply_links::under(
             |offset| {
                 let index = at.checked_add_signed(offset)?;
@@ -2637,6 +2775,63 @@ impl Frame<'_> {
             },
             column,
         )
+    }
+
+    /// Whether a prompt is pinned over the transcript's first row on the screen, or nothing
+    /// where the screen has no room for the composer.
+    fn first_row_is_covered(
+        &self,
+        (above, skipped, shown): &(Rc<Above>, usize, usize),
+        screen: (usize, usize),
+    ) -> Option<bool> {
+        if self.detailed {
+            return Some(false);
+        }
+        let room = match (&self.panel, &self.menu) {
+            (None, Some(_)) => self.room(screen.0, screen.1)?.1,
+            _ => *shown,
+        };
+        let bottom = above.rows.len().saturating_sub(room);
+        Some(first_row_covered(above, *skipped, bottom))
+    }
+
+    /// The URL a click on the screen cell (`row`, `column`) is on: the OSC 8 target the cell was
+    /// drawn with, a footer badge's among them, else the URL its text shows
+    /// (chunk-jejvrp4j.js `getHyperlinkAt`). The draft's input box takes its own clicks, so
+    /// there is none in the draft, and the pinned prompt hides what is under it
+    /// (fixtures/terminal/url-clicks-120x40.json, draft).
+    pub(super) fn link_at(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        (width, height): (usize, usize),
+        (row, column): (usize, usize),
+        conversation: &super::conversation::Conversation,
+    ) -> Option<String> {
+        if column >= width || self.draft_cell(width, height, row, column).is_some() {
+            return None;
+        }
+        let (above, skipped, shown) = view;
+        if row < *shown {
+            if row == 0 && self.first_row_is_covered(view, (width, height))? {
+                return None;
+            }
+            let marks = above.marks.get(skipped + row);
+            if let Some(url) = marks.and_then(|marks| super::reply_links::marked(marks, column)) {
+                return Some(url);
+            }
+            let found = self.url_at(view, (width, height), row, column)?;
+            // The box of a rejected plan as wide as the screen may have cut a URL that fills it.
+            let line = &above.rows[skipped + row];
+            let boxed = line.starts_with("     │ ") && line.ends_with(" │");
+            let cut = boxed && wrap::cells(line) == width && found.to + 3 == width;
+            return (!cut).then_some(found.url);
+        }
+        let rows = self.fixed_rows(above, (width, height), *shown);
+        let at = row - shown;
+        let badge = |row: &String| Some(conversation.footer.link_at(row, column)?.to_owned());
+        let badge = rows.last().filter(|_| row + 1 == height).and_then(badge);
+        let text = conversation.panel_text();
+        badge.or_else(|| super::reply_links::below(&rows, at, column, width, text.as_deref()))
     }
 
     pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
@@ -2772,24 +2967,6 @@ impl Frame<'_> {
         // new-message label has one fewer cell.
         let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
         Some((column, format!(" {hint} ")))
-    }
-
-    pub(super) fn reply_link(
-        &self,
-        view: &(Rc<Above>, usize, usize),
-        width: usize,
-        height: usize,
-        mouse: super::keys::Mouse,
-    ) -> Option<String> {
-        if !mouse.ctrl_or_alt || mouse.action != super::keys::MouseAction::Release {
-            return None;
-        }
-        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
-        let above = &view.0;
-        if jump || !matches!(above.roles.get(row)?, Role::Reply(_) | Role::Prose(_)) {
-            return None;
-        }
-        super::reply_links::at(&above.rows[row], &above.marks[row], mouse.column)
     }
 
     /// A release and a motion hit the same visible cells. The painted background
@@ -3058,6 +3235,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
                     Entry::Submitted { .. }
                     | Entry::Reply { .. }
                     | Entry::Tool { .. }
+                    | Entry::Workflow { .. }
                     | Entry::Agent { .. } => 1,
                     _ => 0,
                 };
@@ -3115,7 +3293,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     // Waiting prompts are measured in fullscreen only. Keep the same group inline.
-    let mut rows = frame.group.clone().unwrap_or_default();
+    let mut rows = frame.group.clone().unwrap_or_default().rows;
     if !rows.is_empty() {
         rows.push(String::new());
     }

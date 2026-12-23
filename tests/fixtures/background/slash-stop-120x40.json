@@ -1,0 +1,510 @@
+{
+ "case": "slash-stop-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "f12-20/slash-stop-120x40",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+ "conditions": [
+  "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5; driver/f12_20_slash.py on the harness, one case at a time, outside a command sandbox.",
+  "Each case is a fresh run directory: its own home, profile, AppData, temporary directory and workspace {ws}, the workspace trusted and onboarding done. The mock Provider on loopback answers claude-opus-5-5 from a queue and every other Model with 'ok'.",
+  "Every launch is a ConPTY of 120x40. A foreground shell starts with --session-id and --model claude-opus-5-5 (one without --session-id in bg-prompt). After a handoff a later launch attaches with the short id read from the profile's jobs folder.",
+  "Typed text is one write; a snapshot follows a pause, and the harness waits for quiet output after each step but the busy cases' submit and the slash commands' Enter."
+ ],
+ "comparatorEnvironment": {
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+  "WT_SESSION": "{dummyGuid}",
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "APPDATA": "{home}\\AppData\\Roaming",
+  "LOCALAPPDATA": "{home}\\AppData\\Local",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+  "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "GIT_ALLOW_PROTOCOL": "file",
+  "GIT_TERMINAL_PROMPT": "0",
+  "GIT_SSH_COMMAND": "{sshStub}"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--session-id",
+  "{id}",
+  "--model",
+  "claude-opus-5-5"
+ ],
+ "stdinUtf8": null,
+ "summary": "/stop in a background Session stops it, keeps its conversation and gives the attached terminal back. A shell that is no background Session does not have the command.",
+ "normalizations": [
+  "A row not listed is blank. {short} is the background Session's short id (8 hex characters, new at each handoff), {S} its Session id, {clock} a time of day, {done} a turn's completion row, {spinner} a spinner row, {pid} a process id, {startedMs} a time in milliseconds, <run> the run directory."
+ ],
+ "scenarios": {
+  "idle": {
+   "launches": [
+    {
+     "n": 2,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [
+      "/st",
+      "op",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "/stop in the attached Session",
+     "steps": [
+      {
+       "label": "attached",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      },
+      {
+       "label": "menu-st",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "31": "  ❯ /stop                       Stop this background session; transcript and worktree are kept",
+        "32": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+        "33": "    /stickers                   Check Claude Code sticker availability",
+        "34": "    /statusline                 Set up the status line",
+        "35": "    /usage (stats)              Show session cost, plan usage, and activity stats",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /st",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "menu-stop",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "33": "  ❯ /stop                       Stop this background session; transcript and worktree are kept",
+        "34": "    /update-config              Change settings: hooks, permissions, environment variables",
+        "35": "    /goal                       Set a goal Claude checks before stopping",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /stop",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "stop-exit",
+       "buffer": "main",
+       "cursorRow": 1,
+       "rows": {
+        "0": "Session {short} has exited."
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "listed as stopped",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 11,
+       "rows": {
+        "0": "[",
+        "1": "  {",
+        "2": "    \"id\": \"{short}\",",
+        "3": "    \"cwd\": \"<run>\\\\ws\",",
+        "4": "    \"kind\": \"background\",",
+        "5": "    \"startedAt\": {startedMs},",
+        "6": "    \"sessionId\": \"{S}\",",
+        "7": "    \"name\": \"Say hello.\",",
+        "8": "    \"state\": \"stopped\"",
+        "9": "  }",
+        "10": "]"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "{caveat}"
+      },
+      {
+       "type": "user",
+       "content": "<command-name>/stop</command-name>\n            <command-message>stop</command-message>\n            <command-args></command-args>"
+      },
+      {
+       "type": "user",
+       "content": "<local-command-stdout>(no content)</local-command-stdout>"
+      }
+     ]
+    },
+    {
+     "session": "ffffffff-0000-4000-8000-0000000000ff",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    }
+   ],
+   "job": {
+    "state": "stopped",
+    "detail": "stopped from session",
+    "tempo": "idle"
+   }
+  },
+  "busy": {
+   "launches": [
+    {
+     "n": 2,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [
+      "Second prompt. Enter",
+      "/stop",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "/stop while a reply is awaited: at once",
+     "steps": [
+      {
+       "label": "stop-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "12": "❯ Second prompt.",
+        "33": "  ❯ /stop                       Stop this background session; transcript and worktree are kept",
+        "34": "    /update-config              Change settings: hooks, permissions, environment variables",
+        "35": "    /goal                       Set a goal Claude checks before stopping",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /stop",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "stop-exit",
+       "buffer": "main",
+       "cursorRow": 1,
+       "rows": {
+        "0": "Session {short} has exited."
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "listed as stopped",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 11,
+       "rows": {
+        "0": "[",
+        "1": "  {",
+        "2": "    \"id\": \"{short}\",",
+        "3": "    \"cwd\": \"<run>\\\\ws\",",
+        "4": "    \"kind\": \"background\",",
+        "5": "    \"startedAt\": {startedMs},",
+        "6": "    \"sessionId\": \"{S}\",",
+        "7": "    \"name\": \"Say hello.\",",
+        "8": "    \"state\": \"stopped\"",
+        "9": "  }",
+        "10": "]"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "user",
+       "content": "Second prompt."
+      }
+     ]
+    },
+    {
+     "session": "99999999-0000-4000-8000-000000000099",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "HELLO-DONE"
+        }
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    }
+   ]
+  },
+  "notBackground": {
+   "note": "a shell that is no background Session does not know /stop",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "11111111-0000-4000-8000-000000000011",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "/stop Enter",
+      "/stop now Enter"
+     ],
+     "exit": 0,
+     "note": "with no service",
+     "steps": [
+      {
+       "label": "stop-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "34": "    /update-config              Change settings: hooks, permissions, environment variables",
+        "35": "    /goal                       Set a goal Claude checks before stopping",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /stop",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "stop-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "16": "∷ Unknown command: /stop. Did you mean /loop?",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "stopargs-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "16": "∷ Unknown command: /stop. Did you mean /loop?",
+        "18": "∷ Unknown command: /daemon",
+        "20": "∷ Unknown command: /daemon",
+        "22": "∷ Args from unknown skill: status",
+        "24": "∷ Unknown command: /stop. Did you mean /loop?",
+        "26": "∷ Args from unknown skill: now",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "--session-id",
+      "33333333-0000-4000-8000-000000000033",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "/stop Enter"
+     ],
+     "exit": 0,
+     "note": "with a service and a Session",
+     "steps": [
+      {
+       "label": "stop-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "∷ Unknown command: /daemon",
+        "34": "    /update-config              Change settings: hooks, permissions, environment variables",
+        "35": "    /goal                       Set a goal Claude checks before stopping",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /stop",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "stop-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "∷ Unknown command: /daemon",
+        "8": "∷ Unknown command: /stop. Did you mean /loop?",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "expected": {
+  "exit": "the Client prints 'Session {short} has exited.' on the main screen and exits 0",
+  "job": "state stopped, detail 'stopped from session', tempo idle",
+  "journal": "kept; a /stop between Turns is recorded as a command, one during a Turn is not",
+  "plainShell": "'Unknown command: /stop. Did you mean /loop?' (the comparator ships /loop) and the menu lists no /stop; nothing is stopped"
+ },
+ "static": "chunk-t1ea5qt1.js: immediate, enabled only in a background Session.",
+ "coverage": "Not measured: a stop the service does not confirm. A worktree's retention is bg-worktree-permission.json expected.stopWaiting."
+}

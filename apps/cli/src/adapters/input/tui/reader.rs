@@ -198,7 +198,13 @@ pub(super) fn lines(
             lines.push(format!("tool: {call}"));
             lines.push((*state).to_owned());
         }
-        (None, None) => lines.extend(frame.group.iter().flatten().filter_map(|row| live(row))),
+        (None, None) => lines.extend(
+            frame
+                .group
+                .iter()
+                .flat_map(|group| group.iter())
+                .filter_map(|row| live(row)),
+        ),
     }
     let mut caret = None;
     if let Some((rows, column)) = &extra.question {
@@ -530,7 +536,12 @@ fn notice(text: &str) -> Option<String> {
 /// the prompt.
 fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, usize)>) {
     let rows: Vec<String> = panel.iter().filter_map(|row| flat(row)).collect();
-    let Some(first) = rows.iter().position(|row| is_choice(row)) else {
+    // The choices are numbered from the last "1.": what stands above them may be numbered too,
+    // as the phases of a Workflow review are.
+    // A scrolled list may start past it.
+    let first = (rows.iter().rposition(|row| row.starts_with("1. ")))
+        .or_else(|| rows.iter().position(|row| is_choice(row)));
+    let Some(first) = first else {
         return (rows, None);
     };
     // A choice wrapped in the panel continues on the rows below its number.
@@ -583,7 +594,10 @@ fn is_choice(row: &str) -> bool {
 fn panel_choice_rows(panel: &[String]) -> Vec<(usize, String)> {
     let mut rows = Vec::new();
     let mut started = false;
-    for (index, row) in panel.iter().enumerate() {
+    let first = panel
+        .iter()
+        .rposition(|row| flat(row).is_some_and(|text| text.starts_with("1. ")));
+    for (index, row) in panel.iter().enumerate().skip(first.unwrap_or_default()) {
         let Some(text) = flat(row) else {
             if started {
                 break;
@@ -927,6 +941,53 @@ fn erase(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Workflow review numbers its phases above its choices: the answer line counts the
+    /// choices alone.
+    #[test]
+    fn a_numbered_list_above_a_prompts_choices_is_no_choice() {
+        let panel = [
+            " Run a dynamic workflow?",
+            "",
+            "  Phases:",
+            "    1. Ask",
+            "    2. Answer",
+            "",
+            "  Dynamic workflows can use a lot of tokens quickly.",
+            "",
+            "  ❯ 1. Yes, run it",
+            "    2. No",
+            "",
+            "  Esc to cancel · Tab to amend",
+        ]
+        .map(str::to_owned);
+        let extra = Extra {
+            permission: true,
+            ..Extra::default()
+        };
+        let (lines, _) = panel_lines(&panel, &extra);
+        let answer = lines
+            .iter()
+            .position(|line| line.starts_with("Select with numbers"))
+            .unwrap();
+        assert!(
+            lines[answer].starts_with("Select with numbers [1-2]."),
+            "{lines:?}"
+        );
+        assert_eq!(lines[answer - 2..answer], ["1. Yes, run it", "2. No"]);
+        assert!(lines.contains(&"> 1. Ask".to_owned()), "{lines:?}");
+    }
+
+    /// A list scrolled past its first choice still has its answer line: the model picker shows
+    /// only the entries around the focused one.
+    #[test]
+    fn a_scrolled_list_keeps_its_answer_line() {
+        let panel = ["  Select a model", "    7. One", "  ❯ 8. Two", ""].map(str::to_owned);
+        let (lines, caret) = panel_lines(&panel, &Extra::default());
+        assert!(caret.is_some(), "{lines:?}");
+        assert_eq!(lines[1..3], ["7. One", "8. Two"]);
+        assert!(lines[3].starts_with("Select with numbers"), "{lines:?}");
+    }
 
     #[test]
     fn yes_or_no_reads_the_shared_table() {

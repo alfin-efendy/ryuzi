@@ -48,6 +48,13 @@ pub fn link(previous: &str, helper: &str, link: Link<'_>) -> String {
     sha256(&parts)
 }
 
+/// What a chain goes on from in the place of `key` once the agent `agent` gave a result for a key
+/// that an earlier attempt of it already had, so that no later run takes what followed the
+/// earlier one (`rn`).
+pub fn replaced(key: &str, agent: &str) -> String {
+    sha256(&[key, "\0replaced\0", agent])
+}
+
 /// The SHA-256 of `parts`, one after the other, in hexadecimal digits.
 pub(crate) fn sha256(parts: &[&str]) -> String {
     let mut context = digest::Context::new(&digest::SHA256);
@@ -136,6 +143,11 @@ impl Entry<'_> {
 #[derive(Debug, Default)]
 pub struct Replay {
     results: HashMap<String, Value>,
+    /// The agent of each saved result.
+    agents: HashMap<String, String>,
+    /// The keys whose result is not the key's first outcome: another result, a failure or a
+    /// new start came before it.
+    replaced: HashSet<String>,
     started: HashSet<String>,
     failed: HashSet<String>,
     /// The calls that started again after their result was saved.
@@ -165,7 +177,12 @@ impl Replay {
                     replay.started.insert(key);
                 }
                 Some("result") => {
+                    if replay.knows(&key) {
+                        replay.replaced.insert(key.clone());
+                    }
                     replay.demoted.remove(&key);
+                    let agent = entry["agentId"].as_str().unwrap_or_default();
+                    replay.agents.insert(key.clone(), agent.to_owned());
                     replay.results.insert(key, entry["result"].take());
                 }
                 Some("failed") => {
@@ -176,6 +193,37 @@ impl Replay {
             }
         }
         replay
+    }
+
+    /// How many calls have a saved result.
+    pub fn saved(&self) -> usize {
+        self.results.len()
+    }
+
+    /// The agent that gave the saved result of `key`, or nothing without one.
+    pub fn agent(&self, key: &str) -> &str {
+        self.agents.get(key).map_or("", String::as_str)
+    }
+
+    /// Whether the saved result of `key` came after another outcome of it.
+    pub fn replaced(&self, key: &str) -> bool {
+        self.replaced.contains(key)
+    }
+
+    /// Whether the journal holds an outcome of `key`: a result, a failure or a result that a new
+    /// start took back.
+    pub fn knows(&self, key: &str) -> bool {
+        self.results.contains_key(key) || self.demoted.contains(key) || self.failed(key)
+    }
+
+    /// Whether the call with `key` was journaled as failed.
+    pub fn failed(&self, key: &str) -> bool {
+        self.failed.contains(key)
+    }
+
+    /// Whether the reuse of saved results has ended.
+    pub fn ended(&self) -> bool {
+        self.ended
     }
 
     /// The saved result of the call with `key`, or `None` when the call runs anew. A call that

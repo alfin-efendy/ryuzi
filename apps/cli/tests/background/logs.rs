@@ -510,30 +510,68 @@ fn session_process(bench: &Bench, short: &str) -> (u32, u64) {
     (pid, processes::started(pid).expect("the Session's process"))
 }
 
-/// Ends the Session process of `short` as the recording does, with the status 0xC0DE, and waits
-/// until the service has let its worker go.
-fn crash(bench: &mut Bench, short: &str) {
+/// Ends the Session process of `short` as the recording does, with the status 0xC0DE, and returns
+/// its pid and the screen `logs` then replays, with both notices, while the replacement is due.
+fn crash(bench: &mut Bench, short: &str) -> (u32, Json) {
     bench.owned.record();
     let (pid, started) = session_process(bench, short);
     assert!(processes::end_with(pid, started, 0xC0DE));
-    wait_for(Duration::from_secs(20), "the worker to leave", || {
-        let roster = fs::read_to_string(bench.term.profile.join("daemon/roster.json")).ok()?;
-        let roster: Value = serde_json::from_str(&roster).ok()?;
-        roster["workers"][short].is_null().then_some(())
+    let screen = replay_until(bench, short, "the crash's notices", |screen| {
+        row(screen, 48).starts_with("[restarting")
     });
+    (pid, screen)
+}
+
+/// The rows of a crashed Session's replay with `turn` above its composer: the two notices have
+/// scrolled the screen two rows, the first one over the composer's lower rule
+/// (`expected.afterSessionProcessDied`).
+fn crashed_rows(bench: &Bench, turn: &[(usize, &str)], footer: &str) -> Vec<(usize, String)> {
+    let died = &recorded(LOGS)["expected"]["afterSessionProcessDied"];
+    let notice = |at: &str| s(&died["rows"][at]).replace("{rule172}", &"─".repeat(172));
+    let mut rows: Vec<(usize, String)> = (header(bench).into_iter())
+        .filter_map(|(at, text)| Some((at.checked_sub(2)?, text)))
+        .collect();
+    rows.extend(turn.iter().map(|(at, text)| (*at, (*text).to_owned())));
+    rows.extend([
+        (44, rule()),
+        (45, composer()),
+        (46, notice("46")),
+        (47, footer.to_owned()),
+        (48, notice("48")),
+    ]);
+    rows
+}
+
+/// Compares a crashed Session's replay with `rows`, its notices dimmed and the cursor below them
+/// (`expected.afterSessionProcessDied.cursor`).
+#[track_caller]
+fn assert_crashed(screen: &Json, rows: &[(usize, String)]) {
+    assert_replay(screen, rows, Some(String::new()));
+    for index in [46, 48] {
+        let styles = styles(screen, index);
+        assert!(
+            styles.iter().any(|style| style.contains("dim")),
+            "row {index}: {styles:?}"
+        );
+    }
+    assert_eq!(
+        (
+            screen["cursor"]["row"].integer(),
+            screen["cursor"]["col"].integer()
+        ),
+        (49, 0)
+    );
 }
 
 /// AC4 at AS4 against `expected.afterSessionProcessDied`, `afterStop` and `afterRm`: a Session
-/// whose process died, during its Turn or after it, still replays its screen with the notice of
-/// the crash; after a stop, after the service's idle exit and for a job that is gone `logs` says
-/// why it cannot. Ryuzi restarts no worker yet (ticket 64), so the recording's restart notice is
-/// not written, and a missing job stands in for `rm` (ticket 23).
+/// whose process died, during its Turn or after it, replays its screen with the notices of the
+/// crash and of the restart while the replacement is due, and the restarted Session's own screen
+/// afterwards; after a stop, after the service's idle exit and for a job that is gone `logs` says
+/// why it cannot. A missing job stands in for `rm` (ticket 23).
 #[test]
 fn logs_keeps_a_crashed_sessions_screen_and_says_why_it_cannot_replay_the_others() {
     let fixture = recorded(LOGS);
     let expected = &fixture["expected"];
-    let died = &expected["afterSessionProcessDied"];
-    let notice = s(&died["rows"]["46"]).replace("{rule172}", &"─".repeat(172));
     // The second Turn's reply follows the first's, as in the recording's mock.
     let mut replies = HELD.to_vec();
     replies.extend(["--respond", "reply:Second reply from the mock."]);
@@ -548,29 +586,12 @@ fn logs_keeps_a_crashed_sessions_screen_and_says_why_it_cannot_replay_the_others
         spinner(&row(screen, 44)) && row(screen, 49) == BUSY_FOOTER
     });
     past_the_start_window(&bench, &first);
-    crash(&mut bench, &first);
-    let bytes = logs(&bench, &[&first], "");
-    let screen = drawn(&bench, &bytes);
-    let mut rows = header(&bench);
-    rows.extend([
-        (6, "❯ Say hello.".to_owned()),
-        (44, "{spinner}".into()),
-        (46, rule()),
-        (47, composer()),
-        (48, notice.clone()),
-        (49, BUSY_FOOTER.into()),
-    ]);
-    assert_replay(&screen, &rows, Some(String::new()));
-    assert!(styles(&screen, 48)
-        .iter()
-        .any(|style| style.contains("dim")));
-    assert_eq!(
-        (
-            screen["cursor"]["row"].integer(),
-            screen["cursor"]["col"].integer()
-        ),
-        (49, 0)
-    );
+    let (_, screen) = crash(&mut bench, &first);
+    let turn = [(4, "❯ Say hello."), (42, "{spinner}")];
+    assert_crashed(&screen, &crashed_rows(&bench, &turn, BUSY_FOOTER));
+    // Stopped while its restart is due: no worker replaces it.
+    let stopped = bench.piped(&["stop", &first]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", utf8(&stopped.stderr));
 
     let second = bench.bg("Second task.");
     bench.status(&second, "busy");
@@ -580,28 +601,37 @@ fn logs_keeps_a_crashed_sessions_screen_and_says_why_it_cannot_replay_the_others
         row(screen, 49) == IDLE_FOOTER && row(screen, 10).contains(" · done ")
     });
     past_the_start_window(&bench, &second);
-    crash(&mut bench, &second);
-    let bytes = logs(&bench, &[&second], "");
-    let mut rows = header(&bench);
-    rows.extend([
-        (6, "❯ Second task.".to_owned()),
-        (8, "● Second reply from the mock.".into()),
-        (10, "{done}".into()),
-        (46, rule()),
-        (47, composer()),
-        (48, notice.clone()),
-        (49, IDLE_FOOTER.into()),
-    ]);
-    assert_replay(&drawn(&bench, &bytes), &rows, Some(String::new()));
+    let (old, screen) = crash(&mut bench, &second);
+    let turn = [
+        (4, "❯ Second task."),
+        (6, "● Second reply from the mock."),
+        (8, "{done}"),
+    ];
+    assert_crashed(&screen, &crashed_rows(&bench, &turn, IDLE_FOOTER));
 
-    // A woken Session draws its own screen again, and the crashed one's is gone.
-    let woke = bench.control(json!({"op": "wake", "short": second, "cols": 200, "rows": 50}));
-    assert_eq!(woke["ok"], true, "{woke}");
-    bench.status(&second, "idle");
-    replay_until(&bench, &second, "the resumed conversation", |screen| {
-        let text = rows_of(screen);
-        text.contains("Second reply from the mock.") && !text.contains("session crashed")
+    // The restarted Session draws its own screen again, and nothing of the crashed one is left.
+    wait_for(Duration::from_secs(60), "the restarted Session", || {
+        let entries = fs::read_dir(bench.term.profile.join("sessions")).ok()?;
+        (entries.flatten())
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+            .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+            .find(|record| {
+                record["jobId"] == second.as_str()
+                    && record["status"] == "idle"
+                    && number(&record["pid"]) != u64::from(old)
+            })
     });
+    bench.owned.record();
+    let screen = replay_until(&bench, &second, "the resumed conversation", |screen| {
+        let text = rows_of(screen);
+        text.contains("Second reply from the mock.")
+            && !text.contains("session crashed")
+            && row(screen, 49) == IDLE_FOOTER
+    });
+    let text = rows_of(&screen);
+    assert_eq!(text.matches("Second task.").count(), 1, "{text}");
+    assert_eq!(text.matches(PRODUCT).count(), 1, "{text}");
+    assert!(!text.contains("restarting this session"), "{text}");
 
     // afterStop, with the service running: the keeper holds it.
     let stopped = bench.piped(&["stop", &second]);
@@ -612,8 +642,7 @@ fn logs_keeps_a_crashed_sessions_screen_and_says_why_it_cannot_replay_the_others
         ours(&after_stop["serviceRunning"]["stderrUtf8"], &second)
     );
 
-    // afterStop, with the service gone: it still exits when idle, a crashed Session's screen
-    // kept or not (stop-and-kill.json `expected.stop.service`).
+    // afterStop, with the service gone (stop-and-kill.json `expected.stop.service`).
     let stopped = bench.piped(&["stop", &keeper]);
     assert_eq!(stopped.status.code(), Some(0), "{}", utf8(&stopped.stderr));
     wait_for(Duration::from_secs(20), "the service's idle exit", || {

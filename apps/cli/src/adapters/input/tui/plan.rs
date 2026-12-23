@@ -4,6 +4,7 @@ use super::composer::editor_name;
 use super::conversation::web_permission_text;
 use super::keys::Key;
 use super::markdown;
+use super::selection::Copying;
 use super::view::{self, Entry};
 use super::wrap;
 use crate::application::tools::{self, plan::Approval, Answer, Report, SharedJudgement};
@@ -117,6 +118,10 @@ impl Dialog {
 
     fn has_plan(&self) -> bool {
         self.approval.plan.is_some()
+    }
+
+    pub fn text(&self) -> Option<&str> {
+        self.approval.plan.as_deref()
     }
 
     pub fn editor_path(&self) -> Option<&Path> {
@@ -529,7 +534,7 @@ fn rejected(text: &str, transcript: &mut Vec<Entry>) {
     });
 }
 
-pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) -> Vec<String> {
+pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) -> view::Laid {
     let mut rows = vec![format!("● Approved {}'s plan", view::PRODUCT)];
     if let Some(path) = shown_path {
         rows.push(format!(
@@ -537,14 +542,19 @@ pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) 
             shown(path)
         ));
     }
-    for line in markdown::rows(plan, width.saturating_sub(5).max(1)) {
+    let (lines, joins) = markdown::joined_rows(plan, width.saturating_sub(5).max(1));
+    let first = rows.len();
+    for line in lines {
         if line.is_empty() {
             rows.push(String::new());
         } else {
             rows.push(format!("     {}", shown(&line)));
         }
     }
-    rows
+    let mut laid = view::Laid::from(rows);
+    let gutters = Vec::new();
+    laid.copying.append(Copying { joins, gutters }, first, 5);
+    laid
 }
 
 pub(super) fn rejected_rows(text: &str, width: usize) -> Vec<String> {
@@ -686,7 +696,7 @@ mod tests {
             replay(&review, None, &mut entries);
             for width in [80, 46] {
                 let live = match review.decision {
-                    PlanDecision::Approved { .. } => approved_rows(&text, None, width),
+                    PlanDecision::Approved { .. } => approved_rows(&text, None, width).rows,
                     _ => rejected_rows(&text, width),
                 };
                 assert_eq!(entries[0].rows(width), live);

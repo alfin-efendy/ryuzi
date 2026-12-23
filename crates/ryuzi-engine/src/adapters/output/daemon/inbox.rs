@@ -16,8 +16,9 @@ use serde_json::{json, Value};
 
 use super::super::{history, process};
 use super::pipe::{self, Connection, Listener};
+use crate::domain::cross_session::{Class, Inbound, Setting};
 use crate::domain::peer::{
-    self, Delivery, Identity, IdleNotice, Outstanding, Owed, Subscribed, Watch,
+    self, Delivery, Identity, IdleNotice, Outstanding, Owed, Subscribed, Unsent, Watch,
 };
 
 /// How long a peer's inbox may take to accept a connection (chunk-cappy2yf.js `Ae`).
@@ -50,7 +51,7 @@ pub fn pid_domain() -> String {
 /// A Session's inbox: its pipe, served on threads of its own until it is dropped, and the key
 /// file that advertises it to the profile.
 pub struct Inbox {
-    shared: Arc<Shared>,
+    handle: Handle,
     key: PathBuf,
     accepting: Option<JoinHandle<()>>,
     notifying: Option<JoinHandle<()>>,
@@ -76,6 +77,37 @@ struct State {
     deliveries: VecDeque<Delivery>,
     notices: Vec<IdleNotice>,
     owed: Vec<Owed>,
+    /// The Session's permission-mode class, which its notices state.
+    mode: Option<Class>,
+    /// Messages the Session took and has not yet given its Model, or holds for review: it is
+    /// not idle for a subscriber until they are settled.
+    waiting: bool,
+    /// Messages were taken and the Session has not reported since whether it is busy.
+    taken: bool,
+    /// Wakes the Session when something arrived for it.
+    waker: Option<Waker>,
+    /// Reads the `crossSessionInbound` setting in force now.
+    setting: Option<ReadSetting>,
+}
+
+type Waker = Box<dyn Fn() + Send>;
+type ReadSetting = Box<dyn Fn() -> Setting + Send>;
+
+impl State {
+    fn wake(&self) {
+        if let Some(waker) = &self.waker {
+            waker();
+        }
+    }
+
+    fn refusing(&self) -> bool {
+        self.setting.as_ref().is_some_and(|read| read().refuses())
+    }
+
+    /// Whether a message still has to reach the Model or a person.
+    fn holding(&self) -> bool {
+        self.waiting || self.taken || !self.deliveries.is_empty()
+    }
 }
 
 impl Shared {
@@ -154,48 +186,76 @@ impl Inbox {
             move || notify(&shared)
         });
         Ok(Some(Inbox {
-            shared,
+            handle: Handle(shared),
             key,
             accepting: Some(accepting),
             notifying: Some(notifying),
         }))
     }
+}
 
+/// What a Session does with its inbox while the inbox serves it: what arrived, what it waits
+/// for, and how busy it is.
+#[derive(Clone)]
+pub struct Handle(Arc<Shared>);
+
+impl std::ops::Deref for Inbox {
+    type Target = Handle;
+
+    fn deref(&self) -> &Handle {
+        &self.handle
+    }
+}
+
+impl Handle {
     /// The pipe this inbox serves, which the Session's registration advertises.
     pub fn path(&self) -> &str {
-        &self.shared.path
+        &self.0.path
     }
 
     /// Follows the Session `session` and whether it is `busy`: an idle transition answers the
     /// requesters waiting for it, after a short settling time.
     pub fn update(&self, busy: bool, session: &str) {
-        let mut state = self.shared.state();
+        let mut state = self.0.state();
         if state.session != session {
+            // The next conversation did not ask for the last one's notices.
+            if !state.session.is_empty() {
+                state.outstanding = Outstanding::default();
+                state.notices.clear();
+            }
             state.session = session.to_owned();
         }
-        if state.busy == Some(busy) {
+        let taken = std::mem::take(&mut state.taken);
+        if state.busy != Some(busy) {
+            state.busy = Some(busy);
+            state.watch.update(busy, process::now_ms());
+        } else if !taken {
             return;
         }
-        state.busy = Some(busy);
-        state.watch.update(busy, process::now_ms());
         drop(state);
-        self.shared.changed.notify_all();
+        self.0.changed.notify_all();
     }
 
     /// The messages peers sent that this inbox admitted, oldest first.
     pub fn take_deliveries(&self) -> Vec<Delivery> {
-        self.shared.state().deliveries.drain(..).collect()
+        let mut state = self.0.state();
+        state.taken |= !state.deliveries.is_empty();
+        state.deliveries.drain(..).collect()
     }
 
     /// The idle notices that answered this Session's own requests, in the order they came.
     pub fn take_notices(&self) -> Vec<IdleNotice> {
-        std::mem::take(&mut self.shared.state().notices)
+        std::mem::take(&mut self.0.state().notices)
     }
 
     /// Records this Session's request `msg_id` to be told when the Session `label` at the pipe
-    /// `target` is next idle; that Session's one notice for it is then admitted.
+    /// `target` is next idle; that Session's one notice for it is then admitted. A Session that
+    /// takes no inbound traffic asks for none (chunk-p71w9t4m.js `g`).
     pub fn expect_idle(&self, msg_id: &str, label: &str, target: &str) -> Result<(), &'static str> {
-        let mut state = self.shared.state();
+        let mut state = self.0.state();
+        if state.refusing() {
+            return Err("refused");
+        }
         if state.notices.len() + state.outstanding.pending() >= peer::QUEUED {
             return Err("cap");
         }
@@ -203,14 +263,56 @@ impl Inbox {
             .outstanding
             .expect(msg_id, label, target, process::now_ms());
         drop(state);
-        self.shared.changed.notify_all();
+        self.0.changed.notify_all();
         result
+    }
+
+    /// Withdraws the request `msg_id`, which could not be sent.
+    pub fn forget_idle(&self, msg_id: &str) {
+        self.0.state().outstanding.forget(msg_id);
+    }
+
+    /// Says whether messages this Session took still wait, for its Model or for review.
+    pub fn set_waiting(&self, waiting: bool) {
+        let mut state = self.0.state();
+        if state.waiting != waiting {
+            state.waiting = waiting;
+            drop(state);
+            self.0.changed.notify_all();
+        }
+    }
+
+    /// Sets the permission-mode class the Session's notices state.
+    pub fn set_class(&self, class: Class) {
+        self.0.state().mode = Some(class);
+    }
+
+    /// Calls `waker` whenever a message or a notice arrives from now on, and at once for one
+    /// that already waits.
+    pub fn on_arrival(&self, waker: impl Fn() + Send + 'static) {
+        let mut state = self.0.state();
+        state.waker = Some(Box::new(waker));
+        if !state.deliveries.is_empty() || !state.notices.is_empty() {
+            state.wake();
+        }
+    }
+
+    /// Asks `read` for the `crossSessionInbound` setting whenever it matters: a Session that
+    /// refuses inbound traffic takes no idle subscription and answers none (chunk-ee1znnv6.js
+    /// `AQi` and `ee`).
+    pub fn follow_setting(&self, read: impl Fn() -> Setting + Send + 'static) {
+        self.0.state().setting = Some(Box::new(read));
+    }
+
+    /// The explicit `crossSessionInbound` value in force now.
+    pub fn inbound(&self) -> Option<Inbound> {
+        self.0.state().setting.as_ref()?().explicit()
     }
 
     /// The token this Session keeps for its own children, which only they may present.
     #[cfg(test)]
     fn child_token(&self) -> &str {
-        &self.shared.child
+        &self.0.child
     }
 }
 
@@ -219,14 +321,14 @@ impl Drop for Inbox {
     /// (chunk-nve6b5rm.js `U`).
     fn drop(&mut self) {
         // Change the predicate under the notifier's lock so it cannot miss this wakeup.
-        let state = self.shared.state();
-        let _ = self.shared.shutdown.set(Instant::now() + EXIT_WAIT);
+        let shared = &self.handle.0;
+        let state = shared.state();
+        let _ = shared.shutdown.set(Instant::now() + EXIT_WAIT);
         drop(state);
-        self.shared.changed.notify_all();
+        shared.changed.notify_all();
         // The waiting instance takes this connection, so the listener sees the stop. It stays
         // open until the listener has ended, so the listener finds it connected.
-        let waking =
-            Connection::connect(&self.shared.path, Instant::now() + Duration::from_secs(1));
+        let waking = Connection::connect(&shared.path, Instant::now() + Duration::from_secs(1));
         for worker in [self.accepting.take(), self.notifying.take()]
             .into_iter()
             .flatten()
@@ -432,7 +534,7 @@ fn vouched(sessions: &Path, path: &str) -> Result<(String, u32), Unvouched> {
 /// Sends `frame` to the inbox at `path`, authenticated with the key its Session published in
 /// `sessions`, before `deadline` (chunk-cappy2yf.js `Ae`). An inbox no live key vouches for,
 /// or one served by another process than the key's, is refused.
-pub fn send(sessions: &Path, path: &str, frame: &Value) -> Result<(), String> {
+pub fn send(sessions: &Path, path: &str, frame: &Value) -> Result<(), Unsent> {
     send_before(
         sessions,
         path,
@@ -448,40 +550,57 @@ fn send_before(
     frame: &Value,
     deadline: Instant,
     shutdown: &OnceLock<Instant>,
-) -> Result<(), String> {
+) -> Result<(), Unsent> {
     let waiting = || {
         let now = Instant::now();
         now < deadline && shutdown.get().is_none_or(|end| now < *end)
     };
     if !peer::local(path) {
-        return Err(format!(
+        return Err(Unsent::Other(format!(
             "Refusing to connect: not a usable local IPC path (remote/UNC host, or a pipe name \
              with extra segments or a trailing dot/space): {path}"
-        ));
+        )));
     }
     let (token, owner) = vouched(sessions, path).map_err(|unvouched| {
-        format!(
+        let why = format!(
             "No running session has registered an inbox at {path} (ENOINBOX: {}) — refusing to \
              send to an unvouched pipe",
             unvouched.kind()
-        )
+        );
+        match unvouched {
+            Unvouched::NoKey | Unvouched::DeadOwner => Unsent::Gone(why),
+            Unvouched::Unusable => Unsent::Busy(why),
+        }
     })?;
     let text = format!("{}{frame}\n", peer::auth_line(&token));
     if text.len() > peer::LONGEST {
-        return Err("cross-session message exceeds the line cap".into());
+        return Err(Unsent::Other(
+            "cross-session message exceeds the line cap".into(),
+        ));
     }
-    let connection = Connection::connect_while(path, waiting).map_err(|error| error.to_string())?;
+    let unsent = |error: io::Error| match error.kind() {
+        ErrorKind::NotFound => Unsent::Gone(error.to_string()),
+        ErrorKind::TimedOut => Unsent::Busy(error.to_string()),
+        _ if error.raw_os_error() == Some(pipe::ERROR_PIPE_BUSY) => Unsent::Busy(error.to_string()),
+        _ => Unsent::Other(error.to_string()),
+    };
+    let connection = Connection::connect_while(path, waiting).map_err(unsent)?;
     if connection.server().ok() != Some(owner) {
-        return Err("Refusing to send: connected endpoint is not the expected process".into());
+        return Err(Unsent::Other(
+            "Refusing to send: connected endpoint is not the expected process".into(),
+        ));
     }
     connection
         .write_while(text.as_bytes(), waiting)
-        .map_err(|error| error.to_string())
+        .map_err(unsent)
 }
 
 /// Sends the notice `owed` from the inbox of `shared` before `deadline`.
-fn deliver(shared: &Shared, owed: &Owed, deadline: Instant) -> Result<(), String> {
-    let frame = owed.frame(&shared.path, &history::new_session_id());
+fn deliver(shared: &Shared, owed: &Owed, deadline: Instant) -> Result<(), Unsent> {
+    let mut frame = owed.frame(&shared.path, &history::new_session_id());
+    if let Some(class) = shared.state().mode {
+        frame["from_mode"] = class.word().into();
+    }
     send_before(
         &shared.sessions,
         &owed.reply,
@@ -617,10 +736,11 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
             if let Ok(delivery) = peer::delivery(frame, &session, identity) {
                 if state.deliveries.len() < peer::QUEUED {
                     state.deliveries.push_back(delivery);
+                    state.wake();
                 }
             }
         }
-        (Some("control"), Some("notify_when_idle")) => {
+        (Some("control"), Some("notify_when_idle")) if !state.refusing() => {
             if let Ok(request) = peer::idle_request(frame, &session, &shared.path) {
                 if state.watch.subscribe(&request, now) == Subscribed::Full
                     && state.owed.len() < peer::TABLE
@@ -633,6 +753,7 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
             if let Ok(reply) = peer::idle_reply(frame, &session) {
                 if let Some(notice) = state.outstanding.admit(&reply, now) {
                     state.notices.push(notice);
+                    state.wake();
                 }
             }
         }
@@ -651,21 +772,34 @@ fn notify(shared: &Shared) {
             loop {
                 let now = process::now_ms();
                 if shared.shutdown.get().is_some() {
+                    // A Session still holding a message was not idle for its subscribers.
+                    if state.holding() {
+                        state.watch.update(true, now);
+                    }
                     let mut owed = state.watch.exit(now);
                     owed.append(&mut state.owed);
+                    if state.refusing() {
+                        owed.clear();
+                    }
                     break (owed, true);
                 }
                 let mut owed = std::mem::take(&mut state.owed);
-                owed.extend(state.watch.fire(now));
+                let holding = state.holding();
+                if !holding {
+                    owed.extend(state.watch.fire(now));
+                }
                 let expired = state.outstanding.expired(now);
-                state.notices.extend(expired);
-                if !owed.is_empty() {
+                if !expired.is_empty() {
+                    state.notices.extend(expired);
+                    state.wake();
+                }
+                // A Session that takes no inbound traffic by now tells nobody.
+                if !owed.is_empty() && !state.refusing() {
                     break (owed, false);
                 }
-                let next = [state.watch.due(), state.outstanding.due()]
-                    .into_iter()
-                    .flatten()
-                    .min();
+                // A due notice waits while messages do; settling them wakes this thread.
+                let due = state.watch.due().filter(|_| !holding);
+                let next = [due, state.outstanding.due()].into_iter().flatten().min();
                 let wait = next.map_or(Duration::from_secs(3600), |due| {
                     Duration::from_millis(due.saturating_sub(now).max(1))
                 });
@@ -868,7 +1002,7 @@ mod tests {
     fn shutdown_joins_every_reader_even_with_an_open_writer() {
         let scratch = Scratch::new("inbox-readers");
         let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
-        let shared = Arc::downgrade(&inbox.shared);
+        let shared = Arc::downgrade(&inbox.handle.0);
         let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
             .unwrap()
             .into_file();
@@ -904,7 +1038,9 @@ mod tests {
             drop(listener);
             assert_eq!(
                 result.expect("send never timed out"),
-                Err(io::Error::from(ErrorKind::TimedOut).to_string())
+                Err(Unsent::Busy(
+                    io::Error::from(ErrorKind::TimedOut).to_string()
+                ))
             );
         });
     }
@@ -929,7 +1065,7 @@ mod tests {
             json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":"idle"});
         for i in 0..peer::QUEUED {
             inbox.expect_idle(ID, &i.to_string(), &target).unwrap();
-            handle(&inbox.shared, &notice, Identity::Peer);
+            handle(&inbox.handle.0, &notice, Identity::Peer);
         }
         assert_eq!(inbox.expect_idle(ID, "extra", &target), Err("cap"));
         let notices = inbox.take_notices();
@@ -949,15 +1085,15 @@ mod tests {
         inbox.update(true, "busy");
         let request = json!({"type":"control","action":"notify_when_idle","from":peer::address(&target),"msg_id":ID});
         for _ in 0..5 {
-            handle(&inbox.shared, &request, Identity::Peer);
+            handle(&inbox.handle.0, &request, Identity::Peer);
         }
         wait_until("the notifier to take a refusal", || {
-            inbox.shared.state().owed.is_empty().then_some(())
+            inbox.handle.0.state().owed.is_empty().then_some(())
         });
         for _ in 0..peer::TABLE + 1 {
-            handle(&inbox.shared, &request, Identity::Peer);
+            handle(&inbox.handle.0, &request, Identity::Peer);
         }
-        let count = inbox.shared.state().owed.len();
+        let count = inbox.handle.0.state().owed.len();
         let start = Instant::now();
         drop(inbox);
         assert!(
@@ -1014,9 +1150,9 @@ mod tests {
         asker.expect_idle(ID, "worker", asked.path()).unwrap();
         send(&sessions, asked.path(), &request).unwrap();
         wait_until("the subscription", || {
-            asked.shared.state().watch.has_subscribers().then_some(())
+            asked.handle.0.state().watch.has_subscribers().then_some(())
         });
-        assert_eq!(asked.shared.state().watch.due(), None);
+        assert_eq!(asked.handle.0.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told while busy");
         asked.update(false, "asked");
         let notice = wait_until("the idle notice", || asker.take_notices().pop());
@@ -1024,8 +1160,8 @@ mod tests {
         assert!(notice.finished_at.is_some());
         asked.update(true, "asked");
         asked.update(false, "asked");
-        assert!(!asked.shared.state().watch.has_subscribers());
-        assert_eq!(asked.shared.state().watch.due(), None);
+        assert!(!asked.handle.0.state().watch.has_subscribers());
+        assert_eq!(asked.handle.0.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told twice");
     }
 
@@ -1091,6 +1227,8 @@ mod tests {
         let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
         let frame = json!({"type": "user", "message": {"content": "x"}});
         let refused = send(&other, inbox.path(), &frame).unwrap_err();
+        assert!(matches!(refused, Unsent::Gone(_)), "{refused:?}");
+        let refused = refused.why();
         assert_eq!(
             refused,
             format!(
@@ -1112,6 +1250,7 @@ mod tests {
         fs::write(&stale, json!({"peerToken": token}).to_string()).unwrap();
         assert!(send(&other, inbox.path(), &frame)
             .unwrap_err()
+            .why()
             .contains("(ENOINBOX: dead-owner)"));
         fs::remove_file(&stale).unwrap();
         let replaced = other.join(&name);
@@ -1122,14 +1261,16 @@ mod tests {
         .unwrap();
         assert!(send(&other, inbox.path(), &frame)
             .unwrap_err()
+            .why()
             .contains("(ENOINBOX: dead-owner)"));
         fs::write(&replaced, json!({"peerToken": "x"}).to_string()).unwrap();
-        assert!(send(&other, inbox.path(), &frame)
-            .unwrap_err()
-            .contains("(ENOINBOX: unusable)"));
+        let refused = send(&other, inbox.path(), &frame).unwrap_err();
+        assert!(matches!(refused, Unsent::Busy(_)), "{refused:?}");
+        assert!(refused.why().contains("(ENOINBOX: unusable)"));
         assert!(inbox.take_deliveries().is_empty());
         assert!(send(&sessions, r"\\server\pipe\x", &frame)
             .unwrap_err()
+            .why()
             .starts_with("Refusing to connect"));
     }
 
@@ -1201,5 +1342,115 @@ mod tests {
             Inbox::bind_in(&sessions, Some(r"C:\x")).err(),
             peer::explicit(r"C:\x").err()
         );
+    }
+
+    /// A notice waits while messages the Session took are not settled and states the Session's
+    /// class; an arrival wakes the Session; a Session that takes no inbound traffic takes no
+    /// subscription (chunk-ee1znnv6.js `J` and `AQi`).
+    #[test]
+    fn a_notice_waits_for_what_the_session_still_holds() {
+        let scratch = Scratch::new("inbox-waiting");
+        let asker = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let asked = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let (woken, wakes) = std::sync::mpsc::channel();
+        asker.on_arrival(move || {
+            let _ = woken.send(());
+        });
+        asked.set_class(Class::Bypass);
+        asked.set_waiting(true);
+        let request = |id: &str| {
+            json!({"type": "control", "action": "notify_when_idle", "msg_id": id,
+                "from": peer::address(asker.path())})
+        };
+        asker.expect_idle(ID, "asked", asked.path()).unwrap();
+        send(&scratch.0, asked.path(), &request(ID)).unwrap();
+        wait_until("a subscriber", || {
+            asked.handle.0.state().watch.has_subscribers().then_some(())
+        });
+        asked.update(true, "s");
+        asked.update(false, "s");
+        thread::sleep(Duration::from_millis(peer::SETTLE_MS + 500));
+        assert!(asker.take_notices().is_empty(), "told while holding");
+        asked.set_waiting(false);
+        wakes
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the arrival wakes the Session");
+        let notice = wait_until("the notice", || asker.take_notices().pop());
+        assert_eq!(notice.from_mode.as_deref(), Some("bypass"));
+
+        asked.follow_setting(|| Setting::read(&[Some(json!("refuse"))], &[]));
+        let token = token_of(&scratch.0, &asked);
+        let message = json!({"type": "user", "message": {"content": "after"}});
+        write_line(
+            asked.path(),
+            &format!("{}{}\n{message}\n", peer::auth_line(&token), request(ID)),
+        );
+        wait_until("the message after it", || asked.take_deliveries().pop());
+        assert!(!asked.handle.0.state().watch.has_subscribers());
+        assert_eq!(asked.expect_idle(ID, "x", asker.path()), Err("refused"));
+    }
+
+    /// A notice asked for in one conversation is not told to the next (chunk-ee1znnv6.js `PQi`
+    /// and `ie`, `conversation_cleared`).
+    #[test]
+    fn a_request_ends_with_the_conversation_that_made_it() {
+        let scratch = Scratch::new("inbox-conversation");
+        let inbox = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let target = peer::default_path(&random_hex(16).unwrap());
+        let notice =
+            json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":"idle"});
+        inbox.update(false, "first");
+        inbox.expect_idle(ID, "worker", &target).unwrap();
+        inbox.update(true, "first");
+        inbox.update(false, "second");
+        handle(&inbox.handle.0, &notice, Identity::Peer);
+        assert!(inbox.take_notices().is_empty());
+
+        inbox.expect_idle(ID, "worker", &target).unwrap();
+        handle(&inbox.handle.0, &notice, Identity::Peer);
+        inbox.update(false, "third");
+        assert!(inbox.take_notices().is_empty());
+    }
+
+    /// A Session that refuses inbound traffic by the time it exits tells nobody
+    /// (chunk-ee1znnv6.js `ee`).
+    #[test]
+    fn a_session_that_refuses_by_its_exit_owes_no_notice() {
+        let scratch = Scratch::new("inbox-exit-refusing");
+        let asker = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let asked = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        asked.update(true, "s");
+        asker.expect_idle(ID, "asked", asked.path()).unwrap();
+        let request = json!({"type": "control", "action": "notify_when_idle", "msg_id": ID,
+            "from": peer::address(asker.path())});
+        send(&scratch.0, asked.path(), &request).unwrap();
+        wait_until("a subscriber", || {
+            asked.handle.0.state().watch.has_subscribers().then_some(())
+        });
+        asked.follow_setting(|| Setting::read(&[Some(json!("refuse"))], &[]));
+        drop(asked);
+        thread::sleep(Duration::from_millis(500));
+        assert!(asker.take_notices().is_empty());
+    }
+
+    /// An idle Session that exits while it still holds a message never was idle for its
+    /// subscriber: it has exited (chunk-ee1znnv6.js `uzs`).
+    #[test]
+    fn a_session_that_exits_holding_a_message_has_exited() {
+        let scratch = Scratch::new("inbox-exit-holding");
+        let asker = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        let asked = Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        asked.update(false, "s");
+        asked.set_waiting(true);
+        asker.expect_idle(ID, "asked", asked.path()).unwrap();
+        let request = json!({"type": "control", "action": "notify_when_idle", "msg_id": ID,
+            "from": peer::address(asker.path())});
+        send(&scratch.0, asked.path(), &request).unwrap();
+        wait_until("a subscriber", || {
+            asked.handle.0.state().watch.has_subscribers().then_some(())
+        });
+        drop(asked);
+        let notice = wait_until("the notice at exit", || asker.take_notices().pop());
+        assert_eq!(notice.kind, "exited");
     }
 }

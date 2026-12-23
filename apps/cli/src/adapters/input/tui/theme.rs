@@ -1390,6 +1390,10 @@ pub(super) enum Role {
     OpenedFile,
     ShellInput,
     ShellMore(usize),
+    /// A row of a message another Session sent.
+    Received,
+    /// Its sender's row in the detailed transcript.
+    Sender,
     HoveredResult,
     /// Click target, if any, and whether the error is on an opened background.
     Failed(Option<usize>, bool),
@@ -1676,6 +1680,8 @@ fn paint_roles(
                 }
             }
             Role::ShellMore(_) => set(5, end, DIM),
+            Role::Received => set(0, end, DIM),
+            Role::Sender => set(0, end, fg(palette.rule(Some("cyan")))),
             Role::Submitted | Role::Command(_) => {
                 let width = match role {
                     Role::Command(end) => (*end).min(cells.len()),
