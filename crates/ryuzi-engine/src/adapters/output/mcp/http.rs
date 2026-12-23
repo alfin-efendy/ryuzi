@@ -2503,6 +2503,40 @@ mod tests {
         assert_eq!(calls(&server).len(), 1);
     }
 
+    /// A server that asks again after every answer is told as such after ten rounds, and its
+    /// connection stays: it is no message that could not be read (chunk-841v65wt.js `qu`; read
+    /// from the source, not recorded).
+    #[test]
+    fn a_server_that_keeps_asking_is_named_as_the_reason() {
+        let server = Streams::start(
+            false,
+            Box::new(|message, _| {
+                let result = match message["method"].as_str().unwrap() {
+                    "server/discover" => json!({"resultType":"complete",
+                        "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}),
+                    "tools/list" => json!({"resultType":"complete",
+                        "tools":[{"name":"ask","inputSchema":{}}]}),
+                    _ => json!({"resultType":"input_required",
+                        "inputRequests":{"color":{"method":"elicitation/create","params":{}}}}),
+                };
+                let answer = json!({"jsonrpc":"2.0","id":message["id"],"result":result});
+                Reply::Json(answer, None)
+            }),
+        );
+        let mut config = server.config();
+        config.unattended = true;
+        let (mut peer, _) = connect("peer".into(), config, &mut BTreeMap::new()).unwrap();
+        let answer = peer.call_tool("ask", json!({}), "t").unwrap();
+        assert!(answer.is_error);
+        let text = answer.content[0]["text"].as_str().unwrap();
+        assert!(text.contains("input after 10 rounds"), "{text}");
+        assert!(answer.reconnected_server.is_none());
+        let posts = lock(&server.posts);
+        let count = |method: &str| posts.iter().filter(|m| m["method"] == method).count();
+        assert_eq!(count("tools/call"), 11);
+        assert_eq!(count("server/discover"), 1);
+    }
+
     /// A list the stream of a session stored is dropped with the session: after the call's
     /// "Session not found" Ryuzi connects again, repeats the call and takes no list up.
     #[test]

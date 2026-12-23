@@ -389,7 +389,8 @@ impl Mark {
 const START_LIMIT: Duration = Duration::from_secs(30);
 /// How often a listing after a change looks whether a call wants the stdio pipe.
 const YIELD_POLL: Duration = Duration::from_millis(100);
-/// How often a call that waits for the pipe looks whether it is free, and at its cancel.
+/// How often a call that waits looks at its cancel, and one that waits for the pipe whether it is
+/// free.
 const PIPE_POLL: Duration = Duration::from_millis(10);
 /// The failure of a call given up at its cancel.
 const CANCELLED: &str = "MCP call cancelled";
@@ -1977,6 +1978,12 @@ trait Exchange {
     fn answer_input(&self, _method: &str) -> Option<Value> {
         None
     }
+    /// Waits for `time` between two requests of a call. Where a call follows its cancel, a
+    /// cancelled one fails here, so that the next request is not sent.
+    fn pause(&mut self, time: Duration) -> Result<(), Error> {
+        thread::sleep(time);
+        Ok(())
+    }
 }
 
 struct Protocol<T> {
@@ -2252,14 +2259,15 @@ impl<T: Exchange> Protocol<T> {
                 break result;
             };
             if rounds == INPUT_ROUNDS {
-                return Err(Error::Failed(format!(
+                return Ok(plain_failure(format!(
                     "MCP server still required input after {INPUT_ROUNDS} rounds"
                 )));
             }
             rounds += 1;
-            if !next.contains_key("inputResponses") {
-                thread::sleep(INPUT_WAIT);
-            }
+            self.io.pause(match next.contains_key("inputResponses") {
+                true => Duration::ZERO,
+                false => INPUT_WAIT,
+            })?;
             retry = next;
             deadline = limit.map(|limit| Instant::now() + limit);
         };
@@ -2392,6 +2400,20 @@ impl<W: Write> Exchange for Pipes<W> {
     /// Print mode's connection has nobody to answer.
     fn answer_input(&self, method: &str) -> Option<Value> {
         cancelled_question(method).filter(|_| !self.interactive)
+    }
+
+    fn pause(&mut self, time: Duration) -> Result<(), Error> {
+        let end = Instant::now() + time;
+        loop {
+            if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
+                return Err(Error::Failed(CANCELLED.into()));
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            thread::sleep(left.min(PIPE_POLL));
+        }
     }
 
     /// The server has its own request IDs, which can coincide with ours.
@@ -3253,8 +3275,8 @@ mod tests {
                 next_id: 1,
                 meta: Some(json!({})),
             };
-            let result = protocol.call_tool("ask", &json!({}), "t", None);
-            assert_eq!(result.is_ok(), answered, "{asked}");
+            let result = protocol.call_tool("ask", &json!({}), "t", None).unwrap();
+            assert_eq!(result.is_error, !answered, "{asked}");
             let requests = &protocol.io.1;
             assert_eq!(requests.len(), sent, "{asked}");
             for (n, request) in requests.iter().enumerate() {
@@ -3264,6 +3286,53 @@ mod tests {
                 assert_eq!(state, (n > 0).then_some(&json!("wait")), "{n}");
                 assert!(request["params"].get("inputResponses").is_none());
             }
+        }
+    }
+
+    /// A call cancelled after its server asked and before it is made again sends the server
+    /// nothing more: no further request, and no cancellation of the one the server answered
+    /// (chunk-841v65wt.js `ku` and `qu`; read from the source, not recorded).
+    #[test]
+    fn a_call_cancelled_between_two_requests_sends_nothing_more() {
+        /// Cancels the call as soon as a request of it is answered.
+        struct Cancelling<W>(Pipes<W>, Cancel);
+        impl<W: Write> Exchange for Cancelling<W> {
+            fn exchange(
+                &mut self,
+                request: &Value,
+                deadline: Option<Instant>,
+            ) -> Result<Value, Error> {
+                let reply = self.0.exchange(request, deadline);
+                self.1.cancel();
+                reply
+            }
+            fn answer_input(&self, method: &str) -> Option<Value> {
+                self.0.answer_input(method)
+            }
+            fn pause(&mut self, time: Duration) -> Result<(), Error> {
+                self.0.pause(time)
+            }
+        }
+        for asked in [
+            json!({"resultType":"input_required","requestState":"wait"}),
+            json!({"resultType":"input_required",
+                "inputRequests":{"color":{"method":"elicitation/create"}}}),
+        ] {
+            let reply = format!("{}\n", json!({"jsonrpc":"2.0","id":1,"result":asked}));
+            let cancel = Cancel::default();
+            let mut sent = Vec::new();
+            let mut pipes = recorded(reply.as_bytes(), &mut sent, workspace()).io;
+            pipes.cancel = Some(cancel.clone());
+            let mut protocol = Protocol {
+                io: Cancelling(pipes, cancel),
+                next_id: 1,
+                meta: Some(json!({})),
+            };
+            let result = protocol.call_tool("ask", &json!({}), "t", None);
+            assert!(matches!(result, Err(Error::Failed(text)) if text == CANCELLED));
+            drop(protocol);
+            let sent = String::from_utf8(sent).unwrap();
+            assert_eq!(sent.lines().count(), 1, "{sent}");
         }
     }
 }
