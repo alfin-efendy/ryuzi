@@ -340,7 +340,7 @@ impl Parser {
         }
         // An SGR report begins ESC [ <.
         let whole = rest.is_empty() && !reports.is_empty();
-        let begun = rest.starts_with("[<") && matches!(next(rest), Parsed::Incomplete);
+        let begun = rest.starts_with("\x1b[<") && matches!(next(rest), Parsed::Incomplete);
         if !whole && !begun {
             return None;
         }

@@ -780,9 +780,9 @@ pub fn rewind() {
 
 /// The rewind cases of a point whose Turn wrote a file: the choices end above the warning.
 pub fn rewind_files() {
-    for (name, option, kept) in [
-        ("rf-1", "1. Restore code and conversation", false),
-        ("rf-3", "3. Restore code", false),
+    for (name, option) in [
+        ("rf-1", "1. Restore code and conversation"),
+        ("rf-3", "3. Restore code"),
     ] {
         let (probe, workspace) = prepared(r#"{"theme":"auto","permissions":{"allow":["Write"]}}"#);
         let note = workspace.join("note.txt");
@@ -814,12 +814,22 @@ pub fn rewind_files() {
             |done| wait_gone(done, "Restore to the point"),
             &[],
         );
+        // Restoring the conversation takes its reply away and brings its prompt back.
+        let done = run.still.clone();
+        let prompt = run.recorded(name, 37);
+        let replied = (0..36).any(|at| run.recorded(name, at).contains("WRITE_DONE"));
+        run.checks.push(Box::new(move |capture| {
+            let screen = capture.screen(&done);
+            assert_eq!(row(screen, 37).trim_end(), prompt, "{name}");
+            let shown = rows(screen).iter().any(|row| row.contains("WRITE_DONE"));
+            assert_eq!(shown, replied, "{name}: {:#?}", rows(screen));
+        }));
         if name == "rf-1" {
             run.press("Ctrl+U");
         }
         let env = environment(&mock);
         run.launch(&probe, &[], &workspace, &env, true);
-        assert_eq!(note.exists(), kept, "{name}");
+        assert!(!note.exists(), "{name}");
         mock.finish();
     }
 }
@@ -858,9 +868,22 @@ pub fn offer() {
             );
             run.nothing("of-c1");
             run.nothing("of-c118");
-            run.click_at(name, at, |done| wait_gone(done, title), &[]);
+            let trial = "Using flicker-free rendering";
+            if name == "of-1" {
+                assert!(run.recorded(name, 5).contains(trial));
+                run.click_at(name, at, |done| wait_for(done, trial), &[]);
+            } else {
+                assert!((0..40).all(|at| !run.recorded(name, at).contains(trial)));
+                run.click_at(name, at, |done| wait_gone(done, title), &[]);
+            }
         }
         run.launch(&probe, &[], &workspace, &env, true);
+        // Every answer counts the offer as seen for good (fullscreen-offer-120x40.json).
+        assert_eq!(
+            probe.global_state()["fullscreenUpsellSeenCount"].integer(),
+            3,
+            "{name}"
+        );
         assert!(mock.finish().is_empty());
     }
 }
