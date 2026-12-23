@@ -14,6 +14,35 @@ impl Conversation {
         self.panel_rows(width, height, false, &mut None)
     }
 
+    /// What the open panel's rows say as it was given, before it was wrapped or cut to the
+    /// screen: a call's input, a question, a plan or a sign-in address, and nothing for a panel
+    /// that shows no such text. None without a panel.
+    pub(in super::super) fn panel_text(&self) -> Option<String> {
+        fn strings(value: &serde_json::Value, text: &mut Vec<String>) {
+            match value {
+                serde_json::Value::String(line) => text.push(line.clone()),
+                serde_json::Value::Array(items) => items.iter().for_each(|v| strings(v, text)),
+                serde_json::Value::Object(items) => items.values().for_each(|v| strings(v, text)),
+                _ => {}
+            }
+        }
+        let mut text = Vec::new();
+        match self.panel.as_ref()? {
+            Panel::Permission(prompt) => {
+                prompt
+                    .call
+                    .input
+                    .values()
+                    .for_each(|v| strings(v, &mut text));
+            }
+            Panel::Collect(dialog) => text.extend(dialog.texts()),
+            Panel::Plan(dialog) => text.extend(dialog.text().map(str::to_owned)),
+            Panel::Connect(panel) => text.extend(panel.address().map(str::to_owned)),
+            _ => {}
+        }
+        Some(text.join("\n"))
+    }
+
     /// These lists normally clip around the selection. Paging moves the
     /// viewport independently, without changing the selected action.
     pub(in super::super) fn list_rows(&self, width: usize, classic: bool) -> Option<Vec<String>> {
@@ -60,6 +89,7 @@ impl Conversation {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
+            Panel::PeerReview(review) => Some(review.rows(width, height)),
             Panel::Status {
                 picker: Some(picker),
                 plans,
@@ -90,6 +120,7 @@ impl Conversation {
             Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Backgrounding(handoff) => Some(handoff.rows(width, self.reduced_motion)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
@@ -127,17 +158,14 @@ impl Conversation {
                 " Enter to select · Esc to cancel".into(),
             ]),
             Panel::Permission(prompt) => {
-                let agent = self
-                    .agents
-                    .asking_name()
-                    .map(str::to_owned)
-                    .or_else(|| tools::judged(&self.judgement).active_agent.clone());
-                Some(permission_rows_from(
-                    prompt,
-                    width,
-                    height,
-                    agent.as_deref(),
-                ))
+                let from = self.agents.asking_from().or_else(|| {
+                    let judged = tools::judged(&self.judgement);
+                    judged
+                        .active_agent
+                        .as_ref()
+                        .map(|name| format!("from the {name} agent"))
+                });
+                Some(permission_rows_from(prompt, width, height, from.as_deref()))
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,

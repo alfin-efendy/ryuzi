@@ -459,6 +459,7 @@ impl Pairing {
             fork: None,
             place: super::nesting::Place::outside_the_count(),
             isolated: false,
+            mate: None,
             inbox: Default::default(),
             resumable: false,
             continuable: false,

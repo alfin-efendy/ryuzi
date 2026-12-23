@@ -471,6 +471,33 @@ impl Running {
             self.call = None;
             return;
         }
+        // A name that cannot name an agent leaves the row under the calls before it
+        // (fixtures/background/team-in-process-120x40.json, t-names `running`).
+        if call.agent.is_some() && content.starts_with("<tool_use_error>InputValidationError") {
+            transcript.push(Entry::Refusal("Invalid tool parameters".into()));
+            self.call = None;
+            return;
+        }
+        // A teammate's launch shows its call alone
+        // (fixtures/background/team-in-process-120x40.json, t-life `go`).
+        if call.agent.is_some() && !failed && content.starts_with(tools::team::SPAWNED) {
+            transcript.push(Entry::Rows(vec![format!("● {}", call.agent_title())]));
+            self.call = None;
+            return;
+        }
+        // A teammate TaskStop stopped (fixtures/background/team-in-process-120x40.json, t-stop).
+        let teammate = (call.tool == "TaskStop" && !failed)
+            .then(|| tools::team::stopped_teammate(content))
+            .flatten();
+        if let Some(description) = teammate {
+            let description = web_permission_text(&description, false);
+            transcript.push(Entry::Rows(vec![
+                "\u{25cf} Stop Task".into(),
+                format!("  \u{23bf} \u{a0}{description} \u{b7} stopped"),
+            ]));
+            self.call = None;
+            return;
+        }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
                 Some(web_permission_text(content, false).into_owned())
@@ -486,6 +513,21 @@ impl Running {
             });
             self.call = None;
             return;
+        }
+        // A Workflow call leaves its own rows at once, which then follow its run
+        // (workflow-shell-120x40.json), and the words added to its Yes as a prompt row.
+        if let Some(titles) = call.workflow.clone() {
+            if let Some(entry) = super::workflows::entry(titles, report, content) {
+                transcript.push(entry);
+                self.call = None;
+                if let Some(line) = self.said.take() {
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: Vec::new(),
+                    });
+                }
+                return;
+            }
         }
         if call.tool == "AskUserQuestion" {
             super::super::question::error(report, content, transcript);
@@ -649,8 +691,8 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool and no Workflow yet; such a call would show as
-            // any other.
+            // The shell offers no worktree tool yet; such a call would show as any other. A
+            // Workflow call left its rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
@@ -825,6 +867,8 @@ pub(super) struct Call {
     timeout: Option<String>,
     /// A Cron call's row, as it shows once it ran.
     scheduling: Option<String>,
+    /// A Workflow call's row, compact and as the detailed transcript shows it.
+    workflow: Option<(String, String)>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -946,6 +990,7 @@ impl Call {
             web_target: None,
             timeout: None,
             scheduling: None,
+            workflow: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -960,6 +1005,11 @@ impl Call {
         }
     }
 
+    /// A Workflow call's titles.
+    pub(super) fn workflow(&self) -> Option<(String, String)> {
+        self.workflow.clone()
+    }
+
     pub(super) fn begin_execution(&mut self, now: Instant) {
         self.phase = Phase::Running;
         self.execution_started = Some(now);
@@ -971,6 +1021,9 @@ impl Call {
         if self.tool.starts_with("mcp__") {
             // Even "command" and "description" are arbitrary arguments here.
             return;
+        }
+        if call.name == tools::workflow::SPEC.name {
+            self.workflow = Some(super::workflows::titles(call));
         }
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
@@ -1067,21 +1120,26 @@ impl Call {
         batch: bool,
         still: bool,
         hosted: bool,
-    ) -> Vec<String> {
+    ) -> Laid {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
             rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
-            return rows;
+            return rows.into();
         }
         let blink = super::bullet(shown, still);
+        // Its row alone, while it is reviewed and until it is answered
+        // (workflow-shell-120x40.json, r-rich).
+        if let Some((title, _)) = &self.workflow {
+            return view::call_rows(blink, title, width).into();
+        }
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
                 return Entry::Answered {
                     row: self.ran(),
                     result: vec![result.clone()],
                 }
-                .rows(width);
+                .laid(width, false, false);
             }
             let elapsed = self
                 .execution_started
@@ -1089,7 +1147,7 @@ impl Call {
                 .filter(|time| time.as_secs() > 0)
                 .map(|time| format!(" · {}", duration(time)))
                 .unwrap_or_default();
-            return wrap::hard(&format!("{blink}Calling {server}{elapsed}…"), width);
+            return wrapped(&format!("{blink}Calling {server}{elapsed}…"), 0, width);
         }
         // A Read names its file once its block stopped
         // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
@@ -1154,7 +1212,7 @@ impl Call {
                         .map(|target| format!("  ⎿  {target} ({time}{count})")),
                 );
                 rows.push(MOVE_HINT.to_owned());
-                return rows;
+                return rows.into();
             }
         }
         // A row wider than the screen is broken by cell, its title two cells in and its target
@@ -1180,11 +1238,9 @@ impl Call {
                 }
                 _ => self.target(),
             };
-            rows.extend(
-                target
-                    .into_iter()
-                    .flat_map(|target| wrapped(&format!("  ⎿  {target}"), 5, width)),
-            );
+            if let Some(target) = target {
+                rows.append(wrapped(&format!("  ⎿  {target}"), 5, width));
+            }
         }
         rows
     }
@@ -1254,7 +1310,7 @@ impl Call {
         let mut rows = grouped::classic_active(prior, &member, width, blink);
         if member.kind != grouped::Kind::Command {
             if let Some(hint) = self.group_hint().or_else(|| self.hint.clone()) {
-                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width));
+                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width).rows);
             }
         }
         Some(rows)
@@ -1646,17 +1702,10 @@ fn tool_error(content: &str) -> String {
 /// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`
 /// cells broken by cell (a wide character that does not fit the last cell starting the next row),
 /// each row after the first `lead` cells in (fixtures/terminal/tool-call-rows-wide-120x40.json).
-fn wrapped(row: &str, lead: usize, width: usize) -> Vec<String> {
+fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
     let at = row.char_indices().nth(lead).map_or(row.len(), |(at, _)| at);
     let (head, text) = row.split_at(at);
-    wrap::hard(text, width.saturating_sub(lead))
-        .into_iter()
-        .enumerate()
-        .map(|(index, part)| match index {
-            0 => format!("{head}{part}"),
-            _ => format!("{}{part}", " ".repeat(lead)),
-        })
-        .collect()
+    Laid::wrapped(text, width.saturating_sub(lead), head, &" ".repeat(lead))
 }
 
 pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)";

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/64
 type: story
 title: "Restart a crashed background worker from its journal"
-status: ready-for-agent
+status: done
 blocked_by: [63]
 covers: [R40]
 areas: [background-worker-restart]

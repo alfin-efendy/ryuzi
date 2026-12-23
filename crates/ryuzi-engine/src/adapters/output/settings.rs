@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use super::profile;
 use crate::application::tools::web_search::Service;
+use crate::domain::cross_session::Setting;
 use crate::domain::permission::{Kind, Mode, Rule, Source, SourceSettings};
 use crate::domain::plugin::Scope;
 use crate::domain::renderer::Renderer;
@@ -884,6 +885,20 @@ fn read_settings(file: Option<&Path>) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+/// The `crossSessionInbound` setting in force for `workspace` (chunk-cktbc012.js `aKs`): the
+/// `--settings` source, else the user settings file, tightened by the Workspace's local and
+/// project settings files. Managed settings have no source yet.
+pub fn cross_session_inbound(workspace: &Path) -> Setting {
+    let user = read_settings(user_settings_file().as_deref());
+    let local = read_settings(Some(&workspace.join(LOCAL_FILE)));
+    let project = read_settings(Some(&workspace.join(PROJECT_FILE)));
+    let member = |settings: Option<&Value>| settings?.get("crossSessionInbound").cloned();
+    Setting::read(
+        &[member(flag_settings()), member(user.as_ref())],
+        &[member(local.as_ref()), member(project.as_ref())],
+    )
+}
+
 /// Footer links are trusted settings. Never merge in the workspace or local files.
 /// As with spinner tips, managed settings have no source yet.
 pub fn footer_links() -> Vec<Value> {
@@ -924,7 +939,8 @@ fn flag_settings_value(input: &str) -> Option<Value> {
 }
 
 /// Whether `input`, the value of `--settings`, a file or an inline JSON object, sets only the
-/// spinner, footer and `spellcheck` settings, which the shell reads from it.
+/// spinner, footer, `spellcheck` and `crossSessionInbound` settings, which the shell reads from
+/// it.
 pub fn shell_only_settings(input: &str) -> bool {
     flag_settings_value(input).is_some_and(|value| {
         value.as_object().is_some_and(|members| {
@@ -937,6 +953,7 @@ pub fn shell_only_settings(input: &str) -> bool {
                             | "spinnerTipsOverride"
                             | "footerLinksRegexes"
                             | "spellcheck"
+                            | "crossSessionInbound"
                     )
                 })
         })
@@ -2005,6 +2022,26 @@ pub fn parse(file: PathBuf, bytes: &[u8]) -> ProjectSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Workspace's local and project files are read for `crossSessionInbound`, and either
+    /// can tighten it (chunk-cktbc012.js `aKs`).
+    #[test]
+    fn a_workspace_file_tightens_the_inbound_setting() {
+        use crate::domain::cross_session::{Cause, Class, Verdict};
+        for (file, value) in [(LOCAL_FILE, "refuse"), (PROJECT_FILE, "hold")] {
+            let scratch = profile::tests::Scratch::new("inbound-setting");
+            let admit = || cross_session_inbound(&scratch.0).admit(Class::Prompting, None, false);
+            assert_eq!(admit(), Verdict::Accept);
+            let path = scratch.0.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, format!(r#"{{"crossSessionInbound":"{value}"}}"#)).unwrap();
+            let expected = match value {
+                "refuse" => Verdict::Refuse,
+                _ => Verdict::Hold(Cause::RepoSetting),
+            };
+            assert_eq!(admit(), expected, "{file}");
+        }
+    }
 
     fn file() -> PathBuf {
         PathBuf::from(r"D:\w\.ryuzi\settings.json")

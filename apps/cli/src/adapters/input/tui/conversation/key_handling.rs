@@ -33,6 +33,12 @@ impl Conversation {
                     self.offer_answer = Some(answer);
                 }
             }
+            Some(Panel::PeerReview(review)) => {
+                let id = review.id;
+                if let Some(deliver) = review.key(key) {
+                    self.reviewed(id, deliver, transcript);
+                }
+            }
             Some(Panel::Status {
                 panel,
                 first_frame,
@@ -249,6 +255,8 @@ impl Conversation {
                     self.panel = None;
                 }
             }
+            // The Session is on its way: no key takes it back.
+            Some(Panel::Backgrounding(_)) => {}
             Some(Panel::Mcp(panel)) => match panel.handle(key, &mut self.started_servers) {
                 Ok(true) => self.panel = None,
                 Ok(false) => (),
@@ -707,11 +715,19 @@ impl Conversation {
     /// focus is, and the other choice's words do not; an empty input is a plain answer
     /// (fixtures/authorization/bash-prompt-amend-120x40.json; ticket 34, 2026-12-14).
     fn answer(&mut self, index: usize) {
-        let Some(Panel::Permission(prompt)) = self.panel.take() else {
+        let Some(Panel::Permission(mut prompt)) = self.panel.take() else {
             return;
         };
         let choices = prompt.choices();
         if index >= choices.len() {
+            self.panel = Some(Panel::Permission(prompt));
+            return;
+        }
+        // A Workflow review's choice that swaps what it shows answers nothing.
+        if let Some(review) = (prompt.workflow.as_mut())
+            .filter(|r| r.choice(index) == Some(super::workflow_review::Choice::Toggle))
+        {
+            review.toggle();
             self.panel = Some(Panel::Permission(prompt));
             return;
         }
@@ -735,7 +751,7 @@ impl Conversation {
         {
             // Empty parentheses would grant the entire tool on reload.
             Answer::Yes
-        } else if index == 0 {
+        } else if prompt.is_yes(index) {
             words.map_or(Answer::Yes, Answer::YesWith)
         } else if index + 1 == choices.len() {
             words.map_or(Answer::No, Answer::NoWith)
@@ -767,6 +783,14 @@ impl Conversation {
             }
             Answer::Granted(grant, added)
         };
+        // An answer that allows the call carries the script the user edited in its review.
+        let edited = (prompt.workflow.as_ref()).and_then(|review| review.edited_script());
+        let answer = match edited {
+            Some(script) if !matches!(answer, Answer::No | Answer::NoWith(_)) => {
+                Answer::Edited(Box::new(answer), script)
+            }
+            _ => answer,
+        };
         if self.agents.asking.take().is_some() {
             let _ = prompt.reply.send(answer);
             return;
@@ -776,9 +800,13 @@ impl Conversation {
                 let mut log = running.log.lock().unwrap_or_else(|p| p.into_inner());
                 log.directories.push(dir.clone());
             }
+            let given = match &answer {
+                Answer::Edited(answer, _) => answer,
+                answer => answer,
+            };
             // Escape can arrive before the worker's Running notification.
             if let Some(call) = &mut running.call {
-                match answer {
+                match given {
                     Answer::PlanEntered => call.phase = Phase::PlanEntered,
                     Answer::Yes | Answer::YesWith(_) | Answer::Granted(..) => {
                         call.phase = Phase::Running;
@@ -786,7 +814,7 @@ impl Conversation {
                     _ => {}
                 }
             }
-            if let Answer::YesWith(words) = &answer {
+            if let Answer::YesWith(words) = given {
                 running.said = Some(words.clone());
             }
         }

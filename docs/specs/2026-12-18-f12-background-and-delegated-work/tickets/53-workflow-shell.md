@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/53
 type: story
 title: "Review and follow a Workflow call in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [43, 44, 46]
 covers: [R66]
 areas: [workflow-shell]

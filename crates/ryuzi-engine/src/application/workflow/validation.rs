@@ -98,6 +98,12 @@ pub fn read(script: &str) -> Result<Meta, Failure> {
     split(script).map(|(meta, _)| meta)
 }
 
+/// The `meta` of a script that is not too long, and the body after it.
+pub fn parts(script: &str) -> Option<(Meta, &str)> {
+    let (meta, body) = split(script).ok()?;
+    Some((meta, &script[body..]))
+}
+
 /// Validates `script` and splits off its body. Nothing of the script runs.
 pub fn validate(script: &str, origin: Origin, runner: &dyn Runner) -> Result<Validated, Failure> {
     let (meta, start) = split(script)?;

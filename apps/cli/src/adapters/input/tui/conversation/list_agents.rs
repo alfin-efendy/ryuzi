@@ -3,12 +3,14 @@
 //! (fixtures/background/list-agents-command-120x40.json; chunk-p24nzdnr.js, chunk-07twfa50.js).
 
 use super::*;
+use crate::adapters::output::daemon::LocalPeers;
 use crate::application::tools::messaging;
 use std::path::Path;
 
 /// Ryuzi's own caveat before a command the user ran in the shell (ADR 0025; facts: the user ran
 /// it directly, it asks nothing of the Model, its output went to the user, it stays as context).
-const CAVEAT: &str = "<local-command-caveat>The user ran the command below in Ryuzi directly: it \
+pub(super) const CAVEAT: &str =
+    "<local-command-caveat>The user ran the command below in Ryuzi directly: it \
                       is no request for you to act on. Its output went straight to the user. It \
                       stays here as context for the later messages.</local-command-caveat>\n";
 
@@ -34,7 +36,9 @@ impl Conversation {
             None => {
                 let root = self.places.as_ref().and_then(|places| places.root());
                 let root = root.map(Path::to_path_buf).unwrap_or_default();
-                messaging::command_text(&messaging::identity(&root), &[], Instant::now())
+                let peers = messaging::sessions(&LocalPeers::default());
+                let identity = messaging::identity(&root);
+                messaging::command_text(&identity, &[], &peers, Instant::now())
             }
         };
         let result: Vec<String> = text.lines().map(str::to_owned).collect();

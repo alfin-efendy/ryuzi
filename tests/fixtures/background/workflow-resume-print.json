@@ -1,0 +1,2755 @@
+{
+ "case": "workflow-resume-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/54, case file driver/f12_54_resume.py of the comparator harness with the hook driver/f12_54_hook.py, normalized by driver/f12_54_fixture.py",
+ "conditions": [
+  "Each case is one print-mode run, stream-json, of one or more launches in a fresh run folder {run}; {ws} is the trusted working directory and {profile} the profile. PATH holds only Windows system directories; the proxies name an unused loopback port.",
+  "A scripted reply cannot name a generated ID. A PreToolUse hook of the profile's settings puts it in: a Workflow call whose description is 'resume' gets resumeFromRunId of the Session's first launch; 'resume-path' gets it with that launch's saved script as scriptPath in the place of script, after the hook replaced 'THREE' by 'THREE-EDITED' in the file; 'resume-other' gets the run ID of another Session of the project; TaskStop's task_id 'fill' is not replaced, as the tool validates its input before the hook runs. The comparator validates an input a hook rewrote again, and words its refusal as its hook's.",
+  "Every script waits before its first agent() call, so the main conversation's requests and the agents' come in one order and the mock's one queue is consumed as written."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model. Request n gets queue entry n."
+ },
+ "summary": "resumeFromRunId in print mode: which agents run again after nothing, something outside the calls, a middle or the first prompt, a failed call, a stopped run or a parallel slot changed; the run's id, script file and journal; its notification, snapshot and log line; and the refusals of a malformed, unknown, other Session's or running run.",
+ "cases": [
+  {
+   "case": "refusals",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "resumeFromRunId": "abc"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_02",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "resumeFromRunId": "wf_abc"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_03",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "resumeFromRunId": "wf_ABCDEFGH-123"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_04",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "resumeFromRunId": "wf_zzzzzzzz-zzz"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_05",
+      "name": "Workflow",
+      "input": {
+       "resumeFromRunId": "wf_zzzzzzzz-zzz"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_06",
+      "name": "Workflow",
+      "input": {
+       "scriptPath": "missing.js",
+       "resumeFromRunId": "wf_zzzzzzzz-zzz"
+      }
+     }
+    },
+    {
+     "text": "REFUSED"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>InputValidationError: [\n  {\n    \"origin\": \"string\",\n    \"code\": \"invalid_format\",\n    \"format\": \"regex\",\n    \"pattern\": \"/^wf_[a-z0-9-]{6,}$/\",\n    \"path\": [\n      \"resumeFromRunId\"\n    ],\n    \"message\": \"Invalid string: must match pattern /^wf_[a-z0-9-]{6,}$/\"\n  }\n]</tool_use_error>"
+     },
+     {
+      "id": "toolu_02",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>InputValidationError: [\n  {\n    \"origin\": \"string\",\n    \"code\": \"invalid_format\",\n    \"format\": \"regex\",\n    \"pattern\": \"/^wf_[a-z0-9-]{6,}$/\",\n    \"path\": [\n      \"resumeFromRunId\"\n    ],\n    \"message\": \"Invalid string: must match pattern /^wf_[a-z0-9-]{6,}$/\"\n  }\n]</tool_use_error>"
+     },
+     {
+      "id": "toolu_03",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>InputValidationError: [\n  {\n    \"origin\": \"string\",\n    \"code\": \"invalid_format\",\n    \"format\": \"regex\",\n    \"pattern\": \"/^wf_[a-z0-9-]{6,}$/\",\n    \"path\": [\n      \"resumeFromRunId\"\n    ],\n    \"message\": \"Invalid string: must match pattern /^wf_[a-z0-9-]{6,}$/\"\n  }\n]</tool_use_error>"
+     },
+     {
+      "id": "toolu_04",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>The journal for workflow run wf_zzzzzzzz-zzz is not on disk, and this session cannot fetch a remote copy, so there is nothing to resume. Fallback: Read the agent-<id>.jsonl files in {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\wf_zzzzzzzz-zzz and hand-author a continuation script.</tool_use_error>"
+     },
+     {
+      "id": "toolu_05",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [],\n    \"message\": \"Must provide script, name, or scriptPath\"\n  }\n]</tool_use_error>"
+     },
+     {
+      "id": "toolu_06",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>The journal for workflow run wf_zzzzzzzz-zzz is not on disk, and this session cannot fetch a remote copy, so there is nothing to resume. Fallback: Read the agent-<id>.jsonl files in {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\wf_zzzzzzzz-zzz and hand-author a continuation script.</tool_use_error>"
+     }
+    ],
+    "launches": []
+   }
+  },
+  {
+   "case": "replay",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "a1"
+    },
+    {
+     "text": "a2"
+    },
+    {
+     "text": "a3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_06",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_08",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps, noted' };\n// a note\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-2"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_10",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO-EDITED');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-3"
+    },
+    {
+     "text": "b2"
+    },
+    {
+     "text": "b3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_14",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE-EDITED');\nconst b = await agent('TWO-EDITED');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-4"
+    },
+    {
+     "text": "c1"
+    },
+    {
+     "text": "c2"
+    },
+    {
+     "text": "c3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_19",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-5"
+    },
+    {
+     "text": "d1"
+    },
+    {
+     "text": "d2"
+    },
+    {
+     "text": "d3"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "ONE",
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_06",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Resume: 3 of the journal's 3 saved results served from cache.\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_08",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task3}\nSummary: Three steps, noted\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps, noted\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Resume: 3 of the journal's 3 saved results served from cache.\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_10",
+      "tool": "Workflow",
+      "agentTasks": [
+       "TWO-EDITED",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task4}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"b2\",\"b3\"]",
+       "diagnostics": "Resume: 1 of the journal's 3 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_14",
+      "tool": "Workflow",
+      "agentTasks": [
+       "ONE-EDITED",
+       "TWO-EDITED",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task5}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"c1\",\"c2\",\"c3\"]",
+       "diagnostics": "Resume matched nothing: 0 of the journal's 5 saved results served from cache. Call 1 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_19",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task6}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Resume: 3 of the journal's 8 saved results served from cache.\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task3}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps, noted",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task4}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task5}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task6}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "abc68dbc98e087b71",
+      "label": "ONE"
+     },
+     {
+      "type": "result",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "abc68dbc98e087b71",
+      "result": "a1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "af375d1849ca269eb",
+      "label": "TWO"
+     },
+     {
+      "type": "result",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "af375d1849ca269eb",
+      "result": "a2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "aef03dd9271cc57d0",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "aef03dd9271cc57d0",
+      "result": "a3",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:6448bc6147ba1fed36c526c79e2913cc98495e13f616c4b71cb16cb894699b0b",
+      "agentId": "a31c691e871e8001c",
+      "label": "TWO-EDITED"
+     },
+     {
+      "type": "result",
+      "key": "v2:6448bc6147ba1fed36c526c79e2913cc98495e13f616c4b71cb16cb894699b0b",
+      "agentId": "a31c691e871e8001c",
+      "result": "b2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:3d54a9bf759a64800a664f810ab51517652586ba093dd4d41d71c7dde796fc95",
+      "agentId": "ad3ad0c13c748b604",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:3d54a9bf759a64800a664f810ab51517652586ba093dd4d41d71c7dde796fc95",
+      "agentId": "ad3ad0c13c748b604",
+      "result": "b3",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:14e8635103d846de6889aa59c8cf13451508ec6345beecac4401fc8ad9883127",
+      "agentId": "ac0eb6ad9c71ae0c6",
+      "label": "ONE-EDITED"
+     },
+     {
+      "type": "result",
+      "key": "v2:14e8635103d846de6889aa59c8cf13451508ec6345beecac4401fc8ad9883127",
+      "agentId": "ac0eb6ad9c71ae0c6",
+      "result": "c1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:cc2fbabb3157af1698785345e56dd5f626e1c5af676b51bb64f15520323a3c34",
+      "agentId": "a9a4bb90cb6260f70",
+      "label": "TWO-EDITED"
+     },
+     {
+      "type": "result",
+      "key": "v2:cc2fbabb3157af1698785345e56dd5f626e1c5af676b51bb64f15520323a3c34",
+      "agentId": "a9a4bb90cb6260f70",
+      "result": "c2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:6fd669dc96d240784656d65e87d063aa71e6d634b7b7f761d56ebd694c9e3e22",
+      "agentId": "a09e86eb4f0b854fe",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:6fd669dc96d240784656d65e87d063aa71e6d634b7b7f761d56ebd694c9e3e22",
+      "agentId": "a09e86eb4f0b854fe",
+      "result": "c3",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 0,
+     "logs": [],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "ONE",
+       "agentId": "abc68dbc98e087b71",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a1",
+       "promptPreview": "ONE"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "TWO",
+       "agentId": "af375d1849ca269eb",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a2",
+       "promptPreview": "TWO"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "THREE",
+       "agentId": "aef03dd9271cc57d0",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a3",
+       "promptPreview": "THREE"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "failed",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "a1"
+    },
+    {
+     "status": 403,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "permission_error",
+       "message": "refused here"
+      }
+     }
+    },
+    {
+     "text": "a3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_05",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "b2"
+    },
+    {
+     "text": "b3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_09",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-2"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "ONE",
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",null,\"a3\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "failures": "[TWO] failed: Failed to authenticate. API Error: 403 refused here",
+       "usage": "<agent_count>3</agent_count><agents_done>2</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_05",
+      "tool": "Workflow",
+      "agentTasks": [
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"b2\",\"b3\"]",
+       "diagnostics": "Resume: 1 of the journal's 2 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it left no saved result in the earlier run (it failed, was skipped or refused, or its result could not be saved).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_09",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task3}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"b2\",\"b3\"]",
+       "diagnostics": "Resume: 3 of the journal's 4 saved results served from cache.\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task3}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a131c1c0060a6a0d4",
+      "label": "ONE"
+     },
+     {
+      "type": "result",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a131c1c0060a6a0d4",
+      "result": "a1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a6ec65940577b22c1",
+      "label": "TWO"
+     },
+     {
+      "type": "failed",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a6ec65940577b22c1"
+     },
+     {
+      "type": "started",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a8ca6dba826f67704",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a8ca6dba826f67704",
+      "result": "a3",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a2114c0745961f2aa",
+      "label": "TWO"
+     },
+     {
+      "type": "result",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a2114c0745961f2aa",
+      "result": "b2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:6b8728110099f52989c149c16e01a87b23362522bdca034d7b911bfc770c6b66",
+      "agentId": "a554da1f0d95d0ff9",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:6b8728110099f52989c149c16e01a87b23362522bdca034d7b911bfc770c6b66",
+      "agentId": "a554da1f0d95d0ff9",
+      "result": "b3",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 0,
+     "logs": [],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "ONE",
+       "agentId": "a131c1c0060a6a0d4",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a1",
+       "promptPreview": "ONE"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "TWO",
+       "agentId": "a2114c0745961f2aa",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "b2",
+       "promptPreview": "TWO"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "THREE",
+       "agentId": "a554da1f0d95d0ff9",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "b3",
+       "promptPreview": "THREE"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "failed-once",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "a1"
+    },
+    {
+     "status": 403,
+     "body": {
+      "type": "error",
+      "error": {
+       "type": "permission_error",
+       "message": "refused here"
+      }
+     }
+    },
+    {
+     "text": "a3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_05",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "b2"
+    },
+    {
+     "text": "b3"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "ONE",
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",null,\"a3\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "failures": "[TWO] failed: Failed to authenticate. API Error: 403 refused here",
+       "usage": "<agent_count>3</agent_count><agents_done>2</agents_done><agents_error>1</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_05",
+      "tool": "Workflow",
+      "agentTasks": [
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"b2\",\"b3\"]",
+       "diagnostics": "Resume: 1 of the journal's 2 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it left no saved result in the earlier run (it failed, was skipped or refused, or its result could not be saved).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a407a64c180b960b5",
+      "label": "ONE"
+     },
+     {
+      "type": "result",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a407a64c180b960b5",
+      "result": "a1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "aba26db687cc3ceaf",
+      "label": "TWO"
+     },
+     {
+      "type": "failed",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "aba26db687cc3ceaf"
+     },
+     {
+      "type": "started",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a6e8314594a5b8cd8",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a6e8314594a5b8cd8",
+      "result": "a3",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a66c0a18072fe7faf",
+      "label": "TWO"
+     },
+     {
+      "type": "result",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a66c0a18072fe7faf",
+      "result": "b2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:ea865a07d3e3fb9c5e76a5f516c65c6f2cb83b5920077166bcc466736e775a49",
+      "agentId": "a93d25a3a642bca4f",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:ea865a07d3e3fb9c5e76a5f516c65c6f2cb83b5920077166bcc466736e775a49",
+      "agentId": "a93d25a3a642bca4f",
+      "result": "b3",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 26,
+     "logs": [
+      "Resume: 1 of the journal's 2 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it left no saved result in the earlier run (it failed, was skipped or refused, or its result could not be saved)."
+     ],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "ONE",
+       "agentId": "a407a64c180b960b5",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a1",
+       "promptPreview": "ONE"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "TWO",
+       "agentId": "a66c0a18072fe7faf",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "TWO",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b2"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "THREE",
+       "agentId": "a93d25a3a642bca4f",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "THREE",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "slots",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'slots', description: 'Three slots' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst after = (ms, p) => new Promise((done) => setTimeout(done, ms)).then(() => agent(p));\nconst all = await parallel([() => agent('LEFT'), () => after(400, 'MIDDLE'), () => after(800, 'RIGHT')]);\nconst last = await agent('LAST');\nreturn [all, last];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "a1"
+    },
+    {
+     "text": "a2"
+    },
+    {
+     "text": "a3"
+    },
+    {
+     "text": "a4"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_07",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'slots', description: 'Three slots' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst after = (ms, p) => new Promise((done) => setTimeout(done, ms)).then(() => agent(p));\nconst all = await parallel([() => agent('LEFT'), () => after(400, 'MIDDLE-EDITED'), () => after(800, 'RIGHT')]);\nconst last = await agent('LAST');\nreturn [all, last];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "b1"
+    },
+    {
+     "text": "b2"
+    },
+    {
+     "text": "b3"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "LEFT",
+       "MIDDLE",
+       "RIGHT",
+       "LAST"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Three slots\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three slots\" completed",
+       "result": "[[\"a1\",\"a2\",\"a3\"],\"a4\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>4</agent_count><agents_done>4</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>52</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_07",
+      "tool": "Workflow",
+      "agentTasks": [
+       "MIDDLE-EDITED",
+       "RIGHT",
+       "LAST"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Three slots\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three slots\" completed",
+       "result": "[[\"a1\",\"b1\",\"b2\"],\"b3\"]",
+       "diagnostics": "Resume: 1 of the journal's 4 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>4</agent_count><agents_done>4</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "slots",
+      "runId": "{runId}",
+      "summary": "Three slots",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "slots",
+      "runId": "{runId}",
+      "summary": "Three slots",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\slots-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:5fdee6bd5ba6f28c6740c69ddfb18e4e16c36b9d7ad63b682b19727444382275",
+      "agentId": "a6938132002e37db8",
+      "label": "LEFT"
+     },
+     {
+      "type": "result",
+      "key": "v2:5fdee6bd5ba6f28c6740c69ddfb18e4e16c36b9d7ad63b682b19727444382275",
+      "agentId": "a6938132002e37db8",
+      "result": "a1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:c0a15c97063bade60aac9119e526a9a8a633ca1fb4d2323c2de65844be26b2d3",
+      "agentId": "af194a82907afa743",
+      "label": "MIDDLE"
+     },
+     {
+      "type": "result",
+      "key": "v2:c0a15c97063bade60aac9119e526a9a8a633ca1fb4d2323c2de65844be26b2d3",
+      "agentId": "af194a82907afa743",
+      "result": "a2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "a33f88aad29a6ace7",
+      "label": "RIGHT"
+     },
+     {
+      "type": "result",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "a33f88aad29a6ace7",
+      "result": "a3",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:0e91f755af93c045141d6cda396a3292bcf203c00ae2531092e26ab63f8a3232",
+      "agentId": "aa94453244bb704f1",
+      "label": "LAST"
+     },
+     {
+      "type": "result",
+      "key": "v2:0e91f755af93c045141d6cda396a3292bcf203c00ae2531092e26ab63f8a3232",
+      "agentId": "aa94453244bb704f1",
+      "result": "a4",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:e2f9271671cff1ef513aacc1be42c4d3d1d8216b93d4687a8119120559d77904",
+      "agentId": "aedbcfc3973273378",
+      "label": "MIDDLE-EDITED"
+     },
+     {
+      "type": "result",
+      "key": "v2:e2f9271671cff1ef513aacc1be42c4d3d1d8216b93d4687a8119120559d77904",
+      "agentId": "aedbcfc3973273378",
+      "result": "b1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "a6621b8e3212171fc",
+      "label": "RIGHT"
+     },
+     {
+      "type": "result",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "a6621b8e3212171fc",
+      "result": "b2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:dd6068f8fe0565d11a2cde46faf631820004350c2924254b8b37373a31cabbde",
+      "agentId": "a52d53c1960159263",
+      "label": "LAST"
+     },
+     {
+      "type": "result",
+      "key": "v2:dd6068f8fe0565d11a2cde46faf631820004350c2924254b8b37373a31cabbde",
+      "agentId": "a52d53c1960159263",
+      "result": "b3",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 4,
+     "totalTokens": 39,
+     "logs": [
+      "Resume: 1 of the journal's 4 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it)."
+     ],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "LEFT",
+       "agentId": "a6938132002e37db8",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a1",
+       "promptPreview": "LEFT"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "MIDDLE-EDITED",
+       "agentId": "aedbcfc3973273378",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MIDDLE-EDITED",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b1"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "RIGHT",
+       "agentId": "a6621b8e3212171fc",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "RIGHT",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b2"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 4,
+       "label": "LAST",
+       "agentId": "a52d53c1960159263",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "LAST",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "slots-direct",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'direct', description: 'Direct slots' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst all = await parallel([() => agent('LEFT'), () => agent('MIDDLE'), () => agent('RIGHT')]);\nreturn all;\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "x"
+    },
+    {
+     "text": "x"
+    },
+    {
+     "text": "x"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_06",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'direct', description: 'Direct slots' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst all = await parallel([() => agent('LEFT'), () => agent('MIDDLE-EDITED'), () => agent('RIGHT')]);\nreturn all;\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "y"
+    },
+    {
+     "text": "y"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "LEFT",
+       "MIDDLE",
+       "RIGHT"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Direct slots\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Direct slots\" completed",
+       "result": "[\"x\",\"x\",\"x\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_06",
+      "tool": "Workflow",
+      "agentTasks": [
+       "MIDDLE-EDITED",
+       "RIGHT"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Direct slots\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Direct slots\" completed",
+       "result": "[\"x\",\"y\",\"y\"]",
+       "diagnostics": "Resume: 1 of the journal's 3 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "direct",
+      "runId": "{runId}",
+      "summary": "Direct slots",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "direct",
+      "runId": "{runId}",
+      "summary": "Direct slots",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\direct-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:5fdee6bd5ba6f28c6740c69ddfb18e4e16c36b9d7ad63b682b19727444382275",
+      "agentId": "a96ccd394540c2b07",
+      "label": "LEFT"
+     },
+     {
+      "type": "started",
+      "key": "v2:c0a15c97063bade60aac9119e526a9a8a633ca1fb4d2323c2de65844be26b2d3",
+      "agentId": "a058508cd9fb9d7d5",
+      "label": "MIDDLE"
+     },
+     {
+      "type": "started",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "ae52db026e0bc2301",
+      "label": "RIGHT"
+     },
+     {
+      "type": "result",
+      "key": "v2:5fdee6bd5ba6f28c6740c69ddfb18e4e16c36b9d7ad63b682b19727444382275",
+      "agentId": "a96ccd394540c2b07",
+      "result": "x",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "result",
+      "key": "v2:c0a15c97063bade60aac9119e526a9a8a633ca1fb4d2323c2de65844be26b2d3",
+      "agentId": "a058508cd9fb9d7d5",
+      "result": "x",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "result",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "ae52db026e0bc2301",
+      "result": "x",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:e2f9271671cff1ef513aacc1be42c4d3d1d8216b93d4687a8119120559d77904",
+      "agentId": "aacdc342e6364398f",
+      "label": "MIDDLE-EDITED"
+     },
+     {
+      "type": "started",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "aab86728209e1b8cb",
+      "label": "RIGHT"
+     },
+     {
+      "type": "result",
+      "key": "v2:60b83bd76bb7f0daf2e9e0aac497cebbf03f281a6bd96d0035e045061346b204",
+      "agentId": "aab86728209e1b8cb",
+      "result": "y",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "result",
+      "key": "v2:e2f9271671cff1ef513aacc1be42c4d3d1d8216b93d4687a8119120559d77904",
+      "agentId": "aacdc342e6364398f",
+      "result": "y",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 26,
+     "logs": [
+      "Resume: 1 of the journal's 3 saved results served from cache. Call 2 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it)."
+     ],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "LEFT",
+       "agentId": "a96ccd394540c2b07",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "x",
+       "promptPreview": "LEFT"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "MIDDLE-EDITED",
+       "agentId": "aacdc342e6364398f",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "MIDDLE-EDITED",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "y"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "RIGHT",
+       "agentId": "aab86728209e1b8cb",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "RIGHT",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "y"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "stopped",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'held', description: 'Held run' };\nawait new Promise((done) => setTimeout(done, 4000));\nconst later = (p) => new Promise((done) => setTimeout(done, 700)).then(() => agent(p));\nconst pair = await parallel([() => agent('HELD'), () => later('QUICK')]);\nconst last = await agent('AFTER');\nreturn [pair, last];\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_02",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TaskStop"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_03",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'held', description: 'Held run' };\nawait new Promise((done) => setTimeout(done, 4000));\nconst later = (p) => new Promise((done) => setTimeout(done, 700)).then(() => agent(p));\nconst pair = await parallel([() => agent('HELD'), () => later('QUICK')]);\nconst last = await agent('AFTER');\nreturn [pair, last];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "heldMs": 8000,
+     "toolUse": {
+      "id": "toolu_04",
+      "name": "TaskStop",
+      "input": {
+       "task_id": "fill"
+      }
+     }
+    },
+    {
+     "heldMs": 60000,
+     "text": "held"
+    },
+    {
+     "text": "quick"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_06",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'held', description: 'Held run' };\nawait new Promise((done) => setTimeout(done, 4000));\nconst later = (p) => new Promise((done) => setTimeout(done, 700)).then(() => agent(p));\nconst pair = await parallel([() => agent('HELD'), () => later('QUICK')]);\nconst last = await agent('AFTER');\nreturn [pair, last];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "b-held"
+    },
+    {
+     "text": "b-after"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Held run\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Held run\" completed",
+       "result": "[[\"held\",\"quick\"],\"b-held\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_03",
+      "tool": "Workflow",
+      "agentTasks": [
+       "HELD",
+       "QUICK"
+      ],
+      "isError": true,
+      "result": "PreToolUse hook for Workflow returned updatedInput that the tool refused: Workflow {runId} is still running (task {task1}). Stop it first with TaskStop({taskId: \"{task1}\"}) before resuming.\nThe tool input from the model was valid; the hook's rewrite of it was not."
+     },
+     {
+      "id": "toolu_04",
+      "tool": "TaskStop",
+      "agentTasks": [],
+      "isError": true,
+      "result": "<tool_use_error>No task found with ID: fill. Workflow agents running: a0c0a5eba65556e6d (HELD)</tool_use_error>"
+     },
+     {
+      "id": "toolu_06",
+      "tool": "Workflow",
+      "agentTasks": [
+       "AFTER"
+      ],
+      "isError": true,
+      "result": "PreToolUse hook for Workflow returned updatedInput that the tool refused: Workflow {runId} is still running (task {task1}). Stop it first with TaskStop({taskId: \"{task1}\"}) before resuming.\nThe tool input from the model was valid; the hook's rewrite of it was not."
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "held",
+      "runId": "{runId}",
+      "summary": "Held run",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:02cca373d127e0742b0a11c3fbb4fca9c867cd1d9818ed9fba642b3a563db954",
+      "agentId": "a0c0a5eba65556e6d",
+      "label": "HELD"
+     },
+     {
+      "type": "started",
+      "key": "v2:36e60de5e3239028ae72a916cb100b61172ec3ede4ab165bc4c7e82959117886",
+      "agentId": "ac055a4550fc1c243",
+      "label": "QUICK"
+     },
+     {
+      "type": "result",
+      "key": "v2:36e60de5e3239028ae72a916cb100b61172ec3ede4ab165bc4c7e82959117886",
+      "agentId": "ac055a4550fc1c243",
+      "result": "quick",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "result",
+      "key": "v2:02cca373d127e0742b0a11c3fbb4fca9c867cd1d9818ed9fba642b3a563db954",
+      "agentId": "a0c0a5eba65556e6d",
+      "result": "held",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:5c90282801828412f048d0c8e7b8e71aa04183cfc13a38e53e2adbde7918b1d7",
+      "agentId": "a332f9b1a98444f8b",
+      "label": "AFTER"
+     },
+     {
+      "type": "result",
+      "key": "v2:5c90282801828412f048d0c8e7b8e71aa04183cfc13a38e53e2adbde7918b1d7",
+      "agentId": "a332f9b1a98444f8b",
+      "result": "b-held",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 39,
+     "logs": [],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "HELD",
+       "agentId": "a0c0a5eba65556e6d",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "HELD",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "held"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "QUICK",
+       "agentId": "ac055a4550fc1c243",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "QUICK",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "quick"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "AFTER",
+       "agentId": "a332f9b1a98444f8b",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AFTER",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b-held"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "by-path",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "a1"
+    },
+    {
+     "text": "a2"
+    },
+    {
+     "text": "a3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_06",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume-path"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "b3"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "ONE",
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_06",
+      "tool": "Workflow",
+      "agentTasks": [
+       "THREE-EDITED"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"b3\"]",
+       "diagnostics": "Resume: 2 of the journal's 3 saved results served from cache. Call 3 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a75abf7d5dc2330e8",
+      "label": "ONE"
+     },
+     {
+      "type": "result",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a75abf7d5dc2330e8",
+      "result": "a1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a4ed74ef797d69127",
+      "label": "TWO"
+     },
+     {
+      "type": "result",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "a4ed74ef797d69127",
+      "result": "a2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a427915b0e0ba06e9",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a427915b0e0ba06e9",
+      "result": "a3",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:016e9dfb9ff89c91739ecad7240afdbaaf079825c0cb45dc7bccce268e27480b",
+      "agentId": "a31638e467cd658b4",
+      "label": "THREE-EDITED"
+     },
+     {
+      "type": "result",
+      "key": "v2:016e9dfb9ff89c91739ecad7240afdbaaf079825c0cb45dc7bccce268e27480b",
+      "agentId": "a31638e467cd658b4",
+      "result": "b3",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 13,
+     "logs": [
+      "Resume: 2 of the journal's 3 saved results served from cache. Call 3 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it)."
+     ],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "ONE",
+       "agentId": "a75abf7d5dc2330e8",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a1",
+       "promptPreview": "ONE"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "TWO",
+       "agentId": "a4ed74ef797d69127",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a2",
+       "promptPreview": "TWO"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "THREE-EDITED",
+       "agentId": "a31638e467cd658b4",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "THREE-EDITED",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "sessions",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Resume the run.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--resume",
+      "{sid}"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Resume the run.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "text": "a1"
+    },
+    {
+     "text": "a2"
+    },
+    {
+     "text": "a3"
+    },
+    {
+     "text": "END-1"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_07",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-2"
+    },
+    {
+     "text": "END-2"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_10",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'steps', description: 'Three steps' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst a = await agent('ONE');\nconst b = await agent('TWO');\nconst c = await agent('THREE');\nreturn [a, b, c];\n",
+       "description": "resume-other"
+      }
+     }
+    },
+    {
+     "text": "END-3"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "ONE",
+       "TWO",
+       "THREE"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Per-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_07",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Three steps\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Three steps\" completed",
+       "result": "[\"a1\",\"a2\",\"a3\"]",
+       "diagnostics": "Resume: 3 of the journal's 3 saved results served from cache.\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     },
+     {
+      "id": "toolu_10",
+      "tool": "Workflow",
+      "agentTasks": [],
+      "isError": true,
+      "result": "PreToolUse hook for Workflow returned updatedInput that the tool refused: The journal for workflow run {runId} is not on disk, and this session cannot fetch a remote copy, so there is nothing to resume. Fallback: Read the agent-<id>.jsonl files in {profile}\\projects\\{projectKey}\\{session2}\\subagents\\workflows\\{runId} and hand-author a continuation script.\nThe tool input from the model was valid; the hook's rewrite of it was not."
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "steps",
+      "runId": "{runId}",
+      "summary": "Three steps",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\steps-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a28573c3350e2d37b",
+      "label": "ONE"
+     },
+     {
+      "type": "result",
+      "key": "v2:aed60fa3a0c16728896044fb49ad230d5bb3bc97a4992b119ba951d47b6962af",
+      "agentId": "a28573c3350e2d37b",
+      "result": "a1",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "ad9d740fab766efff",
+      "label": "TWO"
+     },
+     {
+      "type": "result",
+      "key": "v2:024f6e951297a29332645ecaca84475eeba1770eae15ca819a9346e95349eba1",
+      "agentId": "ad9d740fab766efff",
+      "result": "a2",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a3f1d5d716024adc8",
+      "label": "THREE"
+     },
+     {
+      "type": "result",
+      "key": "v2:fff64a4aaaa848affe971d30de83d912f04ac99581f15dbc298946e59d9c7f27",
+      "agentId": "a3f1d5d716024adc8",
+      "result": "a3",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 0,
+     "logs": [],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "ONE",
+       "agentId": "a28573c3350e2d37b",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a1",
+       "promptPreview": "ONE"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "TWO",
+       "agentId": "ad9d740fab766efff",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a2",
+       "promptPreview": "TWO"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "THREE",
+       "agentId": "a3f1d5d716024adc8",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "a3",
+       "promptPreview": "THREE"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "ceiling",
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "Run the workflow.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Resume the run.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--resume",
+      "{sid}"
+     ]
+    }
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "5000"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow",
+      "TaskStop"
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUse": {
+      "id": "toolu_01",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'held', description: 'Held run' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst later = (p) => new Promise((done) => setTimeout(done, 700)).then(() => agent(p));\nconst pair = await parallel([() => agent('HELD'), () => later('QUICK')]);\nconst last = await agent('AFTER');\nreturn [pair, last];\n"
+      }
+     }
+    },
+    {
+     "text": "LAUNCHED"
+    },
+    {
+     "heldMs": 60000,
+     "text": "held"
+    },
+    {
+     "text": "quick"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_04",
+      "name": "Workflow",
+      "input": {
+       "script": "export const meta = { name: 'held', description: 'Held run' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst later = (p) => new Promise((done) => setTimeout(done, 700)).then(() => agent(p));\nconst pair = await parallel([() => agent('HELD'), () => later('QUICK')]);\nconst last = await agent('AFTER');\nreturn [pair, last];\n",
+       "description": "resume"
+      }
+     }
+    },
+    {
+     "text": "RESUMED-1"
+    },
+    {
+     "text": "b-held"
+    },
+    {
+     "text": "b-after"
+    },
+    {
+     "text": "END"
+    }
+   ],
+   "expect": {
+    "calls": [
+     {
+      "id": "toolu_01",
+      "tool": "Workflow",
+      "agentTasks": [
+       "HELD",
+       "QUICK"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task1}\nSummary: Held run\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "stopped",
+       "summary": "Background workflow \"held\" (run {runId}) didn't finish before the previous session ended"
+      }
+     },
+     {
+      "id": "toolu_04",
+      "tool": "Workflow",
+      "agentTasks": [
+       "HELD",
+       "AFTER"
+      ],
+      "isError": false,
+      "result": "Workflow launched in background. Task ID: {task2}\nSummary: Held run\nTranscript dir: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}\nScript file: {profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\n(Edit this file with Write/Edit and re-invoke Workflow with {scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\"} to iterate without resending the script.)\nRun ID: {runId}\nTo resume after editing the script, with the same args if this run had any: Workflow({scriptPath: \"{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js\", resumeFromRunId: \"{runId}\"}) — agent() calls return cached results up to the first one that failed, no longer matches (edited, added, removed, or in a different call order) or never started. Cached results may themselves be empty: inspect journal.jsonl before assuming there is something to recover.\n\nYou will be notified when it completes. Use /workflows to watch live progress.",
+      "notification": {
+       "status": "completed",
+       "summary": "Dynamic workflow \"Held run\" completed",
+       "result": "[[\"b-held\",\"quick\"],\"b-after\"]",
+       "diagnostics": "Resume: 1 of the journal's 1 saved result served from cache. Call 3 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it).\nPer-agent results: {profile}\\projects\\{projectKey}\\{session1}\\subagents\\workflows\\{runId}/journal.jsonl — one {\"type\":\"result\",...} line per completed agent with its full return value.\nIf the result above is empty or unexpected, Read this file BEFORE diagnosing — do not assume agents returned non-empty results.\nTo re-run with edited post-processing: Workflow({scriptPath: '{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js', resumeFromRunId: '{runId}'}) — agent() calls replay from cache up to the first one that failed or no longer matches (edited, added, removed, or in a different call order); that call and every later one run again. A call a usage limit refused usually runs again without ending reuse: finished calls after it still come from cache.",
+       "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+      }
+     }
+    ],
+    "launches": [
+     {
+      "status": "async_launched",
+      "taskId": "{task1}",
+      "taskType": "local_workflow",
+      "workflowName": "held",
+      "runId": "{runId}",
+      "summary": "Held run",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js"
+     },
+     {
+      "status": "async_launched",
+      "taskId": "{task2}",
+      "taskType": "local_workflow",
+      "workflowName": "held",
+      "runId": "{runId}",
+      "summary": "Held run",
+      "scriptPath": "{profile}\\projects\\{projectKey}\\{session1}\\workflows\\scripts\\held-{runId}.js"
+     }
+    ],
+    "journal": [
+     {
+      "type": "launched"
+     },
+     {
+      "type": "started",
+      "key": "v2:02cca373d127e0742b0a11c3fbb4fca9c867cd1d9818ed9fba642b3a563db954",
+      "agentId": "a2fbc93f158f4f249",
+      "label": "HELD"
+     },
+     {
+      "type": "started",
+      "key": "v2:36e60de5e3239028ae72a916cb100b61172ec3ede4ab165bc4c7e82959117886",
+      "agentId": "af479d712cb1daeaf",
+      "label": "QUICK"
+     },
+     {
+      "type": "result",
+      "key": "v2:36e60de5e3239028ae72a916cb100b61172ec3ede4ab165bc4c7e82959117886",
+      "agentId": "af479d712cb1daeaf",
+      "result": "quick",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:02cca373d127e0742b0a11c3fbb4fca9c867cd1d9818ed9fba642b3a563db954",
+      "agentId": "aae82d3e9670a29ae",
+      "label": "HELD"
+     },
+     {
+      "type": "result",
+      "key": "v2:02cca373d127e0742b0a11c3fbb4fca9c867cd1d9818ed9fba642b3a563db954",
+      "agentId": "aae82d3e9670a29ae",
+      "result": "b-held",
+      "remoteControlDeviceReport": false
+     },
+     {
+      "type": "started",
+      "key": "v2:5c90282801828412f048d0c8e7b8e71aa04183cfc13a38e53e2adbde7918b1d7",
+      "agentId": "a8b933df6adcd1ca5",
+      "label": "AFTER"
+     },
+     {
+      "type": "result",
+      "key": "v2:5c90282801828412f048d0c8e7b8e71aa04183cfc13a38e53e2adbde7918b1d7",
+      "agentId": "a8b933df6adcd1ca5",
+      "result": "b-after",
+      "remoteControlDeviceReport": false
+     }
+    ],
+    "snapshot": {
+     "status": "completed",
+     "agentCount": 3,
+     "totalTokens": 26,
+     "logs": [
+      "Resume: 1 of the journal's 1 saved result served from cache. Call 3 and every call after it run fresh, not from cache: it has no saved result (it or a call before it changed through a script edit, a reorder or different args, an earlier resume re-ran it without finishing, or the earlier run never started it)."
+     ],
+     "workflowProgress": [
+      {
+       "type": "workflow_agent",
+       "index": 1,
+       "label": "HELD",
+       "agentId": "aae82d3e9670a29ae",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "HELD",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b-held"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 2,
+       "label": "QUICK",
+       "agentId": "af479d712cb1daeaf",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "lastProgressAt": "{epochMs}",
+       "cached": true,
+       "resultPreview": "quick",
+       "promptPreview": "QUICK"
+      },
+      {
+       "type": "workflow_agent",
+       "index": 3,
+       "label": "AFTER",
+       "agentId": "a8b933df6adcd1ca5",
+       "model": "claude-opus-5-5",
+       "state": "done",
+       "startedAt": "{epochMs}",
+       "queuedAt": "{epochMs}",
+       "attempt": 1,
+       "promptPreview": "AFTER",
+       "promptFramed": true,
+       "lastProgressAt": "{epochMs}",
+       "tokens": 13,
+       "toolCalls": 0,
+       "durationMs": "{durationMs}",
+       "resultPreview": "b-after"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "normalizations": [
+  "{run}, {ws} and {profile} are the run's folders; {projectKey} the workspace path with every character but letters and digits as '-'; {session1}, ... the Session IDs and {task1}, ... the Task IDs in the order first seen; {runId} the run ID; {epochMs} and {durationMs} times.",
+  "Agent IDs and replay keys are left as recorded: the key of a call after one that ran again holds that agent's ID.",
+  "agentTasks lists, for each Workflow or TaskStop call, the tasks of the agent requests that came after it and before the next such call, as recorded."
+ ],
+ "coverage": [
+  "Unmeasured, read from the source (chunk-8d7sd4x9.js X): the refusal of a run that was stopped and has not exited, since a held request ends at once when a run is stopped.",
+  "Unmeasured: TaskStop before a resume. The harness cannot name the Task ID in a call the tool validates before the hook runs; print mode's wait ceiling stops the run in the ceiling case instead.",
+  "Unmeasured: a journal line that cannot be read, a resume with other args, a resumed child workflow, a resumed isolated agent, and the remote journal store."
+ ]
+}

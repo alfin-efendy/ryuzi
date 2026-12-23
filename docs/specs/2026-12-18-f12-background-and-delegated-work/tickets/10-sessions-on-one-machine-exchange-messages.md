@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/10
 type: story
 title: "Sessions on one machine exchange messages"
-status: ready-for-agent
+status: done
 blocked_by: [09, 71]
 covers: [R20]
 areas: [session-messaging]

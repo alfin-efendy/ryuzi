@@ -212,7 +212,7 @@ impl<E: Effects> Actions<E> {
         let goes_on = match listed.status {
             Status::Completed => true,
             Status::Failed => listed.inbox().reached_late(),
-            Status::Running | Status::Killed => false,
+            Status::Running | Status::Idle | Status::Killed => false,
         };
         if !goes_on || listed.inbox().stopped_by_person() {
             return None;

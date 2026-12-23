@@ -758,14 +758,8 @@ fn list_agents_and_sends(case: ListingCase) {
             send("@general-purpose", "Say AGAIN_DONE."),
         ),
         use_script("toolu_sm4", "SendMessage", send("alpha", "Say HELLO.")),
-        // The resumed sub-agent starts at the call, so its request races the main follow-up: each
-        // reply goes to the request of its conversation.
-        routed(
-            &["toolu_sm4"],
-            &[CHILD],
-            None,
-            text_script("msg_sent", &sent),
-        ),
+        // The resumed sub-agent's request and the main one after the sends start together.
+        routed(&[], &[CHILD], None, text_script("msg_sent", &sent)),
         routed(
             &[CHILD],
             &[],

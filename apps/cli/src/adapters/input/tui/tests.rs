@@ -74,6 +74,7 @@ mod menu_recordings;
 mod mermaid;
 mod model_picker;
 mod panel;
+mod peer_messages;
 mod permission_recordings;
 mod pointer;
 mod powerup;
@@ -4723,7 +4724,10 @@ impl Effects for MemoryEffects {
             output: match command {
                 "cat rejection.txt" => REJECTION.into(),
                 "cat missing.txt" => "cat: missing.txt: No such file or directory\n".into(),
-                _ => String::new(),
+                // What a test stored under the command's own text is what it prints.
+                _ => file(&self.files, Path::new(command))
+                    .map(|bytes| String::from_utf8(bytes).unwrap())
+                    .unwrap_or_default(),
             },
             code: Some(match command {
                 "cat missing.txt" => 1,

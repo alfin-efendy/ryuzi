@@ -526,6 +526,7 @@ mod tests {
                 ask,
                 offer: Offer::Nothing,
                 change: None,
+                workflow: None,
             })
         };
         let run = Check::Run(Grant::Rule(Source::User));

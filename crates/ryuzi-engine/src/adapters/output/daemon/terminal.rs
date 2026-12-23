@@ -8,6 +8,9 @@
 //! An attached Client (ticket f12-background-and-delegated-work/18) gets the same frames on its
 //! control connection: the console's output from the service, and its keys and size to it. One
 //! Client at a time drives the console; the one it replaces is told and leaves.
+//!
+//! A Session's screen outlives a crashed worker (ticket f12-background-and-delegated-work/64):
+//! the attached Client stays, and the replacement's console writes to the same screen.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -15,7 +18,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -25,6 +28,7 @@ use super::grid::Grid;
 use super::modes::Modes;
 use super::pipe::{Connection, Listener};
 use super::{Keys, Profile};
+use crate::domain::background::exit_byte;
 
 /// The first frame of a connection: its role, then the service's control key.
 const HELLO: u8 = b'h';
@@ -38,8 +42,14 @@ pub(super) const RESIZE: u8 = b'r';
 pub(super) const REPLACED: u8 = b'k';
 /// To an attached Client: the Session's console has ended.
 pub(super) const ENDED: u8 = b'e';
+/// To an attached Client: the Session sent it to the agent view.
+pub(super) const LEFT: u8 = b'a';
 /// What a replaced Client shows (chunk-fhsb242g.js `rOa`).
 const REPLACED_NOTICE: &str = "Session opened in another window";
+/// How long a Client that attaches waits for the Session's screen before it is told that the
+/// Session is starting, and what it is told (chunk-1wrt1neb.js `Ot` and `N`).
+const SCREEN_WAIT: Duration = Duration::from_millis(500);
+const STARTING: &str = "\x1b[2J\x1b[H\n  \x1b[2mSession is starting · Ctrl+Z to detach\x1b[0m\n";
 /// How many reads of output may wait for a slow Client before it is let go.
 const BACKLOG: usize = 4096;
 /// The role of the connection the console's output goes to.
@@ -53,8 +63,6 @@ const LONGEST: usize = 1 << 20;
 const KEPT: usize = 1 << 20;
 /// How long the service waits for the worker's terminal pipe.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
-/// How long the service waits for the last output of a worker that has ended.
-const LAST_OUTPUT_WAIT: Duration = Duration::from_secs(1);
 
 pub(super) fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(payload.len() + 5);
@@ -187,6 +195,8 @@ enum Event {
     Resize(u16, u16),
     /// The service is gone or ended the Session.
     Stop,
+    /// The console's output ended under the Session's process.
+    Lost,
 }
 
 /// Where the console's output goes: the service's reading connection once it is there, and
@@ -257,7 +267,7 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
             pump(output, &reader);
             // The console host can die before the suspended shell has run a single
             // instruction. Waiting for the shell alone would strand both processes.
-            let _ = events.send(Event::Stop);
+            let _ = events.send(Event::Lost);
         }
     });
     thread::spawn({
@@ -283,24 +293,16 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
                 }
             }
             Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => break 0,
+            // A lost console is a crash, which the service restarts.
+            Ok(Event::Lost) => break console.exited().map_or(1, exit_byte),
             Err(RecvTimeoutError::Timeout) => {}
         }
         if let Some(code) = console.exited() {
-            break worker_status(code);
+            break exit_byte(code);
         }
     };
     drop(console);
     code
-}
-
-/// The worker's exit status for its Session process's: the low byte, as the reference reports it
-/// (222 for 0xC0DE, logs-piped.json `afterSessionProcessDied`), and 1 for a failure whose low
-/// byte is zero.
-fn worker_status(code: u32) -> u8 {
-    match code.to_le_bytes()[0] {
-        0 if code != 0 => 1,
-        low => low,
-    }
 }
 
 /// Reads the console's output to its end and hands it on.
@@ -384,15 +386,46 @@ struct Screen {
     modes: Modes,
     /// The attached Client: its number, and where its output goes.
     observer: Option<(u64, SyncSender<Vec<u8>>)>,
-    /// Whether the console's output has ended.
+    /// Whether the Session is over: no further console writes to the screen.
     ended: bool,
+    /// The last Client the Session sent to the agent view.
+    left: Option<u64>,
+    /// Whether a console's output is still being read.
+    reading: bool,
+    /// Whether the console crashed and the next one has printed nothing yet.
+    restarting: bool,
+    /// The columns and rows last given to the console.
+    size: (u16, u16),
+}
+
+impl Screen {
+    /// Takes the size the console is given, or the next one while there is none.
+    fn resize(&mut self, columns: u16, rows: u16) {
+        self.size = (columns, rows);
+        self.grid.resize(columns, rows);
+    }
+
+    /// Keeps `bytes` of the screen and sends them to the attached Client.
+    fn send(&mut self, bytes: Vec<u8>) {
+        #[cfg(feature = "testing")]
+        keep(&mut self.kept, &bytes);
+        // A Client that cannot keep up is let go rather than holding the console.
+        let behind =
+            (self.observer.as_ref()).is_some_and(|(_, client)| client.try_send(bytes).is_err());
+        if behind {
+            self.observer = None;
+        }
+    }
 }
 
 /// The service's side of a Session's terminal: the console's output, its input and size, and the
 /// Client attached to it.
 pub(super) struct Terminal {
-    input: Mutex<File>,
+    /// The console's input; none between a crashed worker and its replacement.
+    input: Mutex<Option<File>>,
     screen: Arc<Mutex<Screen>>,
+    /// The thread that reads the console's output.
+    reader: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Terminal {
@@ -404,6 +437,38 @@ impl Terminal {
         key: &str,
         (columns, rows): (u16, u16),
     ) -> io::Result<Terminal> {
+        let terminal = Terminal {
+            input: Mutex::new(None),
+            screen: Arc::new(Mutex::new(Screen {
+                grid: Grid::new(columns, rows),
+                size: (columns, rows),
+                ..Screen::default()
+            })),
+            reader: Mutex::new(None),
+        };
+        terminal.open(name, worker, key)?;
+        Ok(terminal)
+    }
+
+    /// Connects the replacement worker's terminal pipe to this screen. Its console, which started
+    /// at `started`, is given the screen's size when that has changed meanwhile.
+    pub(super) fn reconnect(
+        &self,
+        name: &str,
+        worker: u32,
+        key: &str,
+        started: (u16, u16),
+    ) -> io::Result<()> {
+        lock(&self.screen).modes.next_console();
+        self.open(name, worker, key)?;
+        let (columns, rows) = self.size();
+        match (columns, rows) == started {
+            true => Ok(()),
+            false => self.resize(columns, rows),
+        }
+    }
+
+    fn open(&self, name: &str, worker: u32, key: &str) -> io::Result<()> {
         let deadline = Instant::now() + CONNECT_WAIT;
         let open = |role| -> io::Result<File> {
             let connection = Connection::connect(name, deadline)?;
@@ -426,62 +491,95 @@ impl Terminal {
         };
         let mut reading = open(READS)?;
         let input = open(DRIVES)?;
-        let screen = Arc::new(Mutex::new(Screen {
-            grid: Grid::new(columns, rows),
-            ..Screen::default()
-        }));
-        thread::spawn({
-            let screen = Arc::clone(&screen);
-            move || {
-                while let Ok((kind, payload)) = receive(&mut reading, None) {
-                    if kind == OUTPUT {
-                        let mut screen = lock(&screen);
-                        #[cfg(feature = "testing")]
-                        keep(&mut screen.kept, &payload);
-                        screen.grid.feed(&payload);
-                        screen.modes.feed(&payload);
-                        // A Client that cannot keep up is let go rather than holding the console.
-                        let behind = (screen.observer.as_ref())
-                            .is_some_and(|(_, client)| client.try_send(payload).is_err());
-                        if behind {
-                            screen.observer = None;
-                        }
+        *lock(&self.input) = Some(input);
+        lock(&self.screen).reading = true;
+        let screen = Arc::clone(&self.screen);
+        *lock(&self.reader) = Some(thread::spawn(move || {
+            while let Ok((kind, payload)) = receive(&mut reading, None) {
+                if kind == OUTPUT {
+                    let mut screen = lock(&screen);
+                    screen.grid.feed(&payload);
+                    screen.modes.feed(&payload);
+                    if screen.restarting && screen.modes.printed().is_some() {
+                        screen.restarting = false;
                     }
+                    screen.send(payload);
                 }
-                let mut screen = lock(&screen);
-                screen.ended = true;
+            }
+            let mut screen = lock(&screen);
+            screen.reading = false;
+            if screen.ended {
                 screen.observer = None;
             }
-        });
-        Ok(Terminal {
-            input: Mutex::new(input),
-            screen,
-        })
+        }));
+        Ok(())
+    }
+
+    /// Lets go of the input of a worker that ended. What is typed until [`Terminal::reconnect`] is
+    /// lost.
+    pub(super) fn disconnect(&self) {
+        *lock(&self.input) = None;
+        lock(&self.screen).restarting = true;
+    }
+
+    /// Waits until the output of an ended worker's console has all arrived.
+    pub(super) fn drain(&self) {
+        let reader = lock(&self.reader).take();
+        if let Some(reader) = reader {
+            let _ = reader.join();
+        }
+    }
+
+    /// Writes the service's own dim line `[text]` to the screen (chunk-dmyq58fg.js `dimNotice`).
+    pub(super) fn note(&self, text: &str) {
+        let mut screen = lock(&self.screen);
+        let line = screen.grid.notice(text);
+        screen.send(line.into_bytes());
+    }
+
+    /// The end of what the worker's console has printed, if anything.
+    pub(super) fn printed(&self) -> Option<String> {
+        lock(&self.screen).modes.printed()
+    }
+
+    pub(super) fn size(&self) -> (u16, u16) {
+        lock(&self.screen).size
+    }
+
+    /// The Session is over: the attached Client is told once the console's last output is sent.
+    pub(super) fn end(&self) {
+        let mut screen = lock(&self.screen);
+        screen.ended = true;
+        if !screen.reading {
+            screen.observer = None;
+        }
     }
 
     /// Types `bytes` into the console.
     #[cfg(feature = "testing")]
     pub(super) fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        let mut input = lock(&self.input);
-        for chunk in bytes.chunks(LONGEST) {
-            input.write_all(&frame(INPUT, chunk))?;
+        if let Some(input) = lock(&self.input).as_mut() {
+            for chunk in bytes.chunks(LONGEST) {
+                input.write_all(&frame(INPUT, chunk))?;
+            }
         }
         Ok(())
     }
 
-    /// Gives the console `columns` by `rows`. The screen kept takes the size first, so that it
-    /// reads what the console draws again at that size.
+    /// Gives the console `columns` by `rows`, or the next one while there is none. The screen
+    /// kept takes the size first, so that it reads what the console draws again at that size.
     pub(super) fn resize(&self, columns: u16, rows: u16) -> io::Result<()> {
         let mut input = lock(&self.input);
-        lock(&self.screen).grid.resize(columns, rows);
-        input.write_all(&frame(RESIZE, &dimensions(columns, rows)))
+        lock(&self.screen).resize(columns, rows);
+        match input.as_mut() {
+            Some(input) => input.write_all(&frame(RESIZE, &dimensions(columns, rows))),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn resize_for(&self, client: u64, columns: u16, rows: u16) -> io::Result<()> {
         let size = dimensions(columns, rows);
-        self.drive_after(client, RESIZE, &size, |screen| {
-            screen.grid.resize(columns, rows)
-        })
+        self.drive_after(client, RESIZE, &size, |screen| screen.resize(columns, rows))
     }
 
     pub(super) fn drive(&self, client: u64, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -507,26 +605,15 @@ impl Terminal {
             }
             note(&mut screen);
         }
-        input.write_all(&frame(kind, payload))
+        match input.as_mut() {
+            Some(input) => input.write_all(&frame(kind, payload)),
+            None => Ok(()),
+        }
     }
 
     /// What draws the Session's screen as its console has it now.
     pub(super) fn replay(&self) -> String {
         lock(&self.screen).grid.replay()
-    }
-
-    /// The replay of the screen of a Session whose process failed with `status`, with a notice of
-    /// it, once the ended worker's last output has been read.
-    pub(super) fn crashed(&self, status: i32) -> String {
-        let deadline = Instant::now() + LAST_OUTPUT_WAIT;
-        while !lock(&self.screen).ended && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(10));
-        }
-        let mut screen = lock(&self.screen);
-        screen
-            .grid
-            .notice(&format!("session crashed (exit {status})"));
-        screen.grid.replay()
     }
 
     /// Makes the Client `client` the attached one, in place of any other, and returns what it
@@ -549,18 +636,35 @@ impl Terminal {
         }
     }
 
+    /// Sends the attached Client, if any, to the agent view.
+    pub(super) fn send_to_view(&self) {
+        let mut screen = lock(&self.screen);
+        screen.left = screen.observer.take().map(|(client, _)| client);
+    }
+
     /// Sends the Client `client` the console's `output` on `file` until it is let go, then why:
-    /// another Client took its place, or the console ended.
+    /// another Client took its place, the Session sent it to the agent view, or the console
+    /// ended. A Client that waits for the screen of a crashed Session's next console is told so.
     pub(super) fn forward(&self, mut file: File, output: Receiver<Vec<u8>>, client: u64) {
-        for bytes in output {
+        let first = match output.recv_timeout(SCREEN_WAIT) {
+            Err(RecvTimeoutError::Timeout) if lock(&self.screen).restarting => {
+                Some(STARTING.as_bytes().to_vec())
+            }
+            first => first.ok(),
+        };
+        for bytes in first.into_iter().chain(output) {
             if file.write_all(&frame(OUTPUT, &bytes)).is_err() {
                 self.detach(client);
                 return;
             }
         }
-        let last = match lock(&self.screen).ended {
-            true => frame(ENDED, &[]),
-            false => frame(REPLACED, REPLACED_NOTICE.as_bytes()),
+        let last = {
+            let screen = lock(&self.screen);
+            match (screen.ended, screen.left == Some(client)) {
+                (true, _) => frame(ENDED, &[]),
+                (false, true) => frame(LEFT, &[]),
+                (false, false) => frame(REPLACED, REPLACED_NOTICE.as_bytes()),
+            }
         };
         let _ = file.write_all(&last);
     }
@@ -586,14 +690,65 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod tests {
     use super::*;
 
+    /// A terminal between a crashed worker and its replacement: no console takes input.
+    fn between_consoles() -> Terminal {
+        Terminal {
+            input: Mutex::new(None),
+            screen: Arc::new(Mutex::new(Screen::default())),
+            reader: Mutex::new(None),
+        }
+    }
+
+    /// The service's line about the Session is on the screen `logs` replays, as the attached
+    /// Client is sent it (logs-piped.json `expected.afterSessionProcessDied`).
+    #[test]
+    fn a_notice_is_part_of_the_kept_screen_and_reaches_the_attached_client() {
+        let terminal = between_consoles();
+        let (_, output) = terminal.attach(1, true);
+        terminal.note("session crashed (exit 222)");
+        let replay = terminal.replay();
+        assert!(
+            replay.contains("[session crashed (exit 222)]"),
+            "{replay:?}"
+        );
+        let sent = b"\r\n\x1b[2m[session crashed (exit 222)]\x1b[0m\r\n".to_vec();
+        assert_eq!(output.try_recv(), Ok(sent));
+    }
+
+    /// A size given while no console runs, by `resize` or by the attached Client, is the kept
+    /// screen's at once and the next console's.
+    #[test]
+    fn a_resize_while_no_console_runs_sizes_the_kept_screen_and_the_next_console() {
+        for (columns, by_the_client) in [(10, false), (12, true)] {
+            let terminal = between_consoles();
+            let _attached = terminal.attach(1, true);
+            match by_the_client {
+                true => terminal.resize_for(1, columns, 4),
+                false => terminal.resize(columns, 4),
+            }
+            .unwrap();
+            assert_eq!(terminal.size(), (columns, 4));
+            lock(&terminal.screen).grid.feed(&[b'x'; 15]);
+            let columns = usize::from(columns);
+            let wrapped = format!(
+                "\x1b[1;1H{}\x1b[2;1H{}",
+                "x".repeat(columns),
+                "x".repeat(15 - columns)
+            );
+            let replay = terminal.replay();
+            assert!(replay.contains(&wrapped), "{replay:?}");
+        }
+    }
+
     #[test]
     fn attaching_after_the_last_output_does_not_wait_for_another_frame() {
         let terminal = Terminal {
-            input: Mutex::new(File::open("NUL").unwrap()),
+            input: Mutex::new(None),
             screen: Arc::new(Mutex::new(Screen {
                 ended: true,
                 ..Screen::default()
             })),
+            reader: Mutex::new(None),
         };
         let (_, output) = terminal.attach(1, true);
         assert_eq!(output.try_recv(), Err(mpsc::TryRecvError::Disconnected));
