@@ -2,6 +2,7 @@
 //! run needs the panel's unbuilt `x`, and how many agents wait depends on the machine's cores.
 
 use super::*;
+use crate::application::tools::workflow::SeenPhase;
 use regex::Regex;
 
 const FIXTURE: &str =

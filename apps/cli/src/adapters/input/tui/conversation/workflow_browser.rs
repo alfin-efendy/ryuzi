@@ -7,7 +7,7 @@ use super::super::background_panel::model_name;
 use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
-use crate::application::tools::workflow::{records, Seen, SeenAgent, SeenPhase, Standing, State};
+use crate::application::tools::workflow::{records, Seen, SeenAgent, Standing, State};
 use std::path::Path;
 
 #[cfg(test)]
