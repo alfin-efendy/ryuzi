@@ -179,6 +179,10 @@ pub enum Invocation {
         cwd: Option<String>,
         options: Vec<String>,
     },
+    /// `respawn`, with the words that follow it.
+    Respawn {
+        words: Vec<String>,
+    },
     /// `stop` or its alias `kill`, with the words that follow it.
     Stop {
         command: &'static str,

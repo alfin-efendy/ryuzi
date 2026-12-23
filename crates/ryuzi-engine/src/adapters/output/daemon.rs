@@ -42,7 +42,9 @@ pub use client::{attach, wake};
 #[cfg(windows)]
 pub use inbox::{pid_domain, send, Handle as InboxHandle, Inbox};
 #[cfg(windows)]
-pub use windows::{dispatch, host, leave, running, screen, start, stop_from_session, supervise};
+pub use windows::{
+    dispatch, host, leave, respawn, running, screen, start, stop_from_session, supervise,
+};
 #[cfg(windows)]
 use windows::{held, kill};
 
@@ -473,6 +475,36 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
             }
         }
     }
+}
+
+/// The ids of the jobs that start with `id`, as `respawn <id>` looks them up.
+pub fn matching(profile: &Profile, id: &str) -> Vec<String> {
+    let names = profile.job_names();
+    background::matching(names.iter().map(String::as_str), id)
+}
+
+/// The jobs `respawn --all` restarts, in the order of their ids: each that a listing does not
+/// read as ended.
+pub fn unended(profile: &Profile) -> Vec<String> {
+    let live = held(profile).unwrap_or_else(|| profile.roster_workers());
+    let now = process::now_ms();
+    (profile.job_names().into_iter())
+        .filter(|short| {
+            (profile.job_record(short))
+                .is_some_and(|job| !background::read_as_ended(&job, live.contains(short), now))
+        })
+        .collect()
+}
+
+/// Why a Session was not restarted.
+#[derive(Debug)]
+pub enum Unrestarted {
+    /// No service takes requests now: none runs, or it is shutting down.
+    Unavailable,
+    /// The end of the process that runs for it could not be confirmed.
+    Unconfirmed,
+    /// For this reason.
+    Refused(String),
 }
 
 /// How an attached Client ended.
@@ -1045,6 +1077,10 @@ mod elsewhere {
         None
     }
 
+    pub fn respawn(_: &Profile, _: &str) -> Result<(), super::Unrestarted> {
+        Err(super::Unrestarted::Unavailable)
+    }
+
     pub fn start(_: &Profile, _: &Path, _: &str) -> Result<(), Failure> {
         Err(Failure::Unsupported)
     }
@@ -1084,8 +1120,8 @@ mod elsewhere {
 
 #[cfg(not(windows))]
 pub use elsewhere::{
-    attach, dispatch, host, pid_domain, running, screen, send, start, supervise, wake, Inbox,
-    InboxHandle,
+    attach, dispatch, host, pid_domain, respawn, running, screen, send, start, supervise, wake,
+    Inbox, InboxHandle,
 };
 #[cfg(not(windows))]
 use elsewhere::{held, kill};

@@ -161,12 +161,16 @@ impl Launch {
     }
 
     /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
-    /// with: with the agent view's options that the job keeps, and without a prompt of its own,
-    /// with the one the job was started with and never sent (chunk-jf5bp8cv.js `Aqi`, `intent`).
+    /// with: with the agent view's options or the permission mode that the job keeps, and without
+    /// a prompt of its own, with the one the job was started with and never sent
+    /// (chunk-jf5bp8cv.js `Aqi`, `intent`). A shell's other launch options go with its
+    /// conversation only.
     pub fn start_anew(&mut self, job: &Value) {
         self.resumed = None;
-        if job["respawnFlags"][0] == DISPATCHED {
-            self.options = kept_options(job);
+        let kept = kept_options(job);
+        let mode = matches!(kept.as_slice(), [option, _] if option == "--permission-mode");
+        if job["respawnFlags"][0] == DISPATCHED || mode {
+            self.options = kept;
         }
         if self.prompt.is_none() {
             self.prompt = (job["intent"].as_str())
@@ -197,16 +201,21 @@ impl Launch {
         })
     }
 
+    /// The last `--permission-mode <mode>` among its options, if any.
+    fn permission_mode_option(&self) -> Vec<String> {
+        (self.options.iter())
+            .rposition(|word| word == "--permission-mode")
+            .and_then(|at| self.options.get(at..at + 2))
+            .map(<[String]>::to_vec)
+            .unwrap_or_default()
+    }
+
     /// The arguments a crashed Session's process starts again with (chunk-dmyq58fg.js `gt`): with
     /// a journal, its conversation is resumed under the launch's permission mode and nothing is
     /// submitted again; without one, it starts as it was launched. `in_worktree` says that its
     /// worktree is made already, so it is not asked for again. The agent view's options stay.
     pub fn restart_arguments(&self, journaled: bool, in_worktree: bool) -> Vec<String> {
-        let mode = (self.options.iter())
-            .rposition(|word| word == "--permission-mode")
-            .and_then(|at| self.options.get(at..at + 2))
-            .map(<[String]>::to_vec)
-            .unwrap_or_default();
+        let mode = self.permission_mode_option();
         if journaled {
             let mut arguments = vec!["--resume".to_owned(), self.session_id.clone()];
             arguments.extend(mode);
@@ -339,9 +348,13 @@ impl Launch {
             "createdAt": self.created_at,
             "updatedAt": now,
         });
-        // A handed-over Session and one the view gave options keep them for when they are woken.
+        // A handed-over Session and one the view gave options keep them for when they are woken;
+        // a shell's keeps its permission mode (respawn-piped.json `expected.fresh`).
+        let mode = self.permission_mode_option();
         if self.has_launch_options() {
             job["respawnFlags"] = kept.into();
+        } else if !mode.is_empty() {
+            job["respawnFlags"] = mode.into();
         }
         if self.source == Source::Slash {
             job["interactiveLineage"] = true.into();
@@ -845,6 +858,13 @@ fn read_as(job: &Value, held: bool, now: u64) -> Value {
     job
 }
 
+/// Whether a listing reads the job `job` as ended, a worker holding it when `held`: one that
+/// `respawn --all` leaves alone (chunk-06334fgv.js `lRc`).
+pub fn read_as_ended(job: &Value, held: bool, now: u64) -> bool {
+    let job = read_as(job, held, now);
+    matches!(job["state"].as_str(), Some("done" | "failed" | "stopped"))
+}
+
 /// The state a listing gives a job whose Session, if any, has `status` (chunk-2jcy6e18.js `A`).
 fn state_of(job: &Value, status: Option<&str>) -> &'static str {
     if status == Some("busy") {
@@ -1213,6 +1233,75 @@ pub fn restarting(job: &Value, stage: Restarting<'_>, now: u64) -> Value {
     job
 }
 
+/// What `respawn` ended of a Session before it started it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// No worker held it.
+    Nothing,
+    /// A process that waited at its prompt, or a worker that had crashed.
+    Idle,
+    /// A process in a Turn.
+    Turn,
+}
+
+/// How `respawn` started a Session again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Respawn<'a> {
+    /// With its conversation and without a prompt, once what ran for it had ended.
+    Resumed(Ended),
+    /// Anew, for it has no conversation, with the prompt it had not sent, if any.
+    Anew(Option<&'a str>),
+}
+
+/// The job `job` once `respawn` started its Session again at `now` (respawn-piped.json
+/// `expected.jobTimes` and the `job` of its cases). One that had ended runs again, and one that
+/// waited for its crash restart runs with what it says of the crash. A Turn the restart ended is
+/// not run again, so its job waits for a prompt, as does one whose replacement was still
+/// resuming. Any other job keeps its state. The end of a process of a conversation is its first
+/// terminal time, and a Session started anew has none; with a prompt its job is busy with it
+/// (chunk-jf5bp8cv.js `Aqi`, `YEn`; not measured).
+pub fn respawned(job: &Value, restart: Respawn<'_>, now: u64) -> Value {
+    let mut job = job.clone();
+    let (was_settled, state) = (settled(&job), job["state"].clone());
+    if let Some(record) = job.as_object_mut() {
+        for key in ["needs", "block", "inFlight", "lastTerminalAt"] {
+            record.remove(key);
+        }
+        match restart {
+            Respawn::Anew(_) => {
+                record.remove("firstTerminalAt");
+            }
+            Respawn::Resumed(Ended::Idle | Ended::Turn)
+                if record.get("firstTerminalAt").is_none_or(Value::is_null) =>
+            {
+                record.insert("firstTerminalAt".into(), now.into());
+            }
+            Respawn::Resumed(_) => {}
+        }
+    }
+    if was_settled {
+        job["state"] = "running".into();
+        job["detail"] = "".into();
+        job["tempo"] = "idle".into();
+    } else if state == "crashed" {
+        job["state"] = "running".into();
+        job["tempo"] = "idle".into();
+    } else if state == "resuming" || restart == Respawn::Resumed(Ended::Turn) {
+        job["state"] = "working".into();
+        job["tempo"] = "blocked".into();
+        job["needs"] = "send a prompt to start".into();
+    }
+    if let Respawn::Anew(Some(prompt)) = restart {
+        job["detail"] = shown(prompt).into();
+        job["tempo"] = "active".into();
+        if let Some(record) = job.as_object_mut() {
+            record.remove("needs");
+        }
+    }
+    job["updatedAt"] = now.into();
+    job
+}
+
 /// The worktree a restarted Session of `workspace` runs in: the `worktreePath` of its `job`, when
 /// it lies under the `.ryuzi\worktrees` of the Workspace or of a folder above it, where `-w`
 /// makes it (ADR 0087).
@@ -1571,6 +1660,103 @@ mod tests {
         };
         assert_eq!(plain.arguments()[2..], ["Say hello."]);
         assert!(plain.job(9)["respawnFlags"].is_null());
+    }
+
+    /// respawn-piped.json `expected.fresh`: a shell's permission mode stays with its job, so that a
+    /// restart and a wake of the stopped Session take it again; its worktree is made only once.
+    #[test]
+    fn a_shells_permission_mode_stays_with_its_job() {
+        let mut shell = launch(Some("Say hello."));
+        shell.options = ["-w", "c12wt", "--permission-mode", "plan"]
+            .map(str::to_owned)
+            .into();
+        let job = shell.job(9);
+        assert_eq!(job["respawnFlags"], json!(["--permission-mode", "plan"]));
+        // Without a conversation it starts anew with its mode and the prompt it never sent.
+        let mut anew = Launch {
+            resumed: Some(Resumed {
+                from: shell.session_id.clone(),
+                copy: false,
+            }),
+            ..launch(None)
+        };
+        anew.start_anew(&job);
+        assert_eq!(
+            anew.arguments()[2..],
+            ["--permission-mode", "plan", "Say hello."]
+        );
+        shell.options.truncate(2);
+        assert!(shell.job(9)["respawnFlags"].is_null());
+    }
+
+    /// respawn-piped.json `expected.respawn`, `stopped`, `crashed` and `heldTurn`: what `respawn`
+    /// leaves of the job whose Session it started again.
+    #[test]
+    fn a_respawned_job_changes_only_where_its_session_had_ended_crashed_or_been_in_a_turn() {
+        let job = |state: &str, tempo: &str| {
+            json!({"state": state, "detail": "exit 1; respawning", "tempo": tempo,
+                "updatedAt": 1, "firstTerminalAt": 3})
+        };
+        let resumed = Respawn::Resumed;
+        let mut idle = job("working", "idle");
+        let after = respawned(&idle, resumed(Ended::Idle), 9);
+        idle["updatedAt"] = 9.into();
+        assert_eq!(after, idle);
+        // The first terminal time is the first end of a process of its conversation.
+        for (ended, first) in [(Ended::Idle, json!(9)), (Ended::Nothing, Value::Null)] {
+            idle["firstTerminalAt"] = Value::Null;
+            let after = respawned(&idle, resumed(ended), 9);
+            assert_eq!(after["firstTerminalAt"], first, "{ended:?}");
+        }
+
+        let mut turn = job("working", "active");
+        let after = respawned(&turn, resumed(Ended::Turn), 9);
+        turn["updatedAt"] = 9.into();
+        turn["tempo"] = "blocked".into();
+        turn["needs"] = "send a prompt to start".into();
+        assert_eq!(after, turn);
+
+        let mut stopped = job("stopped", "idle");
+        stopped["lastTerminalAt"] = 4.into();
+        assert_eq!(
+            respawned(&stopped, resumed(Ended::Nothing), 9),
+            json!({"state": "running", "detail": "", "tempo": "idle", "updatedAt": 9,
+                "firstTerminalAt": 3})
+        );
+
+        let crashed = job("crashed", "idle");
+        let mut running = crashed.clone();
+        running["state"] = "running".into();
+        running["updatedAt"] = 9.into();
+        assert_eq!(respawned(&crashed, resumed(Ended::Idle), 9), running);
+        // chunk-jf5bp8cv.js `Aqi`, `Qzt`: an active job of a passing state waits for a prompt.
+        let resuming = job("resuming", "active");
+        assert_eq!(respawned(&resuming, resumed(Ended::Idle), 9), turn);
+    }
+
+    /// chunk-jf5bp8cv.js `Aqi` with `YEn`, and respawn-piped.json `expected.jobTimes.fresh`: a
+    /// Session started anew has no terminal time, and with a prompt its job is busy with it.
+    #[test]
+    fn a_job_started_anew_is_busy_with_the_prompt_it_sends() {
+        let mut stopped = json!({"state": "stopped", "detail": "stopped", "tempo": "idle",
+            "updatedAt": 1, "firstTerminalAt": 3, "lastTerminalAt": 4});
+        let busy = json!({"state": "running", "detail": "Say hello.", "tempo": "active",
+            "updatedAt": 9});
+        let sent = Respawn::Anew(Some("Say hello."));
+        assert_eq!(respawned(&stopped, sent, 9), busy);
+        let idle = respawned(&stopped, Respawn::Anew(None), 9);
+        assert_eq!(
+            (&idle["tempo"], idle.get("firstTerminalAt")),
+            (&json!("idle"), None)
+        );
+        // Also when a process ran for it: it had not sent the prompt.
+        stopped["state"] = "working".into();
+        stopped["needs"] = "send a prompt to start".into();
+        let again = respawned(&stopped, sent, 9);
+        assert_eq!(
+            (&again["state"], &again["tempo"], again.get("needs")),
+            (&json!("working"), &json!("active"), None)
+        );
     }
 
     #[test]

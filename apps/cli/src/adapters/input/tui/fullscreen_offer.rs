@@ -2,6 +2,7 @@
 //! (fixtures/terminal/fullscreen-offer-120x40.json).
 
 use super::keys::Key;
+use super::option_clicks::Options;
 
 /// What the offer was answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,15 @@ impl Offer {
             _ => {}
         }
         None
+    }
+
+    /// The cells of the two choices: the rows above the footer and its blank row.
+    pub fn options(&self, width: usize) -> Options {
+        Options::list(self.rows(width).len() - 4, 2, width, 2)
+    }
+
+    pub fn focus_on(&mut self, option: usize) {
+        self.not_now = option == 1;
     }
 
     pub fn rows(&self, width: usize) -> Vec<String> {

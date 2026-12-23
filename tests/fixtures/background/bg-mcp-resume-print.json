@@ -1,0 +1,689 @@
+{
+ "case": "bg-mcp-resume-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/f12-61/driver/f12_61_mcp.py",
+  "peerFile": "stock/f12-61/driver/f12_61_peer.py",
+  "fixtureFile": "stock/f12-61/driver/f12_61_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-61 -File driver/f12_61_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "date": "2026-12-23"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-opus-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+  "Profile .claude.json trusts {ws}. The peer is a scripted stdio MCP server (f12_61_peer.py, copied into the run folder), named 'peer' in {ws}\\mcp.json, passed with --mcp-config mcp.json, started as the absolute py314 python.exe with -I and the script, without a shell. Protocol modern: server/discover answers revision 2026-07-28 with capabilities tools and the extension io.modelcontextprotocol/tasks. Its tool ask answers resultType input_required with one form elicitation 'Which color should the peer use?' (a tools/call that declares the tasks extension gets a Task instead, whose tasks/get answers input_required until tasks/update); its retry with inputResponses answers 'asked done: ' and the answer. Its tool slow answers 'slow done: <text>' after workMs.",
+  "The case's env is set under the reference's names; Ryuzi reads them under their RYUZI_ names (ADR 0004)."
+ ],
+ "summary": "A moved call (CLAUDE_AUTO_BACKGROUND_TASKS=1, 2000 ms) is not resumable by a person's print run: McpTaskResumePolling answers that it is disabled for this session, while the call still runs (resume-running) and in the notification Turn after it finished (resume-finished). Nothing reaches the server for the refusal (no cancel, no tasks method), the call completes and its notification Turn follows. In the positive control an unknown id answers 'No MCP task with the id <id> is known in this session.'.",
+ "coverage": "Recorded: print mode, stream-json, one run per case, real waits of four and six seconds. TaskStop followed by a resume is not recorded: TaskStop with a moved call's generated id cannot be scripted (the mock cannot put it in a later tool call, and the reference rejects an unknown id before its PreToolUse hooks could substitute it). Read from the source (chunk-4e1etxq9.js McpTaskResumePollingTool): it resumes only a Task whose polling stopped, and it is enabled only behind the vendor's flags.",
+ "normalizations": [
+  "{root} stands for the run's folder, {taskId} and {runId} for the run's identifiers, {py314} for the harness's Python folder, {productDescription} and {productUrl} for the comparator's clientInfo texts.",
+  "Times are milliseconds after the first Provider request, and the peer's after the peer started, as recorded.",
+  "Error texts a tool result carries are kept verbatim; prose the reference sends the Model (tool descriptions, the moved call's result, the notification preamble, a sub-agent's refusal after its second sentence, a hand-back) is kept as its length and facts (ADR 0025 as amended by ADR 0079). The <task-notification> element is kept whole."
+ ],
+ "cases": [
+  {
+   "name": "offer",
+   "argv": [
+    "-p",
+    "Look for the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__ask,McpTaskShowQuestion,McpTaskResumePolling"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peer": {
+    "protocol": "modern",
+    "workMs": 6000
+   },
+   "savedFlags": null,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_of_1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:McpTaskShowQuestion,McpTaskResumePolling"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_of_2",
+      "name": "McpTaskShowQuestion",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_of_3",
+      "name": "McpTaskResumePolling",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "text": "Looked."
+    }
+   ],
+   "expect": {
+    "run": {
+     "processesLeft": [],
+     "nonLoopback": [],
+     "exitCode": 0,
+     "timedOut": false,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 2,
+      "atMs": 53,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 3,
+      "atMs": 80,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 4,
+      "atMs": 99,
+      "tools": 14,
+      "mcpTaskTools": []
+     }
+    ],
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_of_1",
+      "is_error": false,
+      "content": "No matching deferred tools found"
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_of_2",
+      "is_error": true,
+      "content": "<tool_use_error>Error: No such tool available: McpTaskShowQuestion. McpTaskShowQuestion is disabled for this session, in subagents as well as here.</tool_use_error>"
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_of_3",
+      "is_error": true,
+      "content": "<tool_use_error>Error: No such tool available: McpTaskResumePolling. McpTaskResumePolling is disabled for this session, in subagents as well as here.</tool_use_error>"
+     }
+    ],
+    "mcpTaskNamedInFirstMessages": false,
+    "initMcpTaskTools": [],
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 4,
+       "result": "Looked.",
+       "permission_denials": []
+      }
+     ]
+    },
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "tools/list"
+     ],
+     "toolsCall": []
+    }
+   }
+  },
+  {
+   "name": "resume-running",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__ask,McpTaskShowQuestion,McpTaskResumePolling"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peer": {
+    "protocol": "modern",
+    "workMs": 6000
+   },
+   "savedFlags": null,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_rr_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_rr_2",
+      "name": "McpTaskResumePolling",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    }
+   ],
+   "expect": {
+    "run": {
+     "processesLeft": [],
+     "nonLoopback": [],
+     "exitCode": 0,
+     "timedOut": false,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 2,
+      "atMs": 2048,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 3,
+      "atMs": 2073,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 4,
+      "atMs": 6065,
+      "tools": 14,
+      "mcpTaskTools": []
+     }
+    ],
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_rr_1",
+      "is_error": false,
+      "prose": "moved call's result",
+      "characters": 317,
+      "facts": {
+       "names the call as server/tool": true,
+       "seconds it had run, whole, with s": true,
+       "task id": true,
+       "TaskStop with task_id stops it": true,
+       "does not survive the end of the session": true
+      }
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_rr_2",
+      "is_error": true,
+      "content": "<tool_use_error>Error: No such tool available: McpTaskResumePolling. McpTaskResumePolling is disabled for this session, in subagents as well as here.</tool_use_error>"
+     }
+    ],
+    "mcpTaskNamedInFirstMessages": false,
+    "initMcpTaskTools": [],
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "permission_denials": []
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "permission_denials": [],
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCall": [
+      {
+       "tMs": 153,
+       "dir": "in",
+       "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"slow\",\"arguments\":{\"text\":\"one\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_rr_1\",\"progressToken\":1}},\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 6155,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"slow done: one\"}],\"resultType\":\"complete\"}}"
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 4,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "resume-finished",
+   "argv": [
+    "-p",
+    "Run the slow tool.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__ask,McpTaskShowQuestion,McpTaskResumePolling"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "peer": {
+    "protocol": "modern",
+    "workMs": 4000
+   },
+   "savedFlags": null,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_rf_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_rf_3",
+      "name": "McpTaskResumePolling",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "text": "Noted."
+    }
+   ],
+   "expect": {
+    "run": {
+     "processesLeft": [],
+     "nonLoopback": [],
+     "exitCode": 0,
+     "timedOut": false,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 2,
+      "atMs": 2058,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 3,
+      "atMs": 4069,
+      "tools": 14,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 4,
+      "atMs": 4089,
+      "tools": 14,
+      "mcpTaskTools": []
+     }
+    ],
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_rf_1",
+      "is_error": false,
+      "prose": "moved call's result",
+      "characters": 317,
+      "facts": {
+       "names the call as server/tool": true,
+       "seconds it had run, whole, with s": true,
+       "task id": true,
+       "TaskStop with task_id stops it": true,
+       "does not survive the end of the session": true
+      }
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_rf_3",
+      "is_error": true,
+      "content": "<tool_use_error>Error: No such tool available: McpTaskResumePolling. McpTaskResumePolling is disabled for this session, in subagents as well as here.</tool_use_error>"
+     }
+    ],
+    "mcpTaskNamedInFirstMessages": false,
+    "initMcpTaskTools": [],
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "permission_denials": []
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Noted.",
+       "permission_denials": [],
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    },
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "tools/list",
+      "tools/call"
+     ],
+     "toolsCall": [
+      {
+       "tMs": 193,
+       "dir": "in",
+       "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"slow\",\"arguments\":{\"text\":\"one\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_rf_1\",\"progressToken\":1}},\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 4195,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"slow done: one\"}],\"resultType\":\"complete\"}}"
+      }
+     ]
+    },
+    "notificationTurn": {
+     "request": 3,
+     "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+    }
+   }
+  },
+  {
+   "name": "seed-offer",
+   "argv": [
+    "-p",
+    "Look for the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__ask,McpTaskShowQuestion,McpTaskResumePolling"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_REMOTE": "true",
+    "CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF": "1"
+   },
+   "peer": {
+    "protocol": "modern",
+    "workMs": 6000
+   },
+   "savedFlags": [
+    "tengu_fuzzy_teapot",
+    "tengu_glowing_lark",
+    "tengu_mossy_ferry",
+    "tengu_quirky_goblet",
+    "tengu_zippy_piglet"
+   ],
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_so_1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:McpTaskShowQuestion,McpTaskResumePolling"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_so_2",
+      "name": "McpTaskShowQuestion",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_so_3",
+      "name": "McpTaskResumePolling",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "text": "Looked."
+    }
+   ],
+   "expect": {
+    "run": {
+     "processesLeft": [],
+     "nonLoopback": [],
+     "exitCode": 0,
+     "timedOut": false,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atMs": 0,
+      "tools": 16,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 2,
+      "atMs": 49,
+      "tools": 18,
+      "mcpTaskTools": [
+       "McpTaskResumePolling",
+       "McpTaskShowQuestion"
+      ]
+     },
+     {
+      "request": 3,
+      "atMs": 79,
+      "tools": 18,
+      "mcpTaskTools": [
+       "McpTaskResumePolling",
+       "McpTaskShowQuestion"
+      ]
+     },
+     {
+      "request": 4,
+      "atMs": 105,
+      "tools": 18,
+      "mcpTaskTools": [
+       "McpTaskResumePolling",
+       "McpTaskShowQuestion"
+      ]
+     }
+    ],
+    "toolResults": [
+     {
+      "request": 2,
+      "tool_use_id": "toolu_so_1",
+      "is_error": false,
+      "content": [
+       {
+        "type": "tool_reference",
+        "tool_name": "McpTaskShowQuestion"
+       },
+       {
+        "type": "tool_reference",
+        "tool_name": "McpTaskResumePolling"
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "tool_use_id": "toolu_so_2",
+      "is_error": true,
+      "content": "No running MCP task with the id kmissing00 is known in this session."
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_so_3",
+      "is_error": true,
+      "content": "No MCP task with the id kmissing00 is known in this session."
+     }
+    ],
+    "mcpTaskNamedInFirstMessages": true,
+    "initMcpTaskTools": [
+     "McpTaskCheck",
+     "McpTaskResumePolling",
+     "McpTaskShowQuestion"
+    ],
+    "stdout": {
+     "sequence": [
+      "active_goal",
+      "autocompact_state",
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 4,
+       "result": "Looked.",
+       "permission_denials": []
+      }
+     ]
+    },
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "tools/list"
+     ],
+     "toolsCall": []
+    }
+   }
+  }
+ ]
+}

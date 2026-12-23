@@ -19,6 +19,8 @@ mod logs;
 mod messaging;
 #[path = "background/report.rs"]
 mod report;
+#[path = "background/respawn.rs"]
+mod respawn;
 #[path = "background/restart.rs"]
 mod restart;
 #[path = "background/resume.rs"]
@@ -1582,7 +1584,16 @@ fn check_end(first: &str) {
             },
         );
         assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
-        assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+        // The service writes its status after the roster.
+        wait_for(
+            Duration::from_secs(10),
+            "the worker to leave the status",
+            || {
+                probe.read("daemon.status.json")["workers"][&short]
+                    .is_null()
+                    .then_some(())
+            },
+        );
         assert!(probe.session(&short).is_none());
         assert_eq!(
             probe.control(json!({"op":"terminal","short":short}))["code"],

@@ -1,6 +1,7 @@
 //! The review dialog's rows against the recorded screens
 //! (fixtures/background/workflow-shell-120x40.json, the r- cases).
 
+use super::super::permission_rows::permission_rows_from;
 use super::*;
 use crate::application::tools::{Offer, Question};
 use crate::domain::permission::{Ask, Rule};
@@ -336,5 +337,31 @@ fn a_hidden_character_beside_an_emoji_is_shown() {
     ] {
         let shown = visible(&format!("{before}{hidden}b"), false);
         assert_eq!(shown, format!("{before}{code}b"));
+    }
+}
+
+/// A click's cells follow each choice of a review, whole or cut at its top
+/// (f02-terminal-interaction R65).
+#[test]
+fn the_choices_of_a_whole_or_cut_review_take_clicks() {
+    let prompt = prompt(&recorded("r-inline-yes"), r"C:\ws");
+    let whole = permission_rows(&prompt, 120, 40);
+    for height in [40, 8] {
+        let mut options = Options::default();
+        let rows = permission_rows_from(&prompt, 120, height, None, &mut options);
+        assert_eq!(rows.len() < whole.len(), height == 8, "{rows:?}");
+        for index in 0..prompt.choices().len() {
+            let number = format!("{}. ", index + 1);
+            // The review numbers its phases too, above the choices.
+            let at = rows
+                .iter()
+                .rposition(|row| row.trim_start_matches([' ', '❯']).starts_with(&number))
+                .unwrap_or_else(|| panic!("no choice {number}: {rows:?}"));
+            assert_eq!(options.at((at, 1)), Some(index), "{height}");
+            assert_eq!(options.at((at, 118)), Some(index), "{height}");
+            for edge in [0, 119] {
+                assert_eq!(options.at((at, edge)), None, "{height} {edge}");
+            }
+        }
     }
 }

@@ -418,6 +418,95 @@ fn send_at(console: &Console, frame: u64, text: &str, at: Instant) {
         .unwrap();
 }
 
+/// A dialog with options to click is read as a consent question is, and its mouse reports come
+/// through: not before the quiet read, and not for a dialog that has nothing to click
+/// (dialog-option-clicks-120x40.json, the model switch confirmation).
+#[test]
+fn a_history_dialog_with_options_takes_mouse_reports() {
+    const PRESS: &str = "\x1b[<0;9;37M";
+    const RELEASE: &str = "\x1b[<0;9;37m";
+    for clicks in [true, false] {
+        let mut console = console();
+        let frame = Instant::now();
+        console.history_frame_time = Some(frame);
+        console.history_frame().unwrap();
+        console.history_clicks = clicks;
+        let both = format!("{PRESS}{RELEASE}");
+        send_at(&console, 1, &both, frame + Duration::from_millis(1));
+        let at = frame + Duration::from_secs(1);
+        // A press and its release in one read, in two, and a report split across reads.
+        send_at(&console, 1, &both, at);
+        send_at(&console, 1, PRESS, at + Duration::from_millis(10));
+        send_at(&console, 1, RELEASE, at + Duration::from_millis(20));
+        let (head, tail) = both.split_at(PRESS.len() + 4);
+        send_at(&console, 1, head, at + Duration::from_millis(30));
+        send_at(&console, 1, tail, at + Duration::from_millis(31));
+        console.wake.send(Received::Closed).unwrap();
+        let mut mouse = 0;
+        while let Ok(event) = console.next(None) {
+            match event {
+                Some(Event::Input(Input::Key(Key::Mouse(_)))) => mouse += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(mouse, if clicks { 6 } else { 0 });
+    }
+}
+
+/// The mouse reports of a dialog with options change nothing about the keys and pastes of its
+/// consent read, and one that the dialog's end cuts never reaches the composer as text.
+#[test]
+fn a_history_dialog_with_options_reads_keys_and_pastes_as_before() {
+    const PRESS: &str = "\x1b[<0;9;37M";
+    for clicks in [true, false] {
+        let mut console = console();
+        let frame = Instant::now();
+        console.history_frame_time = Some(frame);
+        console.history_frame().unwrap();
+        console.history_clicks = clicks;
+        let mut at = frame;
+        for text in [
+            "1",
+            // Neither a key in the read of a report nor a paste that holds one is taken.
+            &format!("{PRESS}2"),
+            &format!("2{PRESS}"),
+            &format!("\x1b[200~2{PRESS}\r\x1b[201~"),
+            &format!("{PRESS}\x1b[200~2\x1b[201~"),
+            "\r",
+        ] {
+            at += Duration::from_secs(1);
+            send_at(&console, 1, text, at);
+        }
+        console.wake.send(Received::Wake).unwrap();
+        let mut inputs = Vec::new();
+        while let Some(event) = console.next(None).unwrap() {
+            inputs.push(event);
+        }
+        let keys = [Key::Char('1'), Key::Enter].map(|key| Event::Input(Input::Key(key)));
+        assert_eq!(inputs, keys, "{clicks}");
+
+        let (head, tail) = PRESS.split_at(PRESS.len() - 4);
+        at += Duration::from_secs(1);
+        send_at(&console, 1, head, at);
+        console.wake.send(Received::Wake).unwrap();
+        assert_eq!(console.next(None).unwrap(), None);
+        console.end_history();
+        assert!(!console.history_clicks);
+        send_at(&console, 1, tail, at + Duration::from_millis(1));
+        send_at(&console, 1, "a", at + Duration::from_secs(1));
+        console.wake.send(Received::Closed).unwrap();
+        let mut typed = 0;
+        while let Ok(event) = console.next(None) {
+            match event {
+                Some(Event::Input(Input::Key(Key::Mouse(_)))) => {}
+                Some(Event::Input(Input::Key(Key::Char('a')))) => typed += 1,
+                other => panic!("{clicks}: {other:?}"),
+            }
+        }
+        assert_eq!(typed, 1, "{clicks}");
+    }
+}
+
 #[test]
 fn escape_pairs_use_the_read_gap() {
     // Both reads are already queued when the shell gets to them.

@@ -1,8 +1,8 @@
 //! The agent view turned off (ticket f12-background-and-delegated-work/21), at seam AS4 against
 //! tests/fixtures/background/bg-disabled-piped.json and at AS2 against bg-disabled-120x40.json:
 //! every entry point refuses with the recorded words under Ryuzi's names (ADR 0001, ADR 0003) and
-//! leaves the profile as it was, and a shell has no `/background`. `rm` and `respawn` are not
-//! commands of Ryuzi yet, and `--bg --settings` is not built.
+//! leaves the profile as it was, and a shell has no `/background`. `rm` is not a command of Ryuzi
+//! yet, and `--bg --settings` is not built.
 
 use super::attach::{utf8, Bench};
 use super::*;
@@ -143,8 +143,7 @@ fn replay(probe: &Probe, mock: &MockProvider, variables: &[(&str, &str)], runs: 
         let argv: Vec<&str> = (words(&recorded["argv"]).into_iter())
             .map(|word| if word == "{sid}" { SESSION } else { word })
             .collect();
-        let missing =
-            matches!(argv[0], "rm" | "respawn") || argv.starts_with(&["--bg", "--settings"]);
+        let missing = argv[0] == "rm" || argv.starts_with(&["--bg", "--settings"]);
         if missing {
             continue;
         }
