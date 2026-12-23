@@ -12,6 +12,7 @@ use super::*;
 use crate::adapters::output::workflow::QuickJs;
 use crate::application::workflow::lookup::{self, Definition};
 
+mod files;
 mod stop;
 
 /// A bound for a test that never gets what it waits for, not a measure of anything.
@@ -302,9 +303,10 @@ fn a_long_result_is_cut_at_eight_thousand_units() {
     );
 }
 
-/// The inputs later tickets build are refused at validation with Ryuzi's own words; a name no
-/// workflow has, with the recorded text and the names there are (workflow-names-print.json,
-/// n-repo-trusted; the built-in deep-research is ticket 55's).
+/// Resume, which a later ticket builds, is refused at validation with Ryuzi's own words, and so
+/// is a script file where the client has no file system; a name no workflow has, with the
+/// recorded text and the names there are (workflow-names-print.json, n-repo-trusted; the
+/// built-in deep-research is ticket 55's).
 #[test]
 fn files_and_resume_are_refused_until_built_and_an_unknown_name_lists_the_names() {
     let runner = QuickJs::default();
@@ -312,7 +314,8 @@ fn files_and_resume_are_refused_until_built_and_an_unknown_name_lists_the_names(
         defined("marker", "return 1;"),
         defined("broken", "return (;"),
     ]);
-    let check = |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog).map(|_| ());
+    let check =
+        |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog, None).map(|_| ());
     assert_eq!(
         check(json!({"name": "deep-research"})),
         Err("Workflow \"deep-research\" not found. Available: broken, marker".into())
@@ -321,7 +324,8 @@ fn files_and_resume_are_refused_until_built_and_an_unknown_name_lists_the_names(
         validate(
             &input(&workflow(json!({"name": "x"}))).unwrap(),
             &runner,
-            &Catalog::default()
+            &Catalog::default(),
+            None
         )
         .map(|_| ()),
         Err("Workflow \"x\" not found. Available: (none)".into())
@@ -349,7 +353,8 @@ fn a_named_file_is_validated_at_the_call() {
             "return Math.random() < 2 ? 'random-ran' : 'no';\n",
         ),
     ]);
-    let check = |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog).map(|_| ());
+    let check =
+        |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog, None).map(|_| ());
     let broken = check(json!({"name": "broken"})).unwrap_err();
     assert!(broken.starts_with(validation::INVALID), "{broken}");
     let control = check(json!({"name": "ctl"})).unwrap_err();
@@ -590,16 +595,20 @@ fn a_child_that_does_not_validate_or_compile_rejects_the_call() {
     ]);
     let runner = QuickJs::default();
     let reference = |name: &str| Reference::Name(name.into());
-    let broken = child(&catalog, &runner, &reference("broken")).unwrap_err();
+    let broken = child(&catalog, &runner, None, &reference("broken")).unwrap_err();
     assert!(broken.starts_with("workflow('broken'): "), "{broken}");
     assert!(!broken.contains(validation::INVALID), "{broken}");
-    let reserved = child(&catalog, &runner, &reference("reserved")).unwrap_err();
+    let reserved = child(&catalog, &runner, None, &reference("reserved")).unwrap_err();
     assert!(
         reserved.starts_with("workflow('reserved'): SyntaxError: "),
         "{reserved}"
     );
-    let path = child(&catalog, &runner, &Reference::ScriptPath("a.js".into())).unwrap_err();
-    assert_eq!(path, NO_CHILD_FILES);
+    let script = Reference::ScriptPath("a.js".into());
+    let path = child(&catalog, &runner, None, &script).unwrap_err();
+    assert_eq!(
+        path,
+        format!("workflow({{scriptPath: 'a.js'}}): {NO_FILES}")
+    );
 }
 
 #[test]

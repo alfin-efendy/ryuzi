@@ -214,6 +214,11 @@ impl Policy {
             .map(|(_, source)| *source)
     }
 
+    /// The source of a `kind` rule that covers the agent type `name` of the Agent tool.
+    pub fn agent_rule(&self, kind: Kind, name: &str) -> Option<Source> {
+        self.find(kind, "Agent", |content| content == name)
+    }
+
     /// Match the listed name literally, including a plugin's namespace.
     pub fn skill_rule(&self, kind: Kind, name: &str) -> Option<Source> {
         self.find(kind, "Skill", |content| content == name)
@@ -1060,6 +1065,28 @@ impl Policy {
             return Decision::Allow(Grant::Mode);
         }
         Decision::Ask(Ask::Read(path.to_path_buf()))
+    }
+
+    /// The decision for a Write or an Edit of `path`, which is a script the Session saved when
+    /// `saved`: the decision for any edit, except that such a script is not asked about, in any
+    /// mode, for being one that needs approval. A deny rule still denies, an ask rule still
+    /// asks and plan mode still refuses.
+    pub fn decide_own_edit(
+        &self,
+        tool: &str,
+        path: &Path,
+        places: &Places,
+        saved: bool,
+    ) -> Decision {
+        if saved
+            && matches!(
+                self.decide_edit(tool, path, places),
+                Decision::Ask(Ask::Edit(_))
+            )
+        {
+            return Decision::Allow(Grant::SavedScript);
+        }
+        self.decide(Call::Edit { tool, path }, places)
     }
 
     /// The decision for a read by Read, Grep or Glob of `path` while the running Session saves

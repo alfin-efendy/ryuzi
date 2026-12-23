@@ -80,6 +80,7 @@ mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod reply_links;
+mod scheduled;
 mod session_recordings;
 mod session_setup;
 mod shell_hooks;
@@ -501,6 +502,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
+        right_press: None,
+        clipboard_text: || None,
         workflow_warning: None,
     }
 }

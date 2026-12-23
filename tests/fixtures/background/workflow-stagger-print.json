@@ -1,0 +1,3307 @@
+{
+ "case": "workflow-stagger-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/52, case file driver/f12_52_stagger.py of the comparator harness, normalized by driver/f12_52_fixture.py",
+ "conditions": [
+  "Each case is one print-mode run in stream-json with a fresh home, profile, app data and temporary directory. The trusted workspace holds the case's .claude/settings.local.json (localSettings below). The prompt is an argument; stdin is empty.",
+  "Every case sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS=2, so that two agents hold a slot each. env below also lists the case's CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS and DISABLE_PROMPT_CACHING.",
+  "The main conversation calls Workflow (request 1) and ends its Turn with AFTER-FIFTY-TWO (request 2). Each script first waits 1.5 s on a timer (the second run of two-runs 2 s), so that request 2 has been answered before the first agent asks. v-invalid starts no agent and does not wait.",
+  "The mock Provider has one reply queue for every request of the target Model claude-opus-5-5, taken in the order the requests arrive (queue below). A heldMs entry sends its status line that many milliseconds after its request arrived. A gapMs entry sends message_start at once and the other events that much later. A request of another Model (case model) is answered at once with the text ok.",
+  "PATH holds only Windows system directories; the proxies name an unused loopback port."
+ ],
+ "provider": {
+  "tool": "f12_52_mock.py (pymock.py with @gap)",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "When a second workflow agent of the same prompt prefix sends its first request: it waits for the first reply's message_start or 5 s, whichever comes first (default, response, gap); CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS changes or removes the 5 s (zero, invalid-word, invalid-minus, suffix, short) and DISABLE_PROMPT_CACHING removes it (nocache); a warm prefix and another run of the Session (warm, two-runs); which calls share a prefix (head-*, model, effort, agent-type, schema-*); what sharedHeadLength refuses and where it splits the task (v-invalid, v-edges, head-same).",
+ "cases": [
+  {
+   "case": "default",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 8000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1185,
+      "firstEventMs": 1190,
+      "respondedMs": 1192,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1298,
+      "firstEventMs": 1303,
+      "respondedMs": 1306,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2916,
+      "firstEventMs": 10922,
+      "respondedMs": 10928,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 7936,
+      "firstEventMs": 7939,
+      "respondedMs": 7942,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 11064,
+      "firstEventMs": 11069,
+      "respondedMs": 11077,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 5020,
+      "firstEventToArrivalMs": -2986
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 9,
+      "durationMs": 8084
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 9,
+      "durationMs": 157
+     }
+    ]
+   }
+  },
+  {
+   "case": "response",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 2000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1515,
+      "firstEventMs": 1524,
+      "respondedMs": 1528,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1730,
+      "firstEventMs": 1738,
+      "respondedMs": 1740,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3391,
+      "firstEventMs": 5395,
+      "respondedMs": 5398,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 5561,
+      "firstEventMs": 5564,
+      "respondedMs": 5566,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 5630,
+      "firstEventMs": 5635,
+      "respondedMs": 5638,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 2170,
+      "firstEventToArrivalMs": 166
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 20,
+      "durationMs": 2194
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 21,
+      "durationMs": 176
+     }
+    ]
+   }
+  },
+  {
+   "case": "zero",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1531,
+      "firstEventMs": 1535,
+      "respondedMs": 1538,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1668,
+      "firstEventMs": 1678,
+      "respondedMs": 1683,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3535,
+      "firstEventMs": 6539,
+      "respondedMs": 6542,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3542,
+      "firstEventMs": 3546,
+      "respondedMs": 3551,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 6647,
+      "firstEventMs": 6660,
+      "respondedMs": 6663,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 7,
+      "firstEventToArrivalMs": -2997
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 73,
+      "durationMs": 3179
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 74,
+      "durationMs": 260
+     }
+    ]
+   }
+  },
+  {
+   "case": "invalid-word",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "soon"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 8000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1577,
+      "firstEventMs": 1583,
+      "respondedMs": 1586,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1701,
+      "firstEventMs": 1708,
+      "respondedMs": 1711,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3343,
+      "firstEventMs": 11349,
+      "respondedMs": 11354,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 8336,
+      "firstEventMs": 8347,
+      "respondedMs": 8354,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 11482,
+      "firstEventMs": 11493,
+      "respondedMs": 11508,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 4993,
+      "firstEventToArrivalMs": -3013
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 10,
+      "durationMs": 8088
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 10,
+      "durationMs": 157
+     }
+    ]
+   }
+  },
+  {
+   "case": "invalid-minus",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "-1"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 8000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1114,
+      "firstEventMs": 1119,
+      "respondedMs": 1121,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1216,
+      "firstEventMs": 1220,
+      "respondedMs": 1222,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2901,
+      "firstEventMs": 10905,
+      "respondedMs": 10911,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 7892,
+      "firstEventMs": 7895,
+      "respondedMs": 7897,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 10969,
+      "firstEventMs": 10974,
+      "respondedMs": 10978,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 4991,
+      "firstEventToArrivalMs": -3013
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 8051
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 81
+     }
+    ]
+   }
+  },
+  {
+   "case": "suffix",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "1500ms"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 6000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 941,
+      "firstEventMs": 946,
+      "respondedMs": 948,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1021,
+      "firstEventMs": 1026,
+      "respondedMs": 1028,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2603,
+      "firstEventMs": 8607,
+      "respondedMs": 8609,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 4118,
+      "firstEventMs": 4123,
+      "respondedMs": 4127,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 8678,
+      "firstEventMs": 8683,
+      "respondedMs": 8685,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 1515,
+      "firstEventToArrivalMs": -4489
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 6,
+      "durationMs": 6054
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 134
+     }
+    ]
+   }
+  },
+  {
+   "case": "short",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "1000"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 6000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1156,
+      "firstEventMs": 1160,
+      "respondedMs": 1163,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1234,
+      "firstEventMs": 1241,
+      "respondedMs": 1243,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2885,
+      "firstEventMs": 8889,
+      "respondedMs": 8893,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3863,
+      "firstEventMs": 3866,
+      "respondedMs": 3868,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 8972,
+      "firstEventMs": 8976,
+      "respondedMs": 8978,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 978,
+      "firstEventToArrivalMs": -5026
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 6079
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 178
+     }
+    ]
+   }
+  },
+  {
+   "case": "nocache",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2",
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "4000",
+    "DISABLE_PROMPT_CACHING": "1"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 6000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1565,
+      "firstEventMs": 1569,
+      "respondedMs": 1571,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1815,
+      "firstEventMs": 1821,
+      "respondedMs": 1824,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3493,
+      "firstEventMs": 9500,
+      "respondedMs": 9504,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3498,
+      "firstEventMs": 3501,
+      "respondedMs": 3504,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 9675,
+      "firstEventMs": 9684,
+      "respondedMs": 9691,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 5,
+      "firstEventToArrivalMs": -6002
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 19,
+      "durationMs": 6124
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 18,
+      "durationMs": 191
+     }
+    ]
+   }
+  },
+  {
+   "case": "gap",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "gapMs": 4000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1903,
+      "firstEventMs": 1908,
+      "respondedMs": 1910,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 2028,
+      "firstEventMs": 2033,
+      "respondedMs": 2036,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3710,
+      "firstEventMs": 3715,
+      "respondedMs": 7722,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3786,
+      "firstEventMs": 3788,
+      "respondedMs": 3791,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 7877,
+      "firstEventMs": 7882,
+      "respondedMs": 7884,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 76,
+      "firstEventToArrivalMs": 71
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 14,
+      "durationMs": 4087
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 14,
+      "durationMs": 148
+     }
+    ]
+   }
+  },
+  {
+   "case": "warm",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'warm-then-two', description: 'One agent, then two' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('Warm the prefix: answer with one word.');\nconst rest = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn [first, ...rest];\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'warm-then-two', description: 'One agent, then two' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst first = await agent('Warm the prefix: answer with one word.');\nconst rest = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.'),\n]);\nreturn [first, ...rest];\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "text": "REPLY-WARM"
+    },
+    {
+     "entry": 4,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 5,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 6,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 6,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 839,
+      "firstEventMs": 851,
+      "respondedMs": 853,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 983,
+      "firstEventMs": 987,
+      "respondedMs": 989,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2669,
+      "firstEventMs": 2672,
+      "respondedMs": 2674,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Warm the prefix: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2883,
+      "firstEventMs": 5892,
+      "respondedMs": 5894,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 2890,
+      "firstEventMs": 2894,
+      "respondedMs": 2896,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 6,
+      "role": "main",
+      "tMs": 5956,
+      "firstEventMs": 5960,
+      "respondedMs": 5962,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"One agent, then two\" completed",
+      "result": "[\"REPLY-WARM\",\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>3</agent_count><agents_done>3</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>39</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 214,
+      "firstEventToArrivalMs": 211
+     },
+     {
+      "seq": 5,
+      "arrivalMs": 221,
+      "firstEventToArrivalMs": 218
+     }
+    ],
+    "agents": [
+     {
+      "label": "Warm the prefix: answer with one word.",
+      "promptPreview": "Warm the prefix: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 145
+     },
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 19,
+      "durationMs": 3091
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 19,
+      "durationMs": 89
+     }
+    ]
+   }
+  },
+  {
+   "case": "two-runs",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": [
+    "export const meta = { name: 'run-a', description: 'First run' };\nawait new Promise((done) => setTimeout(done, 1500));\nreturn await agent('Run A: answer with one word.');\n",
+    "export const meta = { name: 'run-b', description: 'Second run' };\nawait new Promise((done) => setTimeout(done, 2000));\nreturn await agent('Run B: answer with one word.');\n"
+   ],
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52a",
+       "input": {
+        "script": "export const meta = { name: 'run-a', description: 'First run' };\nawait new Promise((done) => setTimeout(done, 1500));\nreturn await agent('Run A: answer with one word.');\n"
+       }
+      },
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52b",
+       "input": {
+        "script": "export const meta = { name: 'run-b', description: 'Second run' };\nawait new Promise((done) => setTimeout(done, 2000));\nreturn await agent('Run B: answer with one word.');\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 8000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-A"
+    },
+    {
+     "entry": 6,
+     "text": "NOTIFIED-B"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 6,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1329,
+      "firstEventMs": 1334,
+      "respondedMs": 1336,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1447,
+      "firstEventMs": 1451,
+      "respondedMs": 1453,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3052,
+      "firstEventMs": 11056,
+      "respondedMs": 11058,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Run A: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 8551,
+      "firstEventMs": 8553,
+      "respondedMs": 8555,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Run B: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 8685,
+      "firstEventMs": 8689,
+      "respondedMs": 8691,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 6,
+      "role": "main",
+      "tMs": 11097,
+      "firstEventMs": 11101,
+      "respondedMs": 11103,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Second run\" completed",
+      "result": "\"REPLY-LATER\"",
+      "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     },
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"First run\" completed",
+      "result": "\"REPLY-FIRST\"",
+      "usage": "<agent_count>1</agent_count><agents_done>1</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>13</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 5499,
+      "firstEventToArrivalMs": -2505
+     }
+    ],
+    "agents": [
+     {
+      "label": "Run A: answer with one word.",
+      "promptPreview": "Run A: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 5,
+      "durationMs": 8043
+     },
+     {
+      "label": "Run B: answer with one word.",
+      "promptPreview": "Run B: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 5,
+      "durationMs": 74
+     }
+    ]
+   }
+  },
+  {
+   "case": "head-same",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst head = 'Shared context for both siblings: the project is a terminal client.\\n';\nconst other = 'Another context: the project is a web server.\\n';\nconst results = await parallel([\n  () => agent(head + 'Sibling ZERO: answer with one word.', { sharedHeadLength: head.length }),\n  () => agent(head + 'Sibling ONE: answer with one word.', { sharedHeadLength: head.length }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst head = 'Shared context for both siblings: the project is a terminal client.\\n';\nconst other = 'Another context: the project is a web server.\\n';\nconst results = await parallel([\n  () => agent(head + 'Sibling ZERO: answer with one word.', { sharedHeadLength: head.length }),\n  () => agent(head + 'Sibling ONE: answer with one word.', { sharedHeadLength: head.length }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 883,
+      "firstEventMs": 888,
+      "respondedMs": 889,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 952,
+      "firstEventMs": 956,
+      "respondedMs": 958,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2529,
+      "firstEventMs": 5533,
+      "respondedMs": 5535,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Shared context for both siblings: the project is a terminal client.\n",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 5630,
+      "firstEventMs": 5633,
+      "respondedMs": 5637,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Shared context for both siblings: the project is a terminal client.\n",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 5685,
+      "firstEventMs": 5690,
+      "respondedMs": 5692,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 3101,
+      "firstEventToArrivalMs": 97
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 3112
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 105
+     }
+    ]
+   }
+  },
+  {
+   "case": "head-differ",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst head = 'Shared context for both siblings: the project is a terminal client.\\n';\nconst other = 'Another context: the project is a web server.\\n';\nconst results = await parallel([\n  () => agent(head + 'Sibling ZERO: answer with one word.', { sharedHeadLength: head.length }),\n  () => agent(other + 'Sibling ONE: answer with one word.', { sharedHeadLength: other.length }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst head = 'Shared context for both siblings: the project is a terminal client.\\n';\nconst other = 'Another context: the project is a web server.\\n';\nconst results = await parallel([\n  () => agent(head + 'Sibling ZERO: answer with one word.', { sharedHeadLength: head.length }),\n  () => agent(other + 'Sibling ONE: answer with one word.', { sharedHeadLength: other.length }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1149,
+      "firstEventMs": 1153,
+      "respondedMs": 1154,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1357,
+      "firstEventMs": 1364,
+      "respondedMs": 1366,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3033,
+      "firstEventMs": 6036,
+      "respondedMs": 6038,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Shared context for both siblings: the project is a terminal client.\n",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3034,
+      "firstEventMs": 3037,
+      "respondedMs": 3039,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Another context: the project is a web server.\n",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 6085,
+      "firstEventMs": 6089,
+      "respondedMs": 6090,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 1,
+      "firstEventToArrivalMs": -3002
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 9,
+      "durationMs": 3076
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 138
+     }
+    ]
+   }
+  },
+  {
+   "case": "head-mixed",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst head = 'Shared context for both siblings: the project is a terminal client.\\n';\nconst other = 'Another context: the project is a web server.\\n';\nconst results = await parallel([\n  () => agent(head + 'Sibling ZERO: answer with one word.', { sharedHeadLength: head.length }),\n  () => agent(head + 'Sibling ONE: answer with one word.'),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst head = 'Shared context for both siblings: the project is a terminal client.\\n';\nconst other = 'Another context: the project is a web server.\\n';\nconst results = await parallel([\n  () => agent(head + 'Sibling ZERO: answer with one word.', { sharedHeadLength: head.length }),\n  () => agent(head + 'Sibling ONE: answer with one word.'),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 942,
+      "firstEventMs": 947,
+      "respondedMs": 950,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1044,
+      "firstEventMs": 1053,
+      "respondedMs": 1059,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2663,
+      "firstEventMs": 5670,
+      "respondedMs": 5672,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Shared context for both siblings: the project is a terminal client.\nSibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2665,
+      "firstEventMs": 2668,
+      "respondedMs": 2670,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Shared context for both siblings: the project is a terminal client.\n",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 5811,
+      "firstEventMs": 5822,
+      "respondedMs": 5825,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-LATER\",\"REPLY-FIRST\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 2,
+      "firstEventToArrivalMs": -3005
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 130
+     },
+     {
+      "label": "Shared context for both siblings: the project is a terminal",
+      "promptPreview": "Shared context for both siblings: the project is a terminal client.\nSibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 12,
+      "durationMs": 3086
+     }
+    ]
+   }
+  },
+  {
+   "case": "model",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.', { model: 'claude-sonnet-4-5' }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.', { model: 'claude-sonnet-4-5' }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1790,
+      "firstEventMs": 1797,
+      "respondedMs": 1799,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1924,
+      "firstEventMs": 1927,
+      "respondedMs": 1930,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3746,
+      "firstEventMs": 6754,
+      "respondedMs": 6756,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 3753,
+      "firstEventMs": 3758,
+      "respondedMs": 3762,
+      "model": "claude-sonnet-4-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 6866,
+      "firstEventMs": 6876,
+      "respondedMs": 6878,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"ok\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 7,
+      "firstEventToArrivalMs": -3001
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 37,
+      "durationMs": 3242
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 61,
+      "durationMs": 348
+     }
+    ]
+   }
+  },
+  {
+   "case": "effort",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.', { effort: 'low' }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.', { effort: 'low' }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1784,
+      "firstEventMs": 1789,
+      "respondedMs": 1822,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 2127,
+      "firstEventMs": 2133,
+      "respondedMs": 2135,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 4015,
+      "firstEventMs": 7019,
+      "respondedMs": 7021,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 4018,
+      "firstEventMs": 4021,
+      "respondedMs": 4023,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 7091,
+      "firstEventMs": 7095,
+      "respondedMs": 7098,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 3,
+      "firstEventToArrivalMs": -3001
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 3098
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 8,
+      "durationMs": 141
+     }
+    ]
+   }
+  },
+  {
+   "case": "agent-type",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.', { agentType: 'general-purpose' }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.'),\n  () => agent('Sibling ONE: answer with one word.', { agentType: 'general-purpose' }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "text": "REPLY-FIRST"
+    },
+    {
+     "entry": 4,
+     "text": "REPLY-LATER"
+    },
+    {
+     "entry": 5,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1059,
+      "firstEventMs": 1063,
+      "respondedMs": 1065,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1138,
+      "firstEventMs": 1143,
+      "respondedMs": 1145,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2867,
+      "firstEventMs": 5872,
+      "respondedMs": 5875,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2883,
+      "firstEventMs": 2896,
+      "respondedMs": 2911,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 5963,
+      "firstEventMs": 5967,
+      "respondedMs": 5970,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[\"REPLY-FIRST\",\"REPLY-LATER\"]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 16,
+      "firstEventToArrivalMs": -2989
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 46,
+      "durationMs": 3139
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 50,
+      "durationMs": 297
+     }
+    ]
+   }
+  },
+  {
+   "case": "schema-same",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] } }),\n  () => agent('Sibling ONE: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] } }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] } }),\n  () => agent('Sibling ONE: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] } }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "toolUses": [
+      {
+       "name": "StructuredOutput",
+       "id": "toolu_so52_1",
+       "input": {
+        "answer": "WORD"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 4,
+     "toolUses": [
+      {
+       "name": "StructuredOutput",
+       "id": "toolu_so52_2",
+       "input": {
+        "answer": "WORD"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 5,
+     "text": "DONE"
+    },
+    {
+     "entry": 6,
+     "text": "DONE"
+    },
+    {
+     "entry": 7,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1878,
+      "firstEventMs": 1883,
+      "respondedMs": 1885,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 2035,
+      "firstEventMs": 2040,
+      "respondedMs": 2042,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 3727,
+      "firstEventMs": 6731,
+      "respondedMs": 6733,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 6871,
+      "firstEventMs": 6874,
+      "respondedMs": 6879,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 6988,
+      "firstEventMs": 6992,
+      "respondedMs": 6998,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[{\"answer\":\"WORD\"},{\"answer\":\"WORD\"}]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 3144,
+      "firstEventToArrivalMs": 140
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 27,
+      "durationMs": 3191
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 30,
+      "durationMs": 159
+     }
+    ]
+   }
+  },
+  {
+   "case": "schema-differ",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] } }),\n  () => agent('Sibling ONE: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string', description: 'One word' } }, required: ['answer'] } }),\n]);\nreturn results;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'two-siblings', description: 'Two sibling agents' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst results = await parallel([\n  () => agent('Sibling ZERO: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] } }),\n  () => agent('Sibling ONE: answer with one word.', { schema: { type: 'object', properties: { answer: { type: 'string', description: 'One word' } }, required: ['answer'] } }),\n]);\nreturn results;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "heldMs": 3000,
+     "toolUses": [
+      {
+       "name": "StructuredOutput",
+       "id": "toolu_so52_1",
+       "input": {
+        "answer": "WORD"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 4,
+     "toolUses": [
+      {
+       "name": "StructuredOutput",
+       "id": "toolu_so52_2",
+       "input": {
+        "answer": "WORD"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 5,
+     "text": "DONE"
+    },
+    {
+     "entry": 6,
+     "text": "DONE"
+    },
+    {
+     "entry": 7,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 930,
+      "firstEventMs": 936,
+      "respondedMs": 939,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1041,
+      "firstEventMs": 1046,
+      "respondedMs": 1049,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2689,
+      "firstEventMs": 5692,
+      "respondedMs": 5694,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ONE: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2691,
+      "firstEventMs": 2695,
+      "respondedMs": 2698,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Sibling ZERO: answer with one word.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "main",
+      "tMs": 5744,
+      "firstEventMs": 5748,
+      "respondedMs": 5750,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Two sibling agents\" completed",
+      "result": "[{\"answer\":\"WORD\"},{\"answer\":\"WORD\"}]",
+      "usage": "<agent_count>2</agent_count><agents_done>2</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>26</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 2,
+      "firstEventToArrivalMs": -3001
+     }
+    ],
+    "agents": [
+     {
+      "label": "Sibling ZERO: answer with one word.",
+      "promptPreview": "Sibling ZERO: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 14,
+      "durationMs": 129
+     },
+     {
+      "label": "Sibling ONE: answer with one word.",
+      "promptPreview": "Sibling ONE: answer with one word.",
+      "state": "done",
+      "startedAfterQueuedMs": 13,
+      "durationMs": 3070
+     }
+    ]
+   }
+  },
+  {
+   "case": "v-invalid",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'bad-heads', description: 'Refused shared head lengths' };\nconst values = [-1, 1.5, '3', null, 9007199254740992, Infinity, NaN, true];\nconst out = [];\nfor (const value of values) {\n  try {\n    await agent('Answer with one word.', { sharedHeadLength: value });\n    out.push('ran');\n  } catch (error) {\n    out.push(error.message);\n  }\n}\nreturn out;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'bad-heads', description: 'Refused shared head lengths' };\nconst values = [-1, 1.5, '3', null, 9007199254740992, Infinity, NaN, true];\nconst out = [];\nfor (const value of values) {\n  try {\n    await agent('Answer with one word.', { sharedHeadLength: value });\n    out.push('ran');\n  } catch (error) {\n    out.push(error.message);\n  }\n}\nreturn out;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1115,
+      "firstEventMs": 1121,
+      "respondedMs": 1123,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1223,
+      "firstEventMs": 1226,
+      "respondedMs": 1228,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "main",
+      "tMs": 1380,
+      "firstEventMs": 1390,
+      "respondedMs": 1394,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Refused shared head lengths\" completed",
+      "result": "[\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\",\"agent() opts.sharedHeadLength must be a whole number of characters, 0 or more (for example head.length). Pass one, or leave the option out.\"]",
+      "usage": "<agent_count>0</agent_count><agents_done>0</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>0</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": ""
+   }
+  },
+  {
+   "case": "v-edges",
+   "argv": [
+    "-p",
+    "Run the workflow.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "2"
+   },
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "script": "export const meta = { name: 'head-edges', description: 'Shared head lengths at the edges' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst out = [];\nout.push(await agent('Head zero: answer.', { sharedHeadLength: 0 }));\nout.push(await agent('Head past the end: answer.', { sharedHeadLength: 500 }));\nout.push(await agent('AB\\u{1F600} cut pair: answer.', { sharedHeadLength: 3 }));\nout.push(await agent('   blank head: answer.', { sharedHeadLength: 3 }));\nout.push(await agent('Blank tail.   ', { sharedHeadLength: 11 }));\nout.push(await agent('First line\\nsecond line: answer.', { sharedHeadLength: 5 }));\nout.push(await agent('Head line\\nTail line: answer.', { sharedHeadLength: 10 }));\nreturn out;\n",
+   "queue": [
+    {
+     "entry": 1,
+     "toolUses": [
+      {
+       "name": "Workflow",
+       "id": "toolu_wf52",
+       "input": {
+        "script": "export const meta = { name: 'head-edges', description: 'Shared head lengths at the edges' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst out = [];\nout.push(await agent('Head zero: answer.', { sharedHeadLength: 0 }));\nout.push(await agent('Head past the end: answer.', { sharedHeadLength: 500 }));\nout.push(await agent('AB\\u{1F600} cut pair: answer.', { sharedHeadLength: 3 }));\nout.push(await agent('   blank head: answer.', { sharedHeadLength: 3 }));\nout.push(await agent('Blank tail.   ', { sharedHeadLength: 11 }));\nout.push(await agent('First line\\nsecond line: answer.', { sharedHeadLength: 5 }));\nout.push(await agent('Head line\\nTail line: answer.', { sharedHeadLength: 10 }));\nreturn out;\n"
+       }
+      }
+     ]
+    },
+    {
+     "entry": 2,
+     "text": "AFTER-FIFTY-TWO"
+    },
+    {
+     "entry": 3,
+     "text": "EDGE-1"
+    },
+    {
+     "entry": 4,
+     "text": "EDGE-2"
+    },
+    {
+     "entry": 5,
+     "text": "EDGE-3"
+    },
+    {
+     "entry": 6,
+     "text": "EDGE-4"
+    },
+    {
+     "entry": 7,
+     "text": "EDGE-5"
+    },
+    {
+     "entry": 8,
+     "text": "EDGE-6"
+    },
+    {
+     "entry": 9,
+     "text": "EDGE-7"
+    },
+    {
+     "entry": 10,
+     "text": "NOTIFIED-FIFTY-TWO"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 10,
+    "requests": [
+     {
+      "seq": 1,
+      "role": "main",
+      "tMs": 1144,
+      "firstEventMs": 1149,
+      "respondedMs": 1151,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 2,
+      "role": "main",
+      "tMs": 1233,
+      "firstEventMs": 1249,
+      "respondedMs": 1255,
+      "model": "claude-opus-5-5"
+     },
+     {
+      "seq": 3,
+      "role": "agent",
+      "tMs": 2886,
+      "firstEventMs": 2889,
+      "respondedMs": 2891,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Head zero: answer.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 4,
+      "role": "agent",
+      "tMs": 2998,
+      "firstEventMs": 3001,
+      "respondedMs": 3003,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Head past the end: answer.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 5,
+      "role": "agent",
+      "tMs": 3048,
+      "firstEventMs": 3050,
+      "respondedMs": 3052,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "AB😀 cut pair: answer.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 6,
+      "role": "agent",
+      "tMs": 3083,
+      "firstEventMs": 3086,
+      "respondedMs": 3087,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "   blank head: answer.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 7,
+      "role": "agent",
+      "tMs": 3120,
+      "firstEventMs": 3123,
+      "respondedMs": 3124,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Blank tail.   ",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 8,
+      "role": "agent",
+      "tMs": 3170,
+      "firstEventMs": 3173,
+      "respondedMs": 3176,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "First",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": " line\nsecond line: answer.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 9,
+      "role": "agent",
+      "tMs": 3216,
+      "firstEventMs": 3219,
+      "respondedMs": 3222,
+      "model": "claude-opus-5-5",
+      "taskBlocks": [
+       {
+        "task": "Head line\n",
+        "cacheControl": {
+         "type": "ephemeral"
+        }
+       },
+       {
+        "task": "Tail line: answer.",
+        "cacheControl": null
+       }
+      ]
+     },
+     {
+      "seq": 10,
+      "role": "main",
+      "tMs": 3344,
+      "firstEventMs": 3348,
+      "respondedMs": 3350,
+      "model": "claude-opus-5-5"
+     }
+    ],
+    "notifications": [
+     {
+      "status": "completed",
+      "summary": "Dynamic workflow \"Shared head lengths at the edges\" completed",
+      "result": "[\"EDGE-1\",\"EDGE-2\",\"EDGE-3\",\"EDGE-4\",\"EDGE-5\",\"EDGE-6\",\"EDGE-7\"]",
+      "usage": "<agent_count>7</agent_count><agents_done>7</agents_done><agents_error>0</agents_error><agents_skipped>0</agents_skipped><agents_empty_result>0</agents_empty_result><subagent_tokens>91</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{durationMs}</duration_ms>"
+     }
+    ],
+    "stderrUtf8": "",
+    "afterLeader": [
+     {
+      "seq": 4,
+      "arrivalMs": 112,
+      "firstEventToArrivalMs": 109
+     },
+     {
+      "seq": 5,
+      "arrivalMs": 162,
+      "firstEventToArrivalMs": 159
+     },
+     {
+      "seq": 6,
+      "arrivalMs": 197,
+      "firstEventToArrivalMs": 194
+     },
+     {
+      "seq": 7,
+      "arrivalMs": 234,
+      "firstEventToArrivalMs": 231
+     },
+     {
+      "seq": 8,
+      "arrivalMs": 284,
+      "firstEventToArrivalMs": 281
+     },
+     {
+      "seq": 9,
+      "arrivalMs": 330,
+      "firstEventToArrivalMs": 327
+     }
+    ],
+    "agents": [
+     {
+      "label": "Head zero: answer.",
+      "promptPreview": "Head zero: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 7,
+      "durationMs": 122
+     },
+     {
+      "label": "Head past the end: answer.",
+      "promptPreview": "Head past the end: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 4,
+      "durationMs": 33
+     },
+     {
+      "label": "� cut pair: answer.",
+      "promptPreview": "AB😀 cut pair: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 3,
+      "durationMs": 43
+     },
+     {
+      "label": "blank head: answer.",
+      "promptPreview": "blank head: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 2,
+      "durationMs": 29
+     },
+     {
+      "label": "Blank tail.",
+      "promptPreview": "Blank tail.",
+      "state": "done",
+      "startedAfterQueuedMs": 2,
+      "durationMs": 37
+     },
+     {
+      "label": "line second line: answer.",
+      "promptPreview": "line\nsecond line: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 3,
+      "durationMs": 45
+     },
+     {
+      "label": "Tail line: answer.",
+      "promptPreview": "Tail line: answer.",
+      "state": "done",
+      "startedAfterQueuedMs": 3,
+      "durationMs": 48
+     }
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "paths": "CLAUDE_ environment names and .claude folders, read as RYUZI_ and .ryuzi in Ryuzi (ADR 0004, 0005).",
+   "prose": "the refusal of sharedHeadLength and the task's frame, Ryuzi's own words (ADR 0025)."
+  }
+ },
+ "normalizations": [
+  "tMs, firstEventMs and respondedMs are the mock's milliseconds since it started: the request's arrival, its first streamed event and its end. expect.afterLeader gives, for each agent request after the first, how long after the first it arrived and how long after the first one's first event (negative: before it). A test compares these as inequalities.",
+  "expect.requests[].taskBlocks holds the text blocks of an agent's first message that carry its task: the computed text after the frame, each line without its two-space indent, and the block's cache_control. The newline the comparator appends to a text block that another follows is dropped.",
+  "expect.agents holds what the run's snapshot (workflows/<runId>.json) tells of each agent, in the order of their calls: startedAfterQueuedMs is startedAt less queuedAt. Half a surrogate pair is U+FFFD (v-edges, the third label).",
+  "{durationMs} replaces a duration in milliseconds. Whole request bodies are not kept."
+ ],
+ "coverage": "Recorded: the hold of 5000 ms by default and for an invalid value, a shorter value, a value with a suffix, 0 and DISABLE_PROMPT_CACHING, with two allowed slots; the release at the first reply's message_start; a warm prefix; a prefix shared between two runs; same and different sharedHeadLength heads, a head on one call only, and a second call of another model, effort, agentType or schema; the values sharedHeadLength refuses; a head of 0, past the end, cut through a surrogate pair, blank, with a blank tail (none of these splits) and two that split. Not recorded, source only (unmeasured): the 270000 ms a reply keeps a prefix warm and its expiry, a first request that fails before any reply, a run stopped while an agent waits, stall retries, which do not wait (chunk-dy1shxyf.js Ds, Xi, Zi, Un), a prefix that differs by working directory or tool list, and other forms of the variable (chunk-9684av70.js, U.int; chunk-71qygjwr.js k_). DISABLE_PROMPT_CACHING has no Ryuzi switch yet (f07/R29)."
+}

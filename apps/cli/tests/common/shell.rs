@@ -1373,6 +1373,26 @@ impl Capture {
     }
 }
 
+/// What a terminal of `columns` by `rows` shows after `bytes`, such as a command's piped output,
+/// drawn by the capture tool's screen model as a step records a screen. `folder` takes the file
+/// the tool reads.
+pub fn rendered(bytes: &[u8], (columns, rows): (usize, usize), folder: &Path) -> Json {
+    static RENDERS: AtomicUsize = AtomicUsize::new(0);
+    let file = folder.join(format!(
+        "render-{}.vt",
+        RENDERS.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&file, bytes).unwrap();
+    let output = Command::new(conpty_capture())
+        .arg("--render")
+        .arg(&file)
+        .args([columns.to_string(), rows.to_string()])
+        .output()
+        .expect("run conpty-capture");
+    assert!(output.status.success(), "conpty-capture failed: {output:?}");
+    Json::parse(&String::from_utf8(output.stdout).unwrap())
+}
+
 /// The text of a screen row, without trailing spaces.
 pub fn row(screen: &Json, index: usize) -> String {
     screen["rows"][index].str().trim_end_matches(' ').to_owned()

@@ -58,7 +58,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, Source, TitleRequests, USER_INTERRUPT,
+    Outgoing, PromptCompaction, Source, TitleRequests, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -82,11 +82,11 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
-pub(super) use permission_rows::web_permission_text;
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
-    preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT, DIFF_INDENT,
+    preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT,
 };
+pub(super) use permission_rows::{web_permission_text, DIFF_INDENT};
 pub(super) use running::MOVE_HINT;
 use running::{
     message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
@@ -128,6 +128,8 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
+/// The longest wait between two looks at the clock while a Cron job waits for its time.
+const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How long the spinner says how long the thinking took once the next block starts, and how
 /// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
 /// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
@@ -299,7 +301,15 @@ struct Operation {
     status: String,
     interrupt: Interrupt,
     result: Receiver<Result<OperationResult, String>>,
-    automatic: Option<Box<AutomaticSubmission>>,
+    automatic: Option<Waiting>,
+}
+
+/// What an automatic compaction goes before.
+enum Waiting {
+    /// A prompt the user sent.
+    Prompt(Box<AutomaticSubmission>),
+    /// The prompt of a Cron job that came due, whose row is the transcript's entry `row`.
+    Job { prompt: String, row: usize },
 }
 
 struct AutomaticSubmission {
@@ -339,7 +349,6 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
-    mode: Mode,
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
@@ -466,7 +475,7 @@ fn transcript(
                         }
                         Content::ToolUse(call) => {
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
-                            shown.describe(call, places, mode);
+                            shown.describe(call, places);
                             shown.phase = Phase::Running;
                             shown.change = points
                                 .last()
@@ -656,14 +665,7 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
 /// Render saved records without installing a journal or restoring history into a live chat.
 pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(
-        records,
-        None,
-        Mode::Default,
-        &McpTools::new(),
-        &recorder,
-        &mut Vec::new(),
-    )
+    transcript(records, None, &McpTools::new(), &recorder, &mut Vec::new())
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -786,7 +788,7 @@ impl Event {
                 content: if matches!(report, Report::Ran { .. })
                     && matches!(
                         called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Monitor" | "SendMessage"
+                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage"
                     ) {
                     called.result.content
                 } else {
@@ -1460,13 +1462,18 @@ impl Conversation {
                     }
                 }
             }
-            self.submit_prepared(
-                pending.submission,
-                pending.invocation,
-                pending.mentioned,
-                pending.now,
-                transcript,
-            );
+            match pending {
+                Waiting::Prompt(pending) => self.submit_prepared(
+                    pending.submission,
+                    pending.invocation,
+                    pending.mentioned,
+                    pending.now,
+                    transcript,
+                ),
+                Waiting::Job { prompt, row } => {
+                    self.send_scheduled(prompt, row, op.started, transcript);
+                }
+            }
             return;
         }
         let result = match response {
@@ -1980,7 +1987,6 @@ impl Conversation {
         let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
-            self.mode(),
             &self.mcp,
             &recorder,
             &mut points,
@@ -2266,6 +2272,11 @@ impl Conversation {
             _ => None,
         };
         self.theme.colours(preview)
+    }
+
+    /// A background Session's own screen has true colours (Theme::of_background_session).
+    pub(super) fn draw_as_background_session(&mut self) {
+        self.theme = std::mem::take(&mut self.theme).of_background_session();
     }
 
     /// Draws the frame in `theme`.
@@ -2734,6 +2745,7 @@ impl Conversation {
             .filter(|until| *until > now)
             .into_iter()
             .chain(demo)
+            .chain(self.scheduled_deadline(now))
             .min()
     }
 
@@ -3828,7 +3840,7 @@ mod tests {
             name: "Bash".into(),
             input,
         };
-        call.describe(&use_, None, Mode::Default);
+        call.describe(&use_, None);
         let cancel = Cancel::default();
         let row = |call: &Call, hosted| {
             let now = start + Duration::from_secs(3);
@@ -3847,6 +3859,75 @@ mod tests {
         });
         assert_eq!(row(&call, false), "● Creating a marker directory · 3s");
         assert_eq!(row(&call, true), "● Running 1 shell command · 3s…");
+    }
+
+    /// The row and result of a search in the screen-reader mode's detailed transcript.
+    fn read_search(tool: &str, content: &str, failed: bool) -> (String, Vec<String>) {
+        let mut call = Call::streaming(tool.into(), Instant::now(), &McpTools::new());
+        let serde_json::Value::Object(input) = serde_json::json!({"pattern": "*.ts"}) else {
+            unreachable!()
+        };
+        let use_ = ToolUse {
+            id: "toolu_search".into(),
+            name: tool.into(),
+            input,
+        };
+        call.describe(&use_, None);
+        call.flat = true;
+        call.failed = failed;
+        call.phase = Phase::Ran;
+        call.keep_result(content);
+        let mut entries = Vec::new();
+        call.record_run(&mut entries);
+        let [Entry::Group(members)] = &entries[..] else {
+            panic!("a search joins a group");
+        };
+        assert_eq!(members[0].failed, failed);
+        members[0].detail.clone().expect("a row to reveal")
+    }
+
+    /// The screen-reader mode counts the files a Glob found and names each of them, as the
+    /// reference does (chunk-d6s07s7y.js, `Mg` and `qd`: `numFiles` over `filenames`): a name in
+    /// parentheses is a file, and the notices of a cut and of a timed-out search are none.
+    #[test]
+    fn a_reader_glob_counts_its_files_without_the_notices() {
+        let stopped = "The search stopped before it finished, most likely at its time limit, so \
+                       these results are incomplete: more matches may exist. Search a more \
+                       specific path or pattern.";
+        let cut = "(Showing 100 of 120 matching files; 20 more are not listed. Narrow the \
+                   pattern or path to see the rest.)";
+        for (content, shown) in [
+            ("No files found".to_owned(), vec!["Found 0 files"]),
+            ("a.ts".to_owned(), vec!["Found 1 file", "a.ts"]),
+            (
+                "(shop)/page.ts\na.ts".to_owned(),
+                vec!["Found 2 files", "(shop)/page.ts", "a.ts"],
+            ),
+            (
+                format!("a.ts\nb.ts\n{cut}"),
+                vec!["Found 2 files", "a.ts", "b.ts"],
+            ),
+            (
+                format!("{stopped}\n\na.ts\nb.ts"),
+                vec!["Found 2 files", "a.ts", "b.ts"],
+            ),
+        ] {
+            let (row, result) = read_search("Glob", &content, false);
+            assert_eq!(row, "● Search(pattern: \"*.ts\")");
+            assert_eq!(result, shown, "{content}");
+        }
+    }
+
+    /// A failed search keeps its error for the screen-reader mode's detailed transcript, as the
+    /// failed Read of screen-reader-details-120x40.json (missing) does.
+    #[test]
+    fn a_reader_search_that_failed_keeps_its_error() {
+        for tool in ["Grep", "Glob"] {
+            let error = "<tool_use_error>Directory does not exist: gone.</tool_use_error>";
+            let (row, result) = read_search(tool, error, true);
+            assert_eq!(row, "● Search(pattern: \"*.ts\")");
+            assert_eq!(result, ["Error: Directory does not exist: gone."]);
+        }
     }
 
     fn check_mcp_rows(keys: usize, value_size: usize, description_size: usize) {

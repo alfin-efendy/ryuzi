@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/57
 type: story
 title: "Resume a completed sub-agent with a message"
-status: ready-for-agent
+status: done
 blocked_by: [56]
 covers: [R19]
 areas: [agent-message-resume]

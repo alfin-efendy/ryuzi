@@ -1,0 +1,3839 @@
+{
+  "case": "agent-progress-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "12d98828-facb-508a-aca0-a89ff2d627a0",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "f12-06 with the offline harness on the host (driver f12_06_progress.py). Each run has a fresh home, profile, app data and temporary directory; the trusted workspace {ws} holds note.txt (NOTE-SIX) and other.txt (OTHER-SIX); its local settings allow Read. Each case's env names the variables set for it.",
+    "The mock answers every streamed request for the target Model from one queue: each request takes the next entry when it arrives, whatever conversation it belongs to; an entry with heldMs is answered that long after its request arrived. Requests for another Model get the reply ok. The main conversation's follow-up and the sub-agent's first request take the same scripts in turn, so their order does not matter."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "argv": [
+    "-p",
+    "Check the note.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "Progress summaries of a background sub-agent in print mode. With CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES set, and CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES not, a running background sub-agent is looked at about every 30 s from its start: with at least three messages in its conversation and a conversation changed since the last summary request, one request goes to the sub-agent's own Model, with its tools, system prompt and messages and a prompt for a label of its current activity added to the last user message (the full mode: a one-Turn fork of its conversation). The reply's text, one line, becomes a task_progress record whose description and summary are the label and which has no last_tool_name; a reply that calls a tool or holds two lines gives none. A later summary request names the previous label. The summary request's usage counts in the run's modelUsage. Without the switch, or with the disable switch, no summary request is sent. No request went to another Model in any case (the short mode was not seen).",
+  "cases": [
+    {
+      "name": "unset",
+      "note": "AC1, both switches unset: no request besides the six of the conversations; no task_progress record carries a summary.",
+      "env": {},
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "exitCode": 0,
+        "seconds": 40.7,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9261
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 45,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 48,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 96,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 99,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7592
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 180,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 181,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 40245,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 40248,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1257
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user (sub-agent)",
+          "user",
+          "assistant (sub-agent)",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 36,
+              "tool_uses": 1,
+              "duration_ms": 88
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 3,
+            "modelUsageInputTokens": 72,
+            "modelUsageOutputTokens": 30
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 72,
+            "modelUsageOutputTokens": 30
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "enabled",
+      "note": "AC1, AC3, AC4: one summary request about 30 s after the sub-agent started, while its second request is held; it goes to the sub-agent's Model with the sub-agent's tools, system prompt and messages and the summary prompt added to its last user message, and takes the queue entry after the two held ones. Its reply becomes a task_progress record whose description and summary are the label.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "Checking the seeded note"
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "exitCode": 0,
+        "seconds": 40.72,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9263
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 54,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 57,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 110,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 113,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7594
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 187,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 201,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 30042,
+            "conversation": "summary",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 30045,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                },
+                {
+                  "type": "text",
+                  "summaryPrompt": {
+                    "length": 508,
+                    "asks": [
+                      "the sub-agent's most recent action",
+                      "3 to 5 words",
+                      "present tense, -ing form",
+                      "the file or function rather than the branch",
+                      "no tool use",
+                      "good and bad example labels"
+                    ],
+                    "previous": null,
+                    "previousAsks": null
+                  }
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 40257,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 40261,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1259
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [
+          {
+            "seq": 6,
+            "afterChildFirstRequestMs": 29932,
+            "messagesOfSubAgentRequest": 5,
+            "sameAsSubAgentRequest": {
+              "model": true,
+              "system": true,
+              "tools": true,
+              "max_tokens": true,
+              "thinking": true,
+              "output_config": true
+            },
+            "cacheMarkerOnNewContent": false
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user",
+          "user (sub-agent)",
+          "system/task_progress",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/init",
+          "assistant",
+          "result/success",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 98
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Checking the seeded note",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 30026
+            },
+            "summary": "Checking the seeded note",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "summary",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 3,
+            "modelUsageInputTokens": 84,
+            "modelUsageOutputTokens": 35
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 84,
+            "modelUsageOutputTokens": 35
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "disabled",
+      "note": "AC1: the disable switch wins over the enable switch: no summary request, no summary.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1",
+        "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "exitCode": 0,
+        "seconds": 40.67,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9264
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 46,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 49,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 95,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 98,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7595
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 171,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 173,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 40229,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 40232,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1260
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user (sub-agent)",
+          "user",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "assistant",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 86
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 3,
+            "modelUsageInputTokens": 60,
+            "modelUsageOutputTokens": 25
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 72,
+            "modelUsageOutputTokens": 30
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "insufficient",
+      "note": "AC2: the sub-agent's first reply is held 40 s, so at the 30 s tick its conversation holds one message: no summary request.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "exitCode": 0,
+        "seconds": 40.55,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9268
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 50,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 51,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7599
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 40109,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 40112,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1264
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "taskProgress": [],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 2,
+            "modelUsageInputTokens": 36,
+            "modelUsageOutputTokens": 15
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 48,
+            "modelUsageOutputTokens": 20
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "unchanged",
+      "note": "AC2: the held reply waits 70 s; the 30 s tick sends a summary request, the 60 s tick finds the same conversation and sends none.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 70000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 70000
+        },
+        {
+          "text": "Checking the seeded note"
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "exitCode": 0,
+        "seconds": 70.68,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9265
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 48,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 54,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 51,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 55,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7596
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 176,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 70000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 177,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 70000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 30036,
+            "conversation": "summary",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 30039,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                },
+                {
+                  "type": "text",
+                  "summaryPrompt": {
+                    "length": 508,
+                    "asks": [
+                      "the sub-agent's most recent action",
+                      "3 to 5 words",
+                      "present tense, -ing form",
+                      "the file or function rather than the branch",
+                      "no tool use",
+                      "good and bad example labels"
+                    ],
+                    "previous": null,
+                    "previousAsks": null
+                  }
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 70235,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 70238,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1261
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [
+          {
+            "seq": 6,
+            "afterChildFirstRequestMs": 29985,
+            "messagesOfSubAgentRequest": 4,
+            "sameAsSubAgentRequest": {
+              "model": true,
+              "system": true,
+              "tools": true,
+              "max_tokens": true,
+              "thinking": true,
+              "output_config": true
+            },
+            "cacheMarkerOnNewContent": false
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user (sub-agent)",
+          "user",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 86
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Checking the seeded note",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 30023
+            },
+            "summary": "Checking the seeded note",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "summary",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 3,
+            "modelUsageInputTokens": 72,
+            "modelUsageOutputTokens": 30
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 84,
+            "modelUsageOutputTokens": 35
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "two-labels",
+      "note": "AC2, AC3: after the first label the sub-agent reads a second file; the 60 s tick sends a second summary request whose prompt names the previous label and asks for something new; two summary records.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06b",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\other.txt"
+              }
+            }
+          ],
+          "heldMs": 40000
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06b",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\other.txt"
+              }
+            }
+          ],
+          "heldMs": 40000
+        },
+        {
+          "text": "Checking the seeded note"
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 30000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 30000
+        },
+        {
+          "text": "Reading the other note"
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 10,
+        "exitCode": 0,
+        "seconds": 70.79,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9266
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 53,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 59,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 55,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 59,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7597
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 186,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 187,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 30038,
+            "conversation": "summary",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 30041,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                },
+                {
+                  "type": "text",
+                  "summaryPrompt": {
+                    "length": 508,
+                    "asks": [
+                      "the sub-agent's most recent action",
+                      "3 to 5 words",
+                      "present tense, -ing form",
+                      "the file or function rather than the branch",
+                      "no tool use",
+                      "good and bad example labels"
+                    ],
+                    "previous": null,
+                    "previousAsks": null
+                  }
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 40266,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 30000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06b",
+                  "firstLine": null,
+                  "holds": "OTHER-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 8,
+            "arrivalMs": 40267,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 30000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06b",
+                  "firstLine": null,
+                  "holds": "OTHER-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 9,
+            "arrivalMs": 60051,
+            "conversation": "summary",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 60054,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06b",
+                  "firstLine": null,
+                  "holds": "OTHER-SIX"
+                },
+                {
+                  "type": "text",
+                  "summaryPrompt": {
+                    "length": 567,
+                    "asks": [
+                      "the sub-agent's most recent action",
+                      "3 to 5 words",
+                      "present tense, -ing form",
+                      "the file or function rather than the branch",
+                      "no tool use",
+                      "good and bad example labels"
+                    ],
+                    "previous": "Checking the seeded note",
+                    "previousAsks": "a new label"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "seq": 10,
+            "arrivalMs": 70322,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 70325,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1262
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [
+          {
+            "seq": 6,
+            "afterChildFirstRequestMs": 29983,
+            "messagesOfSubAgentRequest": 4,
+            "sameAsSubAgentRequest": {
+              "model": true,
+              "system": true,
+              "tools": true,
+              "max_tokens": true,
+              "thinking": true,
+              "output_config": true
+            },
+            "cacheMarkerOnNewContent": false
+          },
+          {
+            "seq": 9,
+            "afterChildFirstRequestMs": 59996,
+            "messagesOfSubAgentRequest": 7,
+            "sameAsSubAgentRequest": {
+              "model": true,
+              "system": true,
+              "tools": true,
+              "max_tokens": true,
+              "thinking": true,
+              "output_config": true
+            },
+            "cacheMarkerOnNewContent": false
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "assistant",
+          "user (sub-agent)",
+          "user",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "assistant",
+          "user (sub-agent)",
+          "user",
+          "system/task_progress",
+          "assistant (sub-agent)",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 46
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Checking the seeded note",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 1,
+              "duration_ms": 30024
+            },
+            "summary": "Checking the seeded note",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "summary",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading other.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 38,
+              "tool_uses": 2,
+              "duration_ms": 40179
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading the other note",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 17,
+              "tool_uses": 2,
+              "duration_ms": 60036
+            },
+            "summary": "Reading the other note",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "summary",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 4,
+            "modelUsageInputTokens": 108,
+            "modelUsageOutputTokens": 45
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 120,
+            "modelUsageOutputTokens": 50
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "tool-reply",
+      "note": "AC3: the reply at the summary position calls Read: the call does not run, no further request follows it, and no summary record is written.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06s",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\other.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "exitCode": 0,
+        "seconds": 40.68,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9266
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 49,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 55,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 51,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 55,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7597
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 170,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 172,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 30037,
+            "conversation": "summary",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 30040,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                },
+                {
+                  "type": "text",
+                  "summaryPrompt": {
+                    "length": 508,
+                    "asks": [
+                      "the sub-agent's most recent action",
+                      "3 to 5 words",
+                      "present tense, -ing form",
+                      "the file or function rather than the branch",
+                      "no tool use",
+                      "good and bad example labels"
+                    ],
+                    "previous": null,
+                    "previousAsks": null
+                  }
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 40229,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 40232,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1262
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [
+          {
+            "seq": 6,
+            "afterChildFirstRequestMs": 29986,
+            "messagesOfSubAgentRequest": 4,
+            "sameAsSubAgentRequest": {
+              "model": true,
+              "system": true,
+              "tools": true,
+              "max_tokens": true,
+              "thinking": true,
+              "output_config": true
+            },
+            "cacheMarkerOnNewContent": false
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user (sub-agent)",
+          "user",
+          "assistant (sub-agent)",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 79
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 3,
+            "modelUsageInputTokens": 72,
+            "modelUsageOutputTokens": 26
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 84,
+            "modelUsageOutputTokens": 31
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    },
+    {
+      "name": "two-lines",
+      "note": "AC4: the reply at the summary position holds two lines: it is dropped, no summary record.",
+      "env": {
+        "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES": "1"
+      },
+      "queue": [
+        {
+          "toolUses": [
+            {
+              "id": "toolu_agent06",
+              "name": "Agent",
+              "input": {
+                "description": "Check the note",
+                "prompt": "Read note.txt and report it.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "toolUses": [
+            {
+              "id": "toolu_read06",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\note.txt"
+              }
+            }
+          ]
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "DONE-SIX",
+          "heldMs": 40000
+        },
+        {
+          "text": "Checking the seeded note\nand more"
+        },
+        {
+          "text": "NOTIFIED-SIX"
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "exitCode": 0,
+        "seconds": 40.67,
+        "requests": [
+          {
+            "seq": 1,
+            "arrivalMs": 0,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 4,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 15
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 9265
+                }
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "arrivalMs": 48,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 54,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_agent06",
+                  "firstLine": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
+                  "holds": null
+                }
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "arrivalMs": 50,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 54,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 580
+                },
+                {
+                  "type": "text",
+                  "length": 28
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 7596
+                }
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "arrivalMs": 172,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            }
+          },
+          {
+            "seq": 5,
+            "arrivalMs": 173,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "heldMs": 40000,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 6,
+            "arrivalMs": 30034,
+            "conversation": "summary",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "system"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Read",
+              "Skill",
+              "ToolSearch",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 30037,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "toolu_read06",
+                  "firstLine": null,
+                  "holds": "NOTE-SIX"
+                },
+                {
+                  "type": "text",
+                  "summaryPrompt": {
+                    "length": 508,
+                    "asks": [
+                      "the sub-agent's most recent action",
+                      "3 to 5 words",
+                      "present tense, -ing form",
+                      "the file or function rather than the branch",
+                      "no tool use",
+                      "good and bad example labels"
+                    ],
+                    "previous": null,
+                    "previousAsks": null
+                  }
+                }
+              ]
+            },
+            "lastMessage": {
+              "role": "system",
+              "blocks": [
+                {
+                  "type": "text",
+                  "length": 1636
+                }
+              ]
+            }
+          },
+          {
+            "seq": 7,
+            "arrivalMs": 40231,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "maxTokens": 128000,
+            "roles": [
+              "user",
+              "system",
+              "assistant",
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "tools": [
+              "Agent",
+              "Bash",
+              "Edit",
+              "Glob",
+              "Grep",
+              "ListAgents",
+              "Read",
+              "ReportFindings",
+              "ScheduleWakeup",
+              "Skill",
+              "ToolSearch",
+              "Workflow",
+              "DeferredToolPlaceholder",
+              "Write"
+            ],
+            "answeredMs": 40234,
+            "lastUserMessage": {
+              "blocks": [
+                {
+                  "type": "text",
+                  "taskNotification": {
+                    "taskId": "{agentId}",
+                    "status": "completed",
+                    "result": "DONE-SIX",
+                    "length": 1261
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "summaryRequests": [
+          {
+            "seq": 6,
+            "afterChildFirstRequestMs": 29984,
+            "messagesOfSubAgentRequest": 5,
+            "sameAsSubAgentRequest": {
+              "model": true,
+              "system": true,
+              "tools": true,
+              "max_tokens": true,
+              "thinking": true,
+              "output_config": true
+            },
+            "cacheMarkerOnNewContent": false
+          }
+        ],
+        "stdoutRecords": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_progress",
+          "user",
+          "user (sub-agent)",
+          "assistant",
+          "assistant (sub-agent)",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "result/success",
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "taskProgress": [
+          {
+            "type": "system",
+            "subtype": "task_progress",
+            "task_id": "{agentId}",
+            "run_id": "{runId}",
+            "tool_use_id": "toolu_agent06",
+            "description": "Reading note.txt",
+            "subagent_type": "general-purpose",
+            "usage": {
+              "total_tokens": 37,
+              "tool_uses": 1,
+              "duration_ms": 83
+            },
+            "last_tool_name": "Read",
+            "keys": [
+              "type",
+              "subtype",
+              "task_id",
+              "run_id",
+              "tool_use_id",
+              "description",
+              "subagent_type",
+              "usage",
+              "last_tool_name",
+              "uuid",
+              "session_id",
+              "written_at"
+            ]
+          }
+        ],
+        "results": [
+          {
+            "result": "DONE-SIX",
+            "num_turns": 3,
+            "modelUsageInputTokens": 72,
+            "modelUsageOutputTokens": 30
+          },
+          {
+            "result": "NOTIFIED-SIX",
+            "num_turns": 1,
+            "modelUsageInputTokens": 84,
+            "modelUsageOutputTokens": 35
+          }
+        ],
+        "stderrUtf8": ""
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and the variable names.",
+      "paths": "The temporary folder claude."
+    }
+  },
+  "normalizations": [
+    "{ws} is the run's workspace (backslash spelling). {agentId} is the sub-agent's task ID and {runId} its run ID.",
+    "requests lists the streamed requests for /v1/messages in arrival order with the mock's seq; arrivalMs and answeredMs are ms from the first request, heldMs the hold. conversation is main, sub-agent or summary (a sub-agent request whose last user message carries the summary prompt). roles and tools are the request's message roles and offered tool names. lastUserMessage and lastMessage hold facts of those messages' blocks: a launch result by its first line, a read result by the file content it holds, a notification by its task ID, status and result, the summary prompt by its length, what it asks for (in our words, not the comparator's) and the previous label it names.",
+    "summaryRequests: afterChildFirstRequestMs is the summary request's arrival after the sub-agent's first request; messagesOfSubAgentRequest is the seq of the sub-agent request whose messages, without cache markers, equal the summary request's with the prompt block taken out; sameAsSubAgentRequest compares model, system, tools, max_tokens, thinking and output_config with the sub-agent's last request, without cache markers; cacheMarkerOnNewContent says whether the last user message or the message after it holds a cache marker.",
+    "stdoutRecords lists the stream-json records by type and subtype, a record of a sub-agent's own conversation marked (sub-agent). taskProgress holds every task_progress record without uuid, session_id and written_at, with keys giving the recorded key order; usage counts and durations are kept as recorded and compared by key and JSON type only. results holds each result's text, turns and modelUsage token sums."
+  ],
+  "coverage": "One run per case, all on the host. Recorded: the switches unset, set and set with the disable switch; a tick with one message; a tick with an unchanged conversation; a second label after new activity; a summary reply that calls a tool; a summary reply of two lines. Not seen: the short mode (a summary from the notes on another Model at low effort, without caching, 2108 output tokens and a 20 s timeout; in print mode with the switch the comparator takes the full mode, chunk-4zpg8dzx.js, jd and Iat); the hold for a sub-agent request without a response (it needs no response for 270 s, or none at all with three messages, which only a fork's inherited conversation gives); the interactive gates (fork and coordinator, chunk-g998fret.js, enableSummarization); a summary request that fails. The order of the task_progress records among the other records of stdout follows the time the label came; this harness cannot hold a record's write."
+}

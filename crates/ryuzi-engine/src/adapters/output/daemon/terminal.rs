@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::console::Console;
+use super::grid::Grid;
 use super::modes::Modes;
 use super::pipe::{Connection, Listener};
 use super::{Keys, Profile};
@@ -52,6 +53,8 @@ const LONGEST: usize = 1 << 20;
 const KEPT: usize = 1 << 20;
 /// How long the service waits for the worker's terminal pipe.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
+/// How long the service waits for the last output of a worker that has ended.
+const LAST_OUTPUT_WAIT: Duration = Duration::from_secs(1);
 
 pub(super) fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(payload.len() + 5);
@@ -283,11 +286,21 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
             Err(RecvTimeoutError::Timeout) => {}
         }
         if let Some(code) = console.exited() {
-            break u8::try_from(code).unwrap_or(1);
+            break worker_status(code);
         }
     };
     drop(console);
     code
+}
+
+/// The worker's exit status for its Session process's: the low byte, as the reference reports it
+/// (222 for 0xC0DE, logs-piped.json `afterSessionProcessDied`), and 1 for a failure whose low
+/// byte is zero.
+fn worker_status(code: u32) -> u8 {
+    match code.to_le_bytes()[0] {
+        0 if code != 0 => 1,
+        low => low,
+    }
 }
 
 /// Reads the console's output to its end and hands it on.
@@ -361,12 +374,13 @@ fn drive(file: &mut File, events: &Sender<Event>) {
     }
 }
 
-/// What the service keeps of a Session's screen: the modes its output has set, the Client
-/// attached to it, and, in builds made for tests, its recent output.
+/// What the service keeps of a Session's screen: what its output has drawn, the modes it has
+/// set, the Client attached to it, and, in builds made for tests, its recent output.
 #[derive(Default)]
 struct Screen {
     #[cfg(feature = "testing")]
     kept: VecDeque<u8>,
+    grid: Grid,
     modes: Modes,
     /// The attached Client: its number, and where its output goes.
     observer: Option<(u64, SyncSender<Vec<u8>>)>,
@@ -382,8 +396,14 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
-    /// Connects to the terminal pipe `name` that the worker `worker` serves, with `key`.
-    pub(super) fn connect(name: &str, worker: u32, key: &str) -> io::Result<Terminal> {
+    /// Connects to the terminal pipe `name` that the worker `worker` serves, with `key`, for a
+    /// console of `columns` by `rows`.
+    pub(super) fn connect(
+        name: &str,
+        worker: u32,
+        key: &str,
+        (columns, rows): (u16, u16),
+    ) -> io::Result<Terminal> {
         let deadline = Instant::now() + CONNECT_WAIT;
         let open = |role| -> io::Result<File> {
             let connection = Connection::connect(name, deadline)?;
@@ -406,7 +426,10 @@ impl Terminal {
         };
         let mut reading = open(READS)?;
         let input = open(DRIVES)?;
-        let screen = Arc::new(Mutex::new(Screen::default()));
+        let screen = Arc::new(Mutex::new(Screen {
+            grid: Grid::new(columns, rows),
+            ..Screen::default()
+        }));
         thread::spawn({
             let screen = Arc::clone(&screen);
             move || {
@@ -415,6 +438,7 @@ impl Terminal {
                         let mut screen = lock(&screen);
                         #[cfg(feature = "testing")]
                         keep(&mut screen.kept, &payload);
+                        screen.grid.feed(&payload);
                         screen.modes.feed(&payload);
                         // A Client that cannot keep up is let go rather than holding the console.
                         let behind = (screen.observer.as_ref())
@@ -445,27 +469,64 @@ impl Terminal {
         Ok(())
     }
 
-    /// Gives the console `columns` by `rows`.
+    /// Gives the console `columns` by `rows`. The screen kept takes the size first, so that it
+    /// reads what the console draws again at that size.
     pub(super) fn resize(&self, columns: u16, rows: u16) -> io::Result<()> {
-        lock(&self.input).write_all(&frame(RESIZE, &dimensions(columns, rows)))
+        let mut input = lock(&self.input);
+        lock(&self.screen).grid.resize(columns, rows);
+        input.write_all(&frame(RESIZE, &dimensions(columns, rows)))
     }
 
     pub(super) fn resize_for(&self, client: u64, columns: u16, rows: u16) -> io::Result<()> {
-        self.drive(client, RESIZE, &dimensions(columns, rows))
+        let size = dimensions(columns, rows);
+        self.drive_after(client, RESIZE, &size, |screen| {
+            screen.grid.resize(columns, rows)
+        })
+    }
+
+    pub(super) fn drive(&self, client: u64, kind: u8, payload: &[u8]) -> io::Result<()> {
+        self.drive_after(client, kind, payload, |_| {})
     }
 
     /// Serialize a Client's ownership check and write with replacement, including its first
-    /// resize. Leave the screen unlocked during pipe I/O so the output can drain.
-    pub(super) fn drive(&self, client: u64, kind: u8, payload: &[u8]) -> io::Result<()> {
+    /// resize. Leave the screen unlocked during pipe I/O so the output can drain. `note` records
+    /// on the screen what the Client's write is about to change.
+    fn drive_after(
+        &self,
+        client: u64,
+        kind: u8,
+        payload: &[u8],
+        note: impl FnOnce(&mut Screen),
+    ) -> io::Result<()> {
         let mut input = lock(&self.input);
-        if lock(&self.screen)
-            .observer
-            .as_ref()
-            .is_some_and(|(id, _)| *id == client)
         {
-            input.write_all(&frame(kind, payload))?;
+            let mut screen = lock(&self.screen);
+            let attached = (screen.observer.as_ref()).is_some_and(|(id, _)| *id == client);
+            if !attached {
+                return Ok(());
+            }
+            note(&mut screen);
         }
-        Ok(())
+        input.write_all(&frame(kind, payload))
+    }
+
+    /// What draws the Session's screen as its console has it now.
+    pub(super) fn replay(&self) -> String {
+        lock(&self.screen).grid.replay()
+    }
+
+    /// The replay of the screen of a Session whose process failed with `status`, with a notice of
+    /// it, once the ended worker's last output has been read.
+    pub(super) fn crashed(&self, status: i32) -> String {
+        let deadline = Instant::now() + LAST_OUTPUT_WAIT;
+        while !lock(&self.screen).ended && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let mut screen = lock(&self.screen);
+        screen
+            .grid
+            .notice(&format!("session crashed (exit {status})"));
+        screen.grid.replay()
     }
 
     /// Makes the Client `client` the attached one, in place of any other, and returns what it
@@ -618,7 +679,7 @@ mod tests {
                 }
                 done.send(()).unwrap();
             });
-            let connected = Terminal::connect(&name, std::process::id(), "k");
+            let connected = Terminal::connect(&name, std::process::id(), "k", (200, 50));
             assert!(connected.is_err(), "accepted a wrong hello for {wrong}");
             wait.recv_timeout(CONNECT_WAIT).unwrap();
         }
@@ -643,7 +704,7 @@ mod tests {
             });
             let (done, wait) = mpsc::channel();
             thread::spawn(move || {
-                let connected = Terminal::connect(&name, std::process::id(), "k");
+                let connected = Terminal::connect(&name, std::process::id(), "k", (200, 50));
                 let _ = done.send(connected.map(|_| ()));
             });
             // The connection ends at its own deadline; the figure is only the upper bound.
@@ -662,7 +723,7 @@ mod tests {
             crate::adapters::output::history::new_session_id()
         );
         let listener = Listener::bind(&name).unwrap();
-        let result = Terminal::connect(&name, 0, "k");
+        let result = Terminal::connect(&name, 0, "k", (200, 50));
         assert!(matches!(result,Err(error) if error.kind()==io::ErrorKind::PermissionDenied));
         drop(listener);
     }

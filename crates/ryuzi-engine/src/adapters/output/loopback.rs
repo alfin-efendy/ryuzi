@@ -154,10 +154,16 @@ pub(super) fn listen(
     Err("Browser sign-in timed out.".into())
 }
 
+/// Whether the environment asks that no browser or other program be started for a sign-in or a
+/// link (used by tests, which must never launch one).
+pub(super) fn no_browser() -> bool {
+    std::env::var_os("RYUZI_NO_BROWSER").is_some()
+}
+
 /// Whether the environment asks for the sign-in URL to be printed instead of
-/// opening a browser (used by tests, which must never launch one).
+/// opening a browser.
 fn print_instead_of_browser(url: &str) -> bool {
-    if std::env::var_os("RYUZI_NO_BROWSER").is_none() {
+    if !no_browser() {
         return false;
     }
     println!("{url}");

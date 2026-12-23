@@ -205,6 +205,8 @@ pub enum MouseAction {
     /// A motion with the button held.
     Drag,
     Release,
+    RightPress,
+    RightRelease,
 }
 
 /// What the parser read.
@@ -616,6 +618,9 @@ fn csi(text: &str) -> Parsed {
                 ('M', 35) => return cell(MouseAction::Move),
                 ('M', 32) => return cell(MouseAction::Drag),
                 ('m', 0) => return cell(MouseAction::Release),
+                // A right click (fixtures/terminal/right-click-120x40.json).
+                ('M', 2) => return cell(MouseAction::RightPress),
+                ('m', 2) => return cell(MouseAction::RightRelease),
                 _ => return ignored(length),
             };
             return key(
@@ -1185,10 +1190,26 @@ mod tests {
         for (text, expected) in sequences {
             assert_eq!(keys(text), [Input::Key(expected)], "{text:?}");
         }
-        // The other buttons are not read. Motion without a button and the left button's
-        // press, motions and release are, at zero-based cells
-        // (fixtures/terminal/mouse-selection-120x40.json).
-        assert!(keys("\x1b[I\x1b[O\x1b[<2;2;3M\x1b[<1;2;3m").is_empty());
+        // The middle button and a motion with the right one held are not read. Motion without
+        // a button and the left button's press, motions and release are, at zero-based cells
+        // (fixtures/terminal/mouse-selection-120x40.json), and so are the right button's press
+        // and release, with any modifier (fixtures/terminal/right-click-120x40.json).
+        assert!(keys("\x1b[I\x1b[O\x1b[<1;2;3M\x1b[<1;2;3m\x1b[<34;2;3M").is_empty());
+        let right = |action, ctrl_or_alt| {
+            Input::Key(Key::Mouse(Mouse {
+                action,
+                ctrl_or_alt,
+                row: 4,
+                column: 9,
+            }))
+        };
+        assert_eq!(
+            keys("\x1b[<2;10;5M\x1b[<22;10;5m"),
+            [
+                right(MouseAction::RightPress, false),
+                right(MouseAction::RightRelease, true),
+            ]
+        );
         let mouse = |action, row, column| {
             Input::Key(Key::Mouse(Mouse {
                 action,

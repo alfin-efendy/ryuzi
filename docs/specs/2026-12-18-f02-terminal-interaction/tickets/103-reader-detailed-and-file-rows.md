@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/103
 type: story
 title: "Read detailed rows, file results and older shell output in screen-reader mode"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R40, R21]
 areas: [screen/reader-detailed-rows]

@@ -72,6 +72,12 @@ pub fn mouse_mode() -> MouseMode {
     }
 }
 
+/// Whether the shell runs in VS Code's terminal, as `TERM_PROGRAM` names it. That terminal
+/// has its own right-click paste (chunk-wpqpmtpn.js `iW`).
+pub fn in_vscode() -> bool {
+    std::env::var("TERM_PROGRAM").is_ok_and(|program| program == "vscode")
+}
+
 /// The modes [`mouse_mode`] sets.
 fn mouse() -> &'static str {
     match mouse_mode() {

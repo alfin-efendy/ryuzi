@@ -40,6 +40,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::highlight::reply::{Fence, Message};
+use super::selection::{Copying, Join};
 use super::theme::Level;
 use super::wrap;
 
@@ -173,16 +174,14 @@ pub fn marked_with(
     (rows, marks)
 }
 
-/// Continuation row and spaces dropped at the wrap, for copying a selection.
-pub(super) type Wraps = Vec<(usize, usize)>;
-
+/// The reply's rows, the marks of their cells and what a selection copies of them.
 pub(super) fn layout(
     text: &str,
     width: usize,
     prose: usize,
     struck: bool,
     highlighting: Code,
-) -> (Vec<String>, Vec<Vec<Marked>>, Wraps) {
+) -> (Vec<String>, Vec<Vec<Marked>>, Copying) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
@@ -228,7 +227,7 @@ pub(super) fn layout(
                 .filter_map(|line| quote(line))
                 .collect();
             let rows = quoted(held, 1, &mut fences);
-            let rows = trim_quote(rows).into_iter().map(|row| (row, true));
+            let rows = trim_quote(rows).into_iter().map(|row| (row, true, None));
             reply.nested(rows.collect(), Drawn::Block, "▎ ");
             end
         } else if item(line).is_some() {
@@ -246,7 +245,7 @@ pub(super) fn layout(
     for (row, run) in reply.marks {
         marks[row].push(run);
     }
-    (reply.rows, marks, reply.wraps)
+    (reply.rows, marks, reply.copying)
 }
 
 /// What a reply drew last, which decides the blank row before what follows.
@@ -261,7 +260,7 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
-    wraps: Wraps,
+    copying: Copying,
     /// The column prose wraps in.
     width: usize,
     /// The column code wraps in.
@@ -339,12 +338,9 @@ impl Reply {
             };
             let line: Chars = line.chars().zip(marks.by_ref()).collect();
             marks.next();
-            for (index, (row, runs, spaces)) in wrapped_marked(line, width).into_iter().enumerate()
-            {
+            for (row, runs, join) in wrapped_marked(line, width) {
                 let at = self.rows.len();
-                if index > 0 {
-                    self.wraps.push((at, spaces));
-                }
+                self.copying.joins.extend(join.map(|join| (at, join)));
                 self.marks.extend(runs.into_iter().map(|run| (at, run)));
                 self.rows.push(row);
             }
@@ -354,20 +350,28 @@ impl Reply {
     }
 
     /// Prefix each wrapped row of a quotation, shifting its syntax colours by the same width.
+    /// A selection never takes the prefix (fixtures/terminal/copy-soft-wraps-120x40.json, md).
     /// A line that does not wrap is a list's text row, unmarked and drawn as the list wrapped it.
-    fn nested(&mut self, lines: Vec<(Chars, bool)>, drawn: Drawn, prefix: &str) {
+    fn nested(&mut self, lines: Vec<ListRow>, drawn: Drawn, prefix: &str) {
         self.block(Vec::new(), drawn);
         let offset = prefix.width();
-        for (line, wraps) in lines {
+        for (line, wraps, list_join) in lines {
             let rows = match wraps {
                 true => wrapped_marked(line, self.width.saturating_sub(offset)),
                 false => {
                     let (row, runs) = marked_row(line);
-                    vec![(row, runs, 0)]
+                    vec![(row, runs, list_join)]
                 }
             };
-            for (row, runs, _) in rows {
+            for (row, runs, join) in rows {
                 let at = self.rows.len();
+                if offset > 0 {
+                    self.copying.gutters.push((at, offset));
+                }
+                if let Some(mut join) = join {
+                    join.column += offset;
+                    self.copying.joins.push((at, join));
+                }
                 for (from, to, mark) in runs {
                     self.marks.push((at, (from + offset, to + offset, mark)));
                 }
@@ -423,17 +427,10 @@ fn indent(line: &str) -> usize {
 /// 694b6f36-cf78-48de-b5e2-598987e0358d and 0a59ade9-9b6a-470f-883a-bb7feeb07bcf). A tab moves to
 /// the next multiple of eight cells from the line's first column before the line is wrapped
 /// (reply-wrap-and-markdown.json, leading). The space a row ends with is not drawn. An empty line
-/// keeps one row.
-fn wrapped(line: Chars, width: usize) -> Vec<Chars> {
-    wrapped_spaced(line, width)
-        .into_iter()
-        .map(|(row, _)| row)
-        .collect()
-}
-
-/// As [`wrapped`], with the spaces wrapping left out before each row, which a selection's copy
-/// puts back at a soft wrap (screen-selection-120x40.json, reply-soft).
-fn wrapped_spaced(line: Chars, width: usize) -> Vec<(Chars, usize)> {
+/// keeps one row. Each row after the first comes with how it continues the one before it, its
+/// text in the first column, which a selection's copy follows (screen-selection-120x40.json,
+/// reply-soft; copy-soft-wraps-120x40.json, edges).
+fn wrapped(line: Chars, width: usize) -> Vec<(Chars, Option<Join>)> {
     let mut expanded: Chars = Vec::new();
     let mut text = String::new();
     for (c, mark) in line {
@@ -447,30 +444,35 @@ fn wrapped_spaced(line: Chars, width: usize) -> Vec<(Chars, usize)> {
         }
     }
     let mut source = expanded.into_iter();
-    wrap::hard(&text, width)
-        .into_iter()
-        .map(|row| {
-            let row = row.trim_end_matches(' ');
-            let spaces = if row.starts_with(' ') {
-                0
-            } else {
-                source.clone().take_while(|(c, _)| *c == ' ').count()
-            };
+    let rows = wrap::hard(&text, width);
+    let left = wrap::left_out(&text, &rows);
+    let mut trailing = 0;
+    rows.into_iter()
+        .zip(left)
+        .enumerate()
+        .map(|(index, (row, skipped))| {
+            let join = (index > 0).then_some(Join {
+                trailing,
+                skipped,
+                column: 0,
+            });
+            trailing = row.len() - row.trim_end_matches(' ').len();
             let row = row
+                .trim_end_matches(' ')
                 .chars()
                 .map(|c| source.find(|(next, _)| *next == c).unwrap_or((c, None)))
                 .collect();
-            (row, spaces)
+            (row, join)
         })
         .collect()
 }
 
-fn wrapped_marked(line: Chars, width: usize) -> Vec<(String, Vec<Marked>, usize)> {
-    wrapped_spaced(line, width)
+fn wrapped_marked(line: Chars, width: usize) -> Vec<(String, Vec<Marked>, Option<Join>)> {
+    wrapped(line, width)
         .into_iter()
-        .map(|(row, spaces)| {
+        .map(|(row, join)| {
             let (row, runs) = marked_row(row);
-            (row, runs, spaces)
+            (row, runs, join)
         })
         .collect()
 }
@@ -627,6 +629,10 @@ fn item(line: &str) -> Option<(usize, Option<u64>, usize, &str)> {
     }
 }
 
+/// A row of a list: its cells, whether it is a fence's code, which the reply wraps, and when the
+/// list wrapped it itself how it continues the row above it.
+type ListRow = (Chars, bool, Option<Join>);
+
 /// An open list: the column its items' text starts at in the source, the column its markers
 /// are drawn at, the width of the marker drawn last, and its first and next number (none for
 /// bullets).
@@ -641,14 +647,8 @@ struct Open {
 /// or past the text of the item before it starts a list nested in that item, drawn one column
 /// past that item's marker; a numbered item is drawn with its list's first number and its place
 /// in the list, as a letter in a list nested once and a roman numeral in one nested twice
-/// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists). Each row says whether it
-/// is a fence's code, which the reply wraps, or text the list wrapped.
-fn list(
-    lines: &[&str],
-    at: usize,
-    width: usize,
-    fences: &mut Fences,
-) -> (Vec<(Chars, bool)>, usize) {
+/// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists).
+fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<ListRow>, usize) {
     let mut open: Vec<Open> = Vec::new();
     let mut rows = Vec::new();
     let mut next = at;
@@ -691,7 +691,7 @@ fn list(
         let starts_code = fences.highlighting.is_some() && fence(text).is_some() && !indented(text);
         if starts_code {
             let row = format!("{}{marker}", " ".repeat(list.column));
-            rows.push((unmarked(&row), false));
+            rows.push((unmarked(&row), false, None));
         } else {
             let mut text = inline_marked(text, false);
             for (_, mark) in &mut text {
@@ -699,7 +699,7 @@ fn list(
                     *mark = None;
                 }
             }
-            for (index, row) in wrapped(text, width.saturating_sub(hanging))
+            for (index, (row, join)) in wrapped(text, width.saturating_sub(hanging))
                 .into_iter()
                 .enumerate()
             {
@@ -709,7 +709,11 @@ fn list(
                 };
                 let mut line = unmarked(&prefix);
                 line.extend(row);
-                rows.push((line, false));
+                let join = join.map(|join| Join {
+                    column: hanging,
+                    ..join
+                });
+                rows.push((line, false, join));
             }
             next += 1;
         }
@@ -727,11 +731,11 @@ fn list(
                     break;
                 };
                 if start > next {
-                    rows.push((Vec::new(), false));
+                    rows.push((Vec::new(), false, None));
                 }
                 let (body, end) = list_code(lines, start, list.content, line, marker);
                 let code = fences.nested(&info(line, marker), &body);
-                rows.extend(code.into_iter().map(|row| (row, true)));
+                rows.extend(code.into_iter().map(|row| (row, true, None)));
                 next = end;
             }
         }
@@ -914,7 +918,7 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
             continue;
         } else if item(line).is_some() {
             let (rows, next) = list(&lines, at, usize::MAX, fences);
-            (rows.into_iter().map(|(row, _)| row).collect(), next)
+            (rows.into_iter().map(|(row, ..)| row).collect(), next)
         } else {
             plain(paragraph(&lines, at))
         };
