@@ -555,6 +555,20 @@ fn titles_on_disk(probe: &Probe) -> Vec<String> {
     titles
 }
 
+/// Waits until a Session file of the running shell holds an `ai-title` record.
+fn wait_for_title_record(probe: &Probe) {
+    let projects = probe.profile.join("projects");
+    let recorded = |file: &String| {
+        let text = std::fs::read_to_string(projects.join(file));
+        text.is_ok_and(|text| text.contains(r#""type":"ai-title""#))
+    };
+    let started = std::time::Instant::now();
+    while !common::shell::tree(&projects).iter().any(recorded) {
+        assert!(started.elapsed().as_secs() < 20, "no ai-title record");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn models(mock: &MockProvider) -> Vec<String> {
     mock.log()
         .iter()
@@ -1050,11 +1064,16 @@ fn session_title_on_a_combo_is_asked_of_the_target_that_answered() {
     );
     let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
     steps.extend(submit("Alpha topic.", "Alpha reply."));
-    steps.push(wait_for("done", " · done "));
-    // The title request follows the reply, and its answer renames the terminal only.
-    steps.push(sleep("titled", 1500));
+    // The title request follows the reply: the exit is typed once its answer is recorded, and the
+    // shell names the terminal after it before it takes another key.
+    steps.push(checkpoint(wait_for("done", " · done ")));
     steps.extend(common::shell::exit_by_ctrl_c_twice());
-    let capture = probe.launch_with(&["--model", "combo::team"], &ws, SIZE, &steps, &env);
+    let args = ["--model", "combo::team"];
+    let capture = probe.launch_observed(&args, &ws, SIZE, &steps, &env, |record| {
+        if record["label"].str() == "done" {
+            wait_for_title_record(&probe);
+        }
+    });
     assert_eq!(capture.exit_code(), 0);
     let requests = mock.finish();
     let sent: Vec<(String, bool)> = requests
@@ -1072,8 +1091,10 @@ fn session_title_on_a_combo_is_asked_of_the_target_that_answered() {
         sent,
         expected.map(|(model, title)| (model.to_owned(), title))
     );
+    let mut titles = capture.titles();
+    titles.retain(|(_, title)| !title.is_empty());
     assert_eq!(
-        capture.screen("titled")["title"].str(),
+        titles.last().unwrap().1,
         format!("{GLYPH} Alpha JSON title")
     );
     assert_eq!(titles_on_disk(&probe), ["Alpha JSON title"]);
