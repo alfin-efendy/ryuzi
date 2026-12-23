@@ -10,6 +10,7 @@ mod hand_over;
 mod key_handling;
 mod list_agents;
 mod login;
+mod loops;
 mod panels;
 mod peers;
 mod permission_rows;
@@ -232,6 +233,8 @@ pub struct Conversation {
     omitted: Vec<usize>,
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
+    /// The last /loop wake-up's row, under which a later quiet tick folds.
+    tick: Option<loops::Tick>,
     pub(super) restored_prompt: Option<String>,
     /// A command typed in shell mode that runs.
     user_shell: Option<user_shell::UserShell>,
@@ -323,8 +326,8 @@ struct Operation {
 enum Waiting {
     /// A prompt the user sent.
     Prompt(Box<AutomaticSubmission>),
-    /// The prompt of a Cron job that came due, whose row is the transcript's entry `row`.
-    Job { prompt: String, row: usize },
+    /// The prompt of a Cron job or a wake-up that came due.
+    Job(loops::Scheduled),
 }
 
 struct AutomaticSubmission {
@@ -566,6 +569,9 @@ fn transcript(
                     let mut call = calls.remove(index);
                     if call.tool == "ToolSearch" && result.content != tools::CANCELLED {
                         search_error(&result.content, &mut entries);
+                        continue;
+                    }
+                    if call.tool == tools::wakeup::NAME {
                         continue;
                     }
                     if messaging::is_tool(&call.tool) {
@@ -1547,8 +1553,8 @@ impl Conversation {
                     pending.now,
                     transcript,
                 ),
-                Waiting::Job { prompt, row } => {
-                    self.send_scheduled(prompt, row, op.started, transcript);
+                Waiting::Job(scheduled) => {
+                    self.send_scheduled(scheduled, op.started, transcript);
                 }
             }
             return;
@@ -1856,6 +1862,7 @@ impl Conversation {
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
+            tick: None,
             restored_prompt: None,
             user_shell: None,
             restored_shell: None,
@@ -3046,6 +3053,7 @@ impl Conversation {
                             | "EnterPlanMode"
                             | "ListAgents"
                             | "SendMessage"
+                            | "ScheduleWakeup"
                     )
                 })
                 .map(|call| {

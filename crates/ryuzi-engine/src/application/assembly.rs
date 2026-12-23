@@ -552,7 +552,13 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         }
     }
     if let Some(skills) = skills {
-        actions = actions.with_skills(skills.catalog, skills.expand, skills.find);
+        let mut catalog = skills.catalog;
+        // With the Cron tools off there is no /loop (fixtures/background/loop-print.json,
+        // loop-cron-off).
+        if crate::application::tools::judged(&actions.judgement()).cron_disabled() {
+            catalog = catalog.without(crate::domain::looping::NAME);
+        }
+        actions = actions.with_skills(catalog, skills.expand, skills.find);
     }
     let offers_bash = actions.offered().iter().any(|tool| tool.name == "Bash");
     let label = match entrypoint {

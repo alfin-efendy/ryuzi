@@ -1156,12 +1156,13 @@ fn inline_session_start_respects_settings() {
             records[0]["skills"],
             if loaded { json!([skill]) } else { json!([]) }
         );
+        // The bundled /loop follows the plugin's commands (fixtures/background/loop-print.json).
         assert_eq!(
             records[0]["slash_commands"],
             if loaded {
-                json!(["c10-plugin:hello", skill])
+                json!(["c10-plugin:hello", skill, "loop"])
             } else {
-                json!([])
+                json!(["loop"])
             }
         );
         assert!(!body.to_string().contains("PluginSessionStart"));
