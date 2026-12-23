@@ -1013,6 +1013,70 @@ fn session_title_replaces_the_product_during_the_first_turn() {
     assert!(asked.contains("Alpha topic."));
 }
 
+/// A Session on a Combo whose first target refuses asks the target that answered for its title,
+/// though that reply also ends its only Turn (f06/R16). The reference has no Combos.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_title_on_a_combo_is_asked_of_the_target_that_answered() {
+    const REFUSING: &str = "gpt-refusing";
+    const ANSWERING: &str = "gpt-answering";
+    const KEY: &str = "sk-proj-synthetic-combo-title-0123456789";
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws-a");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            JSON_TITLE,
+            "--respond",
+            "status:429;x-should-retry=false",
+            "--respond",
+            "reply:Alpha reply.",
+        ],
+    );
+    let env = [("OPENAI_BASE_URL", mock.openai_base_url())];
+    probe.save_key(&ws, "openai", "OpenAI", KEY, &env);
+    let targets = [REFUSING, ANSWERING].map(|model| format!("openai:default:{model}"));
+    let set = probe.run_piped_with(
+        &["combo", "set", "team", "priority", &targets[0], &targets[1]],
+        &ws,
+        &env,
+    );
+    assert!(
+        set.status.success(),
+        "{}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(submit("Alpha topic.", "Alpha reply."));
+    steps.push(wait_for("done", " · done "));
+    // The title request follows the reply, and its answer renames the terminal only.
+    steps.push(sleep("titled", 1500));
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&["--model", "combo::team"], &ws, SIZE, &steps, &env);
+    assert_eq!(capture.exit_code(), 0);
+    let requests = mock.finish();
+    let sent: Vec<(String, bool)> = requests
+        .iter()
+        .filter(|r| r["path"].str() == "/v1/chat/completions")
+        .map(|r| {
+            let body = r["bodyUtf8"].str();
+            assert!(body.contains("Alpha topic."));
+            let model = Json::parse(body)["model"].str().to_owned();
+            (model, body.contains(TITLE_REQUEST))
+        })
+        .collect();
+    let expected = [(REFUSING, false), (ANSWERING, false), (ANSWERING, true)];
+    assert_eq!(sent, expected.map(|(model, title)| (model.to_owned(), title)));
+    assert_eq!(
+        capture.screen("titled")["title"].str(),
+        format!("{GLYPH} Alpha JSON title")
+    );
+    assert_eq!(titles_on_disk(&probe), ["Alpha JSON title"]);
+    probe.assert_no_provider_request();
+}
+
 /// The words of Ryuzi's title request (ADR 0025), which the mock matches.
 const TITLE_REQUEST: &str = "Name this conversation";
 

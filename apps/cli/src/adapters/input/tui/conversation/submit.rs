@@ -159,9 +159,8 @@ impl Conversation {
                     .is_some_and(driver::TurnHooks::judges_prompts);
                 let asked_title =
                     asks_title && !judged && self.titles.ask(&outgoing, &submission.request);
-                let unasked_title = (asks_title && judged)
-                    .then(|| Some((outgoing.launching()?, submission.request)))
-                    .flatten();
+                let unasked_title =
+                    (asks_title && judged).then(|| (outgoing.title_route(), submission.request));
                 if let Some(journal) = &self.journal {
                     let mut journal = journal
                         .lock()

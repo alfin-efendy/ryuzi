@@ -811,17 +811,40 @@ impl Outgoing {
     /// What a background sub-agent launched now sends on, beside the Turn and after it: the
     /// Provider, account and Model that answer the Turn now, under the Turn's ID, with no Combo
     /// route of its own (print mode, [`crate::application::driver::Handle::start_agents_at_launch`]).
-    /// A Session's title request goes the same way. None before a Combo's first answer.
+    /// None before a Combo's first answer.
     pub fn launching(&self) -> Option<Outgoing> {
-        let (provider, credential, model) = match &self.attempts {
+        let target = match &self.attempts {
             Some(attempts) => attempts.responding()?,
-            None => (
-                self.provider.clone(),
-                self.credential.clone(),
-                self.request.model.clone(),
-            ),
+            None => self.destination(),
         };
-        Some(Outgoing {
+        Some(self.beside(target))
+    }
+
+    /// Where the title request of this Turn's prompt goes ([`TitleRequests::ask_on`]).
+    pub fn title_route(&self) -> TitleRoute {
+        TitleRoute {
+            route: self.beside(self.destination()),
+            first_reply: self.attempts.as_ref().map(Attempts::first_reply),
+        }
+    }
+
+    /// The Provider, account and Model the request was built for. A Combo sends it to the
+    /// target its order picks.
+    fn destination(&self) -> (Arc<dyn Provider>, Credential, String) {
+        (
+            self.provider.clone(),
+            self.credential.clone(),
+            self.request.model.clone(),
+        )
+    }
+
+    /// A route to that Provider, account and Model beside this Turn, under its ID, with no
+    /// Combo route of its own.
+    fn beside(
+        &self,
+        (provider, credential, model): (Arc<dyn Provider>, Credential, String),
+    ) -> Outgoing {
+        Outgoing {
             context_anchor: ContextAnchor::default(),
             turn: self.turn.clone(),
             inventory: None,
@@ -837,7 +860,7 @@ impl Outgoing {
                 // supply their own context to isolated.
                 context: self.request.context.clone(),
             },
-        })
+        }
     }
 
     /// A tool may continue only on the exact account and Model that requested it.
@@ -1081,10 +1104,21 @@ const UNUSABLE_REPLIES: u8 = 2;
 #[derive(Default)]
 pub struct TitleRequests {
     open: Option<OpenTitle>,
-    /// The prompt's text that waits for its title: the open request's, or that of one that gave
-    /// none.
+    /// The route of a request that waits for its Combo's first reply.
+    awaited: Option<TitleRoute>,
+    /// The prompt's text that waits for its title: the open or awaited request's, or that of one
+    /// that gave none.
     waiting: Option<Waiting>,
     titled: bool,
+}
+
+/// Where a Session's title request goes: the Turn's recipient, or with a Combo the target that
+/// returns the Turn's first reply, which is not known when the prompt is submitted.
+pub struct TitleRoute {
+    /// Beside the Turn, to the destination its request was built for.
+    route: Outgoing,
+    /// A Combo's: its target takes that destination's place, once one has replied.
+    first_reply: Option<routing::FirstReply>,
 }
 
 #[derive(Clone)]
@@ -1112,9 +1146,15 @@ enum TitleReply {
 
 impl TitleRequests {
     /// Asks the Provider that `outgoing` goes to for the Session's title, for the submitted
-    /// `prompt`, and reports whether a request was sent. A prompt of fewer than ten characters
-    /// asks with the earlier text that still waits.
+    /// `prompt`, and reports whether a request was sent or, with a Combo, waits for the Turn's
+    /// first reply ([`TitleRequests::send_awaited`]). A prompt of fewer than ten characters asks
+    /// with the earlier text that still waits.
     pub fn ask(&mut self, outgoing: &Outgoing, prompt: &Message) -> bool {
+        self.ask_on(outgoing.title_route(), prompt)
+    }
+
+    /// As [`TitleRequests::ask`], on a route taken before its Turn started.
+    pub fn ask_on(&mut self, route: TitleRoute, prompt: &Message) -> bool {
         if self.titled || self.open.is_some() {
             return false;
         }
@@ -1141,9 +1181,33 @@ impl TitleRequests {
                 None => return false,
             }
         };
-        let Some(route) = outgoing.launching() else {
+        // A route still awaited is an earlier Turn's, which ended without a reply.
+        self.awaited = None;
+        if route.first_reply.is_some() {
+            self.awaited = Some(route);
+        } else if !self.send(route.route, &asked.text) {
             return false;
+        }
+        self.waiting = Some(asked);
+        true
+    }
+
+    /// Sends the awaited request, once its Combo has returned the Turn's first reply, to the
+    /// target that returned it.
+    pub fn send_awaited(&mut self) {
+        let awaited = self.awaited.as_ref();
+        let target = awaited.and_then(|awaited| awaited.first_reply.as_ref()?.get());
+        let Some(target) = target.cloned() else {
+            return;
         };
+        let text = self.waiting.as_ref().map(|waiting| waiting.text.clone());
+        if let (Some(awaited), Some(text)) = (self.awaited.take(), text) {
+            self.send(awaited.route.beside(target), &text);
+        }
+    }
+
+    /// Opens the title request for `text` on `route`, if its Provider may be asked.
+    fn send(&mut self, route: Outgoing, text: &str) -> bool {
         // ADR 0007: Anthropic needs a configured helper. Other Providers use
         // their Active Model, never Anthropic's helper variables.
         if route.recipient() == "anthropic" && route.anthropic_fetch_model.is_none() {
@@ -1152,13 +1216,12 @@ impl TitleRequests {
         let (send, replies) = std::sync::mpsc::channel();
         let stop = Interrupt::default();
         let cancel = stop.clone();
-        let text = asked.text.clone();
+        let text = text.to_owned();
         // A thread that cannot start drops the sender, which reads as a failed request.
         let _ = std::thread::Builder::new().spawn(move || {
             let _ = send.send(request_title(&route, &text, &cancel));
         });
         self.open = Some(OpenTitle { replies, stop });
-        self.waiting = Some(asked);
         true
     }
 
@@ -1192,10 +1255,12 @@ impl TitleRequests {
         None
     }
 
-    /// The conversation went back before a prompt: the open request and the waiting text are
-    /// dropped, and the next prompt asks again (chunk-7efwbsvy.js `resetForConversation`).
+    /// The conversation went back before a prompt: the open or awaited request and the waiting
+    /// text are dropped, and the next prompt asks again (chunk-7efwbsvy.js
+    /// `resetForConversation`).
     pub fn withdraw(&mut self) {
         self.open = None;
+        self.awaited = None;
         self.waiting = None;
     }
 }

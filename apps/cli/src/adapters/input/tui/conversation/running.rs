@@ -11,11 +11,11 @@ pub(super) enum Stop {
 /// and reads the reply. Replacement waits for the original prompt's record, through the handle,
 /// even if the owner thread hasn't started the Turn yet.
 pub(super) struct Running {
-    /// Whether this Turn's prompt sent the Session's title request.
+    /// Whether this Turn's prompt asked for the Session's title.
     pub(super) asked_title: bool,
     /// The prompt whose title request waits for the prompt's hooks, which may block it, and the
     /// request's route.
-    pub(super) unasked_title: Option<(Outgoing, Message)>,
+    pub(super) unasked_title: Option<(TitleRoute, Message)>,
     pub(super) stopping: Option<Stop>,
     /// A prompt taken from the queue is already shown as submitted.
     pub(super) delivered: bool,

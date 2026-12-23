@@ -64,7 +64,7 @@ use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
-    Outgoing, PromptCompaction, Source, TitleRequests, USER_INTERRUPT,
+    Outgoing, PromptCompaction, Source, TitleRequests, TitleRoute, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,

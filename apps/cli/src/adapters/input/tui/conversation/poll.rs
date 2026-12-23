@@ -92,6 +92,8 @@ impl Conversation {
                 }
             }
         }
+        // A Combo's title request waits for a target to answer the Turn.
+        self.titles.send_awaited();
         if let Some(title) = self.titles.take_title() {
             // A name given first wins: the title is neither shown nor recorded.
             if !self.named() {
@@ -120,7 +122,7 @@ impl Conversation {
                     // The prompt's hooks let it through and the journal has it.
                     if matches!(received, Ok(driver::Event::Requesting)) {
                         if let Some((route, prompt)) = running.unasked_title.take() {
-                            self.titles.ask(&route, &prompt);
+                            self.titles.ask_on(route, &prompt);
                         }
                     }
                     match received.map(Event::shown) {
@@ -476,6 +478,8 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        // The first reply may have ended the Turn: the open request keeps the shell polling.
+        self.titles.send_awaited();
         self.record_title();
         if matches!(ended, Ok(Some(_))) && !stopped {
             if let Some(places) = &self.places {
