@@ -4,8 +4,8 @@ spec_id: f12-background-and-delegated-work
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-21 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:571dbe3c23c09fc071f037dd2feff6dc7b5628f1c612c9d5de5f2dbed8fb0712"
+approved: "2026-12-23 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:00dabd29861ef0c4022653ad2b054161ae457eadc01873c9acec6fccf3745cc7"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
@@ -47,7 +47,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R5** | Several Agent calls in one reply launch together under one grouped row (`2 background agents launched (↓ to manage)`), and their completions reach the next request in order. | chunk-d6s07s7y.js: "" background agents launched""; research/register.md, "Two Agent calls in one reply" | in |
 | **R6** | A sub-agent may launch a nested sub-agent up to the spawn depth limit (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`); only the outer call shows in the main transcript, and the nested metadata records `parentAgentId` and `spawnDepth`. | chunk-gw03y702.js: "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:()=>WN"; research/register.md, "Nested sub-agent launched by an outer agent" | in |
 | **R7** | Escape during a held sub-agent run interrupts the main request with the interruption marker, and the first Ctrl+C while background agents run stops them with `Background agents stopped`. | chunk-d6s07s7y.js: "text:"Background agents stopped""; research/register.md, "Escape during held sub-agent runs" | in |
-| **R8** | Down selects the main conversation and then each background agent; Enter on an agent opens its view with its prompt and a `Message @<type>…` composer, and Up, Left and Escape return as recorded. | chunk-7efwbsvy.js: "Message @"; research/register.md, "Down and Enter between main and sub-agent views" | in |
+| **R8** | Down selects the main conversation and then each background agent; Enter on an agent opens its view with its prompt, the replies and tool calls it has made so far, its end, and a `Message @<type>…` composer, and Up, Left and Escape return as recorded. | chunk-7efwbsvy.js: "Message @"; research/register.md, "Down and Enter between main and sub-agent views" | in |
 | **R9** | Ctrl+O expands a background Agent call to its prompt and Model and a second Ctrl+O collapses it again. | chunk-d6s07s7y.js: "ctrl+o to expand"; research/register.md, "Ctrl+O expands and collapses a background call" | in |
 | **R10** | The built-in agent types `general-purpose`, `Explore`, `Plan`, `statusline-setup` and `claude-code-guide` are offered and listed in the environment; `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` removes Explore and Plan, and `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` removes every built-in type in a non-interactive Session. | chunk-apeq4vjx.js: "agentType:"Explore""; research/register.md, "Agent tool offer in print mode" | in |
 | **R11** | `subagent_type: "fork"` starts a sub-agent that inherits the conversation and the parent's Model and effort, switched by `CLAUDE_CODE_FORK_SUBAGENT`. | chunk-g998fret.js: "Ignored for subagent_type: "fork" \u2014 forks always inherit the parent model." | in |

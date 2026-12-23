@@ -3,10 +3,10 @@ id: f12-background-and-delegated-work/00
 type: epic
 title: "F12 background and delegated work"
 status: in-progress
-approved: "2026-12-21 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:9f8aa283495b92fd20b9c1f393d0786c83e0dd2772d641e6f4aaa128f077d534"
+approved: "2026-12-23 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:92a007a4b939329ea8d0b9921ee6d47fc0a0d8eabca9b0c9fa6e6ce28064a870"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
-spec_digest: "sha256:571dbe3c23c09fc071f037dd2feff6dc7b5628f1c612c9d5de5f2dbed8fb0712"
+spec_digest: "sha256:00dabd29861ef0c4022653ad2b054161ae457eadc01873c9acec6fccf3745cc7"
 method: flow
 tracker: local
 tracker_container: ""
@@ -106,6 +106,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 6 | 23 rm removes a background Session and bgIsolation chooses its folder | story | 25, 40, 65 | M | high | review |
 | 6 | 53 Review and follow a Workflow call in the shell | story | 43, 44, 46 | M | high | review |
 | 6 | 54 Resume an earlier workflow in the same Session | story | 46, 47, 59 | M | high | review |
+| 6 | 72 Show a sub-agent's replies and tool calls in its view | story | 08 | M | medium | review |
 | 7 | 21 The disable switch and the launch requests of a background Session | story | 20, 67 | M | high | review |
 | 7 | 31 The workflow switches, the size guideline and the ultracode keyword | story | 43, 44, 53 | M | low | review |
 | 7 | 32 /workflows browses the running and completed workflows | story | 43, 53 | M | low | review |
@@ -125,7 +126,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R5 | 07, 38 |
 | R6 | 02 |
 | R7 | 07 |
-| R8 | 08 |
+| R8 | 08, 72 |
 | R9 | 08 |
 | R10 | 03 |
 | R11 | 03 |
