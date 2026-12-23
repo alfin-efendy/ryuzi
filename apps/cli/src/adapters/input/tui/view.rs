@@ -1576,8 +1576,8 @@ pub struct Frame<'a> {
     pub plain_code: bool,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
-    /// The selected screen cells, drawn in inverse video.
-    pub(super) selection: Option<selection::Highlight>,
+    /// The selection, whose cells are drawn in inverse video.
+    pub(super) selection: Option<selection::Placement>,
     /// While /scroll-speed is open: the transcript above the dialog scrolls with `scroll`, and
     /// with `Some(true)` the dialog's scroll test follows the transcript.
     pub scroll_test: Option<bool>,
@@ -1892,9 +1892,14 @@ impl Frame<'_> {
                 );
             }
             let under = above.get(skipped + last).map_or("", String::as_str);
-            // A selection hides the hint (chunk-95501bc6.js `Ig`;
-            // fixtures/terminal/mouse-selection-120x40.json, vars-none).
-            if let Some((column, hint)) = self.jump_pill(width) {
+            // A selection that shows hides the hint (chunk-95501bc6.js `Ig`;
+            // fixtures/terminal/mouse-selection-120x40.json, vars-none, and
+            // fixed-selection-scroll-120x40.json, wheel-inside).
+            let view = selection::View {
+                skipped,
+                shown: end,
+            };
+            if let Some((column, hint)) = self.jump_pill(width, view) {
                 put(
                     last,
                     &overlay(under, column, &hint, width),
@@ -2477,14 +2482,16 @@ impl Frame<'_> {
         shown: usize,
     ) {
         let width = usize::from(area.width);
-        if let Some(range) = self.selection {
-            let limit = if range.fixed {
+        if let Some(selection) = self.selection {
+            let range = selection.highlight(selection::View { skipped, shown }, width);
+            let limit = if range.below {
                 usize::from(area.height)
             } else {
                 shown
             };
             for (row, from, to) in range.runs(above, width, skipped + shown) {
-                let Some(y) = row.checked_sub(skipped).filter(|&y| y < limit) else {
+                let drawn = row.checked_sub(skipped).filter(|_| row >= range.top);
+                let Some(y) = drawn.filter(|&y| y < limit) else {
                     continue;
                 };
                 for x in from..to.min(width) {
@@ -2581,8 +2588,20 @@ impl Frame<'_> {
         let Some((above, skipped, shown)) = self.transcript_view(screen.0, screen.1) else {
             return String::new();
         };
-        let (bottom, below) = if selection.fixed {
-            (skipped + shown, self.fixed_rows(&above, screen, shown))
+        let selection = selection.highlight(selection::View { skipped, shown }, screen.0);
+        // The spinner and its tip are drawn over the blank rows the transcript ends with, so
+        // those of them on the screen are read as drawn
+        // (fixtures/terminal/fixed-selection-scroll-120x40.json, up and down).
+        let written = above.rows.iter().rposition(|row| !row.is_empty());
+        let written = written.map_or(0, |last| last + 1);
+        let end = skipped + shown;
+        let (bottom, below) = if selection.below || written < end {
+            let bottom = written.clamp(skipped, end);
+            let mut rows = self.fixed_rows(&above, screen, bottom - skipped);
+            if !selection.below {
+                rows.truncate(end - bottom);
+            }
+            (bottom, rows)
         } else {
             (above.rows.len(), Vec::new())
         };
@@ -2658,8 +2677,8 @@ impl Frame<'_> {
         !self.detailed && !self.verbose && self.opened.contains(&index)
     }
 
-    fn jump_pill(&self, width: usize) -> Option<(usize, String)> {
-        if self.selection.is_some() {
+    fn jump_pill(&self, width: usize, view: selection::View) -> Option<(usize, String)> {
+        if self.selection.is_some_and(|held| !held.scrolled_away(view)) {
             return None;
         }
         // The hint clears one cell on each side of it.
@@ -2758,7 +2777,11 @@ impl Frame<'_> {
             return Some((row, false));
         }
         if skipped < bottom && mouse.row + 1 == end {
-            if let Some((start, hint)) = self.jump_pill(width) {
+            let view = selection::View {
+                skipped,
+                shown: end,
+            };
+            if let Some((start, hint)) = self.jump_pill(width, view) {
                 if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
                     return Some((row, true));
                 }
