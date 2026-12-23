@@ -83,7 +83,7 @@ impl Browser {
     }
 
     /// Whether Esc goes back to the list and not out of the panel.
-    pub(super) fn from_list(&self) -> bool {
+    pub(super) fn goes_back(&self) -> bool {
         self.viewed.as_ref().is_some_and(|(_, listed)| *listed)
     }
 
@@ -329,13 +329,15 @@ fn view_rows(
         .map(|a| wrap::cells(&one_line(&a.label)));
     let column = labels.max().unwrap_or_default().clamp(LABEL.0, LABEL.1);
     for at in 0..body {
-        let phase = phases.get(at).map_or_else(String::new, |(title, count)| {
-            let pointer = if at == chosen { glyphs().pointer } else { " " };
-            let mark = mark(&groups[at], at);
-            let used = 5 + wrap::cells(title) + count.len() + 1;
-            let gap = " ".repeat(left.saturating_sub(used));
-            format!(" {pointer} {mark} {title}{gap}{count} ")
-        });
+        let phase =
+            (phases.get(at).zip(groups.get(at))).map_or_else(String::new, |(cell, group)| {
+                let (title, count) = cell;
+                let pointer = if at == chosen { glyphs().pointer } else { " " };
+                let mark = mark(group, at);
+                let used = 5 + wrap::cells(title) + count.len() + 1;
+                let gap = " ".repeat(left.saturating_sub(used));
+                format!(" {pointer} {mark} {title}{gap}{count} ")
+            });
         let agent = match group.agents.get(at) {
             Some(agent) => agent_row(agent, column, model, right),
             None if at == 0 && group.agents.is_empty() => " Not started yet".into(),
