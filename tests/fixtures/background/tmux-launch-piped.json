@@ -503,7 +503,7 @@
   }
  },
  "normalizations": [
-  "{the output of the same words without --tmux}: the output is the command's own and holds nothing about tmux."
+  "{the output of the same words without --tmux}: the output is the command's own: it says nothing of the option that was given (help lists `--tmux` in its option rows). The same words without --tmux were not run beside it."
  ],
  "coverage": "One run per case on Windows. Unmeasured: tmux and iTerm2 panes (the comparator refuses the launch on Windows), other platforms, a terminal launch. --bg with -w and --tmux started the background service and is not kept."
 }

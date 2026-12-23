@@ -2,11 +2,16 @@
 
 use crate::adapters::input::debug::truthy;
 
-/// The notice the `RYUZI_TMUX_*` variables that `var` reads ask for.
+/// The notice the `RYUZI_TMUX_*` variables that `var` reads ask for. A blank name or prefix is a
+/// missing one.
 pub fn notice(var: impl Fn(&str) -> Option<String>) -> Option<String> {
-    let session = var("RYUZI_TMUX_SESSION").filter(|name| !name.is_empty())?;
+    let text = |name| {
+        let value = var(name)?.trim().to_owned();
+        (!value.is_empty()).then_some(value)
+    };
+    let session = text("RYUZI_TMUX_SESSION")?;
     // The recording writes a missing prefix as this word.
-    let prefix = var("RYUZI_TMUX_PREFIX").unwrap_or_else(|| "undefined".into());
+    let prefix = text("RYUZI_TMUX_PREFIX").unwrap_or_else(|| "undefined".into());
     let detach = match truthy(var("RYUZI_TMUX_PREFIX_CONFLICTS")) {
         true => format!("{prefix} {prefix} d (press prefix twice - Ryuzi uses {prefix})"),
         false => format!("{prefix} d"),
@@ -46,5 +51,24 @@ mod tests {
             });
             assert_eq!(shown, row, "{}", case["name"]);
         }
+    }
+
+    /// The comparator trims a text variable and reads an empty one as missing
+    /// (chunk-9684av70.js, `str`): no session then, and the recorded word for a missing prefix.
+    #[test]
+    fn an_empty_variable_is_a_missing_one() {
+        let shown = |session: &str, prefix: &str| {
+            notice(|name| match name {
+                "RYUZI_TMUX_SESSION" => Some(session.to_owned()),
+                "RYUZI_TMUX_PREFIX" => Some(prefix.to_owned()),
+                _ => None,
+            })
+        };
+        let missing = "tmux session: c12tmux · detach with undefined d";
+        assert_eq!(shown("c12tmux", "").as_deref(), Some(missing));
+        assert_eq!(shown("c12tmux", "  ").as_deref(), Some(missing));
+        let trimmed = "tmux session: c12tmux · detach with C-b d";
+        assert_eq!(shown(" c12tmux ", " C-b ").as_deref(), Some(trimmed));
+        assert_eq!(shown("  ", "C-b"), None);
     }
 }
