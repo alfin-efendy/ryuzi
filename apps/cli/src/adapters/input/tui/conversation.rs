@@ -20,6 +20,7 @@ mod picker;
 mod poll;
 mod running;
 mod spinner;
+mod subagent_view;
 mod submit;
 mod subtask;
 mod teammates;
@@ -385,6 +386,7 @@ fn transcript(
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
+    agent: Option<subagent_view::Run<'_>>,
 ) -> Vec<Entry> {
     let mut entries = Vec::new();
     let mut calls = Vec::new();
@@ -523,9 +525,11 @@ fn transcript(
                             let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
                             shown.describe(call, places);
                             shown.phase = Phase::Running;
-                            shown.change = points
-                                .last()
-                                .and_then(|point| recorder.recorded_change(point.index, call));
+                            let kept = agent.as_ref().and_then(|run| run.changes.get(&call.id));
+                            shown.change = kept.cloned().or_else(|| {
+                                let point = points.last()?;
+                                recorder.recorded_change(point.index, call)
+                            });
                             calls.push(shown);
                         }
                         _ => {}
@@ -709,7 +713,10 @@ fn transcript(
             }
         }
     }
-    unrecorded(&mut calls, &mut entries);
+    match agent.and_then(|run| run.pending) {
+        Some(pending) => pending.append(&mut calls),
+        None => unrecorded(&mut calls, &mut entries),
+    }
     entries
 }
 
@@ -740,7 +747,14 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
 /// Render saved records without installing a journal or restoring history into a live chat.
 pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(records, None, &McpTools::new(), &recorder, &mut Vec::new())
+    transcript(
+        records,
+        None,
+        &McpTools::new(),
+        &recorder,
+        &mut Vec::new(),
+        None,
+    )
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -2116,6 +2130,7 @@ impl Conversation {
             &self.mcp,
             &recorder,
             &mut points,
+            None,
         );
         resolve_points(&mut points, reopened, &recorder);
         let prompts = recorder.checkpoints().len();
@@ -2674,13 +2689,15 @@ impl Conversation {
     }
 
     /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
-    /// above its question the screen-reader mode quotes, or the plan dialog.
+    /// above its question the screen-reader mode quotes, or the plan and exit dialogs. The
+    /// fullscreen offer is no such panel: the reference reads it as a y/n question
+    /// (chunk-yvcsrpsf.js `U4i`), which Ryuzi lacks.
     pub fn numbered_panel(&self) -> Option<bool> {
         match &self.panel {
             Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
                 Some(true)
             }
-            Some(Panel::Plan(_)) => Some(false),
+            Some(Panel::Plan(_) | Panel::BackgroundExit(_)) => Some(false),
             _ => None,
         }
     }
@@ -3147,18 +3164,7 @@ impl Conversation {
                 .call
                 .as_ref()
                 .or_else(|| running.pending.last())
-                .filter(|call| {
-                    !matches!(
-                        call.tool.as_str(),
-                        "ToolSearch"
-                            | "AskUserQuestion"
-                            | "ExitPlanMode"
-                            | "EnterPlanMode"
-                            | "ListAgents"
-                            | "SendMessage"
-                            | "ScheduleWakeup"
-                    )
-                })
+                .filter(|call| call.shows_running())
                 .map(|call| {
                     let mut writes = running
                         .pending

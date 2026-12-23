@@ -1,0 +1,568 @@
+{
+  "case": "fullscreen-offer-digits-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "5b0d3c52-9a0f-4f3e-9c3b-7a2f6f0a1c21",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "the reference build 2.1.337 (pin 22c67de30d21ccd5)",
+  "conditions": [
+    "the measuring harness (case file driver/f02_121_digits.py, label f02-121; the cases named in each launch's 'recordedAs'): fresh probe directories and so a profile of its own per run, the run directory as the home directory and the workspace '<run>\\ws' below it, the workspace trusted and onboarding completed, no arguments, 120x40, a loopback mock provider that no launch reached",
+    "settings.json is seeded as each launch's 'settings' states and 'env' is added to the environment, as in fullscreen-offer-120x40.json",
+    "steps: wait for the offer's title, take the snapshot 'offer', 1.5 s idle; then the launch's 'keys', one at a time. A digit that answers the offer is followed by a wait for the composer and 1.5 s. Every other key is followed by 1.5 s, a snapshot and a 3 s wait for the process to end. 'end' is as in fullscreen-offer-120x40.json"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "1 answers 'Yes, try it' and 2 'Not now' at once, wherever the focus is: the same frames, profile count and settings as Enter on that option. 0 and a number above the last option change nothing: no focus move, no answer, the process keeps running",
+    "launches": [
+      {
+        "case": "d1",
+        "name": "1 with the focus on 'Yes, try it'",
+        "recordedAs": "o-d1",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "1"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d1",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel",
+              "16": "{logo} {productName} v{version}",
+              "17": "{logo} {activeModelLabel} · {billingLabel}",
+              "18": "{logo} {workspace}",
+              "21": "{ruleFullWidth}",
+              "22": "❯ ",
+              "23": "{ruleFullWidth}",
+              "24": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort"
+            },
+            "drawnCursor": {
+              "row": 22,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "processEndedByAKey": false,
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "d2",
+        "name": "2 with the focus on 'Yes, try it'",
+        "recordedAs": "o-d2",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "2"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d2",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "❯ ",
+              "7": "{ruleFullWidth}",
+              "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": {
+              "row": 6,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "processEndedByAKey": false,
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "d0",
+        "name": "0",
+        "recordedAs": "o-d0",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "0"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d0",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "processEndedByAKey": false,
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "d3",
+        "name": "3, a number above the last option, twice",
+        "recordedAs": "o-d3",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "3",
+          "3"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d3",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d3b",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "processEndedByAKey": false,
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "d9",
+        "name": "9",
+        "recordedAs": "o-d9",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "9"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d9",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "processEndedByAKey": false,
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "down-d1",
+        "name": "Down, then 1 with the focus on 'Not now'",
+        "recordedAs": "o-down-d1",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "Down",
+          "1"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "before0",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "    1. Yes, try it",
+              "13": "  ❯ 2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d1",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "    1. Yes, try it",
+              "13": "  ❯ 2. Not now",
+              "15": "  Enter to confirm · Esc to cancel",
+              "16": "{logo} {productName} v{version}",
+              "17": "{logo} {activeModelLabel} · {billingLabel}",
+              "18": "{logo} {workspace}",
+              "21": "{ruleFullWidth}",
+              "22": "❯ ",
+              "23": "{ruleFullWidth}",
+              "24": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort"
+            },
+            "drawnCursor": {
+              "row": 22,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "processEndedByAKey": false,
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "down-d3",
+        "name": "Down, then 3 with the focus on 'Not now'",
+        "recordedAs": "o-down-d3",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "keys": [
+          "Down",
+          "3"
+        ],
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "down",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "    1. Yes, try it",
+              "13": "  ❯ 2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "d3",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "    1. Yes, try it",
+              "13": "  ❯ 2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "processEndedByAKey": false,
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "tui": "default",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      }
+    ]
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/fullscreen-offer-120x40.json. Rows not listed are blank; trailing spaces are dropped. The composer's first row is '❯' with a no-break space, U+00A0",
+    "The terminal cursor is not a member"
+  ],
+  "coverage": "Two runs of each case agreed on every member (driver/f02_121_build.py). The keys reached the program through the console host as single characters. Not covered: 2 with the focus on 'Not now', full-width and other digits, a digit inside the first frame's arrival, other sizes, the fullscreen renderer's offer (launch g of fullscreen-offer-120x40.json draws it there), Windows Terminal itself"
+}

@@ -309,8 +309,8 @@ fn a_long_result_is_cut_at_eight_thousand_units() {
 
 /// A run that cannot be resumed is refused at validation with why, and so is a script file
 /// where the client has no file system; a name no workflow has, with the
-/// recorded text and the names there are (workflow-names-print.json, n-repo-trusted; the
-/// built-in deep-research is ticket 55's).
+/// recorded text and the names there are, the bundled ones first (workflow-names-print.json,
+/// n-repo-trusted).
 #[test]
 fn a_script_file_without_files_a_busy_run_and_an_unknown_name_are_refused() {
     let runner = QuickJs::default();
@@ -329,8 +329,8 @@ fn a_script_file_without_files_a_busy_run_and_an_unknown_name_are_refused() {
         .map(|_| ())
     };
     assert_eq!(
-        check(json!({"name": "deep-research"})),
-        Err("Workflow \"deep-research\" not found. Available: broken, marker".into())
+        check(json!({"name": "nope"})),
+        Err("Workflow \"nope\" not found. Available: deep-research, broken, marker".into())
     );
     assert_eq!(
         validate(
@@ -593,7 +593,8 @@ fn a_script_runs_named_children_one_level_deep() {
     assert_eq!(value["a"], json!({"child": {"n": 1}}));
     assert_eq!(
         value["unknown"],
-        "workflow('nope'): no workflow with that name. Available: child-a, deep, deep-throw"
+        "workflow('nope'): no workflow with that name. Available: deep-research, child-a, deep, \
+         deep-throw"
     );
     for (key, start) in [("deep", "nested-refused: "), ("deepThrow", "threw: ")] {
         let text = value[key].as_str().unwrap();

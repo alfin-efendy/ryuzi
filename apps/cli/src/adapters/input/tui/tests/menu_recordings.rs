@@ -249,6 +249,11 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
     let mut all = Vec::new();
     for entry in launch["entries"].as_array().unwrap() {
         let label = entry["label"].as_str().unwrap();
+        // The bundled /deep-research workflow, whose words are the comparator's (F12 R80).
+        if label == "/deep-research" {
+            all.push(research(column));
+            continue;
+        }
         // Of the bundled skills Ryuzi ships /debug (fixtures/terminal/debug-command-120x40.json)
         // and /loop.
         if !matches!(label, "/debug" | "/loop")
@@ -302,6 +307,31 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
         all.push(reflow(label, changed, column, width));
     }
     all
+}
+
+/// The rows of /deep-research in Ryuzi's menu at `column` (slash-menu-120x40.json): a dynamic
+/// workflow's second row stands past its tag, and what does not fit in it is cut.
+fn research(column: usize) -> Vec<String> {
+    let (first, second) = match column {
+        38 => (
+            "Deep research harness — fan-out web searches, fetch sources,",
+            "adversarially verify claims, synthesize a cited report.",
+        ),
+        52 => (
+            "Deep research harness — fan-out web searches,",
+            "fetch sources, adversarially verify claims, sy…",
+        ),
+        _ => ("Deep research harness —", "fan-out web searches, …"),
+    };
+    let tag = "[dynamic workflow] ";
+    vec![
+        format!(
+            "    {:pad$}{tag}{first}",
+            "/deep-research",
+            pad = column - 4
+        ),
+        format!("{}{second}", " ".repeat(column + tag.len())),
+    ]
 }
 
 // Apply the recording's windowModel to the remaining entries. Keep whole blocks.

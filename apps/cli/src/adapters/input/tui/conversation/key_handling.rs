@@ -202,6 +202,7 @@ impl Conversation {
                                 &self.mcp,
                                 &journal,
                                 &mut self.points,
+                                None,
                             );
                             resolve_points(&mut self.points, branch, &journal);
                         } else {

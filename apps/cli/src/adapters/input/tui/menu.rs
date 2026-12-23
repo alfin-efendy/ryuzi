@@ -435,7 +435,6 @@ fn cut_start(text: &str, room: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::workflow_command::NamedWorkflow;
 
     fn items(names: &[(&str, &str)]) -> Vec<Item> {
         names
@@ -447,12 +446,11 @@ mod tests {
             .collect()
     }
 
-    /// F12 R80: a built-in workflow is listed as any other is, tagged, and its description
-    /// continues past the tag, at the column recorded for the comparator's /deep-research
-    /// (fixtures/discovery/slash-menu-120x40.json, menu.entries). Ticket 55 supplies the real
-    /// one.
+    /// F12 R80 (ticket 55): the bundled /deep-research is listed as any workflow is, tagged, and
+    /// its description continues past the tag, at the column recorded
+    /// (fixtures/discovery/slash-menu-120x40.json, menu.entries).
     #[test]
-    fn a_built_in_workflow_is_tagged_and_continues_past_its_tag() {
+    fn the_bundled_workflow_is_tagged_and_continues_past_its_tag() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../../tests/fixtures/discovery/slash-menu-120x40.json"
         ))
@@ -467,13 +465,9 @@ mod tests {
             .split('{')
             .next()
             .unwrap();
-        let workflow = NamedWorkflow {
-            name: "deep-research".into(),
-            description: "Stand-in words ".repeat(12),
-            when_to_use: None,
-            phases: Vec::new(),
-        };
-        let command = workflow.command(Origin::Prompt, Default::default(), false);
+        let bundled = crate::application::workflow::bundled::definitions();
+        let command = crate::adapters::output::workflows::command(&bundled[0], false).unwrap();
+        assert_eq!(command.name, "deep-research");
         let menu = Menu::Commands {
             items: vec![Item {
                 label: format!("/{}", command.name),

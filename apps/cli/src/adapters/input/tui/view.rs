@@ -797,6 +797,12 @@ pub enum Entry {
         name: String,
         body: String,
     },
+    /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
+    /// and its prompt (fixtures/background/subagent-view-activity-120x40.json).
+    AgentPrompt {
+        from_main: bool,
+        prompt: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -996,7 +1002,7 @@ impl Entry {
                 ..
             } => {
                 let title = if verbose { detail } else { title };
-                let mut laid = Laid::from(call_rows("● ", title, width)).selectable_call();
+                let mut laid = call_rows("● ", title, width).selectable_call();
                 laid.append(result_rows(result, width));
                 laid
             }
@@ -1060,6 +1066,15 @@ impl Entry {
             Entry::FileError {
                 rows, path, error, ..
             } if verbose => results::error_rows(rows, path, error, width),
+            Entry::AgentPrompt { from_main, prompt } => {
+                let mut laid = Laid::from(match from_main {
+                    true => vec!["› From main".into()],
+                    false => Vec::new(),
+                });
+                let prompt = format!("{} {prompt}", super::glyphs::glyphs().pointer);
+                laid.append(Laid::wrapped(&prompt, width, "", ""));
+                laid
+            }
             Entry::Group(members) => grouped::laid(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
                 let mut laid = Laid::default();
@@ -1107,7 +1122,7 @@ impl Entry {
                 laid.append(result_rows(result, width));
                 laid
             }
-            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()).into(),
+            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
     }
 }
@@ -1339,6 +1354,10 @@ pub fn export(
                 result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),
+            Entry::AgentPrompt { from_main, prompt } => Entry::AgentPrompt {
+                from_main: *from_main,
+                prompt: redact(prompt),
+            },
         };
         // File and clipboard exports keep the redacted Markdown source of a diagram.
         let rendered = match &entry {
@@ -1459,10 +1478,22 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
 /// prose in at most `max_prose` cells of it, the smaller of the two (chunk-jqy333nh.js,
 /// `Math.min(n-we, r.maxProseWidth??Infinity)`), '● ' before its first row and two spaces before
-/// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]).
-fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
+/// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]). With them, what a
+/// selection copies of them.
+fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
     let text = mermaid::shown(text, Some(width));
-    markdown_rows(&text, width, max_prose)
+    let column = width.saturating_sub(2);
+    let code = markdown::Code {
+        theme: Some("dark"),
+        level: theme::Level::None,
+    };
+    let prose = max_prose.unwrap_or(column);
+    let (rows, _, soft) = markdown::layout(&text, column, prose, false, code);
+    let mut laid = Laid::default();
+    // The reply's rows start after its two cells.
+    laid.copying.append(soft, 0, 2);
+    laid.rows = bulleted(rows);
+    laid
 }
 
 fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
@@ -2174,17 +2205,12 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
 /// A tool call's row whose title, `Name(arguments)`, is wider than the screen: the arguments
 /// broken at their words in a column that starts under their opening parenthesis, as their own
 /// lines are (fixtures/background/workflow-shell-120x40.json, r-rich and t-inline, verbose).
-pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Vec<String> {
+pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Laid {
     let (name, arguments) = title.split_at(title.find('(').unwrap_or(title.len()));
     let indent = wrap::cells(bullet) + wrap::cells(name);
-    wrap::hard(arguments, width.saturating_sub(indent))
-        .into_iter()
-        .enumerate()
-        .map(|(index, line)| match index {
-            0 => format!("{bullet}{name}{line}"),
-            _ => format!("{}{line}", " ".repeat(indent)),
-        })
-        .collect()
+    let column = width.saturating_sub(indent);
+    let first = format!("{bullet}{name}");
+    Laid::wrapped(arguments, column, &first, &" ".repeat(indent))
 }
 
 /// The rows above the composer, with what [`Frame::above`] knows of each.
@@ -2593,13 +2619,7 @@ impl Frame<'_> {
         above.extend(agent_label);
         if let Some(group) = &self.group {
             above.push(String::new());
-            // The cells a selection leaves out are those the rows' glyphs and indents say, in a
-            // waiting prompt too.
-            let joins = Copying {
-                joins: group.copying.joins.clone(),
-                gutters: Vec::new(),
-            };
-            copying.append(joins, above.len(), 0);
+            copying.append(group.copying.clone(), above.len(), 0);
             above.extend(group.iter().cloned());
         }
         if self.scroll_test == Some(true) && !self.detailed {
@@ -4610,7 +4630,7 @@ pub(super) mod tests {
         }
         let text = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
         assert_eq!(
-            reply_rows(text, 50, Some(60)),
+            reply_rows(text, 50, Some(60)).rows,
             [
                 "● alpha bravo charlie delta echo foxtrot golf",
                 "  hotel india juliet kilo lima",
