@@ -246,14 +246,17 @@ impl Recorded {
         }
     }
 
-    /// Deletes `branch` when it is the one the worktree had checked out, at the commit seen.
+    /// Deletes `branch` when it is the one the worktree had checked out, at the commit seen. git
+    /// keeps one that another worktree has checked out too (`q6s`).
     fn delete_branch(&self, branch: Option<&str>, checked_out: Option<&str>, head: Option<&str>) {
         let (Some(branch), Some(head)) = (branch, head) else {
             return;
         };
-        if checked_out == Some(branch) {
-            let reference = format!("refs/heads/{branch}");
-            let delete = ["update-ref", "--no-deref", "-d", &reference, head];
+        let reference = format!("refs/heads/{branch}");
+        let verify = ["rev-parse", "--verify", "--quiet", &reference];
+        let at = self.git.run(&self.git.root, &verify);
+        if checked_out == Some(branch) && at.is_ok_and(|at| at.trim() == head) {
+            let delete = ["branch", "-D", "--end-of-options", branch];
             let _ = self.git.run(&self.git.root, &delete);
         }
     }

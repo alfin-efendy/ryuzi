@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::{kill, Profile};
 use crate::adapters::output::git::worktree::removal::Recorded;
 use crate::adapters::output::process;
+use crate::adapters::output::tools::canonical_path;
 use crate::domain::background;
 use crate::domain::removal::{self, Consent, Kept, Next, Removed, Siblings};
 
@@ -178,9 +179,9 @@ fn claimed(profile: &Profile, short: &str, path: &str) -> Result<Siblings, Kept>
             unreadable = true;
             continue;
         };
-        let same = job["worktreePath"].as_str().is_some_and(|theirs| {
-            background::within(path, theirs) && background::within(theirs, path)
-        });
+        let same = job["worktreePath"]
+            .as_str()
+            .is_some_and(|theirs| holds(path, theirs) && holds(theirs, path));
         if same && !background::settled(&job) {
             return Err(Kept::InUse(other));
         }
@@ -193,13 +194,22 @@ fn claimed(profile: &Profile, short: &str, path: &str) -> Result<Siblings, Kept>
     })
 }
 
+/// Whether the folder `dir` is `folder` or lies in it, as both are written or with their links
+/// followed (`qr`): two records may spell one folder in two ways.
+fn holds(folder: &str, dir: &str) -> bool {
+    let real = |path: &str| Some(canonical_path(Path::new(path))?.to_str()?.to_owned());
+    background::within(folder, dir)
+        || (real(folder).zip(real(dir)))
+            .is_some_and(|(folder, dir)| background::within(&folder, &dir))
+}
+
 /// The live Session that works in the folder `path` or below it, as the refusal describes it.
 fn occupant(profile: &Profile, path: &str) -> Option<String> {
     (profile.live_registrations().into_iter())
         .filter(|record| matches!(record["kind"].as_str(), Some("interactive" | "bg")))
         .find(|record| {
             let cwd = record["cwd"].as_str();
-            cwd.is_some_and(|cwd| background::within(path, cwd))
+            cwd.is_some_and(|cwd| holds(path, cwd))
         })
         .map(|record| match record["jobId"].as_str() {
             Some(job) if record["kind"] == "bg" => {

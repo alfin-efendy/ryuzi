@@ -133,6 +133,17 @@ fn a_removal_that_lost_the_git_file_can_still_be_forced() {
     assert!(!wt.exists() && !settled.job_exists());
 }
 
+/// Links `link` to the folder `target` as a junction.
+fn junction(link: &Path, target: &Path) {
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let made = Command::new(format!(r"{system}\System32\cmd.exe"))
+        .args(["/d", "/c", "mklink", "/J"])
+        .args([link, target])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+}
+
 /// A junction in the worktree leads to files that are not the Session's: it is unlinked before
 /// git deletes the folder (`l3t`), since git follows it.
 #[test]
@@ -143,13 +154,7 @@ fn a_junction_in_the_worktree_loses_nothing_behind_it() {
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("theirs.txt"), "theirs\n").unwrap();
     fs::create_dir(wt.join("ignored")).unwrap();
-    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let made = Command::new(format!(r"{system}\System32\cmd.exe"))
-        .args(["/d", "/c", "mklink", "/J"])
-        .args([wt.join("ignored").join("link"), outside.clone()])
-        .output()
-        .unwrap();
-    assert!(made.status.success(), "{made:?}");
+    junction(&wt.join("ignored").join("link"), &outside);
     printed_(&settled.rm(&[]), 0, &removed(&wt));
     assert!(!wt.exists() && !settled.job_exists());
     let theirs = fs::read_to_string(outside.join("theirs.txt"));
@@ -241,4 +246,178 @@ fn a_branch_whose_changes_were_merged_and_deleted_on_the_remote_is_removed() {
     printed_(&settled.rm(&[]), 0, &removed(&wt));
     assert!(!wt.exists());
     assert_eq!(repo.branches(), ["* main"]);
+}
+
+/// Symbolic links to a file and to folders, one that leads nowhere and one that leads back to the
+/// shared checkout: only the links go.
+#[test]
+fn symbolic_links_in_the_worktree_lose_nothing_behind_them() {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    let settled = Settled::new();
+    let wt = settled.job("symbolic");
+    let outside = settled.ws.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    let theirs = [outside.join("theirs.txt"), settled.ws.join("base.txt")];
+    fs::write(&theirs[0], "theirs\n").unwrap();
+    let base = fs::read_to_string(&theirs[1]).unwrap();
+    let deep = wt.join("ignored").join("deep");
+    fs::create_dir_all(&deep).unwrap();
+    symlink_file(&theirs[0], deep.join("file")).unwrap();
+    symlink_dir(&outside, deep.join("folder")).unwrap();
+    symlink_dir(outside.join("none"), deep.join("nowhere")).unwrap();
+    symlink_dir(&settled.ws, deep.join("checkout")).unwrap();
+    symlink_file(&theirs[1], wt.join("ignored-file")).unwrap();
+    printed_(&settled.rm(&[]), 0, &removed(&wt));
+    assert!(!wt.exists() && !settled.job_exists());
+    let read = |file: &PathBuf| fs::read_to_string(file).expect("a file behind a link");
+    assert_eq!(theirs.each_ref().map(read), ["theirs\n".to_owned(), base]);
+    assert_eq!(settled.repo.branches(), ["* main"]);
+}
+
+/// A link that cannot be taken away stops the removal before git deletes anything, forced or not
+/// (`l3t`), and the next `rm` removes the worktree once the link is free.
+#[test]
+fn a_link_that_cannot_be_taken_away_stops_the_removal() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let settled = Settled::new();
+    let wt = settled.job("stuck");
+    let id = settled.id(&wt, "worktree-stuck");
+    let outside = settled.ws.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("theirs.txt"), "theirs\n").unwrap();
+    let ignored = wt.join("ignored");
+    fs::create_dir(&ignored).unwrap();
+    fs::write(ignored.join("build.txt"), "build\n").unwrap();
+    junction(&ignored.join("link"), &outside);
+    // The junction itself (FILE_FLAG_OPEN_REPARSE_POINT), open without a share for its deletion.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3)
+        .custom_flags(0x0200_0000 | 0x0020_0000)
+        .open(ignored.join("link"))
+        .unwrap();
+    let before = settled.repo.worktrees();
+    let again = format!(
+        "remove the directory yourself if you don't need it, then run 'ryuzi rm {SHORT}' again"
+    );
+    let stuck = kept(
+        SHORT,
+        &wt,
+        [
+            "Worktree not removed. Unremovable reparse point in the worktree. The session stays \
+             until the directory is gone.",
+            &again,
+        ],
+    );
+    for consent in [&[][..], &["--force-remove-worktree", &id]] {
+        printed_(&settled.rm(consent), 1, &stuck);
+        for file in ["work.txt", ".git", "ignored/build.txt", "ignored/link"] {
+            assert!(wt.join(file).exists(), "{file}");
+        }
+        assert!(outside.join("theirs.txt").is_file() && settled.job_exists());
+        assert_eq!(settled.repo.worktrees(), before);
+        assert_eq!(settled.repo.branches().len(), 2);
+    }
+    drop(held);
+    printed_(&settled.rm(&[]), 0, &removed(&wt));
+    assert!(!wt.exists() && !settled.job_exists());
+    assert!(outside.join("theirs.txt").is_file());
+}
+
+/// A junction made after a removal that failed partway is not followed by Ryuzi's own deletion.
+#[test]
+fn a_forced_deletion_follows_no_junction() {
+    let settled = Settled::new();
+    let wt = settled.job("later");
+    let held = wt.join("ignored-held.txt");
+    fs::write(&held, "held\n").unwrap();
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&held)
+        .unwrap();
+    let first = settled.rm(&[]);
+    let id = first.stdout.split("--force-remove-worktree ").nth(1);
+    let id = id.expect(&first.stdout).trim().to_owned();
+    drop(file);
+    let outside = settled.ws.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("theirs.txt"), "theirs\n").unwrap();
+    junction(&wt.join("link"), &outside);
+    let forced = settled.rm(&["--force-remove-worktree", &id]);
+    assert_eq!(forced.status.code(), Some(0), "{}", forced.stdout);
+    assert!(!wt.exists() && !settled.job_exists());
+    let theirs = fs::read_to_string(outside.join("theirs.txt"));
+    assert_eq!(theirs.expect("a file behind the junction"), "theirs\n");
+}
+
+/// Another worktree has the job's branch checked out too: git refuses to delete it (`q6s`:
+/// `branch -D`), so its commits stay although the job's own discard was given.
+#[test]
+fn a_branch_another_worktree_has_checked_out_is_kept() {
+    let settled = Settled::new();
+    let wt = settled.job("both");
+    let (repo, ws) = (&settled.repo, &settled.ws);
+    let theirs = ws.with_file_name("theirs");
+    let tree = theirs.to_string_lossy();
+    repo.git(ws, &["worktree", "add", "-q", "-f", &tree, "worktree-both"]);
+    repo.commit(&wt, "work.txt", "one\n", "add work");
+    let head = repo.head(&wt);
+    let (commit, id) = offered(&settled.rm(&[]).stdout);
+    let pin = format!("{commit}@{id}");
+    printed_(&settled.rm(&["--discard-unpushed", &pin]), 0, &removed(&wt));
+    assert!(!wt.exists() && !settled.job_exists());
+    assert_eq!(repo.branches(), ["* main", "+ worktree-both"]);
+    assert_eq!(repo.head(&theirs), head);
+}
+
+/// Another job, or a live Session's folder, may spell the worktree through a junction to the
+/// repository: it is the same folder (`qr`, `lt`), and counts as such.
+#[test]
+fn a_worktree_named_through_a_link_is_the_same_worktree() {
+    let settled = Settled::new();
+    let wt = settled.job("spelled");
+    let alias = settled.ws.with_file_name("alias");
+    junction(&alias, &settled.ws);
+    let theirs = alias.join(".ryuzi").join("worktrees").join("spelled");
+    let profile = &settled.repo.probe.profile;
+    let jobs = profile.join("jobs");
+    let job = fs::read_to_string(jobs.join(SHORT).join("state.json")).unwrap();
+    let mut other: Value = serde_json::from_str(&job.replace(SHORT, "deadbeef")).unwrap();
+    other["worktreePath"] = json!(theirs);
+    let file = jobs.join("deadbeef").join("state.json");
+    fs::create_dir(jobs.join("deadbeef")).unwrap();
+    let state = |other: &mut Value, state: &str| {
+        other["state"] = json!(state);
+        fs::write(&file, other.to_string()).unwrap();
+    };
+    let stays = |said: &str| {
+        let run = settled.rm(&[]);
+        assert_eq!(run.status.code(), Some(1), "{}", run.stdout);
+        assert!(run.stdout.contains(said), "{}", run.stdout);
+        assert!(wt.is_dir() && settled.job_exists());
+    };
+    state(&mut other, "working");
+    stays("Another running background session (deadbeef) claims this worktree");
+    state(&mut other, "stopped");
+    settled.repo.commit(&wt, "work.txt", "one\n", "add work");
+    stays("another finished session also records this worktree");
+    fs::remove_dir_all(jobs.join("deadbeef")).unwrap();
+
+    let branch = "worktree-spelled";
+    settled.repo.git(&wt, &["push", "-q", "origin", branch]);
+    // The test's own process stands in for a shell that works in the worktree.
+    let pid = std::process::id();
+    let session = profile.join("sessions").join(format!("{pid}.json"));
+    fs::create_dir_all(profile.join("sessions")).unwrap();
+    let record = json!({
+        "pid": pid, "sessionId": "0c12c12c-0000-4000-8000-000000000024", "cwd": theirs,
+        "startedAt": 1, "kind": "interactive",
+    });
+    fs::write(&session, record.to_string()).unwrap();
+    stays(&format!(
+        "A live Ryuzi session (pid {pid}, interactive) is using the worktree"
+    ));
+    fs::remove_file(session).unwrap();
+    printed_(&settled.rm(&[]), 0, &removed(&wt));
 }
