@@ -537,6 +537,7 @@ impl<E: Effects> Actions<E> {
             ask,
             offer,
             change,
+            workflow: None,
         }
     }
 
@@ -715,7 +716,6 @@ impl<E: Effects> Actions<E> {
             let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || judged.entrypoint == Entrypoint::Print)
-                && (name != workflow::SPEC.name || judged.entrypoint == Entrypoint::Print)
                 && (name != plan::SPEC.name || judged.capabilities.plan_approval)
                 && (name != plan::ENTER.name || judged.capabilities.plan_approval)
                 && !(name == "ToolSearch" && judged.discovery.disabled);
@@ -867,9 +867,15 @@ impl<E: Effects> Actions<E> {
             let found = self.effects.workflows(&self.cwd(), print);
             let catalog = workflow::catalog(found, runner.as_ref());
             let reader = self.script_reader(&judged);
-            if let Err(text) =
-                workflow::validate(&input, runner.as_ref(), &catalog, reader.as_ref())
-            {
+            let unresumable = (input.resume.as_deref()).and_then(|run| self.resumable(run).err());
+            let valid = workflow::validate(
+                &input,
+                runner.as_ref(),
+                &catalog,
+                reader.as_ref(),
+                unresumable,
+            );
+            if let Err(text) = valid {
                 return refused(text);
             }
             // The decision is made with a scriptPath's file read again, and what it read is
@@ -887,18 +893,33 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
+            let review = workflow::review_of(&input, &catalog, script.as_deref());
             let reviewed = workflow::Reviewed {
                 catalog,
                 reader,
                 script,
+                edited: None,
                 mask: None,
+                resume: None,
             };
             self.reviewed = Some((call.id.clone(), reviewed));
             let call_name = workflow::rule_name(&input);
             return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
             {
                 Decision::Allow(grant) => Check::Run(grant),
-                Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
+                Decision::Ask(ask) => {
+                    let mut question = self.question(&judged, call, ask, None);
+                    // Offered under an ask rule for the name too
+                    // (workflow-shell-120x40.json, r-named-askrule).
+                    question.offer = call_name.map_or(Offer::Nothing, |named| {
+                        Offer::Rule(Rule {
+                            tool: name.into(),
+                            content: Some(named.to_owned()),
+                        })
+                    });
+                    question.workflow = Some(Box::new(review));
+                    Check::Ask(question)
+                }
                 Decision::Deny(denial) => denied(denial),
             };
         }
@@ -1080,6 +1101,7 @@ impl<E: Effects> Actions<E> {
                 ask: Ask::Rule,
                 offer: Offer::Nothing,
                 change: None,
+                workflow: None,
             });
         }
         let change = match (name, &path) {

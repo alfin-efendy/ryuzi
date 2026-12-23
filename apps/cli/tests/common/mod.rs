@@ -58,8 +58,10 @@ pub const SUBAGENT_OFFERED: [&str; 10] = [
     "Write",
 ];
 /// First main request in fixtures/background/subagent-run-120x40.json and
-/// fixtures/authorization/ask-user-question-single-and-other-120x40.json, restricted to Ryuzi.
-pub const SHELL_OFFERED: [&str; 11] = [
+/// fixtures/authorization/ask-user-question-single-and-other-120x40.json, restricted to Ryuzi,
+/// and Workflow between ToolSearch and Write, as workflow-shell-120x40.json's shell offers it
+/// (f12-background-and-delegated-work/53).
+pub const SHELL_OFFERED: [&str; 12] = [
     "Agent",
     "AskUserQuestion",
     "Bash",
@@ -70,6 +72,7 @@ pub const SHELL_OFFERED: [&str; 11] = [
     "Read",
     "Skill",
     "ToolSearch",
+    "Workflow",
     "Write",
 ];
 

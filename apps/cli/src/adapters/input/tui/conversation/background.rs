@@ -4,6 +4,7 @@ use super::super::{background_panel, Input};
 use super::teammates::{Mates, Stopped};
 use super::*;
 use crate::adapters::input::print;
+use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{
     Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
 };
@@ -267,6 +268,8 @@ pub(super) struct Agents {
     send: Sender<Asked>,
     events: Receiver<Asked>,
     pub(super) asking: Option<String>,
+    /// The workflow whose agent asks, when the one that asks is a workflow's.
+    asking_workflow: Option<String>,
     pub(super) deferred: Option<Panel>,
     /// Command input survives the removal of a row without retaining a copy of its prompt.
     known: Vec<AgentTask>,
@@ -304,6 +307,7 @@ impl Default for Agents {
             send,
             events,
             asking: None,
+            asking_workflow: None,
             deferred: None,
             known: Vec::new(),
             decorations: HashMap::new(),
@@ -328,7 +332,26 @@ impl AgentTask {
 }
 
 impl Agents {
-    pub(super) fn asking_name(&self) -> Option<&str> {
+    /// Whose the open question is, as its title says it: a sub-agent's type, or the workflow of
+    /// its agent (workflow-shell-120x40.json, w-yes).
+    pub(super) fn asking_from(&self) -> Option<String> {
+        self.asking.as_ref()?;
+        match &self.asking_workflow {
+            Some(workflow) => Some(format!("from the \"{workflow}\" workflow")),
+            None => self
+                .asking_name()
+                .map(|kind| format!("from the {kind} agent")),
+        }
+    }
+
+    /// An open question of the agent `id` of the workflow `name`.
+    #[cfg(test)]
+    pub(super) fn ask_of_workflow(&mut self, id: &str, name: &str) {
+        self.asking = Some(id.to_owned());
+        self.asking_workflow = Some(name.to_owned());
+    }
+
+    fn asking_name(&self) -> Option<&str> {
         let id = self.asking.as_ref()?;
         if let Some(member) = self.mates.member(id) {
             return Some(&member.name);
@@ -339,12 +362,6 @@ impl Agents {
 
     pub(super) fn enabled(&self) -> bool {
         self.factory.is_some()
-    }
-
-    pub(super) fn waiting(&self) -> Option<String> {
-        let count = self.active.len();
-        let noun = if count == 1 { "agent" } else { "agents" };
-        (count > 0).then(|| format!("✻ Waiting for {count} background {noun} to finish"))
     }
 
     /// The agent `id` runs again: its ended row is not one of the finished ones anymore.
@@ -990,6 +1007,36 @@ impl Conversation {
         }
     }
 
+    /// Closes the question of a worker that is gone.
+    fn withdraw_question(&mut self) {
+        if self.agents.asking.take().is_some() && self.agents.deferred.take().is_none() {
+            self.panel = None;
+        }
+    }
+
+    /// Starts the agents of each workflow run on the Session's shared child runner, at most
+    /// `limit` of a run's agents at once, each waiting at most `hold` for a sibling's reply;
+    /// their questions come to the shell (F12 R66).
+    pub(in super::super) fn workflow_agents(
+        &mut self,
+        effects: impl Fn() -> Box<dyn Effects + Send> + Send + Sync + 'static,
+        limit: usize,
+        hold: Duration,
+    ) {
+        let mask = self.credential_mask().clone();
+        if let Some((actions, _)) = &self.actions {
+            let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
+            actions.hold_workflow_agents_for(hold);
+        }
+        self.turns.start_workflow_agents(
+            effects,
+            limit,
+            Arc::new(records::Disk),
+            mask,
+            Some(self.agents.send.clone()),
+        );
+    }
+
     /// Starts the sub-agents that messages resumed and no Turn's end started: one whose run
     /// ended with a message waiting, and one a stopped Turn's send resumed. Whether it did.
     pub(super) fn launch_resumed(&mut self, transcript: &mut Vec<Entry>) -> bool {
@@ -1057,12 +1104,15 @@ impl Conversation {
                 }
             }
         }
-        // TaskStop or the stop chord may have removed a worker while its prompt was visible.
-        if self.agents.asking.is_some() && self.agents.asking_name().is_none() {
-            self.agents.asking = None;
-            if self.agents.deferred.take().is_none() {
-                self.panel = None;
-            }
+        // TaskStop or the stop chord may have removed a worker while its prompt was visible, and
+        // a stopped run leaves its agent's question with nobody to answer it.
+        let gone =
+            (self.agents.asking.as_ref()).is_some_and(|id| match self.agents.asking_workflow {
+                Some(_) => self.workflows.owner(id).is_none(),
+                None => self.agents.asking_name().is_none(),
+            });
+        if gone {
+            self.withdraw_question();
             changed = true;
         }
         changed |= self.launch_resumed(transcript);
@@ -1070,6 +1120,8 @@ impl Conversation {
             return changed || mates;
         }
         while let Ok((id, event)) = self.agents.events.try_recv() {
+            // A run that just launched is listed before its agents can ask.
+            self.workflows.take_up();
             let Some(event) = Event::shown(event) else {
                 continue;
             };
@@ -1078,8 +1130,9 @@ impl Conversation {
                 changed = true;
                 continue;
             }
+            let workflow = self.workflows.owner(&id).map(str::to_owned);
             let listed = self.agents.active.iter().any(|task| task.task.id == id);
-            if !listed && self.agents.mates.member(&id).is_none() {
+            if workflow.is_none() && !listed && self.agents.mates.member(&id).is_none() {
                 continue;
             }
             self.panel = Some(match event {
@@ -1089,6 +1142,7 @@ impl Conversation {
                         continue;
                     }
                     self.agents.asking = Some(id);
+                    self.agents.asking_workflow = workflow;
                     Panel::Permission(Box::new(Prompt {
                         file: from_root(call.file_path().unwrap_or_default(), self.places.as_ref()),
                         hunks: preview_hunks(&call, question.change.as_ref()),
@@ -1101,6 +1155,7 @@ impl Conversation {
                         drawn: false,
                         description_expanded: false,
                         amend: [None, None],
+                        workflow: None,
                         reply,
                     }))
                 }

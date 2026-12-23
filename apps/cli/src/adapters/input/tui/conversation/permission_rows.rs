@@ -144,7 +144,7 @@ fn read_rows(
 
 /// The cells a file change's lines are drawn in under its row in the transcript
 /// (fixtures/authorization/write-over-and-edit-failures-120x40.json: '      1 -old line').
-pub(super) const DIFF_INDENT: usize = 5;
+pub(in super::super) const DIFF_INDENT: usize = 5;
 
 /// How many lines a change added and removed, as its row under the call says it: 'Added 1 line,
 /// removed 1 line' (fixtures/authorization/write-over-and-edit-failures-120x40.json), or one of
@@ -411,11 +411,14 @@ pub(super) fn permission_rows_from(
     prompt: &Prompt,
     width: usize,
     height: usize,
-    agent: Option<&str>,
+    from: Option<&str>,
 ) -> Vec<String> {
     let call = &prompt.call;
     if call.name == tools::plan::ENTER.name {
         return super::super::plan::enter_rows(prompt.focus, width);
+    }
+    if let Some(review) = &prompt.workflow {
+        return super::workflow_review::rows(prompt, review, width, height);
     }
     let text = |key: &str| call.text(key).unwrap_or_default();
     let name = |path: &str| {
@@ -691,9 +694,10 @@ pub(super) fn permission_rows_from(
             "Do you want to proceed?".to_owned()
         }
     };
-    if let (Some(agent), Some(title)) = (agent, rows.get_mut(heading)) {
-        let agent = web_permission_text(agent, false);
-        title.push_str(&format!(" · from the {agent} agent"));
+    // Whose the question is, after its title.
+    if let (Some(from), Some(title)) = (from, rows.get_mut(heading)) {
+        let from = web_permission_text(from, false);
+        title.push_str(&format!(" · {from}"));
     }
     rows.extend(margin.then(String::new));
     rows.push(format!(" {question}"));
@@ -889,6 +893,9 @@ pub(super) fn prompt_cursor(
     width: usize,
     height: usize,
 ) -> Option<(usize, usize)> {
+    if let Some(review) = &prompt.workflow {
+        return super::workflow_review::cursor(prompt, review, width, height);
+    }
     let choices = prompt.choices();
     let label = choices.get(prompt.focus)?;
     let (_, cursor) = choice_layout(prompt, prompt.focus, label, width);
@@ -921,6 +928,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
             },
             offer: Offer::Nothing,
             change: None,
+            workflow: None,
         },
         file: String::new(),
         hunks: Vec::new(),
@@ -929,6 +937,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
         drawn: false,
         description_expanded: false,
         amend: [None, None],
+        workflow: None,
         reply: std::sync::mpsc::channel().0,
     };
     let rows = permission_rows(&prompt, 56, 40);
@@ -968,6 +977,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
             },
             offer: Offer::Nothing,
             change: None,
+            workflow: None,
         },
         file: String::new(),
         hunks: Vec::new(),
@@ -976,6 +986,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
         drawn: false,
         description_expanded: false,
         amend: [None, None],
+        workflow: None,
         reply: std::sync::mpsc::channel().0,
     };
     let rows = permission_rows(&prompt, 120, 40);
@@ -1009,6 +1020,7 @@ fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
             ask: Ask::WebSearch(std::path::PathBuf::from("Work\u{202e}space")),
             offer: Offer::Rule(Rule::parse("WebSearch").unwrap()),
             change: None,
+            workflow: None,
         },
         file: String::new(),
         hunks: Vec::new(),
@@ -1017,6 +1029,7 @@ fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
         drawn: false,
         description_expanded: false,
         amend: [None, None],
+        workflow: None,
         reply: std::sync::mpsc::channel().0,
     };
     let rows = permission_rows(&prompt, 120, 40);

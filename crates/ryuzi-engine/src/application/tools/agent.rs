@@ -2360,6 +2360,7 @@ impl Template {
         worker.find_skills = self.find_skills;
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
+        worker.goes_on_after_no = true;
         let started = Instant::now();
         let mut child = Child {
             turn: AgentTurn::chosen(task_id(started), model, effort),

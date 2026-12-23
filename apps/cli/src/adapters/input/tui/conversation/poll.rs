@@ -60,6 +60,7 @@ impl Conversation {
             panel.advance(now);
         }
         took |= self.poll_agents(transcript);
+        took |= self.workflows.refresh(now, transcript);
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
@@ -228,6 +229,7 @@ impl Conversation {
                             shown.pattern = None;
                         }
                     }
+                    let workflow = workflow_review::Review::of(&question, self.places.as_ref());
                     let prompt = Box::new(Prompt {
                         mcp: self.mcp.get(&call.name).cloned(),
                         call,
@@ -240,6 +242,7 @@ impl Conversation {
                         drawn: false,
                         description_expanded: false,
                         amend: [None, None],
+                        workflow,
                         reply,
                     });
                     // A panel the user opened during the Turn, such as /login's, keeps what was
@@ -490,13 +493,26 @@ impl Conversation {
         if omitted {
             self.drop_failed_point();
         }
+        self.workflows.take_up();
         // A finished Turn's completion row, which the journal keeps for a reopened transcript.
         let worked = |conversation: &mut Conversation| {
             let clock = conversation.preferences.clock(false);
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
-            if let Some(waiting) = conversation.agents.waiting() {
-                return Some(Entry::Row(waiting));
+            let (agents, runs) = (
+                conversation.agents.active.len(),
+                conversation.workflows.pending(),
+            );
+            match workflows::waiting_row(agents, runs) {
+                Some(row) if runs == 0 => return Some(Entry::Row(row)),
+                Some(row) => {
+                    return Some(Entry::Waiting {
+                        row,
+                        worked: worked_row(elapsed, &clock),
+                        settled: false,
+                    })
+                }
+                None => {}
             }
             // With teammates on the roster the row comes once they are gone
             // (team-in-process-120x40.json, t-life and t-kill).

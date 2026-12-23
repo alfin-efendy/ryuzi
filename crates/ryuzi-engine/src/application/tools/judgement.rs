@@ -316,13 +316,11 @@ impl Judgement {
             || (cron::is_tool(name)
                 && (self.no_cron
                     || (matches!(self.agents, agent::Scope::Child(_)) && !self.foreground_child)))
-            // Workflow is print mode's main conversation's, where the build runs scripts: the
-            // shell's is ticket 53's, and a sub-agent is offered none
-            // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
+            // Workflow is the main conversation's, where the build runs scripts: a sub-agent is
+            // offered none (fixtures/background/subagent-run-print.json, the sub-agent's
+            // toolsOffered).
             || (name == workflow::SPEC.name
-                && (!self.workflows
-                    || self.entrypoint == Entrypoint::Shell
-                    || matches!(self.agents, agent::Scope::Child(_))))
+                && (!self.workflows || matches!(self.agents, agent::Scope::Child(_))))
             // The shell's child inherits the Client's capabilities, but both ListAgents and
             // AskUserQuestion are absent from its offer (list-agents-command-120x40.json,
             // expected.requests.subagentTools and subagent-run-120x40.json, request 4). A
@@ -765,6 +763,7 @@ impl<E: Effects> Actions<E> {
             mcp_tasks: Default::default(),
             workflow_agents: None,
             workflow_records: None,
+            goes_on_after_no: false,
         }
     }
 

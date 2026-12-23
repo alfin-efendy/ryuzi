@@ -46,6 +46,7 @@ use super::super::bash::{cut_middle, utf16_len};
 use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
+use super::resume::Resumed;
 use super::stagger::{self, Entered, Prefix, Warmth};
 use crate::application::chat::NO_EFFORT;
 use crate::application::session::Recorder;
@@ -507,6 +508,8 @@ struct Crew {
     keeping: Mutex<Option<(Keeping, Place)>>,
     /// The records of the launched run.
     kept: OnceLock<Kept>,
+    /// What the run takes from the journal it resumes from: set before its launch.
+    resumed: OnceLock<Mutex<Resumed>>,
     /// The calls a rate limit refused that the journal does not tell as failed yet: the replay
     /// key of each and its agent (chunk-dy1shxyf.js `Lo`).
     refused: Mutex<Vec<(String, String)>>,
@@ -602,6 +605,7 @@ impl Agents {
             tally: Mutex::default(),
             keeping: Mutex::default(),
             kept: OnceLock::new(),
+            resumed: OnceLock::new(),
             refused: Mutex::default(),
             running: Mutex::default(),
             stopped: AtomicBool::new(false),
@@ -641,8 +645,19 @@ impl Agents {
         *lock(&self.0.keeping) = Some((keeping, place));
     }
 
-    /// The run `run` was launched with `header`: its journal opens and the phases its `meta`
-    /// names are the first of its progress (chunk-dy1shxyf.js, `for(let P of _??[])Ho(P)`).
+    /// Has the run take the results `resumed` holds. Set before the run's launch.
+    pub(super) fn resume(&self, resumed: Resumed) {
+        let _ = self.0.resumed.set(Mutex::new(resumed));
+    }
+
+    /// What the notification of a resumed run says of the results it was given.
+    pub(super) fn resumed(&self) -> Option<String> {
+        lock(self.0.resumed.get()?).told()
+    }
+
+    /// The run `run` was launched with `header`: its journal opens, or goes on for a resumed
+    /// run, and the phases its `meta` names are the first of its progress (chunk-dy1shxyf.js,
+    /// `for(let P of _??[])Ho(P)`).
     pub fn launched(&self, run: &str, header: Header) {
         let Some((keeping, place)) = lock(&self.0.keeping).take() else {
             return;
@@ -655,7 +670,9 @@ impl Agents {
             }
         }
         drop(tally);
-        book.note(Entry::Launched);
+        if self.0.resumed.get().is_none() {
+            book.note(Entry::Launched);
+        }
         let model = book.model();
         let _ = self.0.kept.set(Kept {
             book,
@@ -729,6 +746,11 @@ impl Agents {
     /// What the notification counts.
     pub fn counts(&self) -> Counts {
         lock(&self.0.tally).counts
+    }
+
+    /// Whether the agent `id` runs or ran a call of the run.
+    pub fn ran(&self, id: &str) -> bool {
+        lock(&self.0.tally).progressed.ran(id)
     }
 
     /// The run's calls, in order.
@@ -969,6 +991,47 @@ impl Crew {
             tools: &used,
             session: kept.book.session(),
         });
+        if let Some(resumed) = self.resumed.get() {
+            lock(resumed).ran(&call.key, agent);
+        }
+    }
+
+    /// The saved result the call numbered `index` with the replay key `key` takes, and the agent
+    /// that gave it; none when it runs anew, as every call of a run that resumes no other. The
+    /// first call that ends the reuse is told in the run's log.
+    fn saved(&self, key: &str, index: usize) -> Option<(Value, String)> {
+        let (saved, line) = lock(self.resumed.get()?).take(key, index);
+        if let Some(line) = line {
+            self.log(line);
+        }
+        saved
+    }
+
+    /// Answers the call numbered `index` with `result`, which the agent `agent` of the run this
+    /// one resumes gave: no agent starts, and the journal gains no line (chunk-dy1shxyf.js,
+    /// `cached:!0`).
+    fn give(&self, index: usize, agent: String, result: Value, answer: Answer) {
+        let text = match &result {
+            Value::String(text) => text.clone(),
+            object => object.to_string(),
+        };
+        {
+            let mut tally = lock(&self.tally);
+            tally.counts.done += 1;
+            tally.counts.empty += usize::from(empty(&text));
+        }
+        self.set(index, State::Done, 1);
+        self.tell(index, |told| {
+            told.cached = true;
+            told.agent = Some(agent);
+            told.agent_type = None;
+            told.isolated = false;
+            told.attempt = 0;
+            told.stage = Stage::Done;
+            told.started = Some(told.queued);
+            told.result = records::preview(&text);
+        });
+        answer.value(Some(result));
     }
 
     /// The worktree `<run>-<call>` of the call numbered `index` (chunk-dy1shxyf.js,
@@ -1281,12 +1344,15 @@ impl Callbacks for Agents {
         let isolation = isolation.and_then(Value::as_str);
         if isolation == Some("remote") {
             // The call takes its number, counts among the run's agents and names its phase,
-            // but starts none (workflow-isolation-print.json, remote).
+            // but starts none (workflow-isolation-print.json, remote). No run saved a result of
+            // it, so it ends the reuse of a resumed run's (chunk-dy1shxyf.js).
             let phase = text_option(options, "phase").or(call.phase).map(cut_middle);
             let mut tally = lock(&crew.tally);
             tally.counts.agents += 1;
+            let index = tally.counts.agents;
             tally.progressed.unlisted(phase.as_deref());
             drop(tally);
+            crew.saved(&call.key, index);
             return answer.error(
                 "agent() did not start an agent: isolation 'remote' is not available in this \
                  build.",
@@ -1332,6 +1398,9 @@ impl Callbacks for Agents {
             });
             index
         };
+        if let Some((result, agent)) = crew.saved(&call.key, index) {
+            return crew.give(index, agent, result, answer);
+        }
         let schema = options.and_then(|options| options.get("schema"));
         let schema = schema.filter(|schema| !falsy(schema)).cloned();
         let fault = |schema| check_agent_schema(schema, crew.patterns()).err();
@@ -1437,6 +1506,10 @@ impl Callbacks for Agents {
 
     fn ignores_model(&self) -> bool {
         self.0.choice.ignored().is_some()
+    }
+
+    fn replaced(&self, key: &str) -> Option<String> {
+        lock(self.0.resumed.get()?).moved(key)
     }
 }
 

@@ -96,16 +96,22 @@ pub fn ticket_files(family: &Family) -> Vec<PathBuf> {
         .map(|rd| {
             rd.flatten()
                 .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                        n.len() > 3 && n.as_bytes()[2] == b'-' && n.ends_with(".md")
-                    })
-                })
+                .filter(|p| ticket_number(p).is_some())
                 .collect()
         })
         .unwrap_or_default();
-    v.sort();
+    v.sort_by_key(|p| ticket_number(p));
     v
+}
+
+/// The number of a ticket file `<NN>-*.md` or `<NNN>-*.md`.
+fn ticket_number(path: &Path) -> Option<u32> {
+    let name = path.file_name()?.to_str()?;
+    let (digits, rest) = name.split_once('-')?;
+    let numbered = (2..=3).contains(&digits.len()) && digits.bytes().all(|c| c.is_ascii_digit());
+    (numbered && rest.ends_with(".md"))
+        .then(|| digits.parse().ok())
+        .flatten()
 }
 
 pub fn adr_exists(root: &Path, number: &str) -> bool {

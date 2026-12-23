@@ -1,0 +1,3873 @@
+{
+ "case": "right-click-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "daeeb336-9755-44a9-b3af-bb3b9d714a26",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-105 (driver/f02_105_cases.py, label f02-105). Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"} (classic adds tui default), so the default renderer is fullscreen, NO_COLOR, copyOnSelect as the case says. Loopback scripted Provider; script is its replies in order, a title request gets 'ok'; heldMs delays a reply.",
+  "A raw input is one write of SGR 1006 reports, one based on the wire; every row and column in this file is zero based. Each step's snapshot follows its inputs by about 1.2 s.",
+  "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) answered the clipboard commands as clipboard says and logged them; no real clipboard was read or written. calls lists the calls made since the step before: read for Get-Clipboard, write with the text of a Set-Clipboard.",
+  "rows holds the rows the text goes into (the composer between its rules, else the open dialog's rows), trailing spaces removed; cursor is the drawn cursor among them; inverse lists every run drawn in inverse video as row, first column and the column after the last; notice is the copy notice; footer is the last row that is not blank. {assistantName} stands for the assistant's name."
+ ],
+ "reply": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo.",
+ "cases": [
+  {
+   "name": "draft",
+   "run": "f02-105/draft/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "alpha bravo charlie"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlie"
+     },
+     "cursor": [
+      37,
+      21
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "cursor",
+     "inputs": [
+      {
+       "keys": [
+        "Left",
+        "Left",
+        "Left",
+        "Left",
+        "Left",
+        "Left",
+        "Left"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlie"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "on-draft",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;38M\u001b[<2;6;38m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQcharlie"
+     },
+     "cursor": [
+      37,
+      16
+     ],
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "on-transcript",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;31;11M\u001b[<2;31;11m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQcharlie"
+     },
+     "cursor": [
+      37,
+      18
+     ],
+     "inverse": [
+      [
+       37,
+       18,
+       19
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "on-footer",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;11;40M\u001b[<2;11;40m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      20
+     ],
+     "inverse": [
+      [
+       37,
+       20,
+       21
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "on-rule",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;61;37M\u001b[<2;61;37m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      22
+     ],
+     "inverse": [
+      [
+       37,
+       22,
+       23
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "on-header",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;2M\u001b[<2;6;2m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      24
+     ],
+     "inverse": [
+      [
+       37,
+       24,
+       25
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "press-only",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      24
+     ],
+     "inverse": [
+      [
+       37,
+       24,
+       25
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "release-only",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      26
+     ],
+     "inverse": [
+      [
+       37,
+       26,
+       27
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "near-col",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;22;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      28
+     ],
+     "inverse": [
+      [
+       37,
+       28,
+       29
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "near-row",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;22m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      30
+     ],
+     "inverse": [
+      [
+       37,
+       30,
+       31
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "near-diagonal",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;20;20m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      32
+     ],
+     "inverse": [
+      [
+       37,
+       32,
+       33
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "far-col",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;23;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      32
+     ],
+     "inverse": [
+      [
+       37,
+       32,
+       33
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "far-row",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;23m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      32
+     ],
+     "inverse": [
+      [
+       37,
+       32,
+       33
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "far-diagonal",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;23;23m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo QQQQQQQQQQQQQQQQQQcharlie"
+     },
+     "cursor": [
+      37,
+      32
+     ],
+     "inverse": [
+      [
+       37,
+       32,
+       33
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "gestures",
+   "run": "f02-105/gestures/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "alpha bravo charlie"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlie"
+     },
+     "cursor": [
+      37,
+      21
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "drag-back",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<34;61;31M\u001b[<34;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQ"
+     },
+     "cursor": [
+      37,
+      23
+     ],
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "drag-away",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<34;61;31M\u001b[<2;61;31m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQ"
+     },
+     "cursor": [
+      37,
+      23
+     ],
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "lone-release",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQ"
+     },
+     "cursor": [
+      37,
+      23
+     ],
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "left-between",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<0;41;26M\u001b[<0;41;26m\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQ"
+     },
+     "cursor": [
+      37,
+      23
+     ],
+     "inverse": [
+      [
+       37,
+       23,
+       24
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "release-twice",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQQQ"
+     },
+     "cursor": [
+      37,
+      25
+     ],
+     "inverse": [
+      [
+       37,
+       25,
+       26
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "twice",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      29
+     ],
+     "inverse": [
+      [
+       37,
+       29,
+       30
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read",
+      "read"
+     ]
+    },
+    {
+     "label": "ctrl",
+     "inputs": [
+      {
+       "raw": "\u001b[<18;21;21M\u001b[<18;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      31
+     ],
+     "inverse": [
+      [
+       37,
+       31,
+       32
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "shift",
+     "inputs": [
+      {
+       "raw": "\u001b[<6;21;21M\u001b[<6;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQQQQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      33
+     ],
+     "inverse": [
+      [
+       37,
+       33,
+       34
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "alt",
+     "inputs": [
+      {
+       "raw": "\u001b[<10;21;21M\u001b[<10;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQQQQQQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      35
+     ],
+     "inverse": [
+      [
+       37,
+       35,
+       36
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "middle",
+     "inputs": [
+      {
+       "raw": "\u001b[<1;21;21M\u001b[<1;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ alpha bravo charlieQQQQQQQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      35
+     ],
+     "inverse": [
+      [
+       37,
+       35,
+       36
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "select",
+   "run": "f02-105/select/run-2",
+   "env": {},
+   "copyOnSelect": true,
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "kept draft"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard",
+     "footer": "⏸ manual mode on",
+     "calls": [
+      {
+       "write": "Alpha bravo"
+      }
+     ]
+    },
+    {
+     "label": "clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "after-clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "select-again",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard",
+     "footer": "⏸ manual mode on",
+     "calls": [
+      {
+       "write": "Alpha bravo"
+      }
+     ]
+    },
+    {
+     "label": "clear-on-selection",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;9M\u001b[<2;6;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-third",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;11M\u001b[<32;13;11M\u001b[<0;13;11m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       10,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": "copied 10 chars to clipboard",
+     "footer": "⏸ manual mode on",
+     "calls": [
+      {
+       "write": "Golf hotel"
+      }
+     ]
+    },
+    {
+     "label": "clear-on-draft",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;38M\u001b[<2;6;38m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-held",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard",
+     "footer": "⏸ manual mode on",
+     "calls": [
+      {
+       "write": "Alpha bravo"
+      }
+     ]
+    },
+    {
+     "label": "right-press",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "right-release-far",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;61;31m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "clear-kept",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "double",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;10;9M\u001b[<0;10;9m\u001b[<0;10;9M\u001b[<0;10;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       8,
+       8,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      {
+       "write": "bravo"
+      }
+     ]
+    },
+    {
+     "label": "clear-word",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "right-between",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;10;11M\u001b[<0;10;11m\u001b[<2;21;21M\u001b[<2;21;21m\u001b[<0;10;11M\u001b[<0;10;11m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQ"
+     },
+     "cursor": [
+      37,
+      16
+     ],
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "drag-press",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQ"
+     },
+     "cursor": [
+      37,
+      16
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       16,
+       17
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "right-in-drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQ"
+     },
+     "cursor": [
+      37,
+      16
+     ],
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "drag-more",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;21;9M"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQ"
+     },
+     "cursor": [
+      37,
+      16
+     ],
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "drag-release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;21;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQ"
+     },
+     "cursor": [
+      37,
+      16
+     ],
+     "inverse": [
+      [
+       37,
+       16,
+       17
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "clear-drag",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQQQ"
+     },
+     "cursor": [
+      37,
+      18
+     ],
+     "inverse": [
+      [
+       37,
+       18,
+       19
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "still-press",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;13M"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQQQ"
+     },
+     "cursor": [
+      37,
+      18
+     ],
+     "inverse": [
+      [
+       37,
+       18,
+       19
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "right-in-press",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      20
+     ],
+     "inverse": [
+      [
+       37,
+       20,
+       21
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "still-release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;13m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQQQQQQQ"
+     },
+     "cursor": [
+      37,
+      20
+     ],
+     "inverse": [
+      [
+       37,
+       20,
+       21
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "select-false",
+   "run": "f02-105/select-false/run-1",
+   "env": {},
+   "copyOnSelect": false,
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "kept draft"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ctrl+c to copy",
+     "calls": []
+    },
+    {
+     "label": "clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "after-clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "select-again",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ctrl+c to copy",
+     "calls": []
+    },
+    {
+     "label": "clear-on-selection",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;9M\u001b[<2;6;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-third",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;11M\u001b[<32;13;11M\u001b[<0;13;11m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       10,
+       2,
+       13
+      ],
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ctrl+c to copy",
+     "calls": []
+    },
+    {
+     "label": "clear-on-draft",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;38M\u001b[<2;6;38m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "lines",
+   "run": "f02-105/lines/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=one alpha\ntwo bravo\nthree charlie",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "ab cd"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab cd"
+     },
+     "cursor": [
+      37,
+      7
+     ],
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "keys": [
+        "Left",
+        "Left"
+       ]
+      },
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "35": "❯ ab one alpha",
+      "36": "  two bravo",
+      "37": "  three charliecd"
+     },
+     "cursor": [
+      37,
+      15
+     ],
+     "inverse": [
+      [
+       37,
+       15,
+       16
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "second",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "33": "❯ ab one alpha",
+      "34": "  two bravo",
+      "35": "  three charlieone alpha",
+      "36": "  two bravo",
+      "37": "  three charliecd"
+     },
+     "cursor": [
+      37,
+      15
+     ],
+     "inverse": [
+      [
+       37,
+       15,
+       16
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "third",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "31": "❯ ab one alpha",
+      "32": "  two bravo",
+      "33": "  three charlieone alpha",
+      "34": "  two bravo",
+      "35": "  three charlieone alpha",
+      "36": "  two bravo",
+      "37": "  three charliecd"
+     },
+     "cursor": [
+      37,
+      15
+     ],
+     "inverse": [
+      [
+       37,
+       15,
+       16
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "two-lines",
+   "run": "f02-105/two-lines/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=one alpha\ntwo bravo",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "ab cd"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab cd"
+     },
+     "cursor": [
+      37,
+      7
+     ],
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "keys": [
+        "Left",
+        "Left"
+       ]
+      },
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "36": "❯ ab one alpha",
+      "37": "  two bravocd"
+     },
+     "cursor": [
+      37,
+      11
+     ],
+     "inverse": [
+      [
+       37,
+       11,
+       12
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "long",
+   "run": "f02-105/long/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "ab "
+      }
+     ],
+     "rows": {
+      "37": "❯ ab"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab [Pasted text #1]"
+     },
+     "cursor": [
+      37,
+      21
+     ],
+     "inverse": [
+      [
+       37,
+       21,
+       22
+      ]
+     ],
+     "notice": null,
+     "footer": "paste again to expand",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "second",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "27": "❯ ab wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "28": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "29": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "30": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "31": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "32": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "33": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "34": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "35": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "36": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "37": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+     },
+     "cursor": [
+      37,
+      45
+     ],
+     "inverse": [
+      [
+       37,
+       45,
+       46
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "empty",
+   "run": "f02-105/empty/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "empty",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "abc"
+      }
+     ],
+     "rows": {
+      "37": "❯ abc"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ abc"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "later",
+     "inputs": [],
+     "rows": {
+      "37": "❯ abc"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "question",
+   "run": "f02-105/question/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "ask",
+     "inputs": [
+      {
+       "text": "Ask me."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "29": "Which fruit?",
+      "31": "❯ 1. Apple",
+      "32": "     A red one",
+      "33": "  2. Pear",
+      "34": "     A green one",
+      "35": "  3. Type something."
+     },
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+     "calls": [],
+     "waitFor": "Which fruit?"
+    },
+    {
+     "label": "on-list",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "29": "Which fruit?",
+      "31": "  1. Apple",
+      "32": "     A red one",
+      "33": "  2. Pear",
+      "34": "     A green one",
+      "35": "❯ 3. QQ"
+     },
+     "cursor": [
+      35,
+      7
+     ],
+     "inverse": [
+      [
+       35,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "down-1",
+     "inputs": [
+      {
+       "keys": [
+        "Down"
+       ]
+      }
+     ],
+     "rows": {
+      "29": "Which fruit?",
+      "31": "  1. Apple",
+      "32": "     A red one",
+      "33": "  2. Pear",
+      "34": "     A green one",
+      "35": "  3. QQ"
+     },
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+     "calls": []
+    },
+    {
+     "label": "down-2",
+     "inputs": [
+      {
+       "keys": [
+        "Down"
+       ]
+      }
+     ],
+     "rows": {
+      "29": "Which fruit?",
+      "31": "  1. Apple",
+      "32": "     A red one",
+      "33": "  2. Pear",
+      "34": "     A green one",
+      "35": "  3. QQ"
+     },
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+     "calls": []
+    },
+    {
+     "label": "on-other",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "29": "Which fruit?",
+      "31": "  1. Apple",
+      "32": "     A red one",
+      "33": "  2. Pear",
+      "34": "     A green one",
+      "35": "❯ 3. QQQQ"
+     },
+     "cursor": [
+      35,
+      9
+     ],
+     "inverse": [
+      [
+       35,
+       9,
+       10
+      ]
+     ],
+     "notice": null,
+     "footer": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "on-other-again",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;38M\u001b[<2;6;38m"
+      }
+     ],
+     "rows": {
+      "29": "Which fruit?",
+      "31": "  1. Apple",
+      "32": "     A red one",
+      "33": "  2. Pear",
+      "34": "     A green one",
+      "35": "❯ 3. QQQQQQ"
+     },
+     "cursor": [
+      35,
+      11
+     ],
+     "inverse": [
+      [
+       35,
+       11,
+       12
+      ]
+     ],
+     "notice": null,
+     "footer": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "escape",
+     "inputs": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "tool": "AskUserQuestion",
+     "input": {
+      "questions": [
+       {
+        "question": "Which fruit?",
+        "header": "Fruit",
+        "multiSelect": false,
+        "options": [
+         {
+          "label": "Apple",
+          "description": "A red one"
+         },
+         {
+          "label": "Pear",
+          "description": "A green one"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "text": "ASKED-DONE"
+    }
+   ]
+  },
+  {
+   "name": "permission",
+   "run": "f02-105/permission/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "write",
+     "inputs": [
+      {
+       "text": "Write the file."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "34": " Do you want to create new.txt?",
+      "35": " ❯ 1. Yes",
+      "37": "   3. No"
+     },
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Esc to cancel · Tab to amend",
+     "calls": [],
+     "waitFor": "Do you want to"
+    },
+    {
+     "label": "on-prompt",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "34": " Do you want to create new.txt?",
+      "35": " ❯ 1. Yes",
+      "37": "   3. No"
+     },
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Esc to cancel · Tab to amend",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "tab",
+     "inputs": [
+      {
+       "keys": [
+        "Tab"
+       ]
+      }
+     ],
+     "rows": {
+      "34": " Do you want to create new.txt?",
+      "35": " ❯ 1. Yes, and tell {assistantName} what to do next",
+      "37": "   3. No"
+     },
+     "cursor": [
+      35,
+      11
+     ],
+     "inverse": [
+      [
+       35,
+       11,
+       12
+      ]
+     ],
+     "notice": null,
+     "footer": "Esc to cancel",
+     "calls": []
+    },
+    {
+     "label": "on-amend",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "34": " Do you want to create new.txt?",
+      "35": " ❯ 1. Yes, QQ",
+      "37": "   3. No"
+     },
+     "cursor": [
+      35,
+      13
+     ],
+     "inverse": [
+      [
+       35,
+       13,
+       14
+      ]
+     ],
+     "notice": null,
+     "footer": "Esc to cancel",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "escape",
+     "inputs": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts",
+     "calls": []
+    },
+    {
+     "label": "escape-2",
+     "inputs": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "tool": "Write",
+     "input": {
+      "file_path": "{workspace}\\new.txt",
+      "content": "hello\n"
+     }
+    },
+    {
+     "text": "WRITE-DONE"
+    }
+   ]
+  },
+  {
+   "name": "turn",
+   "run": "f02-105/turn/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "during",
+     "inputs": [
+      {
+       "text": "Wait."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      },
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ QQ"
+     },
+     "cursor": [
+      37,
+      4
+     ],
+     "inverse": [
+      [
+       37,
+       4,
+       5
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "after",
+     "inputs": [],
+     "rows": {
+      "37": "❯ QQ"
+     },
+     "cursor": [
+      37,
+      4
+     ],
+     "inverse": [
+      [
+       37,
+       4,
+       5
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "TURN-DONE",
+     "heldMs": 12000
+    }
+   ]
+  },
+  {
+   "name": "modes",
+   "run": "f02-105/modes/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "detail",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {},
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose",
+     "calls": []
+    },
+    {
+     "label": "detail-click",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {},
+     "cursor": null,
+     "inverse": [],
+     "notice": null,
+     "footer": "Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "detail-off",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts",
+     "calls": []
+    },
+    {
+     "label": "search",
+     "inputs": [
+      {
+       "keys": [
+        "Ctrl+R"
+       ]
+      }
+     ],
+     "rows": {
+      "29": "                             ╭───────────────────────────────────────────────────────────────────────────────────────╮",
+      "37": "  ⌕ Filter history…"
+     },
+     "cursor": [
+      37,
+      4
+     ],
+     "inverse": [
+      [
+       37,
+       4,
+       5
+      ]
+     ],
+     "notice": null,
+     "footer": "↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel",
+     "calls": []
+    },
+    {
+     "label": "search-click",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "29": "  No prompts match \"QQ\"",
+      "37": "  ⌕ QQ"
+     },
+     "cursor": [
+      37,
+      6
+     ],
+     "inverse": [
+      [
+       37,
+       6,
+       7
+      ]
+     ],
+     "notice": null,
+     "footer": "ctrl+s to change scope · Esc to cancel",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "search-off",
+     "inputs": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "vscode",
+   "run": "f02-105/vscode/run-1",
+   "env": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "kept draft"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on · shift+click to native select",
+     "calls": [
+      {
+       "write": "Alpha bravo"
+      }
+     ]
+    },
+    {
+     "label": "clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "after-clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-again",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on · shift+click to native select",
+     "calls": [
+      {
+       "write": "Alpha bravo"
+      }
+     ]
+    },
+    {
+     "label": "clear-on-selection",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;9M\u001b[<2;6;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-third",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;11M\u001b[<32;13;11M\u001b[<0;13;11m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       10,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 10 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on · shift+click to native select",
+     "calls": [
+      {
+       "write": "Golf hotel"
+      }
+     ]
+    },
+    {
+     "label": "clear-on-draft",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;38M\u001b[<2;6;38m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": "copied 10 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "ssh-fullscreen",
+   "run": "f02-105/ssh-fullscreen/run-2",
+   "env": {
+    "SSH_CONNECTION": "127.0.0.1 50000 127.0.0.1 22",
+    "CLAUDE_CODE_NO_FLICKER": "1"
+   },
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "kept draft"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "after-clear",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-again",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "clear-on-selection",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;9M\u001b[<2;6;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select-third",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;11M\u001b[<32;13;11M\u001b[<0;13;11m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       10,
+       2,
+       13
+      ],
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "clear-on-draft",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;6;38M\u001b[<2;6;38m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "mouse-off",
+   "run": "f02-105/mouse-off/run-2",
+   "env": {
+    "CLAUDE_CODE_DISABLE_MOUSE": "1"
+   },
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "ab "
+      }
+     ],
+     "rows": {
+      "37": "❯ ab"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       8,
+       2,
+       13
+      ],
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on",
+     "calls": [
+      {
+       "write": "Alpha bravo"
+      }
+     ]
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": "copied 11 chars to clipboard · turn off auto-copy in /config",
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "second",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab QQ"
+     },
+     "cursor": [
+      37,
+      7
+     ],
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "clicks-off",
+   "run": "f02-105/clicks-off/run-1",
+   "env": {
+    "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1"
+   },
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "ab "
+      }
+     ],
+     "rows": {
+      "37": "❯ ab"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "select",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M\u001b[<32;13;9M\u001b[<0;13;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab"
+     },
+     "cursor": [
+      37,
+      5
+     ],
+     "inverse": [
+      [
+       37,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab QQ"
+     },
+     "cursor": [
+      37,
+      7
+     ],
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "far",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;31;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ ab QQ"
+     },
+     "cursor": [
+      37,
+      7
+     ],
+     "inverse": [
+      [
+       37,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "classic",
+   "run": "f02-105/classic/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "default",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "ab "
+      }
+     ],
+     "rows": {
+      "6": "❯ ab"
+     },
+     "cursor": [
+      6,
+      5
+     ],
+     "inverse": [
+      [
+       6,
+       5,
+       6
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on                                                                                  ◐ medium · /effort",
+     "calls": []
+    },
+    {
+     "label": "first",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "6": "❯ ab QQ"
+     },
+     "cursor": [
+      6,
+      7
+     ],
+     "inverse": [
+      [
+       6,
+       7,
+       8
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on                                                                                  ◐ medium · /effort",
+     "calls": [
+      "read"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  },
+  {
+   "name": "held-after",
+   "run": "f02-105/held-after/run-1",
+   "env": {},
+   "copyOnSelect": "absent",
+   "tui": "absent",
+   "clipboard": "text=QQ",
+   "steps": [
+    {
+     "label": "reply",
+     "inputs": [
+      {
+       "text": "Say the words."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "37": "❯ "
+     },
+     "cursor": [
+      37,
+      2
+     ],
+     "inverse": [
+      [
+       37,
+       2,
+       3
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "calls": [],
+     "waitFor": "quebec romeo."
+    },
+    {
+     "label": "draft",
+     "inputs": [
+      {
+       "text": "kept draft"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "press",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;3;9M"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draft"
+     },
+     "cursor": [
+      37,
+      12
+     ],
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "right",
+     "inputs": [
+      {
+       "raw": "\u001b[<2;21;21M\u001b[<2;21;21m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": [
+      "read"
+     ]
+    },
+    {
+     "label": "motion",
+     "inputs": [
+      {
+       "raw": "\u001b[<32;21;9M"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    },
+    {
+     "label": "release",
+     "inputs": [
+      {
+       "raw": "\u001b[<0;21;9m"
+      }
+     ],
+     "rows": {
+      "37": "❯ kept draftQQ"
+     },
+     "cursor": [
+      37,
+      14
+     ],
+     "inverse": [
+      [
+       37,
+       14,
+       15
+      ]
+     ],
+     "notice": null,
+     "footer": "⏸ manual mode on",
+     "calls": []
+    }
+   ],
+   "script": [
+    {
+     "text": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo."
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40, one launch per case, the fullscreen renderer unless a case says tui default.",
+  "A right click is a press and a release of button 2 within one cell (one column, one row, or both): at the release the clipboard's text is read (one powershell Get-Clipboard, no image read) and enters as a paste does: at the draft's cursor, as a placeholder over the paste threshold, into the question's Other input wherever its focus is, into an open amend field, into the history search; a permission prompt without an amend field and the detailed transcript read the clipboard and show nothing.",
+  "A release two cells away reads nothing. A release without a press, a second release, a left click between press and release, and the middle button read nothing. A motion with the right button held changes nothing: only the release's cell counts. Ctrl, Alt and Shift change nothing.",
+  "With a selection shown the right click clears it, reads and writes nothing and leaves the draft and the copy notice; a release two cells away keeps the selection.",
+  "A right click starts the left button's click count over (a left, right and left click select no word). It ends a held left drag: a selection is cleared and no copy is made at the left release; without one the clipboard is pasted and a later motion selects nothing.",
+  "TERM_PROGRAM=vscode: nothing is read; a selection is still cleared. SSH_CONNECTION with the fullscreen renderer forced: nothing is read; a selection is still cleared, and no clipboard write is made on release.",
+  "CLAUDE_CODE_DISABLE_MOUSE and CLAUDE_CODE_DISABLE_MOUSE_CLICKS leave the right click as it is for the reports that are sent: the terminal is not asked for button reports, yet a raw report acts. With DISABLE_MOUSE a raw left drag still selects, and the right click clears that selection first. The classic renderer sets no mouse mode and pastes on a raw report too.",
+  "SSH_CONNECTION without CLAUDE_CODE_NO_FLICKER=1 draws the classic renderer on Windows (chunk-2h7h8xbz.js win_ssh_auto_off), with and without a tui setting of fullscreen; that run is not in this file.",
+  "Every run left no process of its own and made no connection beyond 127.0.0.1.",
+  "Not recorded: Windows Terminal, VS Code's terminal, a terminal only its XTVERSION answer names as xterm.js, WSL and Linux (the middle button's primary selection there), an image in the clipboard, a clipboard read that fails or times out, a right click on a command's dialog, the plan dialog, the resume list or the agent view, keys typed while the clipboard is being read, and other sizes."
+ ]
+}

@@ -3,6 +3,7 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
+mod laid;
 mod results;
 
 use std::cell::RefCell;
@@ -22,11 +23,13 @@ use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
 use super::result_clicks::{blank, Hover, Target};
-use super::selection;
+use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
+pub(super) use laid::Laid;
+pub(super) use results::shell_preview;
 
 pub use crate::identity::{COMMAND, PRODUCT, VERSION};
 
@@ -812,6 +815,22 @@ pub enum Entry {
         result: Vec<String>,
         loaded: Vec<String>,
     },
+    /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
+    /// the Task whose run its result rows follow while that run is listed, and those rows.
+    Workflow {
+        title: String,
+        detail: String,
+        task: Option<String>,
+        result: Vec<String>,
+    },
+    /// The row of a Turn that ended with workflows still to be told: the waiting row, which the
+    /// detailed transcript shows as the Turn's completion row once they were
+    /// (fixtures/background/workflow-shell-120x40.json, t-inline, verbose and done-verbose).
+    Waiting {
+        row: String,
+        worked: String,
+        settled: bool,
+    },
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
         managed: bool,
@@ -883,79 +902,106 @@ impl Entry {
         verbose: bool,
         classic: bool,
     ) -> Vec<String> {
+        self.laid(width, verbose, classic).rows
+    }
+
+    /// [`Entry::transcript_rows`] with what a selection copies of them.
+    pub(super) fn laid(&self, width: usize, verbose: bool, classic: bool) -> Laid {
         match self {
             Entry::Agent {
                 managed: true, row, ..
             } => {
-                let mut rows = wrap::hard(row, width);
-                rows.extend(result_rows(
+                let mut laid = Laid::wrapped(row, width, "", "").selectable_call();
+                laid.append(result_rows(
                     &["Backgrounded agent (↓ to manage · ctrl+o to expand)".into()],
                     width,
                 ));
-                rows
+                laid
             }
             Entry::Agent { row, result, .. } => {
                 let text = result
                     .as_deref()
                     .unwrap_or("Backgrounded agent (ctrl+o to expand)");
-                let mut rows = wrap::hard(row, width);
-                rows.extend(result_rows(&[text.to_owned()], width));
-                rows
+                let mut laid = Laid::wrapped(row, width, "", "").selectable_call();
+                laid.append(result_rows(&[text.to_owned()], width));
+                laid
             }
-            Entry::ToolError(lines) => result_rows(lines, width).collect(),
+            Entry::ToolError(lines) => result_rows(lines, width),
             Entry::Refusal(line) | Entry::Pasted(line) => {
-                result_rows(std::slice::from_ref(line), width).collect()
+                result_rows(std::slice::from_ref(line), width)
             }
             Entry::Summary(summary) => summary
                 .lines()
                 .flat_map(|line| wrap::hard(line, width))
-                .collect(),
-            Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("{NOTICE}{row}"),
-                    _ => format!("  {row}"),
-                })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
+            Entry::Notice(text) => {
+                let width = width.saturating_sub(NOTICE_MARGIN);
+                Laid::wrapped(text, width, NOTICE, "  ").selectable()
+            }
             Entry::Tool {
                 summary,
                 title,
                 result,
                 loaded,
             } => {
-                let mut rows = if verbose || (classic && title.starts_with("● Bash(")) {
-                    let mut rows = wrap::hard(title, width);
+                let mut laid = if verbose || (classic && title.starts_with("● Bash(")) {
+                    let mut laid = Laid::wrapped(title, width, "", "").selectable_call();
                     let shown = if verbose {
                         result.len()
                     } else {
                         result.len().min(3)
                     };
-                    rows.extend(result_rows(&result[..shown], width));
+                    laid.append(result_rows(&result[..shown], width));
                     if shown < result.len() {
                         let extra = result.len() - shown;
                         let noun = if extra == 1 { "line" } else { "lines" };
-                        rows.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
+                        laid.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
                     }
-                    rows
+                    laid
                 } else if classic {
-                    vec![format!("{summary} (ctrl+o to expand)")]
+                    vec![format!("{summary} (ctrl+o to expand)")].into()
                 } else {
-                    vec![summary.clone()]
+                    vec![summary.clone()].into()
                 };
-                rows.extend(loaded.iter().map(|file| format!("  ⎿ \u{a0}Loaded {file}")));
-                rows
+                for file in loaded {
+                    laid.push(format!("  ⎿ \u{a0}Loaded {file}"));
+                }
+                laid
             }
-            Entry::Row(row) => vec![row.clone()],
-            Entry::Cut(row) => vec![cut(row, width)],
+            Entry::Row(row) => vec![row.clone()].into(),
+            Entry::Waiting {
+                row,
+                worked,
+                settled,
+            } => vec![if verbose && *settled { worked } else { row }.clone()].into(),
+            Entry::Workflow {
+                title,
+                detail,
+                result,
+                ..
+            } => {
+                let title = if verbose { detail } else { title };
+                let mut laid = Laid::from(call_rows("● ", title, width)).selectable_call();
+                laid.append(result_rows(result, width));
+                laid
+            }
+            Entry::Cut(row) => vec![cut(row, width)].into(),
             Entry::PeerMessage { name, body } if verbose => {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
-                let body = markdown::marked(&body, column, prose, false, false).0;
-                let mut rows = vec![format!("@ {name}❯")];
-                rows.extend(body.into_iter().map(|row| format!("  {row}")));
-                rows
+                let code = markdown::Code {
+                    theme: Some("dark"),
+                    level: theme::Level::None,
+                };
+                let (body, _, soft) = markdown::layout(&body, column, prose, false, code);
+                let mut laid = Laid::from(vec![format!("@ {name}❯")]);
+                // The body's rows start after their two cells, as a reply's do.
+                laid.copying.append(soft, laid.rows.len(), 2);
+                laid.rows
+                    .extend(body.into_iter().map(|row| format!("  {row}")));
+                laid
             }
             Entry::PeerMessage { name, body } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
@@ -966,102 +1012,109 @@ impl Entry {
                     false => format!(": {preview}"),
                 };
                 let name = peer_handle(name);
-                wrap::hard(
-                    &format!("Message from @{name}{preview} (ctrl+o to expand)"),
-                    width.saturating_sub(2),
-                )
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("› {row}"),
-                    _ => format!("  {row}"),
-                })
-                .collect()
+                let text = format!("Message from @{name}{preview} (ctrl+o to expand)");
+                Laid::wrapped(&text, width.saturating_sub(2), "› ", "  ")
             }
             Entry::Wrapped(row) => {
                 // Lines of its own after the first start two cells in: a teammate's result
                 // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
                 let (row, under) = (row.split_once('\n'))
                     .map_or((row.as_str(), None), |(first, under)| (first, Some(under)));
-                let mut rows = wrap::words(row, width);
-                if rows.len() > 1 {
-                    let rest = rows.split_off(1).join(" ");
-                    rows.extend(
-                        wrap::words(&rest, width.saturating_sub(2))
-                            .into_iter()
-                            .map(|row| format!("  {row}")),
-                    );
+                let mut laid = wrapped_at_words(row, width);
+                for line in under.iter().flat_map(|under| under.lines()) {
+                    let pieces = wrap::words(line, width.saturating_sub(2));
+                    let left = wrap::left_out(line, &pieces);
+                    for (index, (piece, skipped)) in pieces.into_iter().zip(left).enumerate() {
+                        if index > 0 {
+                            laid.join(skipped, 2);
+                        }
+                        laid.push(format!("  {piece}"));
+                    }
                 }
-                let under = under.iter().flat_map(|under| under.lines());
-                rows.extend(
-                    under
-                        .flat_map(|line| wrap::words(line, width.saturating_sub(2)))
-                        .map(|row| format!("  {row}")),
-                );
-                rows
+                laid
             }
             Entry::FileChange {
                 rows, path, full, ..
-            } => results::file_rows(rows, path, full.as_deref(), width, verbose, classic),
+            } => {
+                let rows = results::file_rows(rows, path, full.as_deref(), width, verbose, classic);
+                let gutters = results::file_gutters(&rows);
+                let mut laid = Laid::from(rows);
+                laid.copying.gutters = gutters;
+                laid
+            }
             Entry::FileError { rows, path, error } if verbose => {
                 results::error_rows(rows, path, error, width)
             }
-            Entry::Group(members) => grouped::rows(members, width, verbose, classic),
-            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => rows
-                .iter()
-                .flat_map(|row| expand_result_row(row.as_str(), width))
-                .collect(),
+            Entry::Group(members) => grouped::laid(members, width, verbose, classic),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
+                let mut laid = Laid::default();
+                for row in rows {
+                    laid.append(expand_result_row(row, width));
+                }
+                laid
+            }
             Entry::ApprovedPlan { text, path } => {
-                super::plan::approved_rows(text, path.as_deref(), width)
+                super::plan::approved_rows(text, path.as_deref(), width).into()
             }
             Entry::RejectedPlan { preceding, text } => {
                 let mut rows = preceding.clone();
                 rows.extend(super::plan::rejected_rows(text, width));
-                rows
+                rows.into()
             }
             Entry::Submitted { line, result } => {
-                let echo = line
-                    .split('\n')
-                    .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
-                    .enumerate()
-                    .map(|(index, row)| match index {
-                        0 => format!("{} {row}", super::glyphs::glyphs().pointer),
-                        _ => format!("  {row}"),
-                    });
+                let pointer = format!("{} ", super::glyphs::glyphs().pointer);
+                let column = width.saturating_sub(ECHO_MARGIN);
+                let mut laid = Laid::wrapped(line, column, &pointer, "  ").selectable();
                 if line.split_whitespace().next() == Some("/compact") {
                     // Each compaction result has its own marker, including restored skills.
-                    echo.chain(result.chunks(1).flat_map(|part| result_rows(part, width)))
-                        .collect()
+                    for part in result.chunks(1) {
+                        laid.append(result_rows(part, width));
+                    }
                 } else {
-                    echo.chain(result_rows(result, width)).collect()
+                    laid.append(result_rows(result, width));
                 }
+                laid
             }
             Entry::Answered { row, result } => {
                 // The images an answer sent follow it, each chip with its own marker
                 // (fixtures/terminal/question-attachments-120x40.json, keep2).
                 let text = result.iter().take_while(|line| !image_chip(line)).count();
-                std::iter::once(row.clone())
-                    .chain(result_rows(&result[..text], width))
-                    .chain(
-                        result[text..]
-                            .chunks(1)
-                            .flat_map(|chip| result_rows(chip, width)),
-                    )
-                    .collect()
+                let mut laid = Laid::from(vec![row.clone()]).selectable_call();
+                laid.append(result_rows(&result[..text], width));
+                for chip in result[text..].chunks(1) {
+                    laid.append(result_rows(chip, width));
+                }
+                laid
             }
-            Entry::Shell { line, result } => line
-                .split('\n')
-                .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("! {row}"),
-                    _ => format!("  {row}"),
-                })
-                .chain(result_rows(result, width))
-                .collect(),
-            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
+            Entry::Shell { line, result } => {
+                let column = width.saturating_sub(ECHO_MARGIN);
+                let mut laid = Laid::wrapped(line, column, "! ", "  ").selectable();
+                laid.append(result_rows(result, width));
+                laid
+            }
+            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()).into(),
         }
     }
+}
+
+/// `row` wrapped at words, the rows after the first two cells in and two cells narrower.
+fn wrapped_at_words(row: &str, width: usize) -> Laid {
+    let mut pieces = wrap::words(row, width);
+    if pieces.len() > 1 {
+        let rest = pieces.split_off(1).join(" ");
+        pieces.extend(wrap::words(&rest, width.saturating_sub(2)));
+    }
+    let left = wrap::left_out(row, &pieces);
+    let mut laid = Laid::default();
+    for (index, (piece, skipped)) in pieces.into_iter().zip(left).enumerate() {
+        if index == 0 {
+            laid.push(piece);
+        } else {
+            laid.join(skipped, 2);
+            laid.push(format!("  {piece}"));
+        }
+    }
+    laid
 }
 
 /// A reply's rendered rows: '● ' before the first and two spaces before the others.
@@ -1079,22 +1132,16 @@ fn bulleted(rows: Vec<String>) -> Vec<String> {
 /// no-break space (or two plain spaces while the prompt is open) on its first row and five cells
 /// in on the others, in a column that starts [`RESULT_INDENT`] cells in and ends at the right
 /// edge. Every other row is returned as it is.
-fn expand_result_row(row: &str, width: usize) -> Vec<String> {
+fn expand_result_row(row: &str, width: usize) -> Laid {
     let (prefix, rest) = if let Some(rest) = row.strip_prefix("  ⎿ \u{a0}$ ") {
         ("  ⎿ \u{a0}", rest)
     } else if let Some(rest) = row.strip_prefix("  ⎿  $ ") {
         ("  ⎿  ", rest)
     } else {
-        return vec![row.to_owned()];
+        return Laid::from(vec![row.to_owned()]).selectable_call();
     };
-    wrap::hard(&format!("$ {rest}"), width.saturating_sub(RESULT_INDENT))
-        .into_iter()
-        .enumerate()
-        .map(|(index, row)| match index {
-            0 => format!("{prefix}{row}"),
-            _ => format!("     {row}"),
-        })
-        .collect()
+    let width = width.saturating_sub(RESULT_INDENT);
+    Laid::wrapped(&format!("$ {rest}"), width, prefix, "     ")
 }
 
 /// Whether `line` is an image's chip, `[Image #N]`.
@@ -1108,15 +1155,18 @@ fn image_chip(line: &str) -> bool {
 /// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
 /// no-break space, the others five cells in, each wrapping in a column that starts
 /// [`RESULT_INDENT`] cells in and ends at the right edge.
-fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> + '_ {
-    result
-        .iter()
-        .flat_map(move |row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
-        .enumerate()
-        .map(|(index, row)| match index {
-            0 => format!("  ⎿ \u{a0}{row}"),
-            _ => format!("     {row}"),
-        })
+fn result_rows(result: &[String], width: usize) -> Laid {
+    let column = width.saturating_sub(RESULT_INDENT);
+    let mut laid = Laid::default();
+    for row in result {
+        let first = if laid.rows.is_empty() {
+            "  ⎿ \u{a0}"
+        } else {
+            "     "
+        };
+        laid.append(Laid::wrapped(row, column, first, "     "));
+    }
+    laid
 }
 
 /// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
@@ -1169,6 +1219,8 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         Entry::Tool { .. }
         | Entry::Group(_)
         | Entry::Row(_)
+        | Entry::Waiting { .. }
+        | Entry::Workflow { .. }
         | Entry::Wrapped(_)
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1199,6 +1251,11 @@ pub fn export(
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Waiting { row, .. } => Entry::Row(redact(row)),
+            Entry::Workflow { title, result, .. } => Entry::Answered {
+                row: redact(&format!("● {title}")),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
             Entry::PeerMessage { name, body } => Entry::PeerMessage {
@@ -1303,7 +1360,7 @@ const ENDED_ECHOES: [&str; 3] = ["/rename", "/tui", "/color"];
 /// wrapped one cell short of the right edge, its later rows at the left edge, each ending its
 /// background one cell after the widest, at the right edge at most, then the result's rows
 /// (fixtures/terminal/command-echo-120x40.json, wrap). None for any other entry.
-fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
+fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
     let Entry::Submitted { line, result } = entry else {
         return None;
     };
@@ -1311,19 +1368,18 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Vec<String>, Vec<Role>)> {
     if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
         return None;
     }
-    let mut rows = wrap::hard(
-        &format!("{} {line}", super::glyphs::glyphs().pointer),
-        width.saturating_sub(1),
-    );
-    let widest = rows
+    let echo = format!("{} {line}", super::glyphs::glyphs().pointer);
+    let mut laid = Laid::wrapped(&echo, width.saturating_sub(1), "", "").selectable();
+    let widest = laid
+        .rows
         .iter()
         .map(|row| wrap::cells(row.trim_end()))
         .max()
         .unwrap_or(0);
-    let mut roles = vec![Role::Command((widest + 1).min(width)); rows.len()];
-    rows.extend(result_rows(result, width));
-    roles.resize(rows.len(), Role::Result);
-    Some((rows, roles))
+    let mut roles = vec![Role::Command((widest + 1).min(width)); laid.rows.len()];
+    laid.append(result_rows(result, width));
+    roles.resize(laid.rows.len(), Role::Result);
+    Some((laid, roles))
 }
 
 thread_local! {
@@ -1726,6 +1782,7 @@ impl Frame<'_> {
             prompts,
             entry_ends,
             roles: above_roles,
+            copying,
             ..
         } = layout;
         let height = usize::from(area.height);
@@ -1776,7 +1833,7 @@ impl Frame<'_> {
             }
             // A selection stays drawn on the transcript rows a dialog leaves above it
             // (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
-            self.draw_selection(area, buf, above, skipped, top);
+            self.draw_selection(area, buf, (above, copying), skipped, top);
             if self.panel.is_some() {
                 for &(row, from, to, style) in &self.panel_styles {
                     let Some(y) = (top + row).checked_sub(hidden) else {
@@ -1954,7 +2011,7 @@ impl Frame<'_> {
                 area.width,
             );
         }
-        self.draw_selection(area, buf, above, skipped, end);
+        self.draw_selection(area, buf, (above, copying), skipped, end);
         let drawn_rows = skipped_rows..skipped_rows + shown;
         for &(row, column, count, style) in &self.draft.misspelled {
             if !drawn_rows.contains(&row) {
@@ -2041,11 +2098,28 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
     (rows.split_off(hidden), hidden)
 }
 
+/// A tool call's row whose title, `Name(arguments)`, is wider than the screen: the arguments
+/// broken at their words in a column that starts under their opening parenthesis, as their own
+/// lines are (fixtures/background/workflow-shell-120x40.json, r-rich and t-inline, verbose).
+pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Vec<String> {
+    let (name, arguments) = title.split_at(title.find('(').unwrap_or(title.len()));
+    let indent = wrap::cells(bullet) + wrap::cells(name);
+    wrap::hard(arguments, width.saturating_sub(indent))
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| match index {
+            0 => format!("{bullet}{name}{line}"),
+            _ => format!("{}{line}", " ".repeat(indent)),
+        })
+        .collect()
+}
+
 /// The rows above the composer, with what [`Frame::above`] knows of each.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Above {
     pub(super) rows: Vec<String>,
-    wraps: markdown::Wraps,
+    /// What a selection copies of them.
+    copying: Copying,
     /// The rows of submitted lines.
     prompts: Vec<usize>,
     /// Each transcript entry's exclusive end.
@@ -2161,7 +2235,7 @@ impl Frame<'_> {
             self.detailed,
             width,
         ));
-        let mut wraps = Vec::new();
+        let mut copying = Copying::default();
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
@@ -2234,15 +2308,17 @@ impl Frame<'_> {
                     label,
                     ..
                 } if self.detailed => {
-                    above.extend(wrap::hard(row, width));
+                    let mut laid = Laid::wrapped(row, width, "", "").selectable_call();
                     let text = result.as_deref().unwrap_or("Backgrounded agent");
-                    above.extend(result_rows(&[text.to_owned()], width));
-                    above.push("  ⎿ \u{a0}Prompt:".into());
+                    laid.append(result_rows(&[text.to_owned()], width));
+                    laid.push("  ⎿ \u{a0}Prompt:".into());
                     for line in prompt.lines() {
-                        let lines = wrap::hard(line, width.saturating_sub(7));
-                        above.extend(lines.into_iter().map(|line| format!("       {line}")));
+                        let column = width.saturating_sub(7);
+                        laid.append(Laid::wrapped(line, column, "       ", "       "));
                     }
-                    above.push(String::new());
+                    laid.push(String::new());
+                    copying.append(laid.copying, above.len(), 0);
+                    above.extend(laid.rows);
                     let padding = width.saturating_sub(1 + wrap::cells(label));
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
@@ -2268,10 +2344,8 @@ impl Frame<'_> {
                     };
                     let (rows, mut row_marks, soft) =
                         markdown::layout(text, width, prose, self.colours.struck, code);
-                    wraps.extend(
-                        soft.into_iter()
-                            .map(|(row, spaces)| (above.len() + row, spaces)),
-                    );
+                    // The reply's rows start after its two cells.
+                    copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
                         for (row, runs) in rows.iter().zip(&mut row_marks) {
                             runs.extend(
@@ -2310,22 +2384,26 @@ impl Frame<'_> {
                     };
                     let entry = preview.as_ref().unwrap_or(entry);
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
-                    let (rows, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let mut rows = entry.transcript_rows(width, verbose, false);
+                    let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                        let mut laid = entry.laid(width, verbose, false);
                         if opened && file {
-                            rows.insert(1, String::new());
+                            laid.insert_blank(1);
                         }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
-                        rows.extend(opened.then(String::new));
-                        let mut entry_roles = entry_roles(entry, rows.len(), width);
+                        if opened {
+                            laid.push(String::new());
+                        }
+                        let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
                         if matches!(entry, Entry::PeerMessage { .. }) {
                             match verbose {
                                 true => entry_roles[0] = Role::Sender,
                                 false => entry_roles.fill(Role::Received),
                             }
                         }
-                        (rows, entry_roles)
+                        (laid, entry_roles)
                     });
+                    let rows = laid.rows;
+                    copying.append(laid.copying, above.len(), 0);
                     roles.resize(above.len(), Role::Plain);
                     let foldable =
                         !verbose && (preview.is_some() || results::expandable(entry, width));
@@ -2412,7 +2490,7 @@ impl Frame<'_> {
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
         Above {
-            wraps,
+            copying,
             rows: above,
             prompts,
             entry_ends,
@@ -2487,7 +2565,7 @@ impl Frame<'_> {
         &self,
         area: Rect,
         buf: &mut Buffer,
-        above: &[String],
+        (above, copying): (&[String], &Copying),
         skipped: usize,
         shown: usize,
     ) {
@@ -2499,7 +2577,7 @@ impl Frame<'_> {
             } else {
                 shown
             };
-            for (row, from, to) in range.runs(above, width, skipped + shown) {
+            for (row, from, to) in range.runs(above, width, skipped + shown, copying) {
                 let drawn = row.checked_sub(skipped).filter(|_| row >= range.top);
                 let Some(y) = drawn.filter(|&y| y < limit) else {
                     continue;
@@ -2575,20 +2653,85 @@ impl Frame<'_> {
             .collect()
     }
 
+    /// What a double click reads at the screen cell (`row`, `column`): the row's text, the cells
+    /// at its start that are never selected, and the columns of the URL under the cell.
     pub(super) fn word_row(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        screen: (usize, usize),
+        row: usize,
+        column: usize,
+    ) -> selection::WordRow {
+        let columns = |url: super::reply_links::Url| (url.from, url.to);
+        let (above, skipped, shown) = view;
+        if row >= *shown {
+            // Drawn once for both the text and its URL.
+            let rows = self.fixed_rows(above, screen, row);
+            let line = rows.into_iter().next().unwrap_or_default();
+            let url = super::reply_links::under(
+                |offset| (offset == 0).then_some((line.as_str(), 0)),
+                column,
+            );
+            return (line, 0, url.map(columns));
+        }
+        let url = self.url_at(view, screen, row, column).map(columns);
+        let at = skipped + row;
+        above.rows.get(at).map_or_else(Default::default, |text| {
+            (text.clone(), above.copying.gutter(&above.rows, at), url)
+        })
+    }
+
+    /// The URL under the screen cell (`row`, `column`), with its first and last columns in that
+    /// row. A transcript's URL also reads the rows on the screen that a wrap joins to it; a row
+    /// below the transcript, the draft's among them, is read alone
+    /// (fixtures/terminal/double-click-url-120x40.json).
+    pub(super) fn url_at(
         &self,
         (above, skipped, shown): &(Rc<Above>, usize, usize),
         screen: (usize, usize),
         row: usize,
-    ) -> (String, usize) {
+        column: usize,
+    ) -> Option<super::reply_links::Url> {
         if row >= *shown {
             let rows = self.fixed_rows(above, screen, row);
-            return (rows.into_iter().next().unwrap_or_default(), 0);
+            let line = rows.first()?.as_str();
+            return super::reply_links::under(|offset| (offset == 0).then_some((line, 0)), column);
         }
         let at = skipped + row;
-        above.rows.get(at).map_or_else(Default::default, |text| {
-            (text.clone(), selection::row_gutter(&above.rows, at))
-        })
+        let covered = !self.detailed && {
+            let room = match (&self.panel, &self.menu) {
+                (None, Some(_)) => self.room(screen.0, screen.1)?.1,
+                _ => *shown,
+            };
+            first_row_covered(above, *skipped, above.rows.len().saturating_sub(room))
+        };
+        // The rows whose text the screen shows.
+        let drawn = skipped + usize::from(covered)..skipped + shown;
+        super::reply_links::under(
+            |offset| {
+                let index = at.checked_add_signed(offset)?;
+                if !drawn.contains(&index) {
+                    return None;
+                }
+                let text = above.rows.get(index)?;
+                // The wrap between this row and the one towards the clicked row left nothing out.
+                let joint = match offset.signum() {
+                    -1 => Some(index + 1),
+                    1 => Some(index),
+                    _ => None,
+                };
+                if let Some(joint) = joint {
+                    above
+                        .copying
+                        .join(joint)
+                        .filter(|join| join.trailing == 0 && join.skipped == 0)?;
+                }
+                let gutter = above.copying.gutter(&above.rows, index);
+                let start = above.copying.join(index).map_or(0, |join| join.column);
+                Some((text.as_str(), start.max(gutter)))
+            },
+            column,
+        )
     }
 
     pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
@@ -2615,7 +2758,7 @@ impl Frame<'_> {
         } else {
             (above.rows.len(), Vec::new())
         };
-        selection.text(&above.rows, screen.0, bottom, &above.wraps, &below)
+        selection.text(&above.rows, screen.0, bottom, &above.copying, &below)
     }
 
     /// The draft's row and the cell column in its text that the screen cell (`row`, `column`)
@@ -2797,10 +2940,7 @@ impl Frame<'_> {
                 }
             }
         }
-        if row == skipped
-            && ((skipped > 0 && above.entry_ends.contains(&(skipped + 1)))
-                || (skipped < bottom && above.prompts.iter().any(|&prompt| prompt <= skipped)))
-        {
+        if row == skipped && first_row_covered(above, skipped, bottom) {
             return None;
         }
         Some((row, false))
@@ -2930,6 +3070,13 @@ pub fn echo(command: &str) -> [String; 2] {
     ]
 }
 
+/// Whether the screen's first row shows something else than the transcript's row `skipped`: a
+/// blank for the lone last row of a clipped entry or, scrolled up from `bottom`, the pinned prompt.
+fn first_row_covered(above: &Above, skipped: usize, bottom: usize) -> bool {
+    (skipped > 0 && above.entry_ends.contains(&(skipped + 1)))
+        || (skipped < bottom && above.prompts.iter().any(|&prompt| prompt <= skipped))
+}
+
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
 /// inline below its header: a rule, the draft growing downward with its cursor cell in inverse
 /// video, a rule, and the open list, or else the footer row, whose notice ends two cells before
@@ -2993,6 +3140,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
                     Entry::Submitted { .. }
                     | Entry::Reply { .. }
                     | Entry::Tool { .. }
+                    | Entry::Workflow { .. }
                     | Entry::Agent { .. } => 1,
                     _ => 0,
                 };
@@ -5014,12 +5162,13 @@ pub(super) mod tests {
             line: line.into(),
             result: vec!["done".into()],
         };
-        let (rows, roles) = ended_echo(&entry, width).unwrap_or_else(|| {
+        let (laid, roles) = ended_echo(&entry, width).unwrap_or_else(|| {
             let rows = entry.rows(width);
             let roles = entry_roles(&entry, rows.len(), width);
-            (rows, roles)
+            (rows.into(), roles)
         });
-        rows.into_iter()
+        laid.rows
+            .into_iter()
             .map(|row| row.trim_end().to_owned())
             .zip(roles)
             .filter(|(_, role)| *role != Role::Result)

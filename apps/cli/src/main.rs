@@ -592,6 +592,7 @@ fn main() -> ExitCode {
                 limit,
                 Arc::new(adapters::output::workflow::records::Disk),
                 assembled.chat.credential_mask().clone(),
+                None,
             );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.

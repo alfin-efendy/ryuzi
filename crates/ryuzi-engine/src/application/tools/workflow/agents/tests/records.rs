@@ -33,6 +33,10 @@ impl Records for Memory {
         Ok(())
     }
 
+    fn read(&self, path: &Path) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().get(path).cloned())
+    }
+
     fn conversation(&self, _: PathBuf, _: &Path) -> Box<dyn Journal> {
         Box::new(Unsaved)
     }

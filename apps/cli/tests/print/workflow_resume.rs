@@ -1,0 +1,960 @@
+//! `resumeFromRunId` in print mode, with the packaged binary against the mock Provider: the
+//! replay of fixtures/background/workflow-resume-print.json (F12 R66, ticket 54). Which agents
+//! run again, what the run returns, its journal, snapshot and log line, its notification and the
+//! refusals.
+//!
+//! As in the recording, one queue answers every request in order, each script waits before its
+//! first agent() call, and a PreToolUse hook puts the generated run ID into the calls that resume,
+//! which no queued reply can name. Ryuzi's hook also could name TaskStop's Task ID, which the
+//! recording could not: the replay leaves it as recorded, and the stop-then-resume test is Ryuzi's
+//! own, read from the source (chunk-8d7sd4x9.js `X`) and not measured.
+//!
+//! Names, numbers, status words, the result, the log line and the schema's refusal follow the
+//! recording word for word. Prose the Model is sent is Ryuzi's own (ADR 0025 as amended by ADR
+//! 0079): it is compared by the facts it carries, listed beside each test.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use super::monitor::{provider, workspace};
+use super::worktree::{git, git_environment, path_with_git};
+use super::{forward, DUMMY_KEY};
+use crate::common::mock::{text_script, tool_use_script, MockProvider};
+use crate::common::FreshDirs;
+
+/// How long a test waits for what it expects.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// What only a main conversation's request holds: the Workflow tool it offers.
+const OFFERS_WORKFLOW: &str = r#""name":"Workflow""#;
+
+fn case(name: &str) -> Value {
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/workflow-resume-print.json"
+    ))
+    .unwrap();
+    let cases = recorded["cases"].as_array().unwrap();
+    let found = cases.iter().find(|case| case["case"] == name);
+    found.unwrap_or_else(|| panic!("no case {name}")).clone()
+}
+
+/// A PreToolUse hook that gives a call the input its template holds, when there is one for its
+/// ID: `__RUN__` is the run ID of this Session's first launch, `__OTHER__` that of another
+/// Session of the project, and `__PATH__` the first launch's saved script, which the hook edits
+/// first.
+const HOOK: &str = r#"input=$(cat)
+id=$(printf '%s' "$input" | grep -o '"tool_use_id": *"[^"]*' | head -n 1 | sed 's/.*"//')
+template="$(dirname "$0")/$id.input"
+[ -f "$template" ] || exit 0
+transcript=$(printf '%s' "$input" | sed -e 's/.*"transcript_path": *"//' -e 's/".*//' -e 's/\\\\/\\/g')
+own=$(cygpath -u "$transcript")
+first() { grep -o "\"$1\":\"[^\"]*" "$2" | head -n 1 | sed 's/^[^:]*:"//'; }
+run=$(first runId "$own")
+script=$(first scriptPath "$own")
+if grep -q __PATH__ "$template"; then
+  sed -i "s/'THREE'/'THREE-EDITED'/" "$(cygpath -u "$(printf '%s' "$script" | sed 's/\\\\/\\/g')")"
+fi
+other=
+for file in "$(dirname "$own")"/*.jsonl; do
+  if [ "$file" != "$own" ]; then
+    found=$(first runId "$file")
+    [ -n "$found" ] && other=$found
+  fi
+done
+updated=$(sed -e "s/__RUN__/$run/" -e "s/__OTHER__/$other/" \
+  -e "s|__PATH__|$(printf '%s' "$script" | sed 's/\\/\\\\/g')|" "$template")
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":%s}}' "$updated"
+"#;
+
+/// The file whose creation lets go the replies held at `name`.
+fn gate(dirs: &FreshDirs, name: &str) -> PathBuf {
+    dirs.harness().join(name)
+}
+
+/// The queued reply `entry` as the mock takes it. A reply the recording held for the rest of the
+/// run waits at the gate `held`.
+fn script(dirs: &FreshDirs, n: usize, entry: &Value) -> String {
+    let message = format!("msg_resume{n}");
+    let body = if let Some(text) = entry["text"].as_str() {
+        text_script(&message, text)
+    } else if let Some(call) = entry.get("toolUse") {
+        let (id, name) = (call["id"].as_str().unwrap(), call["name"].as_str().unwrap());
+        tool_use_script(&message, id, name, &call["input"].to_string())
+    } else {
+        let status = entry["status"].as_u64().unwrap();
+        return format!("@status {status}\n\n{}", text_script(&message, "refused"));
+    };
+    match entry["heldMs"].as_u64() {
+        Some(ms) if ms >= 30_000 => {
+            format!("@hold {}\n\n{body}", gate(dirs, "held").to_string_lossy())
+        }
+        Some(ms) => format!("@delay {ms}\n\n{body}"),
+        None => body,
+    }
+}
+
+/// Writes the hook and, for each call that resumes, the input it gets; gives the settings that
+/// configure the hook.
+fn hook(dirs: &FreshDirs, queue: &[Value]) -> Value {
+    let hook = dirs.harness().join("fill.sh");
+    fs::write(&hook, HOOK).unwrap();
+    for call in queue.iter().filter_map(|entry| entry.get("toolUse")) {
+        let mut input = call["input"].clone();
+        let Some(mode) = input["description"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        input["resumeFromRunId"] = match mode.as_str() {
+            "resume-other" => json!("__OTHER__"),
+            _ => json!("__RUN__"),
+        };
+        if mode == "resume-path" {
+            input.as_object_mut().unwrap().remove("script");
+            input["scriptPath"] = json!("__PATH__");
+        }
+        let template = dirs
+            .harness()
+            .join(format!("{}.input", call["id"].as_str().unwrap()));
+        fs::write(template, input.to_string()).unwrap();
+    }
+    let command = json!({"type": "command", "command": format!("bash '{}'", forward(&hook))});
+    json!({"hooks": {"PreToolUse": [{"matcher": "Workflow|TaskStop", "hooks": [command]}]}})
+}
+
+/// A recorded case ready to launch: its directories, its mock and its environment.
+struct Stage {
+    case: Value,
+    dirs: FreshDirs,
+    mock: MockProvider,
+    /// Variables of the launches besides the case's.
+    envs: Vec<(&'static str, String)>,
+}
+
+/// The running binary, killed should the test fail.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// One finished launch: its stream-json records.
+type Records = Vec<Value>;
+
+impl Stage {
+    fn new(case: Value) -> Stage {
+        let dirs = workspace(case["localSettings"]["permissions"].clone());
+        let queue = case["queue"].as_array().unwrap().clone();
+        let settings = hook(&dirs, &queue);
+        fs::write(
+            dirs.dir("config").join("settings.json"),
+            settings.to_string(),
+        )
+        .unwrap();
+        let scripts: Vec<String> = (queue.iter().enumerate())
+            .map(|(n, entry)| script(&dirs, n, entry))
+            .collect();
+        let mock = provider(&dirs, &[], &scripts);
+        let envs = Vec::new();
+        Stage {
+            case,
+            dirs,
+            mock,
+            envs,
+        }
+    }
+
+    /// Starts the recorded launch `n`, `{sid}` naming the Session `session`.
+    fn start(&self, n: usize, session: &str) -> Running {
+        let argv: Vec<String> = (self.case["launches"][n]["argv"].as_array().unwrap().iter())
+            .map(|arg| arg.as_str().unwrap().replace("{sid}", session))
+            .collect();
+        let mut command: Command = self.dirs.command(&argv);
+        command
+            .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", self.mock.base_url())
+            .envs(self.dirs.git_guard())
+            .envs(self.envs.iter().cloned());
+        // The comparator's variables under Ryuzi's names (ADR 0004).
+        for (name, value) in self.case["env"].as_object().unwrap() {
+            let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
+            command.env(name, value.as_str().unwrap());
+        }
+        let output = |name: &str| fs::File::create(self.dirs.harness().join(name)).unwrap();
+        command
+            .stdin(Stdio::null())
+            .stdout(output("stdout"))
+            .stderr(output("stderr"));
+        Running(command.spawn().expect("launch the packaged binary"))
+    }
+
+    /// Waits for `running` to succeed: its records and what it wrote on stderr.
+    fn finish(&self, mut running: Running) -> (Records, String) {
+        let status = self.awaited("the launch's end", || running.0.try_wait().unwrap());
+        let read = |name: &str| fs::read_to_string(self.dirs.harness().join(name)).unwrap();
+        assert_eq!(status.code(), Some(0), "{}", read("stderr"));
+        let records = (read("stdout").lines())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        (records, read("stderr"))
+    }
+
+    fn awaited<T>(&self, what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+        let started = Instant::now();
+        loop {
+            if let Some(found) = found() {
+                return found;
+            }
+            assert!(started.elapsed() < PATIENCE, "{what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The bodies of the requests so far, in order.
+    fn bodies(&self) -> Vec<Value> {
+        (self.mock.log().iter())
+            .map(|record| serde_json::from_str::<Value>(&record.to_text()).unwrap())
+            .filter(|record| record["type"] == "request" && record["path"] == "/v1/messages")
+            .map(|record| serde_json::from_str(record["bodyUtf8"].as_str().unwrap()).unwrap())
+            .collect()
+    }
+
+    /// Runs every recorded launch, each after the one before ended.
+    fn play(self) -> Played {
+        let mut launches = Vec::new();
+        let mut session = String::new();
+        for n in 0..self.case["launches"].as_array().unwrap().len() {
+            let running = self.start(n, &session);
+            let (records, stderr) = self.finish(running);
+            // Only the launch that print mode's wait ceiling ends writes there.
+            if self.case["case"] != "ceiling" || n > 0 {
+                assert_eq!(stderr, "", "launch {n}");
+            }
+            if n == 0 {
+                session = records[0]["session_id"].as_str().unwrap().to_owned();
+            }
+            launches.push(records);
+        }
+        Played {
+            bodies: self.bodies(),
+            case: self.case,
+            launches,
+            _dirs: self.dirs,
+            _mock: self.mock,
+        }
+    }
+}
+
+/// A case that ran.
+struct Played {
+    case: Value,
+    launches: Vec<Records>,
+    bodies: Vec<Value>,
+    _dirs: FreshDirs,
+    _mock: MockProvider,
+}
+
+/// What one Workflow or TaskStop call of a run came to.
+#[derive(Default, Debug)]
+struct Call {
+    id: String,
+    /// The tasks of the agent requests after it and before the next such call.
+    tasks: Vec<String>,
+    is_error: bool,
+    result: String,
+    /// The texts of its run's notification.
+    note: Option<String>,
+}
+
+/// The text of a message's or a block's content.
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => (blocks.iter())
+            .filter_map(|block| block["text"].as_str())
+            .collect(),
+        _ => String::new(),
+    }
+}
+
+/// The content of `tag` in the notification `note`.
+fn tag<'a>(note: &'a str, tag: &str) -> Option<&'a str> {
+    let (_, rest) = note.split_once(&format!("<{tag}>"))?;
+    Some(rest.split_once(&format!("</{tag}>"))?.0)
+}
+
+impl Played {
+    fn calls(&self) -> Vec<Call> {
+        let mut calls: Vec<Call> = Vec::new();
+        let mut answered: BTreeMap<String, ()> = BTreeMap::new();
+        for body in &self.bodies {
+            let messages = body["messages"].as_array().unwrap();
+            if !body.to_string().contains(OFFERS_WORKFLOW) {
+                let content = &messages[0]["content"];
+                let framed = match content {
+                    Value::Array(blocks) => text_of(&blocks.last().unwrap()["text"]),
+                    content => text_of(content),
+                };
+                let task = framed.rsplit('\n').next().unwrap().trim().to_owned();
+                if let Some(call) = calls.last_mut() {
+                    call.tasks.push(task);
+                }
+                continue;
+            }
+            for message in messages {
+                let blocks = match &message["content"] {
+                    Value::Array(blocks) => blocks.clone(),
+                    content => vec![json!({"type": "text", "text": content})],
+                };
+                for block in &blocks {
+                    let named = block["name"] == "Workflow" || block["name"] == "TaskStop";
+                    let id = block["id"].as_str().unwrap_or_default();
+                    if block["type"] == "tool_use" && named && !calls.iter().any(|c| c.id == id) {
+                        calls.push(Call {
+                            id: id.to_owned(),
+                            ..Call::default()
+                        });
+                    }
+                    if block["type"] == "tool_result" {
+                        let id = block["tool_use_id"].as_str().unwrap();
+                        let call = calls.iter_mut().find(|call| call.id == id);
+                        if let Some(call) = call.filter(|_| !answered.contains_key(id)) {
+                            answered.insert(id.to_owned(), ());
+                            call.is_error = block["is_error"] == true;
+                            call.result = text_of(&block["content"]);
+                        }
+                    }
+                    let text = block["text"].as_str().unwrap_or_default();
+                    for note in text.split("<task-notification>").skip(1) {
+                        let note = note.split("</task-notification>").next().unwrap();
+                        let call = calls
+                            .iter_mut()
+                            .find(|call| tag(note, "tool-use-id") == Some(call.id.as_str()));
+                        if let Some(call) = call {
+                            call.note.get_or_insert_with(|| note.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        calls
+    }
+
+    /// The `tool_use_result` of each launch, in order.
+    fn launched(&self) -> Vec<&Value> {
+        (self.launches.iter().flatten())
+            .filter_map(|record| record.get("tool_use_result"))
+            .filter(|used| used["runId"].is_string())
+            .collect()
+    }
+
+    /// The folder of the Session that launched first.
+    fn session(&self) -> PathBuf {
+        let folder = PathBuf::from(self.launched()[0]["transcriptDir"].as_str().unwrap());
+        folder.ancestors().nth(3).unwrap().to_owned()
+    }
+
+    fn run(&self) -> &str {
+        self.launched()[0]["runId"].as_str().unwrap()
+    }
+
+    fn journal(&self) -> Vec<Value> {
+        let file = (self.session().join("subagents").join("workflows"))
+            .join(self.run())
+            .join("journal.jsonl");
+        (fs::read_to_string(file).unwrap().lines())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn snapshot(&self) -> Value {
+        let file = (self.session().join("workflows")).join(format!("{}.json", self.run()));
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    }
+
+    /// Each call asked the agents the recording asked, gave its result's error mark, and each
+    /// run's notification told the recorded status, summary, result and counts. Calls of one
+    /// step may run at once, so their tasks are compared as a set.
+    fn assert_calls(&self) -> Vec<Call> {
+        let calls = self.calls();
+        let recorded = self.case["expect"]["calls"].as_array().unwrap();
+        assert_eq!(calls.len(), recorded.len(), "{calls:?}");
+        for (call, recorded) in calls.iter().zip(recorded) {
+            let id = &call.id;
+            assert_eq!(*id, recorded["id"].as_str().unwrap());
+            let mut tasks = call.tasks.clone();
+            let mut expected: Vec<String> = (recorded["agentTasks"].as_array().unwrap().iter())
+                .map(|task| task.as_str().unwrap().to_owned())
+                .collect();
+            tasks.sort();
+            expected.sort();
+            assert_eq!(tasks, expected, "{id}: {}", call.result);
+            if recorded["tool"] != "TaskStop" {
+                assert_eq!(
+                    call.is_error,
+                    recorded["isError"] == true,
+                    "{id}: {}",
+                    call.result
+                );
+            }
+            // The comparator tells a reopened Session of a run its earlier process stopped;
+            // Ryuzi writes no such notice (R66's gap).
+            let told = recorded.get("notification");
+            let Some(told) = told.filter(|told| told["status"] != "stopped") else {
+                assert_eq!(call.note, None, "{id}");
+                continue;
+            };
+            let note = call
+                .note
+                .as_deref()
+                .unwrap_or_else(|| panic!("{id}: no note"));
+            for name in ["status", "summary", "result"] {
+                assert_eq!(tag(note, name), told[name].as_str(), "{id} {name}");
+            }
+            let usage = told["usage"].as_str().unwrap();
+            for name in [
+                "agent_count",
+                "agents_done",
+                "agents_error",
+                "agents_empty_result",
+                "subagent_tokens",
+                "tool_uses",
+            ] {
+                assert_eq!(tag(note, name), tag(usage, name), "{id} {name}");
+            }
+        }
+        calls
+    }
+
+    /// The journal holds the recorded lines: for each replay key, the label of the call that
+    /// started under it and its lines' types and results in order. Calls that run at once
+    /// answer in either order, so the keys are compared as a set; the keys and agent IDs are
+    /// this run's.
+    fn assert_journal(&self) {
+        let journal = self.journal();
+        let recorded = self.case["expect"]["journal"].as_array().unwrap();
+        let shape = |entries: &[Value]| -> Vec<String> {
+            let mut keys: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+            for entry in entries {
+                let lines = keys.entry(entry["key"].as_str().unwrap_or_default());
+                let lines = lines.or_default();
+                lines.push(json!([
+                    entry["type"],
+                    entry.get("label"),
+                    entry.get("result")
+                ]));
+            }
+            let mut keys: Vec<String> = (keys.into_values())
+                .map(|lines| json!(lines).to_string())
+                .collect();
+            keys.sort();
+            keys
+        };
+        assert_eq!(shape(&journal), shape(recorded));
+    }
+
+    /// The last run's snapshot holds the recorded log lines and progress entries: the members
+    /// of each in the recorded order, and what they say but the times and the agents' IDs.
+    fn assert_snapshot(&self) {
+        let snapshot = self.snapshot();
+        let recorded = &self.case["expect"]["snapshot"];
+        for name in ["status", "agentCount", "totalTokens", "logs"] {
+            assert_eq!(snapshot[name], recorded[name], "{name}");
+        }
+        let entries = snapshot["workflowProgress"].as_array().unwrap();
+        let expected = recorded["workflowProgress"].as_array().unwrap();
+        assert_eq!(entries.len(), expected.len());
+        for (entry, expected) in entries.iter().zip(expected) {
+            let members = |entry: &Value| -> Vec<String> {
+                let members = entry.as_object().unwrap().keys();
+                members
+                    .filter(|name| !name.starts_with("lastTool"))
+                    .cloned()
+                    .collect()
+            };
+            assert_eq!(members(entry), members(expected));
+            for name in ["type", "index", "label", "state", "cached", "resultPreview"] {
+                assert_eq!(entry[name], expected[name], "{name}: {entry}");
+            }
+        }
+    }
+
+    /// Every launch names the one run, its transcripts and its script, each by a Task of its own.
+    fn assert_one_run(&self) {
+        let launched = self.launched();
+        let recorded = self.case["expect"]["launches"].as_array().unwrap();
+        assert_eq!(launched.len(), recorded.len());
+        for used in &launched {
+            for name in ["runId", "scriptPath", "transcriptDir", "workflowName"] {
+                assert_eq!(used[name], launched[0][name], "{name}");
+            }
+        }
+        let mut tasks: Vec<&str> = (launched.iter())
+            .map(|used| used["taskId"].as_str().unwrap())
+            .collect();
+        tasks.sort();
+        tasks.dedup();
+        assert_eq!(tasks.len(), launched.len(), "a Task for each launch");
+    }
+}
+
+fn played(name: &str) -> Played {
+    let played = Stage::new(case(name)).play();
+    played.assert_calls();
+    played.assert_one_run();
+    played.assert_journal();
+    played.assert_snapshot();
+    played
+}
+
+/// A run resumed unchanged, then after a comment and its description changed, asks no agent; after
+/// its second prompt changed, the second and third; after its first, all three; and back at its
+/// first script none again, as the journal still holds those results. A resumed run's note tells
+/// how many saved results it was given, and from which call on the calls ran anew.
+#[test]
+fn a_resumed_run_takes_saved_results_up_to_the_first_changed_prompt() {
+    let played = played("replay");
+    let calls = played.calls();
+    let notes: Vec<&str> = (calls.iter())
+        .map(|call| tag(call.note.as_deref().unwrap(), "diagnostics").unwrap())
+        .collect();
+    let run = played.run();
+    let journal = (played.session().join("subagents").join("workflows"))
+        .join(run)
+        .join("journal.jsonl");
+    let script = played.launched()[0]["scriptPath"].as_str().unwrap();
+    // Facts of each note: the journal, and the call that runs it again from the saved script.
+    for note in &notes {
+        for fact in [&*journal.to_string_lossy(), script, "resumeFromRunId", run] {
+            assert!(note.contains(fact), "{fact}: {note}");
+        }
+    }
+    // Facts of the launch's result: the same call, when it serves, and that a saved result may
+    // be empty.
+    for fact in [
+        &*format!("Workflow({{scriptPath: \"{script}\", resumeFromRunId: \"{run}\"}})"),
+        "args",
+        "failed",
+        "changed",
+        "never started",
+        "empty",
+        "journal.jsonl",
+    ] {
+        assert!(
+            calls[0].result.contains(fact),
+            "{fact}: {}",
+            calls[0].result
+        );
+    }
+    // Facts of the count, from the recorded note of each resume: how many results were given
+    // of those saved, and the first call that ran anew.
+    assert!(!notes[0].contains("Resumed run"), "{}", notes[0]);
+    let recorded = played.case["expect"]["calls"].as_array().unwrap();
+    for (note, recorded) in notes.iter().zip(recorded).skip(1) {
+        let line = recorded["notification"]["diagnostics"].as_str().unwrap();
+        let line = line.lines().next().unwrap();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let at = words.iter().position(|word| *word == "of").unwrap();
+        let count = format!("{} of the {} saved results", words[at - 1], words[at + 3]);
+        assert!(note.contains(&count), "{count}: {note}");
+        match line.split_once(" Call ") {
+            Some((_, miss)) => {
+                let call = format!("Call {} ", miss.split_whitespace().next().unwrap());
+                assert!(note.contains(&call), "{call}: {note}");
+            }
+            None => assert!(!note.contains("every call after it"), "{note}"),
+        }
+    }
+}
+
+/// A call that failed runs again with every call after it; its result and theirs are what the
+/// next resume gives.
+#[test]
+fn a_failed_call_and_the_calls_after_it_run_again() {
+    played("failed");
+}
+
+/// The log line of a resume says that the call it went on from failed.
+#[test]
+fn a_resume_logs_that_a_failed_call_left_no_result() {
+    played("failed-once");
+}
+
+/// A changed slot of parallel() runs again with every call after it, also the slot after it whose
+/// own prompt is unchanged.
+#[test]
+fn a_changed_parallel_slot_and_the_calls_after_it_run_again() {
+    played("slots");
+    played("slots-direct");
+}
+
+/// An edit of the saved script, run by its scriptPath, runs only the changed call again.
+#[test]
+fn an_edited_saved_script_is_resumed_by_its_path() {
+    let played = played("by-path");
+    let script = played.launched()[0]["scriptPath"].as_str().unwrap();
+    assert!(fs::read_to_string(script)
+        .unwrap()
+        .contains("'THREE-EDITED'"));
+}
+
+/// A run stopped while a call's agent had not answered: the call runs again alone, the finished
+/// call after it comes from the journal, and the call that never started runs.
+#[test]
+fn a_started_call_runs_again_without_ending_the_reuse() {
+    played("ceiling");
+}
+
+/// A Session reopened with --resume may resume its run; another Session of the project may not.
+/// Facts of the refusal: the run, no journal in this session, nothing to resume.
+#[test]
+fn only_the_runs_own_session_resumes_it() {
+    let stage = Stage::new(case("sessions"));
+    let played = stage.play();
+    let calls = played.assert_calls();
+    let refusal = &calls[2].result;
+    for fact in [played.run(), "journal", "session", "nothing to resume"] {
+        assert!(refusal.contains(fact), "{fact}: {refusal}");
+    }
+    assert_eq!(played.launched().len(), 2);
+}
+
+/// A malformed ID fails the schema in the recorded words; a well-formed ID no run of the Session
+/// has is refused. Facts of that refusal: the run, no journal in this session, nothing to
+/// resume, and where its agents' transcripts would be.
+#[test]
+fn a_malformed_or_unknown_run_is_refused_without_a_launch() {
+    let played = Stage::new(case("refusals")).play();
+    let calls = played.assert_calls();
+    let recorded = played.case["expect"]["calls"].as_array().unwrap();
+    for n in [0, 1, 2, 4] {
+        assert_eq!(calls[n].result, recorded[n]["result"].as_str().unwrap());
+    }
+    for n in [3, 5] {
+        let refusal = &calls[n].result;
+        for fact in [
+            "wf_zzzzzzzz-zzz",
+            "journal",
+            "session",
+            "nothing to resume",
+            "agent-<id>.jsonl",
+        ] {
+            assert!(refusal.contains(fact), "{fact}: {refusal}");
+        }
+    }
+    assert!(played.launched().is_empty());
+}
+
+/// A running run is refused, and goes on to its end. Facts of the refusal: the run, its Task,
+/// that it has not ended, TaskStop with that ID, and that the resume comes after.
+#[test]
+fn a_running_run_is_refused_naming_task_stop_and_its_task() {
+    let stage = Stage::new(case("stopped"));
+    let running = stage.start(0, "");
+    // The held agent answers once both resumes of the recording were refused.
+    stage.awaited("both refusals", || {
+        let bodies = stage.bodies();
+        let second = |body: &Value| {
+            let text = body.to_string();
+            text.contains(OFFERS_WORKFLOW) && text.contains(r#""tool_use_id":"toolu_06""#)
+        };
+        bodies.iter().any(second).then_some(())
+    });
+    fs::write(gate(&stage.dirs, "held"), "").unwrap();
+    let (records, stderr) = stage.finish(running);
+    assert_eq!(stderr, "");
+    let played = Played {
+        bodies: stage.bodies(),
+        case: stage.case,
+        launches: vec![records],
+        _dirs: stage.dirs,
+        _mock: stage.mock,
+    };
+    let calls = played.calls();
+    let task = played.launched()[0]["taskId"].as_str().unwrap();
+    for n in [1, 3] {
+        let refusal = &calls[n].result;
+        assert!(calls[n].is_error, "{refusal}");
+        for fact in [
+            played.run(),
+            task,
+            "running",
+            &format!("TaskStop with task_id \"{task}\""),
+            "resume",
+        ] {
+            assert!(refusal.contains(fact), "{fact}: {refusal}");
+        }
+    }
+    assert_eq!(played.launched().len(), 1);
+    let note = calls[0].note.as_deref().expect("the run's end");
+    let recorded = &played.case["expect"]["calls"][0]["notification"];
+    assert_eq!(tag(note, "result"), recorded["result"].as_str());
+}
+
+/// TaskStop, then resume: the stopped run is resumed under its ID once it exited. The call that
+/// was held runs again, the finished one comes from the journal.
+#[test]
+fn a_run_stopped_by_task_stop_is_resumed() {
+    let script = "export const meta = { name: 'held', description: 'Held run' };\n\
+                  await new Promise((done) => setTimeout(done, 1500));\n\
+                  const later = (p) => new Promise((done) => setTimeout(done, 700))\
+                  .then(() => agent(p));\n\
+                  return await parallel([() => agent('HELD'), () => later('QUICK')]);\n";
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    let mut stop = call("toolu_stop", "TaskStop", json!({"task_id": "fill"}));
+    stop["heldMs"] = json!(5000);
+    // The pause lets the stopped run's thread end before the resume.
+    let mut again = call(
+        "toolu_again",
+        "Workflow",
+        json!({"script": script, "description": "resume"}),
+    );
+    again["heldMs"] = json!(1000);
+    let queue = json!([
+        call("toolu_run", "Workflow", json!({"script": script})),
+        call("toolu_search", "ToolSearch", json!({"query": "select:TaskStop"})),
+        stop,
+        {"heldMs": 60000, "text": "never"},
+        {"text": "quick"},
+        again,
+        {"text": "RESUMED"},
+        {"text": "b-held"},
+        {"text": "END"},
+    ]);
+    let stage = Stage::new(json!({
+        "case": "task-stop",
+        "launches": case("replay")["launches"],
+        "env": case("replay")["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow", "TaskStop"]}},
+        "queue": queue,
+    }));
+    // TaskStop's ID, which this hook can name.
+    let fill = r#"{"task_id":"__TASK__"}"#;
+    fs::write(stage.dirs.harness().join("toolu_stop.input"), fill).unwrap();
+    let hook = stage.dirs.harness().join("fill.sh");
+    let task = "task=$(first taskId \"$own\")\nupdated=$(sed -e \"s/__TASK__/$task/\" ";
+    let with_task = HOOK.replace("updated=$(sed ", task);
+    fs::write(hook, with_task).unwrap();
+
+    let played = stage.play();
+    let calls = played.calls();
+    assert!(!calls[1].is_error, "{}", calls[1].result);
+    assert!(!calls[2].is_error, "{}", calls[2].result);
+    let launched = played.launched();
+    assert_eq!(launched.len(), 2);
+    assert_eq!(launched[1]["runId"], launched[0]["runId"]);
+    assert_ne!(launched[1]["taskId"], launched[0]["taskId"]);
+    assert_eq!(calls[2].tasks, ["HELD"]);
+    let note = calls[2].note.as_deref().expect("the resumed run's end");
+    assert_eq!(tag(note, "result"), Some(r#"["b-held","quick"]"#));
+}
+
+/// A run told within a Turn and resumed in that same Turn still has its agent counted in the
+/// Session's usage: every request the mock got is counted once.
+#[test]
+fn a_run_resumed_in_the_turn_that_was_told_of_its_end_keeps_its_usage_counted() {
+    let script = "export const meta = { name: 'once', description: 'Once' };\n\
+                  await new Promise((done) => setTimeout(done, 1500));\n\
+                  return await agent('ONE');\n";
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    // The run ends while this reply is held, so the next request tells it within the Turn.
+    let mut wait = call(
+        "toolu_wait",
+        "ToolSearch",
+        json!({"query": "select:TaskStop"}),
+    );
+    wait["heldMs"] = json!(5000);
+    let queue = json!([
+        call("toolu_run", "Workflow", json!({"script": script})),
+        wait,
+        {"text": "a1"},
+        call("toolu_again", "Workflow", json!({"script": script, "description": "resume"})),
+        {"text": "RESUMED"},
+        {"text": "END"},
+    ]);
+    let played = Stage::new(json!({
+        "case": "within",
+        "launches": case("replay")["launches"],
+        "env": case("replay")["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow"]}},
+        "queue": queue,
+    }))
+    .play();
+    let calls = played.calls();
+    assert!(
+        calls[0].note.is_some() && calls[1].note.is_some(),
+        "{calls:?}"
+    );
+    let result = (played.launches[0].iter())
+        .rfind(|record| record["type"] == "result")
+        .expect("a result");
+    let counted: u64 = (result["modelUsage"].as_object().unwrap().values())
+        .map(|usage| usage["outputTokens"].as_u64().unwrap())
+        .sum();
+    assert_eq!(counted, 5 * played.bodies.len() as u64, "{result}");
+}
+
+/// A run that failed after its call is resumed with the script fixed: the call comes from the
+/// journal. Facts of the failed run's recovery note: the call that resumes it from its saved
+/// script, with its args, and where its agents' transcripts are.
+#[test]
+fn a_failed_runs_note_names_the_call_that_resumes_it() {
+    let script = |after: &str| {
+        format!(
+            "export const meta = {{ name: 'mend', description: 'Mend' }};\n\
+             await new Promise((done) => setTimeout(done, 1500));\n\
+             const a = await agent('ONE');\n{after};\n"
+        )
+    };
+    let call =
+        |id: &str, input: Value| json!({"toolUse": {"id": id, "name": "Workflow", "input": input}});
+    let queue = json!([
+        call(
+            "toolu_run",
+            json!({"script": script("throw new Error('boom')"), "args": {"n": 1}}),
+        ),
+        {"text": "LAUNCHED"},
+        {"text": "a1"},
+        call(
+            "toolu_again",
+            json!({"script": script("return a"), "args": {"n": 1}, "description": "resume"}),
+        ),
+        {"text": "RESUMED"},
+        {"text": "END"},
+    ]);
+    let played = Stage::new(json!({
+        "case": "mend",
+        "launches": case("replay")["launches"],
+        "env": case("replay")["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow"]}},
+        "queue": queue,
+    }))
+    .play();
+    let calls = played.calls();
+    let launched = played.launched();
+    let file = launched[0]["scriptPath"].as_str().unwrap();
+    let folder = launched[0]["transcriptDir"].as_str().unwrap();
+    let run = played.run();
+    let resume =
+        format!("Workflow({{scriptPath: '{file}', resumeFromRunId: '{run}', args: {{\"n\":1}}}})");
+    let note = calls[0].note.as_deref().expect("the failed run's end");
+    let recovery = tag(note, "recovery").expect("a recovery note");
+    for fact in [&*resume, folder] {
+        assert!(recovery.contains(fact), "{fact}: {recovery}");
+    }
+    assert_eq!(calls[1].tasks, Vec::<String>::new());
+    let note = calls[1].note.as_deref().expect("the resumed run's end");
+    assert_eq!(tag(note, "result"), Some("\"a1\""));
+    let diagnostics = tag(note, "diagnostics").expect("diagnostics");
+    for fact in [&*resume, "1 of the 1 saved result"] {
+        assert!(diagnostics.contains(fact), "{fact}: {diagnostics}");
+    }
+}
+
+/// An isolated call whose agent left its worktree kept runs again after an edit: it enters that
+/// worktree again, where the earlier attempt's file still is (read from the source,
+/// chunk-dy1shxyf.js `ie?.isolation` and the worktree's `existed`; not measured).
+#[test]
+fn a_resumed_isolated_call_enters_its_kept_worktree() {
+    let script = |prompt: &str| {
+        format!(
+            "export const meta = {{ name: 'iso', description: 'Isolated' }};\n\
+             await new Promise((done) => setTimeout(done, 1500));\n\
+             return await agent('{prompt}', {{ isolation: 'worktree' }});\n"
+        )
+    };
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    let write =
+        |id: &str, file: &str| call(id, "Write", json!({"file_path": file, "content": "kept\n"}));
+    let queue = json!([
+        call("toolu_run", "Workflow", json!({"script": script("WRITE")})),
+        {"text": "LAUNCHED"},
+        write("toolu_one", "one.txt"),
+        {"text": "a1"},
+        call(
+            "toolu_again",
+            "Workflow",
+            json!({"script": script("WRITE-AGAIN"), "description": "resume"}),
+        ),
+        {"text": "RESUMED"},
+        write("toolu_two", "two.txt"),
+        {"text": "b1"},
+        {"text": "END"},
+    ]);
+    let mut stage = Stage::new(json!({
+        "case": "isolated",
+        "launches": case("replay")["launches"],
+        "env": case("replay")["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow", "Write"]}},
+        "queue": queue,
+    }));
+    stage.envs = git_environment(&stage.dirs);
+    stage.envs.push(("PATH", path_with_git()));
+    let workspace = stage.dirs.workspace.clone();
+    git(&stage.dirs, &workspace, &["init", "-q", "-b", "main"]);
+    git(&stage.dirs, &workspace, &["add", "-A"]);
+    git(&stage.dirs, &workspace, &["commit", "-q", "-m", "first"]);
+
+    let played = stage.play();
+    let calls = played.calls();
+    let note = calls[1].note.as_deref().expect("the resumed run's end");
+    assert_eq!(tag(note, "result"), Some("\"b1\""), "{note}");
+    let worktree = (workspace.join(".ryuzi").join("worktrees")).join(format!("{}-1", played.run()));
+    for file in ["one.txt", "two.txt"] {
+        assert!(worktree.join(file).is_file(), "{file}");
+    }
+}
+
+/// An isolated agent that print mode's wait ceiling stopped leaves its worktree locked for the
+/// process that ended. The run resumed in the reopened Session enters that worktree again, so
+/// the call that only started runs to its end (read from the source, chunk-nxp9v23a.js: an
+/// existing worktree is entered, and a lock whose process ended is taken over; not measured).
+#[test]
+fn an_isolated_call_the_ceiling_stopped_runs_again_in_its_worktree() {
+    let script = "export const meta = { name: 'iso', description: 'Isolated' };\n\
+                  await new Promise((done) => setTimeout(done, 1500));\n\
+                  return await agent('WRITE', { isolation: 'worktree' });\n";
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    let queue = json!([
+        call("toolu_run", "Workflow", json!({"script": script})),
+        {"text": "LAUNCHED"},
+        {"heldMs": 60000, "text": "never"},
+        call(
+            "toolu_again",
+            "Workflow",
+            json!({"script": script, "description": "resume"}),
+        ),
+        {"text": "RESUMED"},
+        call("toolu_two", "Write", json!({"file_path": "two.txt", "content": "kept\n"})),
+        {"text": "b1"},
+        {"text": "END"},
+    ]);
+    let recorded = case("ceiling");
+    let mut stage = Stage::new(json!({
+        "case": "ceiling",
+        "launches": recorded["launches"],
+        "env": recorded["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow", "Write"]}},
+        "queue": queue,
+    }));
+    stage.envs = git_environment(&stage.dirs);
+    stage.envs.push(("PATH", path_with_git()));
+    let workspace = stage.dirs.workspace.clone();
+    git(&stage.dirs, &workspace, &["init", "-q", "-b", "main"]);
+    git(&stage.dirs, &workspace, &["add", "-A"]);
+    git(&stage.dirs, &workspace, &["commit", "-q", "-m", "first"]);
+
+    let played = stage.play();
+    let calls = played.calls();
+    let note = calls[1].note.as_deref().expect("the resumed run's end");
+    assert_eq!(tag(note, "result"), Some("\"b1\""), "{note}");
+    let worktree = (workspace.join(".ryuzi").join("worktrees")).join(format!("{}-1", played.run()));
+    assert!(worktree.join("two.txt").is_file());
+}
