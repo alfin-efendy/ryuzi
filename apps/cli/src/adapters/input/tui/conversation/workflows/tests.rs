@@ -26,7 +26,7 @@ fn times_and_tokens_read_as_the_rows_show_them() {
 
 #[test]
 fn a_narrow_row_leaves_out_the_count_then_narrows_its_bar() {
-    let at = |room| progress((1, 2, 13), Duration::from_secs(3), room);
+    let at = |room| progress((1, 2, 13), Duration::from_secs(3), room, false);
     let bar = |filled, width| format!("{}{}", "▰".repeat(filled), "▱".repeat(width - filled));
     assert_eq!(at(100), format!("{}  1/2 · 3s · ↓ 13 tokens", bar(10, 20)));
     assert_eq!(at(40), format!("{}  3s · ↓ 13 tokens", bar(10, 20)));
@@ -35,6 +35,19 @@ fn a_narrow_row_leaves_out_the_count_then_narrows_its_bar() {
     assert_eq!(at(18), format!("{}  ↓ 13", bar(6, 12)));
     assert_eq!(at(14), format!("{}  ↓ 13", bar(4, 8)));
     assert_eq!(at(8), format!("{}  ", bar(4, 8)));
+}
+
+/// The shorter forms of the warning are read from the source (chunk-7efwbsvy.js `Jat`): the
+/// recordings hold the whole row alone.
+#[test]
+fn a_narrow_row_shortens_the_size_warning_before_it_drops_the_tokens() {
+    let at = |room| progress((1, 2, 13), Duration::from_secs(3), room, true);
+    let bar = "▰".repeat(10) + &"▱".repeat(10);
+    let whole = "1/2 · 3s · ↓ 13 tokens · ⚠ Large workflow · /workflows to stop";
+    assert_eq!(at(100), format!("{bar}  {whole}"));
+    let named = "1/2 · 3s · ↓ 13 tokens · ⚠ Large workflow";
+    assert_eq!(at(70), format!("{bar}  {named}"));
+    assert_eq!(at(45), format!("{bar}  3s · ↓ 13 tokens · ⚠"));
 }
 
 #[test]
@@ -184,11 +197,13 @@ fn an_end_row_shows_the_same_live_and_reopened() {
         file,
         "completed",
         &tools::monitor::escape(&summary),
-        &[],
+        &["<usage><duration_ms>65000</duration_ms></usage>".to_owned()],
     );
     let coded = format!("\u{26a0}\u{fe0f} a{}b", r"\u{3164}");
     let shown = format!("● {}", row(&coded));
     assert_eq!(end_row(&summary), shown);
+    // workflow-browser-120x40.json, wb-r-continue: the reopened row keeps the run's time.
+    let shown = format!("{shown} · 1m 5s");
     assert_eq!(ended_row(&bash::notification(&notice)), Some(shown));
 }
 

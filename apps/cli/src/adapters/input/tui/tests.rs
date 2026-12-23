@@ -73,6 +73,7 @@ mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
 mod model_picker;
+mod orchestration;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
@@ -7967,6 +7968,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
                 "Grep",
                 "ListAgents",
                 "Read",
+                "ScheduleWakeup",
                 "ToolSearch",
                 "Write"
             ]

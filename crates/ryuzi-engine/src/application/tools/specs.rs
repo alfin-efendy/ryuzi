@@ -2,7 +2,8 @@
 //! and description, a call's input as its schema orders it and as the history keeps it, and the
 //! results a refused, cancelled or unanswered call gets.
 use super::{
-    agent, bash, cron, messaging, monitor, plan, question, tasks, tool_search, workflow, worktree,
+    agent, bash, cron, messaging, monitor, plan, question, tasks, tool_search, wakeup, workflow,
+    worktree,
 };
 use crate::domain::action::ToolUse;
 use serde_json::{Map, Value};
@@ -18,7 +19,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 29] = [
+pub const TOOLS: [ToolSpec; 30] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -105,6 +106,7 @@ pub const TOOLS: [ToolSpec; 29] = [
     cron::CREATE,
     cron::DELETE,
     cron::LIST,
+    wakeup::SPEC,
     messaging::LIST,
     messaging::SEND,
     workflow::SPEC,

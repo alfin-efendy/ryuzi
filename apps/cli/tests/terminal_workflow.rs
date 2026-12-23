@@ -1,7 +1,8 @@
 //! The Workflow tool in the shell (F12 R66; ticket f12-background-and-delegated-work/53) on a
 //! Windows pseudo console driven through `tools/conpty-capture` (seam AS2), replaying
 //! fixtures/background/workflow-shell-120x40.json against the mock Provider: the screens, what
-//! the requests carried (AS3) and what the Workspace holds afterwards (AS4).
+//! the requests carried (AS3) and what the Workspace holds afterwards (AS4). /workflows (R71;
+//! ticket 32) replays fixtures/background/workflow-browser-120x40.json.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -23,15 +24,19 @@ use std::path::PathBuf;
 
 const MODEL: &str = "claude-opus-5-5";
 const FIXTURE: &str = include_str!("../../../tests/fixtures/background/workflow-shell-120x40.json");
+const BROWSER: &str =
+    include_str!("../../../tests/fixtures/background/workflow-browser-120x40.json");
 /// What only a workflow agent's request holds: the first sentence of its instructions.
 const AGENT: &str = "You are an agent that a workflow script started.";
 
 /// The recorded case `name`.
 fn recorded(name: &str) -> Value {
-    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
-    let cases = fixture["cases"].as_array().unwrap();
-    let case = cases.iter().find(|case| case["case"] == name);
-    case.unwrap_or_else(|| panic!("no case {name}")).clone()
+    let mut cases = [FIXTURE, BROWSER].into_iter().flat_map(|fixture| {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
+        fixture["cases"].as_array().unwrap().clone()
+    });
+    let case = cases.find(|case| case["case"] == name);
+    case.unwrap_or_else(|| panic!("no case {name}"))
 }
 
 /// A recorded case set up for Ryuzi: a trusted Workspace `~\ws` with the case's local settings
@@ -52,6 +57,11 @@ impl Case {
     /// As [`Case::new`], the workflow agents' reply `n`, counted from 1, waiting until the test
     /// opens gate `n`, for the request that holds the text `held` gives for it.
     fn held(name: &str, held: &[(usize, &str)]) -> Case {
+        Case::gated(name, held, None)
+    }
+
+    /// As [`Case::held`], the main reply `turn`, counted from 0, waiting for gate 0.
+    fn gated(name: &str, held: &[(usize, &str)], turn: Option<usize>) -> Case {
         let recorded = recorded(name);
         let probe = Probe::new();
         let ws = probe.home.join("ws");
@@ -73,6 +83,11 @@ impl Case {
             .map(str::to_owned)
             .to_vec();
         let mut queue = |file: String, head: String, reply: &Value| {
+            let status = reply["status"].as_u64();
+            let head = match status {
+                Some(status) => format!("{head}@status {status}\n"),
+                None => head,
+            };
             let script = match reply.get("tool") {
                 Some(tool) => tool_use_script(
                     &format!("msg_{file}"),
@@ -80,7 +95,7 @@ impl Case {
                     tool.as_str().unwrap(),
                     &reply["input"].to_string().replace("{ws}", &escaped),
                 ),
-                None => text_script(&format!("msg_{file}"), reply["text"].as_str().unwrap()),
+                None => text_script(&format!("msg_{file}"), reply["text"].as_str().unwrap_or("")),
             };
             let path = gates.join(file);
             fs::write(&path, format!("{head}\n{script}")).unwrap();
@@ -88,7 +103,11 @@ impl Case {
             args.push(path.display().to_string());
         };
         for (n, reply) in recorded["queue"].as_array().unwrap().iter().enumerate() {
-            queue(format!("main-{n}.sse"), format!("@unless {AGENT}\n"), reply);
+            let mut head = format!("@unless {AGENT}\n");
+            if turn == Some(n) {
+                head.push_str(&format!("@hold {}\n", gates.join("gate-0").display()));
+            }
+            queue(format!("main-{n}.sse"), head, reply);
         }
         let agents = recorded["agentQueue"].as_array();
         for (n, reply) in agents.into_iter().flatten().enumerate() {
@@ -217,11 +236,8 @@ impl Case {
         label: &str,
         rows: std::ops::Range<usize>,
     ) {
-        let want = self.screen(label);
+        self.assert_text(capture, step, label, rows.clone());
         let screen = capture.screen(step);
-        let got: Vec<String> = rows.clone().map(|n| settled(&row(screen, n))).collect();
-        let want: Vec<String> = rows.clone().map(|n| settled(&want[n])).collect();
-        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
         let drawn: Vec<(usize, usize, usize)> = inverse_runs(screen)
             .into_iter()
             .filter(|(at, ..)| rows.contains(at))
@@ -237,6 +253,22 @@ impl Case {
             .filter(|(at, ..)| rows.contains(at))
             .collect();
         assert_eq!(drawn, want, "{} {label}: inverse", self.recorded["case"]);
+    }
+
+    /// As [`Case::assert_after`], the text alone: the recordings of /workflows hold no inverse
+    /// cells.
+    fn assert_text(
+        &self,
+        capture: &Capture,
+        step: &str,
+        label: &str,
+        rows: std::ops::Range<usize>,
+    ) {
+        let want = self.screen(label);
+        let screen = capture.screen(step);
+        let got: Vec<String> = rows.clone().map(|n| settled(&row(screen, n))).collect();
+        let want: Vec<String> = rows.map(|n| settled(&want[n])).collect();
+        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
     }
 
     /// Compares every row below the header.
@@ -940,7 +972,7 @@ fn a_run_keeps_its_row_and_its_question_through_clear() {
 }
 
 /// A reopened Session shows its Workflow call with where to see the run, and the row of its end
-/// (chunk-cjkrppb5.js; not recorded).
+/// (chunk-cjkrppb5.js; workflow-browser-120x40.json, wb-r-continue).
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_reopened_session_keeps_its_workflow_rows() {
@@ -956,7 +988,7 @@ fn a_reopened_session_keeps_its_workflow_rows() {
     let steps = vec![wait_for("reopened", "NOTIFIED-FIFTY-THREE")];
     let capture = case.launch(steps, |_| {});
     let screen = capture.screen("reopened");
-    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    let rows: Vec<String> = (0..40).map(|n| settled(&row(screen, n))).collect();
     let at = rows
         .iter()
         .position(|row| row == "● Workflow(dynamic workflow: marker53)");
@@ -965,6 +997,772 @@ fn a_reopened_session_keeps_its_workflow_rows() {
         rows[at + 1],
         "  ⎿ \u{a0}/workflows to view dynamic workflow runs"
     );
-    let ended = "● Dynamic workflow \"Marker fifty-three\" completed";
+    let ended = "● Dynamic workflow \"Marker fifty-three\" completed · {t}";
     assert!(rows.iter().any(|row| row == ended), "{rows:?}");
+}
+
+// The workflow switches, the size warning and the ultracode texts in the shell (F12 R67, R68,
+// R70; ticket f12-background-and-delegated-work/31), replaying
+// fixtures/background/workflow-switches-120x40.json, workflow-size-warning-120x40.json and
+// ultracode-120x40.json. CLAUDE_CODE_ variables are set under their RYUZI_ names (ADR 0004).
+//
+// The texts the Model is sent are Ryuzi's own (ADR 0025 as amended by ADR 0079) and compared by
+// these facts alone, each in a system-role message: the keyword's opts the turn into the Workflow
+// tool, and the standing instruction of the setting says that ultracode is on and names the tool.
+// The notice the comparator shows while the word is typed, its ultracode labels and the skill it
+// loads beside these texts are not built (the ledger row of R70).
+
+fn switches_fixture(name: &str) -> Value {
+    let text = match name {
+        "off" => include_str!("../../../tests/fixtures/background/workflow-switches-120x40.json"),
+        "size" => {
+            include_str!("../../../tests/fixtures/background/workflow-size-warning-120x40.json")
+        }
+        _ => include_str!("../../../tests/fixtures/background/ultracode-120x40.json"),
+    };
+    serde_json::from_str(text).unwrap()
+}
+
+/// A shell launch in a trusted Workspace with the recorded settings of a case, against a mock
+/// with the replies of a queue, each a head of matching rules and a script.
+struct Switched {
+    probe: Probe,
+    ws: PathBuf,
+    gates: PathBuf,
+    mock: MockProvider,
+    variables: Vec<(&'static str, String)>,
+}
+
+impl Switched {
+    fn new(case: &Value, queue: &[(String, String)]) -> Switched {
+        let probe = Probe::new();
+        let ws = probe.home.join("ws");
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        probe.seed_profile(&[&ws]);
+        let mut user = serde_json::json!({"theme": "auto"});
+        for (key, value) in case["userSettings"].as_object().into_iter().flatten() {
+            user[key] = value.clone();
+        }
+        probe.write_settings(&format!("{user}\n"));
+        let allow = serde_json::json!({"permissions": {"allow": ["Workflow"]}});
+        fs::write(ws.join(".ryuzi/settings.local.json"), allow.to_string()).unwrap();
+        let variables = (case["env"].as_object().into_iter().flatten())
+            .map(|(name, value)| {
+                let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
+                let name: &'static str = name.leak();
+                (name, value.as_str().unwrap().to_owned())
+            })
+            .collect();
+        let gates = probe.dir("mock");
+        let mut args: Vec<String> = ["--target-model", MODEL, "--reply", "ok"]
+            .map(str::to_owned)
+            .to_vec();
+        for (n, (head, script)) in queue.iter().enumerate() {
+            let path = gates.join(format!("queue-{n}.sse"));
+            let head = head.replace("{gates}", &gates.display().to_string());
+            fs::write(&path, format!("{head}\n{script}")).unwrap();
+            args.push("--queue-events".into());
+            args.push(path.display().to_string());
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&gates, &args);
+        Switched {
+            probe,
+            ws,
+            gates,
+            mock,
+            variables,
+        }
+    }
+
+    /// Runs `steps` once the composer shows, then exits; `observe` hears each step's label.
+    fn launch(&self, steps: Vec<Step>, mut observe: impl FnMut(&str)) -> Capture {
+        let mut extra = vec![
+            ("ANTHROPIC_BASE_URL", self.mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ];
+        extra.extend(self.variables.iter().cloned());
+        let mut all = vec![wait_for("composer", "? for shortcuts")];
+        all.extend(steps);
+        all.extend(exit_by_ctrl_c_twice());
+        let observed = |record: &Json| observe(record["label"].str());
+        self.probe
+            .launch_observed(&[], &self.ws, (120, 40), &all, &extra, observed)
+    }
+
+    /// The last request that offers tools: the main conversation's.
+    fn last_main_request(&self) -> Value {
+        let bodies = self.mock.log().into_iter().filter_map(|record| {
+            if record["type"].str() != "request" || record["path"].str() != "/v1/messages" {
+                return None;
+            }
+            serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok()
+        });
+        let mut main = bodies.filter(|body| body["model"] == MODEL && body["tools"].is_array());
+        main.next_back()
+            .expect("a request of the main conversation")
+    }
+}
+
+/// The rows of the screen after step `label`.
+fn shown(capture: &Capture, label: &str) -> Vec<String> {
+    let screen = capture.screen(label);
+    (0..40)
+        .map(|n| row(screen, n).trim_end().to_owned())
+        .collect()
+}
+
+/// The one recorded row of `rows`, a member holding a row by its number.
+fn recorded_row(rows: &Value) -> &str {
+    let mut rows = rows.as_object().unwrap().values();
+    rows.next().unwrap().as_str().unwrap()
+}
+
+#[test]
+#[ignore = "builds and drives the Windows pseudo console harness"]
+fn workflows_off_by_any_switch_take_the_command_away() {
+    let fixture = switches_fixture("off");
+    for case in fixture["cases"].as_array().unwrap() {
+        let shell = Switched::new(case, &[]);
+        let steps = vec![
+            text("type", "/workflows"),
+            wait_for("menu", "No commands match"),
+            keys("submit", &["Enter"]),
+            wait_for("answer", "Unknown command: /workflows"),
+        ];
+        let capture = shell.launch(steps, |_| {});
+        for label in ["menu", "answer"] {
+            let want = recorded_row(&case["expect"][label]);
+            let rows = shown(&capture, label);
+            let found = rows.iter().any(|row| row == want);
+            assert!(found, "{} {label}: {rows:#?}", case["case"]);
+        }
+    }
+    let shell = Switched::new(&Value::Null, &[]);
+    let listed = recorded_row(&fixture["on"]["menu"]);
+    let steps = vec![
+        text("type", "/workflows"),
+        wait_for("menu", "Browse running and completed workflows"),
+        press("clear", "Escape"),
+    ];
+    let capture = shell.launch(steps, |_| {});
+    let rows = shown(&capture, "menu");
+    // The comparator's longer command names set its description column further right.
+    let words = |row: &str| row.split_whitespace().collect::<Vec<_>>().join(" ");
+    let found = rows.iter().any(|row| words(row) == words(listed));
+    assert!(found, "{rows:#?}");
+}
+
+/// A run's row without what a run decides: its time and its tokens.
+fn timeless(row: &str) -> String {
+    let time = Regex::new(r"· \d+s").unwrap();
+    let tokens = Regex::new(r"↓ \d+ tokens").unwrap();
+    let row = time.replace(row, "· {t}");
+    tokens.replace(&row, "↓ {n} tokens").into_owned()
+}
+
+#[test]
+#[ignore = "builds and drives the Windows pseudo console harness"]
+fn a_large_run_is_warned_about_in_its_row() {
+    for case in switches_fixture("size")["cases"].as_array().unwrap() {
+        let agents = case["agents"].as_u64().unwrap();
+        // The recorded run that answered two requests at once answered the main conversation's
+        // and one agent's.
+        let at_once = case["firstRepliesAtOnce"].as_u64().unwrap().min(1);
+        let calls: Vec<String> = (1..=agents)
+            .map(|n| format!("() => agent('PROBE-{n}')"))
+            .collect();
+        let script = format!(
+            "export const meta = {{ name: 'size-probe', description: 'Size probe' }};\n\
+             await parallel([{}]);\nreturn 'done';",
+            calls.join(", ")
+        );
+        let input = serde_json::json!({ "script": script }).to_string();
+        let main = format!("@unless {AGENT}\n@match \"name\":\"Workflow\"\n");
+        let launch = tool_use_script("msg_31", "toolu_31", "Workflow", &input);
+        let mut queue = vec![
+            (main.clone(), launch),
+            (main.clone(), text_script("msg_31_after", "started")),
+        ];
+        for n in 1..=agents {
+            let hold = match n <= at_once {
+                true => "",
+                false => "@hold {gates}\\gate\n",
+            };
+            queue.push((
+                format!("@match {AGENT}\n@match PROBE-{n}\n{hold}"),
+                text_script(&format!("msg_31_{n}"), "ok"),
+            ));
+        }
+        let shell = Switched::new(case, &queue);
+        let counted = format!("{at_once}/{agents}");
+        let mut steps = submit("run", "Run the workflow.").to_vec();
+        steps.extend([
+            wait_for("counted", &counted),
+            checkpoint(sleep("running", 1_500)),
+            wait_for("completed", "Dynamic workflow \"Size probe\" completed"),
+        ]);
+        let gate = shell.gates.join("gate");
+        let capture = shell.launch(steps, |label| {
+            if label == "running" {
+                fs::write(&gate, "").unwrap();
+            }
+        });
+        let rows = shown(&capture, "running");
+        let find = |start: &str| {
+            let found = rows.iter().find(|row| row.starts_with(start));
+            found.unwrap_or_else(|| panic!("{}: {rows:#?}", case["case"]))
+        };
+        let want = recorded_row(&case["expect"]["row"]);
+        assert_eq!(
+            timeless(find("  ◯ size-probe")),
+            timeless(want),
+            "{}",
+            case["case"]
+        );
+        assert_eq!(
+            find("  ⎿ \u{a0}Running in background"),
+            recorded_row(&case["expect"]["launch"]),
+            "{}",
+            case["case"]
+        );
+    }
+}
+
+/// The orchestration texts of each turn of the request `body`, whose prompts are `turns`'.
+fn added(body: &Value, turns: &[Value]) -> Vec<Value> {
+    let mut found: Vec<(String, Vec<&str>)> = Vec::new();
+    for message in body["messages"].as_array().unwrap() {
+        let texts: Vec<&str> = match message["content"].as_str() {
+            Some(text) => vec![text],
+            None => (message["content"].as_array().unwrap().iter())
+                .filter_map(|block| block["text"].as_str())
+                .collect(),
+        };
+        for text in texts {
+            let next = turns.get(found.len()).map(|turn| &turn["prompt"]);
+            if message["role"] == "user" && next.is_some_and(|prompt| *prompt == text.trim()) {
+                found.push((text.trim().to_owned(), Vec::new()));
+                continue;
+            }
+            if message["role"] != "system" {
+                continue;
+            }
+            for line in text.lines() {
+                let tool = line.contains("Workflow tool");
+                let kind = if line.starts_with("Ultracode is on") && tool {
+                    "full"
+                } else if line.contains("\"ultracode\"") && tool {
+                    "keyword"
+                } else {
+                    continue;
+                };
+                found.last_mut().expect("a prompt before").1.push(kind);
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(prompt, added)| serde_json::json!({"prompt": prompt, "added": added}))
+        .collect()
+}
+
+#[test]
+#[ignore = "builds and drives the Windows pseudo console harness"]
+fn the_keyword_and_the_setting_add_their_texts_to_typed_turns() {
+    for case in switches_fixture("ultracode")["cases"].as_array().unwrap() {
+        let turns = case["turns"].as_array().unwrap();
+        let queue: Vec<(String, String)> = (1..=turns.len())
+            .map(|n| {
+                let main = "@match \"name\":\"Read\"\n".to_owned();
+                let reply = text_script(&format!("msg_31_{n}"), &format!("reply {n}"));
+                (main, reply)
+            })
+            .collect();
+        let shell = Switched::new(case, &queue);
+        let steps: Vec<Step> = turns
+            .iter()
+            .enumerate()
+            .flat_map(|(n, turn)| {
+                let n = n + 1;
+                let [typed, sent] = submit(&n.to_string(), turn["prompt"].as_str().unwrap());
+                let reply = wait_for(&format!("reply-{n}"), &format!("reply {n}"));
+                [typed, sent, reply]
+            })
+            .collect();
+        let capture = shell.launch(steps, |_| {});
+        let last = format!("reply-{}", turns.len());
+        assert!(capture.waited(&last), "{}", case["case"]);
+        let body = shell.last_main_request();
+        assert_eq!(added(&body, turns), *turns, "{}", case["case"]);
+    }
+}
+
+/// The footer without the actions Ryuzi has not built (F02): the panel's stop, pause, save and,
+/// inside a run, the view of an agent.
+fn built(row: &str, inside_a_run: bool) -> String {
+    let Some(hints) = row.strip_prefix("  ") else {
+        return row.to_owned();
+    };
+    if !hints.ends_with("to close") && !hints.ends_with("to go back") {
+        return row.to_owned();
+    }
+    let unbuilt = [
+        "x to stop",
+        "x to stop workflow",
+        "p to pause",
+        "s to save",
+        "f to filter",
+    ];
+    let hints: Vec<&str> = hints
+        .split(" · ")
+        .filter(|hint| !unbuilt.contains(hint))
+        .filter(|hint| !(inside_a_run && *hint == "Enter to view"))
+        .collect();
+    format!("  {}", hints.join(" · "))
+}
+
+/// A panel's row without how long its run and its agents took.
+fn untimed(row: &str) -> String {
+    let status = Regex::new(r" +(\d+/\d+ agents? · )\d+s").unwrap();
+    let listed = Regex::new(r"^(  [❯ ] [●✔✘] .*?   )\d+s( ·|$)").unwrap();
+    let agent = Regex::new(r" *\b\d+s │$").unwrap();
+    let row = status.replace(row, " ${1}{t}");
+    let row = listed.replace(&row, "${1}{t}${2}");
+    agent.replace(&row, " {t} │").into_owned()
+}
+
+impl Case {
+    /// Compares the panel open after step `step`, from its upper rule down, or from the row above
+    /// that tells of a waiting update, with the recorded screen `label`.
+    fn assert_panel_after(&self, capture: &Capture, step: &str, label: &str) {
+        let want = self.screen(label);
+        let from = want.iter().position(|row| row.starts_with('▔'));
+        let from = from.unwrap_or_else(|| panic!("no panel on the recorded screen {label}"));
+        let waiting = |row: &str| row.ends_with("waiting while this panel is open");
+        let from = from - usize::from(waiting(&want[from - 1]));
+        let inside = want
+            .iter()
+            .any(|row| row.contains("╭ Phases") || row == "  No agents yet.");
+        let screen = capture.screen(step);
+        let got: Vec<String> = (from..40).map(|n| untimed(&row(screen, n))).collect();
+        let want: Vec<String> = want[from..]
+            .iter()
+            .map(|row| untimed(&built(row, inside)))
+            .collect();
+        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
+        assert!(!(0..from).any(|n| waiting(&row(screen, n))), "{label}");
+        assert!(!screen["cursor"]["visible"].bool(), "{label}");
+    }
+
+    fn assert_panel(&self, capture: &Capture, label: &str) {
+        self.assert_panel_after(capture, label, label);
+    }
+}
+
+/// That no panel stands on the screen after step `step`: the empty composer is back between its
+/// rules, over its footer.
+fn assert_closed(capture: &Capture, step: &str) {
+    let screen = capture.screen(step);
+    let rows: Vec<String> = (0..40).map(|n| settled(&row(screen, n))).collect();
+    assert!(
+        !rows.iter().any(|row| row.starts_with('▔')),
+        "{step}: {rows:?}"
+    );
+    let rule = "─".repeat(120);
+    let composer = [
+        &rule,
+        "❯\u{a0}",
+        &rule,
+        "  ⏸ manual mode on · ? for shortcuts",
+    ];
+    assert!(
+        rows.windows(4).any(|rows| rows == composer),
+        "{step}: {rows:?}"
+    );
+}
+
+/// Types /workflows, sends it and waits for `shows`, the panel under the step `label`.
+fn browse(label: &str, shows: &str) -> Vec<Step> {
+    let mut steps = submit(&format!("open-{label}"), "/workflows").to_vec();
+    steps.push(wait_for(label, shows));
+    steps
+}
+
+/// ticket 32 AC1, wb-w-empty: without a run the panel says so, and only Esc closes it.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn workflows_without_a_run_opens_an_empty_panel_that_esc_closes() {
+    let case = Case::new("wb-w-empty");
+    let mut steps = browse("empty", "Esc to close");
+    steps.extend([
+        press("empty-down", "Down"),
+        press("empty-enter", "Enter"),
+        text("again-q", "q"),
+        press("third-left", "Left"),
+        press("closed", "Escape"),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    for label in [
+        "empty",
+        "empty-down",
+        "empty-enter",
+        "again-q",
+        "third-left",
+    ] {
+        case.assert_panel(&capture, label);
+    }
+    case.assert_text(&capture, "closed", "third-escape", 4..40);
+    assert!(case.requests().is_empty());
+}
+
+/// ticket 32 AC2 and AC3, wb-w-three: a failed, a completed and a running run are listed newest
+/// first; after the last one ended all three are completed, and Enter views one.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn workflows_lists_running_completed_and_failed_runs() {
+    let case = Case::held("wb-w-three", &[(2, "WF32-CHILD hold.")]);
+    let mut steps = Vec::new();
+    for (n, prompt, shows) in [
+        (1, "Run one.", "NOTIFIED-1-THIRTY-TWO"),
+        (2, "Run two.", "NOTIFIED-2-THIRTY-TWO"),
+        (3, "Run three.", "LAUNCHED-3-THIRTY-TWO"),
+    ] {
+        steps.extend(submit(&format!("run-{n}"), prompt));
+        steps.push(wait_for(&format!("ran-{n}"), shows));
+    }
+    steps.extend(browse("running", "1 running"));
+    steps.extend([
+        press("running-down", "Down"),
+        press("running-down-2", "Down"),
+        press("running-down-3", "Down"),
+        press("running-up", "Up"),
+        press("running-escape", "Escape"),
+        checkpoint(sleep("release", 100)),
+        wait_for("ended", "NOTIFIED-3-THIRTY-TWO"),
+    ]);
+    steps.extend(browse("done", "3 completed"));
+    steps.extend([
+        press("done-down", "Down"),
+        press("done-enter", "Enter"),
+        press("done-enter-escape", "Escape"),
+        press("done-escape", "Escape"),
+    ]);
+    let capture = case.launch(steps, |label| {
+        if label == "release" {
+            case.open_gate(2);
+        }
+    });
+    for label in [
+        "running",
+        "running-down",
+        "running-down-2",
+        "running-down-3",
+        "running-up",
+        "done",
+        "done-down",
+        "done-enter",
+        "done-enter-escape",
+    ] {
+        case.assert_panel(&capture, label);
+    }
+    case.assert_text(&capture, "running-escape", "running-escape", 4..40);
+    // The rows of the runs that ended still stand under the composer, unlike in the recording,
+    // where the last run took longer than they stay.
+    assert_closed(&capture, "done-escape");
+}
+
+/// ticket 32 AC2 and AC3, wb-w-live: the Session's only run opens at once, running, and the open
+/// panel follows it to its end, which waits for the panel to close before the Model is told.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn workflows_opens_the_only_run_and_follows_it_to_its_end() {
+    let case = Case::held("wb-w-live", &[(1, "WF32-CHILD hold.")]);
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
+    steps.extend(browse("running", "0/1 agent"));
+    steps.extend([
+        checkpoint(sleep("release", 100)),
+        checkpoint(wait_for("live", "· done")),
+        press("escape", "Escape"),
+        wait_for("live-escape", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    let mut told = 0;
+    let capture = case.launch(steps, |label| match label {
+        "release" => case.open_gate(1),
+        "live" => told = case.main_requests().len(),
+        _ => {}
+    });
+    case.assert_panel(&capture, "running");
+    case.assert_panel(&capture, "live");
+    assert_eq!(told, 2, "no Turn starts under the panel");
+    case.assert_text(&capture, "live-escape", "live-escape", 4..40);
+    assert_eq!(case.main_requests().len(), 3);
+}
+
+/// wb-d-phases: the view of a run with phases; Up and Down choose a phase and Left closes it.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_runs_view_shows_each_phases_agents() {
+    let case = Case::held("wb-d-phases", &[(2, "WF32-CHILD b.")]);
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
+    steps.extend(browse("running", "1/2 agents"));
+    steps.extend([
+        press("down", "Down"),
+        press("down-2", "Down"),
+        press("down-3", "Down"),
+        press("up", "Up"),
+        press("left", "Left"),
+        checkpoint(sleep("release", 100)),
+        wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    steps.extend(browse("done", "· done"));
+    steps.extend([
+        press("done-down", "Down"),
+        press("done-down-2", "Down"),
+        press("done-escape", "Escape"),
+    ]);
+    let capture = case.launch(steps, |label| {
+        if label == "release" {
+            case.open_gate(2);
+        }
+    });
+    for label in [
+        "running",
+        "down",
+        "down-2",
+        "down-3",
+        "up",
+        "done",
+        "done-down",
+        "done-down-2",
+    ] {
+        case.assert_panel(&capture, label);
+    }
+    case.assert_text(&capture, "left", "left", 4..40);
+}
+
+/// ticket 32 AC3: a run that failed, one without agents, a failed agent, agents outside a phase,
+/// long names and more agents than the view holds.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_runs_view_shows_failures_and_long_contents() {
+    for (name, labels) in [
+        ("wb-g-late-throw", &["done"][..]),
+        ("wb-d-throw", &["done"]),
+        ("wb-g-agentfail", &["done"]),
+        ("wb-d-loose", &["done"]),
+        ("wb-g-mixed", &["done", "down"]),
+        ("wb-g-labels", &["done", "down"]),
+        ("wb-d-many", &["done"]),
+    ] {
+        let case = Case::new(name);
+        let mut steps = submit("run", "Run one.").to_vec();
+        steps.push(wait_for("ran", "NOTIFIED-1-THIRTY-TWO"));
+        steps.extend(browse("done", "Esc to close"));
+        if labels.len() > 1 {
+            steps.push(press("down", "Down"));
+        }
+        steps.push(press("close", "Escape"));
+        let capture = case.launch(steps, |_| {});
+        for label in labels {
+            case.assert_panel(&capture, label);
+        }
+    }
+}
+
+/// wb-l-order and wb-g-longlist: the list is newest first, a run viewed from it goes back to it
+/// with Esc or Left, /clear keeps only the run that goes on, and a long name is cut.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn the_list_views_a_run_and_goes_back() {
+    let case = Case::held("wb-l-order", &[(1, "WF32-CHILD hold.")]);
+    let mut steps = submit("run-1", "Run one.").to_vec();
+    steps.push(wait_for("ran-1", "LAUNCHED-1-THIRTY-TWO"));
+    steps.extend(submit("run-2", "Run two."));
+    steps.push(wait_for("ran-2", "NOTIFIED-2-THIRTY-TWO"));
+    steps.extend(browse("list", "1 running"));
+    steps.extend([
+        press("up", "Up"),
+        press("enter", "Enter"),
+        press("left", "Left"),
+        press("down", "Down"),
+        press("enter-2", "Enter"),
+        press("back", "Escape"),
+        press("left-list", "Left"),
+        press("escape", "Escape"),
+    ]);
+    steps.extend(browse("reopened", "1 running"));
+    steps.push(press("escape-2", "Escape"));
+    steps.extend(submit("clear", "/clear"));
+    steps.extend([
+        checkpoint(sleep("release", 1500)),
+        wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    steps.extend(browse("after-clear", "Esc to close"));
+    steps.push(press("escape-3", "Escape"));
+    let capture = case.launch(steps, |label| {
+        if label == "release" {
+            case.open_gate(1);
+        }
+    });
+    for label in [
+        "list",
+        "up",
+        "enter",
+        "left",
+        "down",
+        "enter-2",
+        "back",
+        "left-list",
+        "reopened",
+    ] {
+        case.assert_panel(&capture, label);
+    }
+    case.assert_text(&capture, "escape", "escape", 4..40);
+    case.assert_panel(&capture, "after-clear");
+
+    let case = Case::new("wb-g-longlist");
+    let mut steps = submit("run-1", "Run one.").to_vec();
+    steps.push(wait_for("ran-1", "NOTIFIED-1-THIRTY-TWO"));
+    steps.extend(submit("run-2", "Run two."));
+    steps.push(wait_for("ran-2", "NOTIFIED-2-THIRTY-TWO"));
+    steps.extend(browse("list", "2 completed"));
+    steps.push(press("escape", "Escape"));
+    let capture = case.launch(steps, |_| {});
+    case.assert_panel(&capture, "list");
+}
+
+/// ticket 32 AC4, wb-w-turn and wb-w-turn-empty: while a Turn runs the panel opens at once, and
+/// closing it leaves a notice, whether that Turn goes on or ended under the panel.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn workflows_opens_at_once_while_a_turn_runs() {
+    let case = Case::gated("wb-w-turn", &[(1, "WF32-CHILD hold.")], Some(1));
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "0/1"));
+    steps.extend(browse("opened", "0/1 agent"));
+    steps.extend([
+        checkpoint(sleep("release", 100)),
+        wait_for("answered", "✻ Waiting for 1 dynamic workflow to finish"),
+        press("opened-escape", "Escape"),
+    ]);
+    let mut asked = 0;
+    let capture = case.launch(steps, |label| {
+        if label == "release" {
+            asked = case.main_requests().len();
+            case.open_gate(0);
+        }
+    });
+    assert_eq!(asked, 2, "the Turn waits for its reply");
+    case.assert_panel(&capture, "opened");
+    case.assert_panel_after(&capture, "answered", "opened");
+    case.assert_text(&capture, "opened-escape", "opened-escape", 4..40);
+
+    let case = Case::gated("wb-w-turn-empty", &[], Some(0));
+    let mut steps = submit("run", "Say it.").to_vec();
+    steps.push(wait_for("working", "esc to interrupt"));
+    steps.extend(browse("opened", "No dynamic workflows yet"));
+    steps.extend([
+        press("opened-escape", "Escape"),
+        checkpoint(sleep("release", 100)),
+        wait_for("answered", "SLOW-THIRTY-TWO"),
+    ]);
+    let capture = case.launch(steps, |label| {
+        if label == "release" {
+            case.open_gate(0);
+        }
+    });
+    case.assert_panel(&capture, "opened");
+    let screen = capture.screen("opened-escape");
+    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    assert!(rows.contains(&case.screen("opened-escape")[35]), "{rows:?}");
+    assert!(!rows.iter().any(|row| row.contains("SLOW-THIRTY-TWO")));
+    case.assert_text(&capture, "answered", "opened-escape", 4..40);
+}
+
+/// While a Turn runs, the end of a run waits for it and not for the panel, which says nothing of it
+/// (chunk-7efwbsvy.js, `jF` shown while the queue is held and no Turn runs); once the Turn ended
+/// the panel holds it, as in wb-w-live, and Esc lets it start its Turn.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn an_end_waits_for_the_turn_and_then_for_the_open_panel() {
+    let case = Case::gated("wb-w-live", &[(1, "WF32-CHILD hold.")], Some(1));
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "0/1"));
+    steps.extend(browse("opened", "0/1 agent"));
+    steps.extend([
+        checkpoint(sleep("end", 100)),
+        checkpoint(wait_for("ended", "· done")),
+        wait_for("waiting", "waiting while this panel is open"),
+        press("escape", "Escape"),
+        wait_for("told", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    let mut asked = 0;
+    let capture = case.launch(steps, |label| match label {
+        "end" => case.open_gate(1),
+        "ended" => {
+            asked = case.main_requests().len();
+            case.open_gate(0);
+        }
+        _ => {}
+    });
+    assert_eq!(asked, 2, "the Turn waits for its reply");
+    let screen = capture.screen("ended");
+    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    assert!(
+        !rows.iter().any(|row| row.contains("waiting while")),
+        "{rows:?}"
+    );
+    case.assert_panel_after(&capture, "waiting", "live");
+    assert_eq!(case.main_requests().len(), 3);
+}
+
+/// wb-g-tools: the view of a run whose agent used a tool. While the agent waits for its second
+/// reply, its row tells the tokens of the first (chunk-s7w16ns0.js `ua`).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_running_agents_row_tells_its_tokens_so_far() {
+    let case = Case::held("wb-g-tools", &[(2, "WF32-CHILD read.")]);
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
+    steps.extend(browse("running", "13 tokens"));
+    steps.extend([
+        press("close", "Escape"),
+        checkpoint(sleep("end", 100)),
+        wait_for("told", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    steps.extend(browse("done", "· done"));
+    steps.push(press("done-close", "Escape"));
+    let capture = case.launch(steps, |label| {
+        if label == "end" {
+            case.open_gate(2);
+        }
+    });
+    let screen = capture.screen("running");
+    let rows: Vec<String> = (0..40).map(|n| untimed(&row(screen, n))).collect();
+    let agent = |row: &String| row.contains("● reader       Opus 5.5 · 13 tokens {t} │");
+    assert!(rows.iter().any(agent), "{rows:?}");
+    case.assert_panel(&capture, "done");
+}
+
+/// wb-r-continue: a Session taken up again lists the runs an earlier process kept.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_reopened_session_lists_its_earlier_runs() {
+    let mut case = Case::new("wb-r-continue");
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("done", "NOTIFIED-1-THIRTY-TWO"));
+    case.launch(steps, |_| {});
+
+    case.recorded["argv"]
+        .as_array_mut()
+        .unwrap()
+        .push("--continue".into());
+    let mut steps = browse("resumed", "Esc to close");
+    steps.push(press("resumed-escape", "Escape"));
+    let capture = case.launch(steps, |_| {});
+    case.assert_panel(&capture, "resumed");
+    case.assert_text(&capture, "resumed-escape", "resumed-escape", 4..40);
 }

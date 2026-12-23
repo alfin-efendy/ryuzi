@@ -504,6 +504,7 @@ pub(super) fn session<P: Profile>(
         added: added.clone(),
         approved: added.clone(),
         sources,
+        workflows: settings::workflow_settings(&workspace),
         trusted: true,
         project_values: ProjectValues::default(),
         web_search,
@@ -720,6 +721,14 @@ pub(super) fn session<P: Profile>(
     composer.set_mcp_configured(has_mcp);
     if conversation.hosted {
         composer.offer_stop();
+    }
+    let workflows = startup_actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .orchestration()
+        .on;
+    if !workflows {
+        composer.withdraw_workflows();
     }
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());

@@ -10,6 +10,7 @@ mod hand_over;
 mod key_handling;
 mod list_agents;
 mod login;
+mod loops;
 mod panels;
 mod peers;
 mod permission_rows;
@@ -24,6 +25,7 @@ pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
 mod usage;
 mod user_shell;
+mod workflow_browser;
 mod workflow_review;
 mod workflows;
 
@@ -231,6 +233,8 @@ pub struct Conversation {
     omitted: Vec<usize>,
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
+    /// The last /loop wake-up's row, under which a later quiet tick folds.
+    tick: Option<loops::Tick>,
     pub(super) restored_prompt: Option<String>,
     /// A command typed in shell mode that runs.
     user_shell: Option<user_shell::UserShell>,
@@ -322,8 +326,8 @@ struct Operation {
 enum Waiting {
     /// A prompt the user sent.
     Prompt(Box<AutomaticSubmission>),
-    /// The prompt of a Cron job that came due, whose row is the transcript's entry `row`.
-    Job { prompt: String, row: usize },
+    /// The prompt of a Cron job or a wake-up that came due.
+    Job(loops::Scheduled),
 }
 
 struct AutomaticSubmission {
@@ -565,6 +569,9 @@ fn transcript(
                     let mut call = calls.remove(index);
                     if call.tool == "ToolSearch" && result.content != tools::CANCELLED {
                         search_error(&result.content, &mut entries);
+                        continue;
+                    }
+                    if call.tool == tools::wakeup::NAME {
                         continue;
                     }
                     if messaging::is_tool(&call.tool) {
@@ -1256,6 +1263,7 @@ enum Panel {
     ScrollSpeed(super::wheel::Dialog),
     Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
+    Workflows(workflow_browser::Browser),
     Mcp(mcp_panel::Panel),
     /// `/background` while the service takes the Session.
     Backgrounding(hand_over::Backgrounding),
@@ -1545,8 +1553,8 @@ impl Conversation {
                     pending.now,
                     transcript,
                 ),
-                Waiting::Job { prompt, row } => {
-                    self.send_scheduled(prompt, row, op.started, transcript);
+                Waiting::Job(scheduled) => {
+                    self.send_scheduled(scheduled, op.started, transcript);
                 }
             }
             return;
@@ -1854,6 +1862,7 @@ impl Conversation {
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
+            tick: None,
             restored_prompt: None,
             user_shell: None,
             restored_shell: None,
@@ -2116,6 +2125,7 @@ impl Conversation {
         let workflows = std::mem::take(&mut self.workflows);
         self.reset_session();
         self.workflows = workflows;
+        self.workflows.forget_ended();
         self.generate_titles = true;
         self.install_recorder(recorder);
     }
@@ -2273,7 +2283,10 @@ impl Conversation {
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
-            self.workflows.follow(shared.launched_workflows());
+            self.workflows
+                .follow(shared.launched_workflows(), shared.orchestration());
+            #[cfg(test)]
+            self.turns.orchestrate(shared.orchestration());
         }
         #[cfg(test)]
         self.turns.set_test_actions(actions.clone());
@@ -2504,6 +2517,10 @@ impl Conversation {
             Panel::Memory(browser) if browser.on_list() => Some(Close),
             Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
             Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Workflows(panel) => {
+                let back = panel.goes_back(&self.workflows.seen());
+                Some(if back { Back } else { Close })
+            }
             Panel::Mcp(panel) => panel.dismissal(),
             Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,
@@ -2850,6 +2867,9 @@ impl Conversation {
             .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
             .chain(self.workflows.deadline())
+            .chain(self.workflows.dismissed_until.filter(|until| *until > now))
+            // The open panel follows the runs that go on.
+            .chain(self.workflows_followed().then(|| now + POLL))
             .min()
     }
 
@@ -3036,6 +3056,7 @@ impl Conversation {
                             | "EnterPlanMode"
                             | "ListAgents"
                             | "SendMessage"
+                            | "ScheduleWakeup"
                     )
                 })
                 .map(|call| {

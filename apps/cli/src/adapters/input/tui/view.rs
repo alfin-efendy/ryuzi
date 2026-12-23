@@ -767,6 +767,9 @@ pub enum Entry {
     Summary(String),
     /// A validation error visible only in the detailed transcript.
     ToolError(Vec<String>),
+    /// An entry of a /loop tick that changed nothing, folded under the next tick's row: visible
+    /// only in the detailed transcript (fixtures/background/loop-120x40.json, tty-noop).
+    Folded(Box<Entry>),
     /// A tool refusal shown directly below the preceding entry.
     Refusal(String),
     /// The chip of an image a submitted prompt carries, as a result row directly below the
@@ -927,6 +930,8 @@ impl Entry {
                 laid
             }
             Entry::ToolError(lines) => result_rows(lines, width),
+            // The detailed transcript draws what it holds instead.
+            Entry::Folded(_) => Laid::default(),
             Entry::Refusal(line) | Entry::Pasted(line) => {
                 result_rows(std::slice::from_ref(line), width)
             }
@@ -1243,7 +1248,7 @@ pub fn export(
     rows.push(String::new());
     for entry in transcript {
         let entry = match entry {
-            Entry::Summary(_) | Entry::ToolError(_) => continue,
+            Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
@@ -1718,7 +1723,12 @@ impl Frame<'_> {
                 };
                 *role = Role::Calls;
                 if last != Some(entry) {
-                    let rows = self.transcript[entry].transcript_rows(
+                    // The detailed transcript drew what a folded entry holds.
+                    let drawn = match &self.transcript[entry] {
+                        Entry::Folded(folded) => folded,
+                        shown => shown,
+                    };
+                    let rows = drawn.transcript_rows(
                         width,
                         self.detailed || self.verbose || self.opened_by_click(entry),
                         false,
@@ -2277,10 +2287,15 @@ impl Frame<'_> {
                     hidden = 0;
                     &rendered
                 }
+                Entry::Folded(folded) if self.detailed => folded,
                 _ => entry,
             };
             roles.resize(above.len(), Role::Plain);
-            if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
+            if matches!(
+                entry,
+                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
+            ) && !self.detailed
+            {
                 continue;
             }
             if !matches!(

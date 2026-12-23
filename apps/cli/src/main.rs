@@ -489,6 +489,7 @@ fn main() -> ExitCode {
                 added,
                 approved: Vec::new(),
                 sources: tool_sources,
+                workflows: settings::workflow_settings(&workspace),
                 trusted,
                 project_values,
                 web_search,

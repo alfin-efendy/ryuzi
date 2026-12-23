@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/34
 type: story
 title: "ScheduleWakeup paces the dynamic /loop"
-status: ready-for-agent
+status: done
 blocked_by: [33]
 covers: [R74]
 areas: [scheduling-loop]
