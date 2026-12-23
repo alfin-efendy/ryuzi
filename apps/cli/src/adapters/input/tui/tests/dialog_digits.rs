@@ -120,16 +120,28 @@ fn screen_reader_digits_in_the_exit_dialog_wait_for_enter() {
         ));
         assert!(shell.key(Key::CtrlC).is_empty());
         assert!(shell.key(Key::CtrlC).is_empty());
-        for key in [Key::Char(digit), Key::Backspace, Key::Enter, Key::Char(digit)] {
+        for key in [
+            Key::Char(digit),
+            Key::Backspace,
+            Key::Enter,
+            Key::Char(digit),
+        ] {
             assert!(shell.key(key).is_empty(), "{digit}: {key:?}");
-            assert!(shell.conversation.background_exit_open(), "{digit}: {key:?}");
+            assert!(
+                shell.conversation.background_exit_open(),
+                "{digit}: {key:?}"
+            );
         }
         let effects = shell.key(Key::Enter);
         if digit == '1' {
             assert_eq!(effects, [Effect::Exit]);
         } else {
             assert!(effects.is_empty(), "{digit}: {effects:?}");
-            assert_eq!(shell.conversation.background_exit_open(), !answered, "{digit}");
+            assert_eq!(
+                shell.conversation.background_exit_open(),
+                !answered,
+                "{digit}"
+            );
         }
     }
 }
