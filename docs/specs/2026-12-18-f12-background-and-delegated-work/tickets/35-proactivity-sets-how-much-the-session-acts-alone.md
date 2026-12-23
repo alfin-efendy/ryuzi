@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/35
 type: story
 title: "--proactivity sets how much the Session acts alone"
-status: ready-for-agent
+status: done
 blocked_by: [33, 34]
 covers: [R75]
 areas: [proactivity]
