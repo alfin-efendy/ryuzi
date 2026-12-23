@@ -72,7 +72,9 @@ impl Said {
             Content::Text(text) => Some(text.clone()),
             _ => None,
         };
-        blocks.map_or_else(String::new, |blocks| blocks.iter().filter_map(text).collect())
+        blocks.map_or_else(String::new, |blocks| {
+            blocks.iter().filter_map(text).collect()
+        })
     }
 }
 
@@ -261,12 +263,11 @@ impl Conversation {
             group.filter(|members| members.iter().all(|m| m.kind == grouped::Kind::Command));
         let pending = viewed.running.iter();
         let count = earlier.map_or(0, Vec::len)
-            + pending.filter(|call| call.plain_command().is_some()).count();
+            + pending
+                .filter(|call| call.plain_command().is_some())
+                .count();
         let noun = if count == 1 { "command" } else { "commands" };
-        let title = format!(
-            "{blink}Running {count} shell {noun}{}…",
-            after(" · ", "")
-        );
+        let title = format!("{blink}Running {count} shell {noun}{}…", after(" · ", ""));
         let mut rows = wrapped(&title, 2, width);
         let target = format!("  ⎿  $ {command}{}", after(" (", ")"));
         rows.append(wrapped(&target, 5, width));
