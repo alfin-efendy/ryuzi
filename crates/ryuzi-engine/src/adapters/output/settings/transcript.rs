@@ -139,11 +139,14 @@ impl Preferences {
     }
 
     pub fn clock(&self, detail: bool) -> String {
+        self.clock_at(process::now_ms(), detail)
+    }
+
+    /// [`Self::clock`] for the time `utc_ms`, of what is drawn after the time it names.
+    pub fn clock_at(&self, utc_ms: u64, detail: bool) -> String {
         #[cfg(feature = "testing")]
-        if let Some(utc_ms) = self.stopped_at {
-            return self.at(utc_ms, detail);
-        }
-        self.at(process::now_ms(), detail)
+        let utc_ms = self.stopped_at.unwrap_or(utc_ms);
+        self.at(utc_ms, detail)
     }
 
     fn at(&self, utc_ms: u64, detail: bool) -> String {

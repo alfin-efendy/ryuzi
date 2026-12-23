@@ -1,6 +1,7 @@
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
+use super::subagent_view::{Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
 use crate::adapters::input::print;
@@ -326,6 +327,10 @@ pub(super) struct Agents {
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
+    /// What each listed agent said and did so far, for its view, by Task id.
+    pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
+    /// The viewed agent's conversation as laid out.
+    pub(super) viewed: Viewed,
 }
 
 impl Default for Agents {
@@ -334,6 +339,8 @@ impl Default for Agents {
         Self {
             handed: None,
             launched: Vec::new(),
+            said: HashMap::new(),
+            viewed: Viewed::default(),
             factory: None,
             active: Vec::new(),
             managed: false,
@@ -446,6 +453,9 @@ impl Agents {
         self.failed_elapsed.clear();
         self.finished.clear();
         self.known.clear();
+        let active = &self.active;
+        self.said
+            .retain(|id, _| active.iter().any(|task| &task.task.id == id));
         self.mates = Mates::new(self.mates.team.clone());
     }
 
@@ -758,6 +768,13 @@ impl Conversation {
                 }
             }
             Input::Key(Key::Left) if agents.view.is_some() && empty => {}
+            // The detailed transcript of a sub-agent's view leaves the list's pointer
+            // (subagent-view-activity-120x40.json).
+            Input::Key(Key::CtrlO)
+                if (agents.view.as_ref()).is_some_and(|id| agents.mates.member(id).is_none()) =>
+            {
+                return false;
+            }
             Input::Key(Key::Char('x')) if agents.focus.is_some_and(|i| i > 0) => {
                 if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
                     // A stopped teammate's row keeps the pointer; x again clears it
@@ -771,6 +788,7 @@ impl Conversation {
                     } else if agents.failed_elapsed.remove(&id).is_some() {
                         agents.finished.retain(|task| task.task.id != id);
                         agents.known.retain(|task| task.id != id);
+                        agents.said.remove(&id);
                     } else if let Some((shared, _)) = &self.actions {
                         if let Ok(mut actions) = shared.try_lock() {
                             actions.agents.stop_by_person(&id);
@@ -962,12 +980,15 @@ impl Conversation {
         self.agents.outgoing = Some(outgoing.clone());
         // Its row comes before the teammates'.
         let on = self.agents.pointed();
-        self.agents.stopped.clear();
+        for (stopped, _) in self.agents.stopped.drain(..) {
+            self.agents.said.remove(&stopped.task.id);
+        }
         let task = child.task.clone();
         let id = task.task.id.clone();
         let journal = keep.as_ref().and_then(|keep| keep(&task));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
+        let task_model = launched.and_then(|agent| agent.model.clone());
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
         } else {
@@ -1005,9 +1026,13 @@ impl Conversation {
             ask: Some(self.agents.send.clone()),
         };
         let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
-        if let Some(journal) = journal {
-            child = child.with_transcript(journal);
-        }
+        let model = task_model.unwrap_or_else(|| outgoing.model().id);
+        let said = Arc::new(Mutex::new(Said::new(model)));
+        self.agents.said.insert(id, said.clone());
+        child = child.with_transcript(Box::new(Watched {
+            said,
+            kept: journal,
+        }));
         launcher.launch(child, self.agents.send.clone(), cancel);
     }
 

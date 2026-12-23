@@ -9,6 +9,9 @@ mod teammates;
 struct Offline {
     ran: Arc<Mutex<Vec<String>>>,
     files: Files,
+    /// Holds each command until the test releases it, which then prints what its last `echo`
+    /// prints.
+    gate: Option<Arc<Mutex<std::sync::mpsc::Receiver<()>>>>,
 }
 
 impl Effects for Offline {
@@ -26,8 +29,16 @@ impl Effects for Offline {
         _: &tools::Cancel,
     ) -> Result<tools::ShellRun, String> {
         self.ran.lock().unwrap().push(shell.command.into());
+        let printed = match &self.gate {
+            Some(gate) => {
+                let released = gate.lock().unwrap().recv_timeout(Duration::from_secs(20));
+                released.map_err(|e| e.to_string())?;
+                shell.command.rsplit_once("echo ").map(|(_, word)| word)
+            }
+            None => shell.command.strip_prefix("echo "),
+        };
         Ok(tools::ShellRun {
-            output: shell.command.strip_prefix("echo ").unwrap_or("").into(),
+            output: printed.unwrap_or("").into(),
             code: Some(0),
             ..Default::default()
         })
@@ -90,6 +101,7 @@ fn agent_shell_with(
     let effects: Box<dyn Effects + Send> = Box::new(Offline {
         ran: Arc::clone(&ran),
         files: files.clone(),
+        gate: None,
     });
     let mut actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
@@ -174,6 +186,7 @@ fn background_shell_with(
         Box::new(Offline {
             ran: ran.clone(),
             files: files.clone(),
+            gate: None,
         })
     });
     (shell, record)
@@ -1597,4 +1610,224 @@ fn stop_chord_window_during_a_turn_holds_the_third_second() {
         );
         assert!(shell.conversation.turn_running(), "{gap}");
     }
+}
+
+/// A launch of fixtures/background/subagent-view-activity-120x40.json replayed: the replies and
+/// calls of a background sub-agent behind commands the test holds. What the screens compare leaves
+/// out what the recording's normalizations call observations: the time of day, the seconds a
+/// call has run and the blinking bullet of a running row.
+struct Viewed {
+    fixture: Value,
+    launch: usize,
+}
+
+impl Viewed {
+    fn new(launch: usize) -> Self {
+        let fixture = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/background/subagent-view-activity-120x40.json"
+        ))
+        .unwrap();
+        Self { fixture, launch }
+    }
+
+    /// The content blocks of the recording's reply `index`.
+    fn reply(&self, index: usize) -> Vec<Content> {
+        let blocks = &self.fixture["launches"][self.launch]["queue"][index]["content"];
+        (blocks.as_array().unwrap().iter())
+            .map(|block| match block["type"].as_str().unwrap() {
+                "text" => Content::Text(block["text"].as_str().unwrap().into()),
+                _ => {
+                    let input = block["input"].to_string().replace("{ws}", r"D:\\p\\ws");
+                    tool_call(
+                        block["id"].as_str().unwrap(),
+                        block["name"].as_str().unwrap(),
+                        serde_json::from_str(&input).unwrap(),
+                    )
+                }
+            })
+            .collect()
+    }
+
+    /// Asserts that `screen` shows in `rows` what the recording's step `label` shows in them.
+    #[track_caller]
+    fn compare(&self, screen: &[String], label: &str, rows: &[usize]) {
+        let steps = self.fixture["launches"][self.launch]["steps"].as_array();
+        let step = (steps.unwrap().iter())
+            .find(|step| step["label"] == label)
+            .unwrap();
+        for &row in rows {
+            let recorded = step["rows"][row.to_string()].as_str().unwrap_or("");
+            assert_eq!(
+                observed(&screen[row]),
+                observed(&expanded(recorded)),
+                "{label} row {row}: {screen:#?}"
+            );
+        }
+    }
+}
+
+/// A recorded row with its `{padN}` as spaces.
+fn expanded(row: &str) -> String {
+    let pad = regex::Regex::new(r"\{pad(\d+)\}").unwrap();
+    pad.replace_all(row, |found: &regex::Captures<'_>| {
+        " ".repeat(found[1].parse().unwrap())
+    })
+    .into_owned()
+}
+
+/// `row` without what a replay cannot repeat.
+fn observed(row: &str) -> String {
+    let clock = regex::Regex::new(r"(\{clock\}|\d\d:\d\d [AP]M)").unwrap();
+    let seconds = regex::Regex::new(r"\d+s([)…])").unwrap();
+    let row = clock.replace_all(row, "{clock}");
+    let row = seconds.replace_all(&row, "Ns$1");
+    match row.strip_prefix("● ") {
+        Some(rest) if rest.starts_with("Running ") => format!("  {rest}"),
+        _ => row.into_owned(),
+    }
+}
+
+/// The shell with `viewed`'s Agent call submitted, its sub-agent's first request held, and its
+/// view opened with Down, Down and Enter. Each command of the sub-agent waits for the last sender.
+fn viewing<'a>(
+    boot: &'a mut Boot,
+    viewed: &Viewed,
+    journal: Option<&Path>,
+) -> (Shell<'a>, ToolRecord, Sender<Vec<Content>>, Sender<()>) {
+    let model = viewed.fixture["argv"][1].as_str().unwrap();
+    let queue = viewed.fixture["launches"][viewed.launch]["queue"].as_array();
+    // The held request of the sub-agent takes the empty place.
+    let mut turns = vec![viewed.reply(0), viewed.reply(1), vec![]];
+    turns.extend((3..queue.unwrap().len()).map(|index| viewed.reply(index)));
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(turns);
+    let release = provider.hold_prompt("Say SUB_VIEW.");
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash(*)").unwrap()],
+        ..Default::default()
+    };
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = agent_shell_with(boot, provider, policy, false);
+    let (open, gate) = std::sync::mpsc::channel();
+    let gate = Arc::new(Mutex::new(gate));
+    let (ran, files) = (record.ran.clone(), record.files.clone());
+    put_file(&files, Path::new(r"D:\p\ws\note.txt"), b"alpha\nbeta\n");
+    shell.conversation.background_agents(move || {
+        Box::new(Offline {
+            ran: ran.clone(),
+            files: files.clone(),
+            gate: Some(gate.clone()),
+        })
+    });
+    if let Some(folder) = journal {
+        let writer = Writer::create(
+            folder.join("session.jsonl"),
+            Path::new(r"D:\p\ws"),
+            Entrypoint::Shell,
+        );
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    }
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    (shell, record, release, open)
+}
+
+fn shows(shell: &Shell, text: &str) -> bool {
+    shell.screen().iter().any(|row| row.contains(text))
+}
+
+/// F12 R8: the view of a background sub-agent draws its reply and its Bash call between its
+/// prompt and its end, the call as running until its result came, and Ctrl+O there shows the
+/// detailed transcript of that conversation.
+fn view_activity(journal: Option<&Path>) {
+    let viewed = Viewed::new(0);
+    let mut boot = Boot::default();
+    let (mut shell, record, release, open) = viewing(&mut boot, &viewed, journal);
+    viewed.compare(&shell.screen(), "enter", &[6, 7]);
+    release.send(viewed.reply(2)).unwrap();
+    // A call's seconds show from its third.
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    viewed.compare(&shell.screen(), "enter", &[6, 7, 8, 9, 10, 11, 12]);
+    shell.key(Key::CtrlO);
+    let detailed = "running-detail-open";
+    viewed.compare(&shell.screen(), detailed, &[6, 7, 9, 10, 11, 12, 13]);
+    shell.key(Key::CtrlO);
+    viewed.compare(&shell.screen(), "running-detail-close", &[6, 7, 9, 12, 36]);
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    let screen = shell.screen();
+    viewed.compare(&screen, "ended", &[6, 7, 8, 9, 10, 11, 12, 13, 34, 36, 38]);
+    let reports = screen.iter().filter(|row| row.contains("SUB_VIEW done"));
+    assert_eq!(reports.count(), 1, "{screen:#?}");
+    shell.key(Key::CtrlO);
+    let detailed = "ended-detail-open";
+    viewed.compare(
+        &shell.screen(),
+        detailed,
+        &[6, 7, 9, 10, 11, 12, 13, 14, 15, 16],
+    );
+    shell.key(Key::CtrlO);
+    shell.key(Key::Esc);
+    assert!(!shows(&shell, "From main"), "{:#?}", shell.screen());
+}
+
+/// A Session without a transcript path.
+#[test]
+fn subagent_view_activity_run() {
+    view_activity(None);
+}
+
+/// F12 R8, AC3: with a Session journal the agent's own journal holds its call and its output.
+#[test]
+fn subagent_view_activity_keeps_the_agents_journal() {
+    let scratch = Scratch::new("agent-view-activity");
+    view_activity(Some(&scratch.0));
+    let folder = scratch.0.join("session/subagents");
+    let journal = (std::fs::read_dir(folder).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|kind| kind == "jsonl"))
+        .unwrap();
+    let journal = std::fs::read_to_string(journal).unwrap();
+    for kept in [
+        "Say SUB_VIEW.",
+        "SUB_SAYS I run it.",
+        "toolu_va_bash",
+        r#""content":"sub-one""#,
+        "SUB_VIEW done",
+    ] {
+        assert!(journal.contains(kept), "{kept}: {journal}");
+    }
+}
+
+/// The calls of a group that returned are counted with the one that runs, and a Read before the
+/// reply keeps its own row (the recording's second launch).
+#[test]
+fn subagent_view_activity_counts_the_calls_of_a_group() {
+    let viewed = Viewed::new(1);
+    let mut boot = Boot::default();
+    let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
+    release.send(viewed.reply(2)).unwrap();
+    // The first command ends at once, the second stays held.
+    open.send(()).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    viewed.compare(
+        &shell.screen(),
+        "running",
+        &[6, 7, 8, 9, 10, 11, 12, 13, 14],
+    );
+    shell.key(Key::CtrlO);
+    let detailed = "running-detail-open";
+    viewed.compare(&shell.screen(), detailed, &[6, 7, 13, 15, 16, 17, 19]);
+    shell.key(Key::CtrlO);
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    viewed.compare(
+        &shell.screen(),
+        "ended",
+        &[6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    );
 }

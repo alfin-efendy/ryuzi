@@ -5,6 +5,7 @@
 
 mod common;
 
+use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{exit_by_ctrl_c_twice, keys, text, wait_for, wait_for_within, Probe};
 use std::fs;
@@ -426,4 +427,188 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
             }
         }
     }
+}
+
+/// F12 R8: the view of a running background sub-agent draws its reply and its Bash call between
+/// its prompt and its end, and Ctrl+O there shows the detailed transcript of that conversation
+/// (fixtures/background/subagent-view-activity-120x40.json, the first launch; the command here is
+/// shorter than the recorded one, and the reply after it is held until the screens of the returned
+/// call are taken).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agents_view_draws_its_replies_and_calls() {
+    use common::mock::text_script;
+    use common::shell::{sleep, terminate};
+
+    const COMMAND: &str = "ping -n 12 127.0.0.1 >/dev/null; echo sub-one";
+
+    let fixture = common::fixture("background/subagent-view-activity-120x40.json");
+    let launch = &fixture["launches"][0];
+    let queue = &launch["queue"];
+    let model = fixture["argv"][1].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"permissions":{"allow":["Bash(*)"]}}"#);
+    let gate = probe.dir("gate").join("open");
+
+    let said = |index: usize| queue[index]["content"][0]["text"].str();
+    let agent = &queue[0]["content"][0];
+    let call = &queue[2]["content"][1];
+    let recorded_command = call["input"]["command"].str();
+    let input = call["input"].to_text().replace(recorded_command, COMMAND);
+    let hold = format!("@hold {}", gate.display());
+    let scripts = [
+        (
+            "@match Run the sub-agent.\n@unless toolu_va_1".to_owned(),
+            tool_use_script(
+                "msg_va_1",
+                agent["id"].str(),
+                agent["name"].str(),
+                &agent["input"].to_text(),
+            ),
+        ),
+        (
+            "@match toolu_va_1\n@unless task-notification".to_owned(),
+            text_script("msg_va_2", said(1)),
+        ),
+        (
+            "@unless Run the sub-agent.\n@unless toolu_va_bash".to_owned(),
+            said_and_called(said(2), call["id"].str(), call["name"].str(), &input),
+        ),
+        (
+            format!("@match toolu_va_bash\n@unless task-notification\n{hold}"),
+            text_script("msg_va_4", said(3)),
+        ),
+        (
+            "@match task-notification".to_owned(),
+            text_script("msg_va_5", said(4)),
+        ),
+    ];
+    let folder = probe.dir("queue");
+    let mut args = Vec::new();
+    for (index, (directives, events)) in scripts.iter().enumerate() {
+        let path = folder.join(format!("{index}.sse"));
+        fs::write(&path, format!("{directives}\n\n{events}")).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+
+    let detailed = "Showing detailed transcript";
+    let steps = [
+        wait_for("composer", model),
+        text("prompt", "Run the sub-agent."),
+        keys("submit", &["Enter"]),
+        wait_for("launched", said(1)),
+        keys("down", &["Down"]),
+        keys("down-agent", &["Down"]),
+        keys("enter-agent", &["Enter"]),
+        // A call's seconds show from its third.
+        wait_for("enter", "sub-one (2s)"),
+        keys("open-running", &["Ctrl+O"]),
+        wait_for("running-detail-open", "Running\u{2026} ("),
+        keys("close-running", &["Ctrl+O"]),
+        wait_for("running-detail-close", "shell command \u{b7}"),
+        wait_for_within("returned", "Ran 1 shell command", 40_000),
+        keys("open-returned", &["Ctrl+O"]),
+        wait_for("returned-detail-open", detailed),
+        keys("returned-detail-close", &["Ctrl+O"]),
+        wait_for("reply", said(3)),
+        sleep("ended", 1500),
+        keys("open-ended", &["Ctrl+O"]),
+        wait_for("ended-detail-open", detailed),
+        terminate("end"),
+    ];
+    let capture = probe.launch_observed(
+        &["--model", model],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        |record| {
+            if record["label"].str() == "returned-detail-close" {
+                fs::write(&gate, "").unwrap();
+            }
+        },
+    );
+    assert_eq!(mock.finish().len(), 5);
+
+    // What the recording's normalizations call observations is left out: the time of day, the
+    // seconds a call has run and the blinking bullet of a running row.
+    let clock = regex::Regex::new(r"(\{clock\}|\d\d:\d\d [AP]M)").unwrap();
+    let seconds = regex::Regex::new(r"\d+s([)\u{2026}])").unwrap();
+    let pad = regex::Regex::new(r"\{pad(\d+)\}").unwrap();
+    let observed = |row: &str| {
+        let row = clock.replace_all(row.trim_end_matches(' '), "{clock}");
+        let row = seconds.replace_all(&row, "Ns$1");
+        match row.strip_prefix("\u{25cf} Running ") {
+            Some(rest) => format!("  Running {rest}"),
+            None => row.into_owned(),
+        }
+    };
+    let steps = launch["steps"].array();
+    let mut failures = Vec::new();
+    for (label, rows) in [
+        ("enter", &[6, 7, 8, 9, 10, 11, 12, 34, 36, 38][..]),
+        ("running-detail-open", &[6, 7, 9, 10, 11, 12, 13]),
+        ("running-detail-close", &[6, 7, 9, 11, 12, 36, 38]),
+        ("returned", &[6, 7, 9, 11, 36, 38]),
+        ("returned-detail-open", &[6, 7, 9, 10, 12, 13]),
+        ("ended", &[6, 7, 9, 11, 13, 34, 36, 38]),
+        ("ended-detail-open", &[6, 7, 9, 10, 12, 13, 15, 16]),
+    ] {
+        let step = steps.iter().find(|step| step["label"].str() == label);
+        let wanted = &step.unwrap()["rows"];
+        let actual = capture.screen(label)["rows"].strings();
+        // The bullet of the running call blinks in the detailed transcript too.
+        let shown = |row: &str| {
+            let row = observed(row);
+            match row.strip_prefix("\u{25cf} Bash(") {
+                Some(rest) if label == "running-detail-open" => format!("  Bash({rest}"),
+                _ => row,
+            }
+        };
+        for &row in rows {
+            let want = wanted.get(&row.to_string()).map_or("", |row| row.str());
+            let want = pad.replace_all(want, |found: &regex::Captures<'_>| {
+                " ".repeat(found[1].parse().unwrap())
+            });
+            let drawn = actual[row].replace(COMMAND, recorded_command);
+            if shown(&drawn) != shown(&want) {
+                failures.push(format!("{label} {row}: {drawn:?}, recorded {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A queued mock script of one reply: the text `said`, then one call of `name` with `input`.
+fn said_and_called(said: &str, id: &str, name: &str, input: &str) -> String {
+    let quote = |text: &str| Json::String(text.to_owned()).to_text();
+    [
+        r#"{"type":"message_start","message":{"id":"msg_va_3","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}"#.to_owned(),
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#.to_owned(),
+        format!(
+            r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":{}}}}}"#,
+            quote(said)
+        ),
+        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
+        format!(
+            r#"{{"type":"content_block_start","index":1,"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_delta","index":1,"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+            quote(input)
+        ),
+        r#"{"type":"content_block_stop","index":1}"#.to_owned(),
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
+        r#"{"type":"message_stop"}"#.to_owned(),
+    ]
+    .iter()
+    .map(|data| {
+        let kind = Json::parse(data)["type"].str().to_owned();
+        format!("event: {kind}\ndata: {data}\n\n")
+    })
+    .collect()
 }

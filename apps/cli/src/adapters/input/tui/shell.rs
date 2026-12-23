@@ -245,6 +245,8 @@ impl<B: Backend> Drawing<B> {
 pub(super) struct Shown {
     size: (usize, usize),
     transcript: usize,
+    /// How often the viewed sub-agent's conversation was laid out again.
+    agent_view: u64,
     draft: DraftView,
     menu: Option<Menu>,
     notice: Option<String>,
@@ -345,7 +347,15 @@ impl Shell<'_> {
         let dialog = self.dismissal();
         let testing = self.conversation.scroll_test().is_some();
         let detailed = self.conversation.detailed();
+        let viewed = self.conversation.viewed_agent().map(str::to_owned);
         let effects = self.dispatch(before_prompt, input, now, width, height);
+        // Each view opens at its bottom, with nothing a click opened.
+        if viewed.as_deref() != self.conversation.viewed_agent() {
+            self.expanded.clear();
+            self.scroll = 0;
+            self.anchor = None;
+        }
+        self.conversation.refresh_agent_view();
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
         }
@@ -2080,6 +2090,8 @@ impl Shell<'_> {
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
+        // What the viewed sub-agent did since the last frame.
+        let took = self.conversation.refresh_agent_view() || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
@@ -2987,6 +2999,8 @@ impl Shell<'_> {
                 }
             }
         }
+        // A viewed sub-agent's conversation stands in the transcript's place.
+        let mut viewed_entries: &[Entry] = &[];
         let mut group = if self.composer.classic {
             self.conversation
                 .classic_group(Instant::now(), width, self.transcript.last())
@@ -3062,34 +3076,37 @@ impl Shell<'_> {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
-                let prompt = conversation::web_permission_text(&child.prompt, true);
-                // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
-                // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
-                // subagent-history-120x40.json; ADR 0004).
-                let mut rows = view::Laid::from(match subagent_history() {
-                    true => vec!["› From main".into()],
-                    false => Vec::new(),
-                });
-                let pointer = super::glyphs::glyphs().pointer;
-                let prompt = format!("{pointer} {prompt}");
-                rows.append(view::Laid::wrapped(&prompt, width, "", ""));
                 tip = None;
-                if let Some(end) = &child.end {
-                    spinner = None;
-                    rows.push(String::new());
-                    let text = match end {
-                        Ok(report) => &report.text,
-                        Err(why) => why,
-                    };
-                    rows.append(
-                        Entry::reply(conversation::web_permission_text(text, true).into_owned())
-                            .laid(width, false, false),
-                    );
-                } else {
+                spinner = child.end.is_none().then(|| {
                     let elapsed = conversation::duration(task.shell.started.elapsed());
-                    spinner = Some(format!("✽ Working… ({elapsed})"));
+                    format!("✽ Working… ({elapsed})")
+                });
+                let detailed = self.conversation.detailed();
+                let verbose = detailed || self.verbose();
+                let running = self
+                    .conversation
+                    .agent_running(Instant::now(), width, verbose);
+                let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
+                let entries = self.conversation.agent_entries(counted);
+                // The classic renderer prints its own transcript above the frame, so the view
+                // is drawn under it, but for the detailed one, which replaces all of it.
+                if self.composer.classic && !detailed {
+                    let mut rows = view::Laid::default();
+                    for (index, entry) in entries.iter().enumerate() {
+                        if index > 0 {
+                            rows.push(String::new());
+                        }
+                        rows.append(entry.laid(width, verbose, true));
+                    }
+                    if let Some(running) = running {
+                        rows.push(String::new());
+                        rows.append(running);
+                    }
+                    group = Some(rows);
+                } else {
+                    viewed_entries = entries;
+                    group = running;
                 }
-                group = Some(rows);
             }
         }
         let colours = self.conversation.colours();
@@ -3120,6 +3137,7 @@ impl Shell<'_> {
             status_rows,
             size: (width, height),
             transcript: self.transcript.len(),
+            agent_view: self.conversation.agent_view_revision(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_shell(self.composer.shell_mode(), self.composer.shell_suggestion())
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
@@ -3193,7 +3211,7 @@ impl Shell<'_> {
             workspace: &self.shown,
             message,
             transcript: if agent.is_some() {
-                &[]
+                viewed_entries
             } else {
                 &self.transcript[..self.drawn_entries()]
             },
@@ -3217,8 +3235,7 @@ impl Shell<'_> {
             detailed: shown.detailed,
             show_all: shown.show_all,
             focus: !self.composer.classic && self.conversation.preferences.focus,
-            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
-                && !self.conversation.preferences.focus,
+            verbose: self.verbose(),
             scroll: shown.scroll,
             anchor: self
                 .anchor
@@ -3235,6 +3252,12 @@ impl Shell<'_> {
             layout: Some(&self.expanded.layout),
         };
         (shown, frame)
+    }
+
+    /// Whether the view mode shows each call's result: verbose, unless focus view is on.
+    fn verbose(&self) -> bool {
+        self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
+            && !self.conversation.preferences.focus
     }
 
     /// How many transcript entries are drawn: all but a group that the running call joins, which
@@ -3569,7 +3592,7 @@ impl Shell<'_> {
 
 /// Whether a sub-agent's view opens with the row that names where its task came from:
 /// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
-fn subagent_history() -> bool {
+pub(super) fn subagent_history() -> bool {
     let value = std::env::var("RYUZI_SUBAGENT_HISTORY").unwrap_or_default();
     !matches!(
         value.trim().to_ascii_lowercase().as_str(),
