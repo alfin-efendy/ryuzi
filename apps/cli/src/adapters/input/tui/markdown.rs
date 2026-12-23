@@ -190,8 +190,8 @@ pub fn marked_with(
     (rows, marks)
 }
 
-/// The widths a table's columns take: their widest cells, or what fits the terminal
-/// ([`fit::table`]).
+/// The widths a table's columns take: their widest cells, as a plan and the screen reader draw
+/// them, or what fits the terminal ([`fit::table`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tables {
     Natural,

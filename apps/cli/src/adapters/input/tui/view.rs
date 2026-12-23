@@ -1024,7 +1024,7 @@ impl Entry {
                     level: theme::Level::None,
                 };
                 let (body, _, soft) =
-                    markdown::layout(&body, column, prose, false, code, markdown::Tables::Natural);
+                    markdown::layout(&body, column, prose, false, code, markdown::Tables::Fitted);
                 let mut laid = Laid::from(vec![format!("@ {name}❯")]);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
@@ -1511,7 +1511,12 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
 
 fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
     let column = width.saturating_sub(2);
-    bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
+    let prose = max_prose.unwrap_or(column);
+    let code = markdown::Code {
+        theme: Some("dark"),
+        level: theme::Level::None,
+    };
+    bulleted(markdown::layout(text, column, prose, false, code, markdown::Tables::Fitted).0)
 }
 
 /// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen

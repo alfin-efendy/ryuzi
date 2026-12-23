@@ -1,6 +1,7 @@
 //! A reply's table that does not fit the terminal (R13 and R22; ticket 118): the fullscreen frame
 //! and the classic renderer draw the tables of fixtures/terminal/table-cell-wraps-120x40.json,
-//! recorded from the comparator, and the screen-reader mode and the export keep natural widths.
+//! recorded from the comparator, a teammate's message and an export fit theirs, and the
+//! screen-reader mode keeps natural widths.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -285,13 +286,111 @@ fn the_borders_stand_by_the_cells_the_screen_draws() {
     }
 }
 
-/// Out of the ticket's scope: the screen-reader mode reads a table as before, and the rows of an
-/// export keep a table's natural widths.
+/// A data row's cells after the header's last column are left out, as the comparator reads a table
+/// (chunk-3ng23a62.js, `Lt`), and a row with fewer has empty ones.
 #[test]
-fn the_screen_reader_and_the_export_keep_natural_widths() {
+fn a_row_has_the_headers_columns() {
+    let drawn = fitted(
+        "| a | b |
+|---|---|
+| 1 | 2 | 3 |
+| 4 |",
+    );
+    let expected = [
+        "┌─────┬─────┐",
+        "│  a  │  b  │",
+        "├─────┼─────┤",
+        "│ 1   │ 2   │",
+        "├─────┼─────┤",
+        "│ 4   │     │",
+        "└─────┴─────┘",
+    ];
+    assert_eq!(drawn, expected);
+    let long = "word ".repeat(100);
+    let listed = fitted(&format!(
+        "| a | b |
+|---|---|
+| {long} | 2 | 3 |"
+    ));
+    assert_eq!(listed.last().unwrap(), "b: 2", "{listed:#?}");
+}
+
+/// A teammate's message in the detailed transcript is fitted as a reply is: the comparator draws
+/// both with one Markdown component, two cells in (chunk-9pcrr9y5.js, `q`).
+#[test]
+fn a_teammates_message_fits_its_table_as_a_reply_does() {
+    for name in ["two", "align", "five-lines"] {
+        let table = recorded("fullscreen", name);
+        let message = Entry::PeerMessage {
+            name: "mate".to_owned(),
+            body: reply(&table).to_owned(),
+        };
+        let laid = message.laid(120, true, false);
+        let drawn: Vec<&str> = laid.rows[1..].iter().map(|row| row.trim_end()).collect();
+        let mut expected = rows(&table);
+        expected[0] = expected[0].replacen('●', " ", 1);
+        assert_eq!(drawn[..expected.len()], expected[..], "{name}");
+    }
+}
+
+/// An export is drawn by the transcript's own components (chunk-95501bc6.js, `EV`), so a reply's
+/// table is fitted to the export's 80 columns: 40 words of four letters stand in a column of 66
+/// cells, 13 to a line.
+#[test]
+fn an_export_fits_a_replys_table_to_its_width() {
+    let source = format!(
+        "| a | b |
+|---|---|
+| 1 | {} |",
+        "word ".repeat(40).trim_end()
+    );
+    let mask = crate::application::chat::CredentialMask::default();
+    let exported = view::export("D:/work", None, &[Entry::reply(source)], &mask);
+    let drawn: Vec<&str> = exported
+        .lines()
+        .skip_while(|row| !row.contains('┌'))
+        .collect();
+    let line = |words: usize| format!("{:<66}", "word ".repeat(words).trim_end());
+    let expected = [
+        format!("● ┌─────┬{}┐", "─".repeat(68)),
+        format!("  │  a  │ {:^66} │", "b"),
+        format!("  ├─────┼{}┤", "─".repeat(68)),
+        format!("  │     │ {} │", line(13)),
+        format!("  │ 1   │ {} │", line(13)),
+        format!("  │     │ {} │", line(13)),
+        format!("  │     │ {} │", line(1)),
+        format!("  └─────┴{}┘", "─".repeat(68)),
+    ];
+    assert_eq!(drawn, expected);
+}
+
+/// A cell loses its control characters before its width is measured, so the borders stay whole in
+/// both renderers.
+#[test]
+fn a_tables_control_characters_go_before_its_columns_are_measured() {
+    let source = "| a | b |\n|---|---|\n| 1 | be\u{7}ll and \u{8}more |\n| 2 | bell |";
+    let entry = Entry::reply(source.to_owned());
+    let classic = view::classic_reply_rows(source, 120, dark(Level::None), false);
+    for drawn in [entry.rows(120), classic] {
+        let widths: Vec<usize> = drawn
+            .iter()
+            .map(|row| row.trim_end().chars().count())
+            .collect();
+        assert_eq!(widths, [widths[0]; 7], "{drawn:#?}");
+        assert!(!drawn.concat().contains(char::is_control), "{drawn:#?}");
+    }
+}
+
+/// Out of the ticket's scope: the screen-reader mode reads a table as before.
+#[test]
+fn the_screen_reader_keeps_natural_widths() {
     let long = "word ".repeat(40);
-    let source = format!("| a | b |\n|---|---|\n| 1 | {} |", long.trim_end());
-    assert_eq!(markdown::rows(&source, 118).len(), 5);
+    let source = format!(
+        "| a | b |
+|---|---|
+| 1 | {} |",
+        long.trim_end()
+    );
     let transcript = [Entry::reply(source)];
     let frame = Frame {
         transcript: &transcript,

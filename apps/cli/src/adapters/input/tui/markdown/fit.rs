@@ -36,11 +36,14 @@ pub(super) fn table(
         next += 1;
     }
     let hidden = (next - at - 2).saturating_sub(ROWS);
+    let columns = cells(lines[at]).len();
     let table: Vec<Vec<Chars>> = std::iter::once(at)
         .chain(at + 2..next - hidden)
         .map(|row| {
+            // A row's cells after the header's last column are left out (chunk-3ng23a62.js, `Lt`).
             cells(lines[row])
                 .iter()
+                .take(columns)
                 .map(|cell| inline_marked(cell, struck))
                 .collect()
         })
@@ -48,7 +51,6 @@ pub(super) fn table(
     // The reply starts two cells in, and four cells of the screen stay free: two of the
     // reply's width.
     let room = width.saturating_sub(2);
-    let columns = table.iter().map(Vec::len).max().unwrap_or(0);
     let natural = widest(&table, columns, cells_of);
     // A border before each column and one after the last, and a space on each side of a cell.
     let widths = narrowed(&table, natural, room.saturating_sub(1 + columns * 3));
