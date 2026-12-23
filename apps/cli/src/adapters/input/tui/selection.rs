@@ -88,6 +88,8 @@ pub struct Selection {
     placed: View,
     /// The focus was left outside the box, so neither end moves any more.
     stays: bool,
+    /// Another button was released during the drag, so motion no longer extends it.
+    stopped: bool,
     /// Transcript cells out of view that an anchor which moved on left behind: those copied
     /// before the selection's and those copied after.
     left: [Option<(Cell, Cell)>; 2],
@@ -126,9 +128,22 @@ impl Selection {
         self.focus = None;
         self.dragging = false;
         self.stays = false;
+        self.stopped = false;
         self.left = [None; 2];
         self.anchor_span = None;
         self.copied = None;
+    }
+
+    /// A press of another button: the next press of the left one is a first click
+    /// (chunk-jejvrp4j.js `clickCount=0`).
+    pub fn other_press(&mut self) {
+        self.last_press = None;
+    }
+
+    /// A release of another button: a drag held now is extended no further, while the left
+    /// button's release still ends it as a click or a selection.
+    pub fn stop_extending(&mut self) {
+        self.stopped = self.dragging;
     }
 
     fn count(&self, cell: Cell, at: Instant) -> usize {
@@ -218,7 +233,7 @@ impl Selection {
     /// word or row when the pointer crosses its anchor (chunk-jejvrp4j.js gx). The anchor's word
     /// or row moves with its text (chunk-jejvrp4j.js `Sx`, its `anchorSpan`).
     pub fn motion(&mut self, cell: Cell, view: View, row: (String, usize)) {
-        if !self.dragging {
+        if !self.dragging || self.stopped {
             return;
         }
         let base = self.base(view);

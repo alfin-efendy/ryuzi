@@ -19,8 +19,9 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, text, wait_for,
-    wait_for_inverse, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, sleep,
+    substitute, text, wait_for, wait_for_inverse, wait_for_rows, wait_gone, Capture, Probe, Step,
+    CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
@@ -1726,4 +1727,329 @@ fn copy_soft_wraps_row_ends_and_nested_quote() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn copy_soft_wraps_second_lines() {
     copy_soft_wraps("multi");
+}
+
+// The right click (fixtures/terminal/right-click-120x40.json). Each recorded case is one launch
+// that sends the recorded reports and keys with the clipboard stand-in first on PATH, and compares
+// after each the rows the text goes into, the inverse cells, the copy notice and the footer, and at
+// the end the clipboard calls in order.
+
+const RIGHT_CLICK: &str = "terminal/right-click-120x40.json";
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_at_the_release_within_one_cell() {
+    replay_right_click("draft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_reads_only_its_own_press_and_release() {
+    replay_right_click("gestures");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_clears_a_selection_with_copy_on_select_true() {
+    replay_right_click("select");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_clears_a_selection_with_copy_on_select_false() {
+    replay_right_click("select-false");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_several_lines() {
+    replay_right_click("lines");
+    replay_right_click("two-lines");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_over_the_threshold_as_a_placeholder() {
+    replay_right_click("long");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_with_an_empty_clipboard_shows_nothing() {
+    replay_right_click("empty");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_in_a_question_types_into_other() {
+    replay_right_click("question");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_on_a_permission_prompt_types_only_into_the_amend_field() {
+    replay_right_click("permission");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_while_a_turn_runs() {
+    replay_right_click("turn");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_in_the_detailed_transcript_and_the_history_search() {
+    replay_right_click("modes");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_in_vs_code_only_clears_a_selection() {
+    replay_right_click("vscode");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_over_ssh_reads_no_clipboard() {
+    replay_right_click("ssh-fullscreen");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_acts_with_the_mouse_disabled() {
+    replay_right_click("mouse-off");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_acts_with_mouse_clicks_disabled() {
+    replay_right_click("clicks-off");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_in_the_classic_renderer() {
+    replay_right_click("classic");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_ends_a_held_drag() {
+    replay_right_click("held-after");
+}
+
+/// The mock of a recorded case's `script` in `probe`, its replies held until a step releases
+/// them when one is recorded as delayed.
+fn scripted(probe: &Probe, case: &Json, workspace: &str) -> MockProvider {
+    let dir = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (at, reply) in case["script"].array().iter().enumerate() {
+        let message = format!("msg_right_{at}");
+        let script = match reply.get("tool") {
+            Some(tool) => {
+                let input = reply["input"]
+                    .to_text()
+                    .replace("{workspace}", &workspace.replace('\\', "\\\\"));
+                tool_use_script(&message, &format!("toolu_right_{at}"), tool.str(), &input)
+            }
+            None => text_script(&message, reply["text"].str()),
+        };
+        if reply.get("heldMs").is_some() {
+            args.push("--manual-ticks".to_owned());
+        }
+        let file = dir.join(format!("queue-{at}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend(["--queue-events".to_owned(), file.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(&dir, &args)
+}
+
+/// The rows a recorded step compares, as Ryuzi writes them.
+fn recorded_rows(step: &Json, workspace: &str) -> Vec<(usize, String)> {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("no rows");
+    };
+    rows.iter()
+        .map(|(at, text)| (at.parse().unwrap(), substitute(text.str(), 120, workspace)))
+        .collect()
+}
+
+fn replay_right_click(name: &str) {
+    let fixture = common::fixture(RIGHT_CLICK);
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::new();
+    let workspace = probe.dir("home/workspace");
+    probe.seed_profile(&[&workspace]);
+    if let Json::Bool(copy) = case["copyOnSelect"] {
+        probe.edit_global_state(|members| members.push(("copyOnSelect".into(), Json::Bool(copy))));
+    }
+    if case["tui"].str() != "absent" {
+        probe.write_settings(&format!(r#"{{"tui":"{}"}}"#, case["tui"].str()));
+    }
+    let shown = workspace.display().to_string();
+    let mock = scripted(&probe, case, &shown);
+    let log = probe.dir("clipboard").join("calls.jsonl");
+    fs::write(&log, "").unwrap();
+    let path = format!(
+        r"{};C:\Windows\System32;C:\Windows",
+        clipboard_stand_in().display()
+    );
+    let mut extra = vec![
+        ("PATH", path),
+        ("CLIPBOARD_STAND_IN", case["clipboard"].str().to_owned()),
+        ("CLIPBOARD_STAND_IN_LOG", log.display().to_string()),
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let Json::Object(env) = &case["env"] else {
+        panic!("no env");
+    };
+    for (key, value) in env {
+        let key = match key.as_str() {
+            "CLAUDE_CODE_NO_FLICKER" => "RYUZI_NO_FLICKER",
+            "TERM_PROGRAM" => "TERM_PROGRAM",
+            "SSH_CONNECTION" => "SSH_CONNECTION",
+            other => ryuzi_name(other),
+        };
+        extra.push((key, value.str().to_owned()));
+    }
+
+    let release = format!("{}/__mock/tick?n=100", mock.base_url());
+    let held = case["script"]
+        .array()
+        .iter()
+        .any(|reply| reply.get("heldMs").is_some());
+    let mut steps: Vec<Step> = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    let mut before: Vec<(usize, String)> = Vec::new();
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        let rows = recorded_rows(step, &shown);
+        let mut actions = Vec::new();
+        for (at, input) in step["inputs"].array().iter().enumerate() {
+            let id = format!("{label}-{at}");
+            actions.push(if let Some(bytes) = input.get("raw") {
+                raw(&id, bytes.str())
+            } else if let Some(names) = input.get("keys") {
+                let names = names.strings();
+                keys(&id, &names.iter().map(String::as_str).collect::<Vec<_>>())
+            } else {
+                text(&id, input["text"].str())
+            });
+            // A held Turn's prompt is submitted before the click: wait for it to run.
+            if held && input.get("keys").is_some() {
+                actions.push(wait_for(&format!("{id} running"), "esc to interrupt"));
+            }
+        }
+        if let Some(waited) = step.get("waitFor") {
+            steps.extend(actions);
+            steps.push(wait_for(label, waited.str()));
+            // A dialog takes no key for a moment after its frame.
+            steps.push(sleep(&format!("{label} quiet"), CONSENT_QUIET_MS));
+        } else if let Some(last) = actions.pop() {
+            steps.extend(actions);
+            if rows != before && rows.iter().any(|(_, row)| !row.is_empty()) {
+                steps.push(quick(last));
+                steps.push(wait_for_rows(label, &rows, 40));
+            } else {
+                steps.push(last);
+                steps.push(sleep(label, 0));
+            }
+        } else if held {
+            steps.push(post("release", &release));
+            steps.push(wait_for(label, " · done "));
+        } else {
+            // The recording's own pause, after which nothing more was drawn.
+            steps.push(sleep(label, 1_500));
+        }
+        before = rows;
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    mock.finish();
+
+    let mut copied = false;
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        let context = format!("{name}, step {label}");
+        // Only spaces are cut: the no-break space after an empty composer's mark stays.
+        for (at, expected) in recorded_rows(step, &shown) {
+            let drawn = row(screen, at);
+            assert_eq!(drawn.trim_end_matches(' '), expected, "{context}: row {at}");
+        }
+        let inverse: Vec<_> = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                (
+                    run[0].integer() as usize,
+                    run[1].integer() as usize,
+                    run[2].integer() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(
+            inverse_runs(screen),
+            inverse,
+            "{context}: the inverse cells"
+        );
+        // A notice lasts seconds, so it is read on the step that writes and the next one.
+        let wrote = step["calls"]
+            .array()
+            .iter()
+            .any(|call| call.get("write").is_some());
+        if let Json::String(notice) = &step["notice"] {
+            if wrote || copied {
+                assert!(shows(screen, notice), "{context}: the notice {notice}");
+            }
+        }
+        copied = wrote;
+        let drawn = (0..40)
+            .rev()
+            .map(|at| row(screen, at))
+            .find(|row| !row.trim().is_empty())
+            .unwrap_or_default();
+        let footer = step["footer"].str();
+        for mark in ["ctrl+c to copy", "paste again to expand"] {
+            assert_eq!(
+                drawn.contains(mark),
+                footer.contains(mark),
+                "{context}: {mark:?} on the footer row {drawn:?}"
+            );
+        }
+    }
+
+    // Over SSH the reference sends a selection by OSC 52, where Ryuzi writes the clipboard of
+    // the machine it runs on: only the reads are the right click's.
+    let over_ssh = case["env"].get("SSH_CONNECTION").is_some();
+    let recorded: Vec<String> = case["steps"]
+        .array()
+        .iter()
+        .flat_map(|step| step["calls"].array())
+        .map(|call| match call.get("write") {
+            Some(text) => format!("write {}", text.str()),
+            None => call.str().to_owned(),
+        })
+        .collect();
+    let made: Vec<String> = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .filter(|line| !(over_ssh && Json::parse(line).get("stdin").is_some()))
+        .map(|line| {
+            let call = Json::parse(line);
+            match call.get("stdin") {
+                Some(text) => format!("write {}", text.str()),
+                None if line.contains("Get-Clipboard") => "read".to_owned(),
+                None => format!("other {line}"),
+            }
+        })
+        .collect();
+    assert_eq!(made, recorded, "{name}: the clipboard calls, in order");
 }
