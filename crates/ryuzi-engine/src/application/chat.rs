@@ -1140,12 +1140,6 @@ impl TitleRoute {
         may_help(&route).then_some(route)
     }
 
-    /// The Session the Turn belongs to.
-    pub fn session_id(&self) -> Option<&str> {
-        let turn = self.route.turn.as_ref()?;
-        Some(&turn.session_id)
-    }
-
     /// Whether [`TitleRoute::helper`] may give a route: a Combo's target is not known before
     /// its first reply.
     pub fn may_help(&self) -> bool {

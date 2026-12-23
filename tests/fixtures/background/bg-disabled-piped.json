@@ -543,7 +543,7 @@
             "Say hello."
           ],
           "exitCode": 0,
-          "stdoutUtf8": "backgrounded · 21b73817\n  claude agents             list sessions\n  claude attach 21b73817    open in this terminal\n  claude logs 21b73817      show recent output\n  claude stop 21b73817      stop this session\n",
+          "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
           "stderrUtf8": "Starting background service…\n"
         }
       ],

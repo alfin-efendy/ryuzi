@@ -5,9 +5,9 @@
 //! tests/fixtures/background/agents-list-piped.json (`expected.exitedOnItsOwn` and
 //! `expected.afterRestart`) and worker-second-crash-piped.json (run 3).
 //!
-//! The recording names a Session by its label, which ticket 21 sends, so Ryuzi's keeps its prompt
-//! as its name. The reference's classification and label requests are that ticket's too: Ryuzi
-//! sends the title and the Turn, and what is compared is that a restart sends nothing.
+//! The recording names a Session by its label. All but the last test configure no helper Model, so
+//! Ryuzi asks for no label and no state (ADR 0007) and the Session keeps its prompt as its name;
+//! what is compared is that a restart sends nothing.
 //!
 //! The crash notices, the attached Client that stays and the rules that give a worker up are read
 //! from the reference's source (chunk-dmyq58fg.js), not measured; the notices' words are
@@ -721,5 +721,66 @@ fn an_attached_client_stays_through_a_restart() {
         }
     };
     assert_eq!(last, b'e');
+    owned.end();
+}
+
+/// Once its process runs, a restarted Session is the one that writes its job (ADR 0089, "One
+/// writer"), so what it says of its Turn stands. The Session here crashed before it had a
+/// journal, and its replacement runs the prompt.
+#[test]
+fn what_a_restarted_session_says_of_its_job_stands() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let done = json!({"state": "done", "detail": "said hello", "output": {"result": "hello"}});
+    let mock = MockProvider::start_with(
+        probe.dirs.harness(),
+        &[
+            "--target-model",
+            "claude-haiku-5-5",
+            "--reply",
+            "Hello from the mock.",
+            "--respond",
+            r#"reply:{"title": "Greeting"}"#,
+            "--respond",
+            &format!("reply:{done}"),
+            "--respond",
+            "reply:greeting reply",
+        ],
+    );
+    let mut command = probe.command(&probe.workspace, &["--bg"], &mock);
+    command.env("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5");
+    let first = run(command);
+    owned.record();
+    let other = short_of(&first.stdout);
+    registered(&probe, &other);
+
+    let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+    let short = &id[..8];
+    let request = json!({"op":"dispatch","d":{"proto":1,"short":short,"sessionId":id,
+        "cwd":probe.workspace,"prompt":"Say hello.","options":[],"createdAt":1,"source":"shell"}});
+    let hold = probe.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    let (answer, connection) = probe.control_open(request);
+    assert_eq!(answer["ok"], true, "{answer}");
+    let tree = Tree::record(&probe, short, &mut owned);
+    drop(connection);
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, 222));
+    fs::remove_file(hold).unwrap();
+    replacement(&probe, short, tree.worker);
+    owned.record();
+    wait_for(Duration::from_secs(60), "the label", || {
+        (probe.job(short)["name"] == "greeting reply").then_some(())
+    });
+    idle_session(&probe, short, &[]);
+    // The service looks at a restarted Session every 100 ms.
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        job_state(&probe, short),
+        json!({"state": "done", "detail": "said hello", "tempo": "idle"})
+    );
+    for short in [short, &other] {
+        probe.answers(&["stop", short], &mock, &format!("stopped {short}\n"));
+    }
+    assert_eq!(probe.job(short)["state"], "done");
     owned.end();
 }

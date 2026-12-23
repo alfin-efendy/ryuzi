@@ -3,11 +3,15 @@
 //! against tests/fixtures/background/bg-classifier-piped.json. The request texts are Ryuzi's own
 //! (ADR 0025), so their facts are compared, and Ryuzi sends no `x-app` header (ADR 0037).
 
-use super::attach::{utf8, Bench};
+use super::attach::{rows_of, s, utf8, Bench};
 use super::*;
+use common::shell;
 
 const CLASSIFIER: &str =
     include_str!("../../../../tests/fixtures/background/bg-classifier-piped.json");
+const ATTACH: &str = include_str!("../../../../tests/fixtures/background/attach-120x40.json");
+const PERMISSION: &str =
+    include_str!("../../../../tests/fixtures/background/bg-worktree-permission.json");
 const LISTING: &str = include_str!("../../../../tests/fixtures/background/agents-list-piped.json");
 /// The recordings' helper Model.
 const HELPER: &str = "claude-haiku-5-5";
@@ -60,7 +64,17 @@ impl Reporting {
         settings: Option<&Value>,
         prompt: Option<&str>,
     ) -> Reporting {
-        let mut bench = Bench::with(|_, _| args.to_vec());
+        Reporting::start_with(|_| args.to_vec(), variables, settings, prompt)
+    }
+
+    /// As `start`, with the mock of what `args` gives for the folder it may write scripts to.
+    fn start_with(
+        args: impl FnOnce(&Path) -> Vec<String>,
+        variables: &[(&'static str, &str)],
+        settings: Option<&Value>,
+        prompt: Option<&str>,
+    ) -> Reporting {
+        let mut bench = Bench::with(|_, folder| args(folder));
         if let Some(settings) = settings {
             bench.term.write_settings(&settings.to_string());
         }
@@ -256,10 +270,32 @@ fn a_session_is_classified_and_named_after_its_turn() {
             &json!("auto")
         )
     );
+    // The label is on the composer's rule and is the title, also of the Session a later attach
+    // wakes (attach-120x40.json `launches[0].steps[1]` and `launches[2]`).
+    let attach = super::recorded(ATTACH);
+    let step = &attach["launches"][0]["steps"][1];
+    let rule = s(&step["rows"]["36"]).replace("{rule99}", &"─".repeat(99));
+    let title = s(&step["title"]).replace('✳', "▜");
     let short = session.short.clone();
+    let shows = |session: &Reporting| {
+        let steps = [
+            shell::wait_for("named", &rule),
+            shell::keys("detach", &["Ctrl+Z"]),
+            shell::wait_exit("detached"),
+        ];
+        let capture = session.bench.launch(&["attach", &short], &steps);
+        assert_eq!(capture.exit_code(), 0);
+        let named = capture.screen("named");
+        assert_eq!(shell::row(named, 36), rule);
+        assert_eq!(named["title"].str(), title);
+    };
+    shows(&session);
     session.bench.piped(&["stop", &short]);
     assert_eq!(session.listed(true), recorded["listedAllAfterStop"]);
-    session.bench.owned.end();
+    session.bench.owned.record();
+    shows(&session);
+    session.bench.owned.record();
+    session.stop();
 }
 
 /// `expected.blocked` and `done`: a classification that is JSON sets the job's state, a label is
@@ -371,4 +407,112 @@ fn without_a_helper_model_or_a_prompt_nothing_else_is_asked() {
     let requests = idle.requests();
     assert!(requests.is_empty(), "{requests:#?}");
     idle.stop();
+}
+
+/// Types `line` into the Session's terminal and enters it.
+fn enter(session: &Reporting, line: &str) {
+    for input in [line, "\r"] {
+        let request = json!({"op": "terminal", "short": session.short, "input": input});
+        assert_eq!(session.bench.control(request)["ok"], true, "{line}");
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// The name the label gave stands under a later Turn's permission prompt, whose rows it moves up
+/// by one (bg-worktree-permission.json `expected.attach.steps[0].rows`, whose Session was named
+/// during its first Turn).
+#[test]
+fn the_label_stands_under_a_permission_prompt() {
+    let fixture = super::recorded(PERMISSION);
+    let rows = &fixture["expected"]["attach"]["steps"][0]["rows"];
+    let args = |folder: &Path| {
+        let input = json!({"command": "mkdir marker", "description": "Create a marker directory"});
+        let scripts = [
+            common::mock::text_script("msg_hello", REPLY),
+            common::mock::tool_use_script("msg_ask", "toolu_ask", "Bash", &input.to_string()),
+        ];
+        let mut args = [
+            "--target-model",
+            MAIN_MODEL,
+            "--reply",
+            "c12 probe greeting",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        for (index, script) in scripts.iter().enumerate() {
+            let path = folder.join(format!("{index}.sse"));
+            fs::write(&path, script).unwrap();
+            args.extend(["--queue-events".into(), path.to_str().unwrap().into()]);
+        }
+        args
+    };
+    let helper = [("ANTHROPIC_SMALL_FAST_MODEL", HELPER)];
+    let mut session = Reporting::start_with(args, &helper, None, Some(PROMPT));
+    session.settles("name", "c12 probe greeting");
+    enter(&session, "Create the marker directory.");
+    let short = session.short.clone();
+    session.bench.status(&short, "waiting");
+    let steps = [
+        shell::wait_for("asked", "Do you want to proceed?"),
+        shell::keys("detach", &["Ctrl+Z"]),
+        shell::wait_exit("detached"),
+    ];
+    let capture = session.bench.launch(&["attach", &short], &steps);
+    let asked = capture.screen("asked");
+    let rule = "─".repeat(99);
+    for index in ["36", "38", "39"] {
+        assert_eq!(
+            shell::row(asked, index.parse().unwrap()),
+            s(&rows[index])
+                .replace("{rule99}", &rule)
+                .replace("4. No", "3. No"),
+            "row {index}
+{}",
+            rows_of(asked)
+        );
+    }
+    session.stop();
+}
+
+/// The job stays its Session's after `/clear` gave the conversation another id
+/// (chunk-tg43g3rb.js `Qt`, which writes the job it was launched for; not recorded).
+#[test]
+fn the_job_follows_its_session_after_clear() {
+    let blocked =
+        json!({"state": "blocked", "detail": "asks", "tempo": "blocked", "needs": "a word"});
+    let args = helper_replies(&[
+        json!({"title": "Greeting"}).to_string(),
+        json!({"state": "done", "detail": "said hello", "tempo": "idle"}).to_string(),
+        "greeting reply".to_owned(),
+        json!({"title": "Another"}).to_string(),
+        blocked.to_string(),
+    ]);
+    let helper = [("ANTHROPIC_SMALL_FAST_MODEL", HELPER)];
+    let mut session = Reporting::start(&args, &helper, None, Some(PROMPT));
+    session.settles("name", "greeting reply");
+    assert_eq!(session.job()["state"], "done");
+    enter(&session, "/clear");
+    enter(&session, "Say hello once more.");
+    session.settles("state", "blocked");
+    assert_eq!(session.job()["needs"], "a word");
+    session.stop();
+}
+
+/// A job whose Session said it is done works again with the next Turn, also when that Turn's
+/// Provider may not be asked where it stands, as after a switch of the Model.
+#[test]
+fn a_done_job_works_again_without_a_helper_model() {
+    let args = CONTROL.map(str::to_owned);
+    let mut session = Reporting::start(&args, &[], None, Some(PROMPT));
+    let short = session.short.clone();
+    session.bench.status(&short, "idle");
+    let mut job = session.job();
+    job["state"] = "done".into();
+    job["tempo"] = "idle".into();
+    let path = (session.bench.term.profile).join(format!("jobs/{short}/state.json"));
+    fs::write(path, job.to_string()).unwrap();
+    enter(&session, "Say hello once more.");
+    session.settles("state", "working");
+    assert_eq!(session.requests().len(), 2);
+    session.stop();
 }

@@ -700,11 +700,7 @@ impl DraftView {
         let label = self.history.as_deref().or(above);
         if label.is_none() && width > 4 {
             if let Some(name) = &self.name {
-                let name = cut(name, width - 4);
-                return format!(
-                    "{} {name} ─",
-                    rule(width.saturating_sub(wrap::cells(&name) + 3))
-                );
+                return named_rule(width, name);
             }
         }
         labelled_rule(width, label)
@@ -1368,6 +1364,13 @@ pub fn already_using(command: &str, renderer: &str) -> Entry {
         format!("{} {command}", super::glyphs::glyphs().pointer),
         format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
+}
+
+/// The composer's rule with the Session's `name` near its end, on a screen wider than 4 columns.
+pub(super) fn named_rule(width: usize, name: &str) -> String {
+    let name = cut(name, width.saturating_sub(4));
+    let left = rule(width.saturating_sub(wrap::cells(&name) + 3));
+    format!("{left} {name} ─")
 }
 
 /// A rule around the draft, as '─── {label} ' and the rest of the rule when it has a label: the

@@ -26,6 +26,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -375,10 +376,10 @@ fn peer_session(record: &Value) -> Option<PeerSession> {
 }
 
 /// The other Sessions of the current profile as this process reaches them, with this Session's
-/// own registered name and inbox when it has one.
+/// own registered name, which follows a rename, and inbox when it has one.
 #[derive(Default)]
 pub struct LocalPeers {
-    own: Option<(String, InboxHandle)>,
+    own: Option<(Arc<Mutex<String>>, InboxHandle)>,
 }
 
 impl Peers for LocalPeers {
@@ -393,7 +394,9 @@ impl Peers for LocalPeers {
 
     fn own(&self) -> Option<Own> {
         self.own.as_ref().map(|(name, inbox)| Own {
-            name: name.clone(),
+            name: (name.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             path: inbox.path().to_owned(),
         })
     }
@@ -746,6 +749,14 @@ pub struct Registration {
     path: PathBuf,
     record: Value,
     inbox: Option<Inbox>,
+    /// The name its peers list the Session under, which its [`LocalPeers`] share.
+    name: Arc<Mutex<String>>,
+}
+
+/// The name the peers of the registration `record` list its Session under.
+fn listed_name(record: &Value) -> String {
+    let text = |key: &str| record[key].as_str();
+    cross_session::listed_name(text("name"), text("cwd").unwrap_or_default())
 }
 
 impl Registration {
@@ -834,6 +845,7 @@ impl Registration {
         publish(&path, &record).ok()?;
         Some(Registration {
             path,
+            name: Arc::new(Mutex::new(listed_name(&record))),
             record,
             inbox,
         })
@@ -845,6 +857,7 @@ impl Registration {
         next["name"] = name.into();
         next["nameSource"] = "auto".into();
         if publish(&self.path, &next).is_ok() {
+            *self.name.lock().unwrap_or_else(PoisonError::into_inner) = listed_name(&next);
             self.record = next;
         }
     }
@@ -857,10 +870,8 @@ impl Registration {
     /// The profile's other Sessions as this Session reaches them, with the name they list it
     /// under.
     pub fn peers(&self) -> LocalPeers {
-        let text = |key: &str| self.record[key].as_str();
-        let name = cross_session::listed_name(text("name"), text("cwd").unwrap_or_default());
         LocalPeers {
-            own: (self.inbox.as_deref()).map(|inbox| (name, inbox.clone())),
+            own: (self.inbox.as_deref()).map(|inbox| (Arc::clone(&self.name), inbox.clone())),
         }
     }
 
@@ -1096,6 +1107,7 @@ mod tests {
             path: path.clone(),
             record,
             inbox: None,
+            name: Arc::default(),
         };
         let stage = path.with_extension(format!("{}.tmp", std::process::id()));
         fs::create_dir(&stage).unwrap();
@@ -1231,17 +1243,23 @@ mod tests {
         use crate::adapters::output::profile::tests::Scratch;
         let scratch = Scratch::new("own-name");
         let sessions = scratch.0.join("sessions");
-        let registration = Registration {
+        let record = serde_json::json!({
+            "name": "Read @src/x\nand  fix it", "cwd": r"C:\w", "messagingSocketPath": "p",
+        });
+        let mut registration = Registration {
             path: sessions.join("1.json"),
-            record: serde_json::json!({
-                "name": "Read @src/x\nand  fix it", "cwd": r"C:\w", "messagingSocketPath": "p",
-            }),
+            name: Arc::new(Mutex::new(listed_name(&record))),
+            record,
             inbox: Inbox::bind_in(&sessions, None).unwrap(),
         };
         let own = registration.peers().own().unwrap();
         assert_eq!(own.name, "Read (at)src/x and fix it");
         let listed = peer_session(&registration.record).unwrap();
         assert_eq!(listed.name, own.name);
+        // So it does once it is renamed, also for who took its peers before.
+        let peers = registration.peers();
+        registration.rename("greeting reply probe");
+        assert_eq!(peers.own().unwrap().name, "greeting reply probe");
     }
 
     /// A listed kind and folder are one of the known kinds and plain text (chunk-xpddsh3c.js

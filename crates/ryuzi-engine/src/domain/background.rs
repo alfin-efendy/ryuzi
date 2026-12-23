@@ -753,8 +753,11 @@ pub fn stopped(job: &Value, now: u64) -> Value {
 }
 
 /// The job `job` once its Session is given up at `now` for `why` (chunk-ff125bag.js `ct`): failed
-/// and idle, with the times of [`stopped`].
+/// and idle, with the times of [`stopped`]. One that had ended without failing stays as it is.
 pub fn failed(job: &Value, why: &str, now: u64) -> Value {
+    if settled(job) && job["state"] != "failed" {
+        return job.clone();
+    }
     ended(job, "failed", why, now)
 }
 
@@ -1184,11 +1187,17 @@ pub enum Restarting<'a> {
 }
 
 /// The job `job` of a crashed Session at `now`, at `stage` of its restart
-/// (agents-list-piped.json `expected.afterRestart.jobStates`). The record of a Session that waits
-/// for its first prompt stays as it is (chunk-ff125bag.js `ct`).
+/// (agents-list-piped.json `expected.afterRestart.jobStates`). Each stage follows only the one
+/// before it, and the record of a Session that has ended its job, waits for its user or waits for
+/// its first prompt stays as it is (chunk-ff125bag.js `ct`).
 pub fn restarting(job: &Value, stage: Restarting<'_>, now: u64) -> Value {
     let mut job = job.clone();
-    if job["tempo"] == "blocked" {
+    let due = match stage {
+        Restarting::Crashed(_) => true,
+        Restarting::Resuming => job["state"] == "crashed",
+        Restarting::Running => job["state"] == "resuming",
+    };
+    if !due || settled(&job) || job["state"] == "blocked" || job["tempo"] == "blocked" {
         return job;
     }
     let (state, detail, tempo) = match stage {
@@ -2261,6 +2270,44 @@ mod tests {
         ] {
             assert_eq!(failed[key], value, "{key}");
         }
+    }
+
+    /// chunk-ff125bag.js `ct`: a restart changes nothing on the job of a Session that said it is
+    /// done, has failed or waits for its user, and each stage follows only the one before it. A
+    /// Session that is done stays so when it is given up; one that failed takes the reason.
+    #[test]
+    fn a_restart_keeps_what_the_session_said_of_its_job() {
+        let stages = [
+            Restarting::Crashed("exit 222"),
+            Restarting::Resuming,
+            Restarting::Running,
+        ];
+        let said = |state: &str, tempo: &str| {
+            let mut job = launch(Some("Say hello.")).job(9);
+            job["state"] = state.into();
+            job["tempo"] = tempo.into();
+            job
+        };
+        for job in [
+            said("done", "idle"),
+            said("failed", "idle"),
+            said("blocked", "active"),
+            said("blocked", "blocked"),
+        ] {
+            for stage in stages {
+                assert_eq!(restarting(&job, stage, 20), job, "{stage:?}");
+            }
+        }
+        let working = said("working", "active");
+        for stage in &stages[1..] {
+            assert_eq!(restarting(&working, *stage, 20), working, "{stage:?}");
+        }
+        let done = said("done", "idle");
+        assert_eq!(failed(&done, "exit 1", 30), done);
+        assert_eq!(
+            failed(&said("failed", "idle"), "exit 1", 30)["detail"],
+            "exit 1"
+        );
     }
 
     /// chunk-06334fgv.js `Dt`: why a job failed, on one line of 200 characters at most; another

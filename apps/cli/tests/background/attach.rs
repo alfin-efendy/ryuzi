@@ -8,7 +8,7 @@
 //!
 //! The Session's own screen is Ryuzi's shell, compared elsewhere; here the rows show that the
 //! attached Client draws that screen at its own size, passes keys through and leaves the Session
-//! running. The label request that names a Session is ticket 21's, so a name is seeded into the
+//! running. Without a helper Model no label is asked for (report.rs), so a name is seeded into the
 //! job, and the rule above the composer carries no name.
 //!
 //! Every launch shares one temporary profile and Workspace with the background launch, as the
@@ -201,7 +201,7 @@ impl Bench {
         answer["output"].as_str().unwrap().to_owned()
     }
 
-    /// Writes `name` into the job of `short`, as the label request of ticket 21 will.
+    /// Writes `name` into the job of `short`, as a label request does.
     pub(super) fn seed_name(&self, short: &str, name: &str) {
         let path = self.term.profile.join(format!("jobs/{short}/state.json"));
         let mut job = self.job(short);
@@ -264,7 +264,7 @@ fn assert_rows(screen: &Json, rows: &[(usize, String)], context: &str) {
 }
 
 /// The rows of a screen, for a failure message.
-fn rows_of(screen: &Json) -> String {
+pub(super) fn rows_of(screen: &Json) -> String {
     (0..SIZE.1)
         .map(|index| format!("{index:2} {}", row(screen, index)))
         .collect::<Vec<_>>()
@@ -1144,8 +1144,8 @@ fn attach_follows_a_held_turn_detaches_and_wakes_a_stopped_session() {
 
 /// AC1's name lookup (chunk-06334fgv.js `Fe` and `WLo`, logs-piped.json `expected.byName`,
 /// `wordOfThePrompt` and `twoWords`): a name the Session does not have yet matches nothing, a word
-/// of its task text lists it, and a word of its name, seeded as ticket 21's label request will
-/// write it, opens it with the Session's id and name on stderr before the alternate buffer.
+/// of its task text lists it, and a word of its name, seeded as a label request
+/// writes it, opens it with the Session's id and name on stderr before the alternate buffer.
 #[test]
 fn attach_finds_a_session_by_a_word_of_its_name() {
     let logs = recorded(LOGS);
@@ -1410,8 +1410,8 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
     let steps = &run["steps"];
     let first = &fixture["launches"][0]["steps"];
     // The recording's dialog sits one row higher than in an interactive shell because the
-    // Session's name is drawn under it; the label request that names a Session is ticket 21's, so
-    // Ryuzi's dialog keeps the interactive rows (plan-mode-questions-120x40.json "start-write").
+    // Session's name is drawn under it; Ryuzi names a Session after its first Turn (report.rs), so
+    // this dialog keeps the interactive rows (plan-mode-questions-120x40.json "start-write").
     // The pending call's bullet blinks.
     let template = recorded(include_str!(
         "../../../../tests/fixtures/authorization/plan-mode-questions-120x40.json"

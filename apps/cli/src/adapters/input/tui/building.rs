@@ -635,6 +635,9 @@ pub(super) fn session<P: Profile>(
         let profile = daemon::Profile::current()?;
         daemon::job(&profile, &hosted.job)
     });
+    if let Some(record) = &record {
+        conversation.found_job(&opened.id, record);
+    }
     let handed = record.is_some_and(|record| record["interactiveLineage"] == true);
     if handed && hosted.as_ref().is_some_and(|hosted| hosted.reply) {
         unanswered = opened.reopened.take_unanswered_turn();

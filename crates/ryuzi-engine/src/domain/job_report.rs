@@ -45,18 +45,26 @@ pub struct Assessment {
     pub result: Option<String>,
 }
 
-/// The string member `key` of `answer`: none inside when it is absent or null, and nothing at
-/// all when it is something else, which makes the answer unreadable.
+/// The string member `key` of `answer`: none inside when it is absent, null or empty, and nothing
+/// at all when it is something else, which makes the answer unreadable.
 fn text<'a>(answer: &'a Value, key: &str) -> Option<Option<&'a str>> {
     match &answer[key] {
         Value::Null => Some(None),
-        Value::String(text) => Some(Some(text)),
+        Value::String(text) => Some(Some(text.as_str()).filter(|text| !text.is_empty())),
         _ => None,
     }
 }
 
 fn cut(text: &str, characters: usize) -> String {
     text.chars().take(characters).collect()
+}
+
+/// `text` in at most [`LINE`] characters, the last of which marks a cut.
+fn line(text: &str) -> String {
+    match text.chars().nth(LINE) {
+        Some(_) => cut(text, LINE - 1) + "…",
+        None => text.to_owned(),
+    }
 }
 
 /// The question of where the job stands: `previous`, the state it was in for `minutes`, the
@@ -135,20 +143,21 @@ pub fn read(reply: &str, previous: &str) -> Option<Assessment> {
     };
     Some(Assessment {
         state,
-        detail: cut(text(&answer, "detail")?.unwrap_or_default(), LINE),
+        detail: line(text(&answer, "detail")?.unwrap_or_default()),
         tempo,
         needs: (text(&answer, "needs")?.filter(|_| tempo == "blocked")).map(str::to_owned),
-        result: text(output, "result")?.map(|result| cut(result, LINE)),
+        // Any other kind of result is none, and the answer stands.
+        result: text(output, "result").flatten().map(line),
     })
 }
 
 /// What stands for an assessment when none came: the job goes on, its detail the last line of the
 /// `reply`.
 pub fn unread(reply: &str) -> Assessment {
-    let line = reply.lines().map(str::trim).rfind(|line| !line.is_empty());
+    let last = reply.lines().map(str::trim).rfind(|line| !line.is_empty());
     Assessment {
         state: "working".to_owned(),
-        detail: cut(line.unwrap_or("—"), LINE),
+        detail: line(last.unwrap_or("—")),
         tempo: "idle",
         needs: None,
         result: None,
@@ -174,6 +183,11 @@ pub fn assessed(job: &mut Value, assessment: &Assessment, now: u64) {
     if ended && job["firstTerminalAt"].is_null() {
         job["firstTerminalAt"] = now.into();
     }
+}
+
+/// Whether the job's record holds an assessment that a new Turn ends.
+pub fn stands(job: &Value) -> bool {
+    matches!(job["state"].as_str(), Some("blocked" | "done" | "failed"))
 }
 
 /// Puts on the job's record that a Turn runs again: it works, and needs nothing.
@@ -310,6 +324,21 @@ mod tests {
         for unreadable in ["no object", "} {", r#"{"state": 1}"#] {
             assert_eq!(read(unreadable, "working"), None, "{unreadable}");
         }
+    }
+
+    /// chunk-fssf9nv3.js `m` and `gQr`: an empty text is none, and a result that is no text
+    /// leaves the rest of the answer readable; `Rg` marks where a long text was cut.
+    #[test]
+    fn an_empty_or_foreign_member_is_none_and_a_cut_is_marked() {
+        let answer = r#"{"state":"blocked","tempo":"blocked","needs":"","output":{"result":""}}"#;
+        let empty = read(answer, "working").unwrap();
+        assert_eq!((empty.needs, empty.result), (None, None));
+        let long = json!({"state": "done", "output": {"result": "a".repeat(LINE + 1)}});
+        let result = read(&long.to_string(), "working").unwrap().result.unwrap();
+        assert_eq!(result, format!("{}…", "a".repeat(LINE - 1)));
+        assert!(unread(&"b".repeat(LINE + 1)).detail.ends_with('…'));
+        let foreign = read(r#"{"state":"done","output":{"result":5}}"#, "working").unwrap();
+        assert_eq!((foreign.state.as_str(), foreign.result), ("done", None));
     }
 
     #[test]

@@ -2335,6 +2335,7 @@ impl Shell<'_> {
             }
             let asking = self.conversation.asking();
             registration.update(self.conversation.busy(), asking, &self.session);
+            self.conversation.note_restarted();
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2929,6 +2930,11 @@ impl Shell<'_> {
                     panel_styles.push((index, 2, hint.len(), palette.secondary));
                 }
             }
+            if let Some(name) = self.conversation.name_under_question() {
+                if width > 4 && rows.len() < height {
+                    rows.push(view::named_rule(width, &name));
+                }
+            }
         }
         let mut group = if self.composer.classic {
             self.conversation
@@ -3068,7 +3074,7 @@ impl Shell<'_> {
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_name(self.conversation.session_name.clone())
+                .with_name(self.conversation.shown_name())
                 .with_placeholder(agent_hint.as_deref().or(placeholder))
                 .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),

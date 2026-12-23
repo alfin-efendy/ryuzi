@@ -814,7 +814,7 @@ impl Service {
         let mut attempts = background::Attempts::default();
         loop {
             self.start(short);
-            let (status, registered) = match self.wait(short, &mut child, attempts.attempt() > 1) {
+            let (status, registered) = match self.wait(short, &mut child) {
                 Ok(ended) => ended,
                 Err(error) => {
                     self.log.line(&format!("bg {short} wait failed: {error}"));
@@ -1260,40 +1260,21 @@ impl Service {
 
     /// Waits for the worker of `short` to end, and ends it once it was asked to stop and has
     /// not within [`KILL_WAIT`]. Returns its status and whether its Session's process registered.
-    /// Once a `restarted` Session waits at its prompt again, its job says so.
-    fn wait(
-        &self,
-        short: &str,
-        child: &mut Child,
-        restarted: bool,
-    ) -> io::Result<(ExitStatus, bool)> {
+    /// Meanwhile only that process writes the job (ADR 0089, "One writer").
+    fn wait(&self, short: &str, child: &mut Child) -> io::Result<(ExitStatus, bool)> {
         let registration = (self.workers().get(short)).map(|worker| {
             let name = format!("{}.json", worker.session_pid);
             self.profile.sessions().join(name)
         });
-        let (mut registered, mut resuming) = (false, restarted);
+        let mut registered = false;
         loop {
             // The status is taken first, so that the registration is read once more after the
             // end before saying there was none.
             let ended = child.try_wait()?;
-            if !registered || resuming {
-                let record = (registration.as_deref())
+            if !registered {
+                registered = (registration.as_deref())
                     .and_then(|path| read_record(path, REGISTRATION_LIMIT))
-                    .filter(|record| record["jobId"] == short);
-                if let Some(record) = record {
-                    registered = true;
-                    if resuming && record["status"] == "idle" {
-                        resuming = false;
-                        let workers = self.workers();
-                        let worker = workers.get(short).filter(|worker| worker.killed.is_none());
-                        if let Some(worker) = worker {
-                            self.update_job(short, &worker.entry, |job| {
-                                let running = Restarting::Running;
-                                background::restarting(job, running, process::now_ms())
-                            });
-                        }
-                    }
-                }
+                    .is_some_and(|record| record["jobId"] == short);
             }
             if let Some(status) = ended {
                 return Ok((status, registered));
@@ -1936,6 +1917,61 @@ mod tests {
             frames,
             [(b'r', vec![120, 0, 40, 0]), (b'r', vec![0x10, 0x27, 1, 0])]
         );
+    }
+
+    /// ADR 0089, "One writer": while a restarted Session's process runs, also when it is at its
+    /// prompt again, the service leaves the job to it.
+    #[test]
+    fn the_service_leaves_the_job_to_a_running_session() {
+        use std::io::Read;
+        let scratch = Scratch::new("one-writer");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let name = keys.pipe("pty-0c12c12c");
+        let mut worker_end = Listener::bind(&name).unwrap();
+        let worker = thread::spawn(move || {
+            for role in *b"oi" {
+                let mut file = worker_end.accept().unwrap().into_file();
+                let mut head = [0; 5];
+                file.read_exact(&mut head).unwrap();
+                let size = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
+                file.read_exact(&mut vec![0; size as usize]).unwrap();
+                file.write_all(&[b'h', 1, 0, 0, 0, role]).unwrap();
+            }
+        });
+        let terminal =
+            Terminal::connect(&name, std::process::id(), &keys.control, (200, 50)).unwrap();
+        worker.join().unwrap();
+        let state = profile.job("0c12c12c").join("state.json");
+        let launch = launch();
+        let mut job = launch.job(9);
+        job["state"] = "resuming".into();
+        write_json(&state, &job).unwrap();
+        let registration = json!({"jobId": "0c12c12c", "status": "idle"});
+        write_json(&profile.sessions().join("7.json"), &registration).unwrap();
+        let log = Log(profile.log());
+        let service = Service::new(profile, keys, std::process::id(), 0, log, None);
+        let entry = Worker {
+            killed: None,
+            stopped_itself: false,
+            session_pid: 7,
+            input: None,
+            terminal: Arc::new(terminal),
+            entry: json!({"sessionId": launch.session_id}),
+            spawned: Instant::now(),
+            pending: false,
+        };
+        service.workers().insert("0c12c12c".into(), entry);
+        let mut child = Command::new("cmd")
+            .args(["/c", "exit 0"])
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let (_, registered) = service.wait("0c12c12c", &mut child).unwrap();
+        assert!(registered);
+        assert_eq!(read_record(&state, REGISTRATION_LIMIT), Some(job));
     }
 
     #[test]
