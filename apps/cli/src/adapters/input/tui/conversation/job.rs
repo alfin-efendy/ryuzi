@@ -20,11 +20,18 @@ pub(super) struct JobReports {
     restarted: bool,
     /// The name the job was given, until the Session's registration takes it.
     given: Option<String>,
-    /// The job's name, which its Session shows until the user names it.
+    /// The job's name, which its Session shows until the user names it or goes on to another
+    /// conversation.
     name: Option<String>,
 }
 
 impl JobReports {
+    /// Shows the job's name no more: another conversation has taken the Session's place
+    /// (chunk-6sn3r9zx.js `standaloneAgentContext`).
+    pub(super) fn hide_name(&mut self) {
+        self.name = None;
+    }
+
     /// Whether reports may still come.
     pub(super) fn is_open(&self) -> bool {
         self.reports.is_open()

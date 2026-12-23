@@ -97,8 +97,8 @@ impl Conversation {
         // A Combo's title request waits for a target to answer the Turn.
         self.titles.send_awaited();
         if let Some(title) = self.titles.take_title() {
-            // A name given first wins: the title is neither shown nor recorded.
-            if !self.named() {
+            // A name or a job's label given first wins: the title is neither shown nor recorded.
+            if !self.named() && self.session_title.is_none() {
                 self.session_title = Some(title.clone());
                 self.unrecorded_title = Some(title);
                 took = true;

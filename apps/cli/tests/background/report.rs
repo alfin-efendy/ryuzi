@@ -475,7 +475,9 @@ fn the_label_stands_under_a_permission_prompt() {
 }
 
 /// The job stays its Session's after `/clear` gave the conversation another id
-/// (chunk-tg43g3rb.js `Qt`, which writes the job it was launched for; not recorded).
+/// (chunk-tg43g3rb.js `Qt`, which writes the job it was launched for; not recorded). The new
+/// conversation does not show the label (chunk-6sn3r9zx.js `standaloneAgentContext`, which keeps
+/// only a name the user gave).
 #[test]
 fn the_job_follows_its_session_after_clear() {
     let blocked =
@@ -492,6 +494,15 @@ fn the_job_follows_its_session_after_clear() {
     session.settles("name", "greeting reply");
     assert_eq!(session.job()["state"], "done");
     enter(&session, "/clear");
+    let steps = [
+        shell::wait_for("cleared", "❯"),
+        shell::keys("detach", &["Ctrl+Z"]),
+        shell::wait_exit("detached"),
+    ];
+    let capture = session.bench.launch(&["attach", &session.short], &steps);
+    let rows = rows_of(capture.screen("cleared"));
+    assert!(rows.contains(&"─".repeat(120)), "{rows}");
+    assert!(!rows.contains("greeting reply"), "{rows}");
     enter(&session, "Say hello once more.");
     session.settles("state", "blocked");
     assert_eq!(session.job()["needs"], "a word");

@@ -753,9 +753,10 @@ pub fn stopped(job: &Value, now: u64) -> Value {
 }
 
 /// The job `job` once its Session is given up at `now` for `why` (chunk-ff125bag.js `ct`): failed
-/// and idle, with the times of [`stopped`]. One that had ended without failing stays as it is.
+/// and idle, with the times of [`stopped`]. One that had ended without failing stays as it is,
+/// unless its Workspace is no longer trusted.
 pub fn failed(job: &Value, why: &str, now: u64) -> Value {
-    if settled(job) && job["state"] != "failed" {
+    if settled(job) && job["state"] != "failed" && why != UNTRUSTED {
         return job.clone();
     }
     ended(job, "failed", why, now)
@@ -2274,7 +2275,8 @@ mod tests {
 
     /// chunk-ff125bag.js `ct`: a restart changes nothing on the job of a Session that said it is
     /// done, has failed or waits for its user, and each stage follows only the one before it. A
-    /// Session that is done stays so when it is given up; one that failed takes the reason.
+    /// Session that is done stays so when it is given up, unless its Workspace is no longer
+    /// trusted; one that failed takes the reason.
     #[test]
     fn a_restart_keeps_what_the_session_said_of_its_job() {
         let stages = [
@@ -2304,6 +2306,7 @@ mod tests {
         }
         let done = said("done", "idle");
         assert_eq!(failed(&done, "exit 1", 30), done);
+        assert_eq!(failed(&done, UNTRUSTED, 30)["state"], "failed");
         assert_eq!(
             failed(&said("failed", "idle"), "exit 1", 30)["detail"],
             "exit 1"

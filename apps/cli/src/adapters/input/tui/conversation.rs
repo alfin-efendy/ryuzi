@@ -2192,6 +2192,7 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
+        self.job_reports.hide_name();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;

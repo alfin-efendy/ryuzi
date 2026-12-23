@@ -154,6 +154,7 @@ impl Conversation {
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
+                    && self.session_title.is_none()
                     && super::super::terminal::title_enabled();
                 // A blocked prompt is never sent, so the title request waits for the prompt's hooks.
                 let judged = hooks

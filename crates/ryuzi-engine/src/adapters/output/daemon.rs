@@ -693,8 +693,8 @@ pub fn failure(profile: &Profile, short: &str) -> Option<String> {
 /// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
 /// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
 /// The process writes this once, at its start and before it registers: the service wrote the job
-/// before it let the process run, and writes it again only once a restarted Session has registered
-/// or the process has ended (ADR 0089, "One writer").
+/// before it let the process run, and writes it again only once the process has ended (ADR 0089,
+/// "One writer").
 /// A missing, invalid or unrelated job is left untouched.
 pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
     update_job(job, session_id, |record, _| {
@@ -1121,6 +1121,27 @@ mod tests {
         registration.update(false, false, "same");
         assert_eq!(read()["status"], "idle");
         assert!(read().get("waitingFor").is_none());
+    }
+
+    /// The Session's process and the service replace a job's record while the other has it open: a
+    /// reader keeps the record it opened, and the next one has the new record.
+    #[test]
+    fn a_record_is_replaced_while_a_reader_has_it_open() {
+        use crate::adapters::output::profile::tests::Scratch;
+        use std::io::Read;
+        let scratch = Scratch::new("open-record");
+        let path = scratch.0.join("state.json");
+        let record = |state: &str| serde_json::json!({"state": state});
+        write_json(&path, &record("working")).unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+        write_json(&path, &record("done")).unwrap();
+        let mut opened = String::new();
+        reader.read_to_string(&mut opened).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&opened).unwrap(),
+            record("working")
+        );
+        assert_eq!(read_record(&path, 1024), Some(record("done")));
     }
 
     /// chunk-48dbct1s.js `kd` and `WPi`: the folder name's first four words as a slug of at most
