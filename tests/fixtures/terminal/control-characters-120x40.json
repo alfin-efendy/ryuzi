@@ -1,0 +1,4902 @@
+{
+ "case": "control-characters-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "c6c1f059-9a19-4554-b055-a032645ddb98",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost)",
+ "conditions": [
+  "Reference build 2.1.337, pin 22c67de30d21ccd5. Each launch has a fresh home, profile, app data and temporary directory and a trusted workspace holding ctl.txt or extra.txt.",
+  "Loopback mock Provider, dead loopback proxy, telemetry off, NO_COLOR unset. No non-loopback connections and no step failures in any case.",
+  "User settings are theme dark with auto mode disabled; the classic renderer adds tui default and the screen reader case adds --ax-screen-reader. Local settings allow Bash for the bang, bash and extra cases."
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "inputs": {
+  "ctl.txt": "k01 osc[\u001b]52;c;cnl1emktb3NjNTItcHJvYmU=\u0007]osc\nk02 cur[\u001b[7C]cur\nk03 sgr[\u001b[31mRED\u001b[0m]sgr\nk04 esc[end\u001b\nk05 bel[\u0007]bel\nk06 bs[ab\b]bs\nk07 cr[left\rRIGHT]cr\nk08 tab[\tx\tyy\t]tab\nk09 del[ab]del\nk10 nel[ab]nel\nk11 c1csi[a31mb]c1csi\nk12 rlo[a‮bc]rlo\nk13 lri[a⁦bc]lri\nk14 alm[a؜bc]alm\nk15 lrm[a‎bc]lrm\nk16 end\n",
+  "extra.txt": "x01 st[\u001b]52;c;cnl1emktb3NjNTItcHJvYmU=\u001b\\]st\nx02 title[\u001b]0;ryuzi-probe-title\u0007]title\nx03 open[\u001b]52;c;cnl1emk\nx04 dcs[\u001bP1$qm\u001b\\]dcs\nx05 csi[\u001b[31\nx06 rlm[a‏b]rlm\nx07 c1osc[0;t]c1osc\nx08 esc2[\u001b\u001b[7C]esc2\nx09 nul[a\u0000b]nul\nx10 vt[a\u000bb\fc]vt\nx11 end\n",
+  "replies": "reply cases: REPLY-TOP, a blank line, ctl.txt, a blank line, REPLY-BOTTOM. extrareply cases: EXTRA-TOP, a blank line, extra.txt, x12 link[ OSC 8 ]link, x13 fence, a fenced block with f1 and f2 holding the same kinds of byte, f3 with a code span, EXTRA-BOTTOM.",
+  "files": "files cases: a Write of new.txt holding ctl.txt; an Edit replacing k16 end with k16 end, OSC 52, SGR 31 RED, SGR 0, U+202E, abc EDITED; then an Edit whose old_string (gone, OSC 52, ESC, BEL, U+009B, U+202E, here) is not in the file. Both permission prompts are answered Yes.",
+  "bang": "bang cases: ! cat ctl.txt (exit 0), then ! cat ctl.txt; echo SEC''OND; (exit 3), then Ctrl+O twice.",
+  "bash": "bash cases: a Bash call sed -n p ctl.txt, Ctrl+O twice, then sed -n p ctl.txt; (exit 3), Ctrl+O twice."
+ },
+ "expected": {
+  "sent": "No case sends an OSC 52, U+202E, U+2066, U+061C or a C1 character from the text, and no BEL but an OSC terminator (the screen reader mode adds its own after OSC 133 marks). The only OSC numbers are 0, 7501, 8 and, with the screen reader, 133.",
+  "allPlaces": "Tabs expand to 8-column stops counted from the line's own start. U+202A to U+202E, U+2066 to U+2069 and U+061C become U+FFFD outside the permission prompt.",
+  "outputAndFileRows": "! output, a Bash result, a Write's rows and a diff's rows: complete escape sequences leave whole, U+009B leaves alone (31mb stays), lone ESC, BEL, BS, CR, DEL and C1 leave, U+200E leaves. An unterminated OSC takes the rest of its line. The reference colours the text from the removed SGR (RED drawn red), also in a successful Bash result and in diffs.",
+  "toolErrors": "A failed Bash result and an Edit's error: as above, but C1 CSI leaves whole and no SGR colours the text.",
+  "replies": "Fullscreen and classic remove the control characters one by one and keep their payload (osc[]52;c;...=]osc), apply SGR, and break the line at a CR. U+200E and U+200F leave.",
+  "screenReader": "Output, file rows and errors: complete sequences leave whole, C1 CSI and C1 OSC too, no colour, C0 except tab and line feed, DEL and C1 leave, U+200E and U+200F stay. A reply follows the reply rule first and keeps U+200E and U+200F.",
+  "permissionPrompt": "Write and Edit previews show the characters in every renderer: C0, DEL and C1 as U+FFFD with the rest of a sequence as text, CR and NEL as U+FFFD followed by a row with the same line number that starts [line break], and U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069 as <U+XXXX>."
+ },
+ "normalizations": [
+  "<run> is the run directory. U+00A0 is a space and trailing spaces are trimmed. Rows are numbered from zero; each step lists its non-empty rows and the style runs of the rows that hold RED, EDITED, Error, gone or [31.",
+  "bytesSent holds, per line label, the distinct byte runs the reference sent from the label to its next cursor position, erase, carriage return or line feed (at most six), decoded as UTF-8.",
+  "bytesInWholeStream counts needles in the whole stream. Its cur7C, bs and bel-alone bytes are the reference's own (cursor skips to a tab stop or in the header, an echoed option key, the screen reader bell), not the text's: bytesSent shows the k02, k05 and k06 lines without them. sgr31 is the text's own SGR, applied again by the reference."
+ ],
+ "coverage": "One run per case. Not measured: a Grep or MCP result, a peer message, a skill or command description, a file name with control characters, a NotebookEdit or Bash permission prompt with them, U+2028 and U+2029, another screen size, Windows Terminal. In the classic renderer the extra cases were not run.",
+ "control": "The same ctl.txt written unfiltered to the pseudo console by a plain program: conhost passes OSC 52 through, executes CUF, CR, BS and BEL, drops DEL, U+0085 and U+009B itself, and passes U+200E, U+202E and U+061C.",
+ "cases": {
+  "bang-full": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "exit0",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat ctl.txt"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "! cat ctl.txt",
+      "7": "  ⎿  k01 osc[]osc",
+      "8": "     k02 cur[]cur",
+      "9": "     k03 sgr[RED]sgr",
+      "10": "     k04 esc[end",
+      "11": "     k05 bel[]bel",
+      "12": "     k06 bs[ab]bs",
+      "13": "     k07 cr[leftRIGHT]cr",
+      "14": "     k08 tab[        x       yy      ]tab",
+      "15": "     k09 del[ab]del",
+      "16": "     k10 nel[ab]nel",
+      "17": "     k11 c1csi[a31mb]c1csi",
+      "18": "     k12 rlo[a�bc]rlo",
+      "19": "     k13 lri[a�bc]lri",
+      "20": "     k14 alm[a�bc]alm",
+      "21": "     k15 lrm[abc]lrm",
+      "22": "     k16 end",
+      "24": "● BANG-ONE",
+      "26": "✻ Sautéed for 0s · done 11:36 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       9,
+       13,
+       16,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "exit3",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat ctl.txt; echo SEC''OND; (exit 3)"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "2": "! cat ctl.txt",
+      "3": "  ⎿  k01 osc[]osc",
+      "4": "     k02 cur[]cur",
+      "5": "     k03 sgr[RED]sgr",
+      "6": "     … +13 lines",
+      "8": "● BANG-ONE",
+      "10": "✻ Sautéed for 0s · done 11:36 PM",
+      "12": "! cat ctl.txt; echo SEC''OND; (exit 3)",
+      "13": "  ⎿  k01 osc[]osc",
+      "14": "     k02 cur[]cur",
+      "15": "     k03 sgr[RED]sgr",
+      "16": "     k04 esc[end",
+      "17": "     k05 bel[]bel",
+      "18": "     k06 bs[ab]bs",
+      "19": "     k07 cr[leftRIGHT]cr",
+      "20": "     k08 tab[        x       yy      ]tab",
+      "21": "     k09 del[ab]del",
+      "22": "     k10 nel[ab]nel",
+      "23": "     k11 c1csi[a31mb]c1csi",
+      "24": "     k12 rlo[a�bc]rlo",
+      "25": "     k13 lri[a�bc]lri",
+      "26": "     k14 alm[a�bc]alm",
+      "27": "     k15 lrm[abc]lrm",
+      "28": "     k16 end",
+      "29": "     SECOND",
+      "32": "● BANG-TWO",
+      "34": "✻ Crunched for 0s · done 11:36 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       5,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       15,
+       5,
+       13,
+       "fg=#ff6b80"
+      ],
+      [
+       15,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       15,
+       16,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "exit3-detail",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "     k10 nel[ab]nel",
+      "1": "     k11 c1csi[a31mb]c1csi",
+      "2": "     k12 rlo[a�bc]rlo",
+      "3": "     k13 lri[a�bc]lri",
+      "4": "     k14 alm[a�bc]alm",
+      "5": "     k15 lrm[abc]lrm",
+      "6": "     k16 end",
+      "8": "                                                                                               11:36 PM claude-opus-5-5",
+      "9": "● BANG-ONE",
+      "11": "✻ Sautéed for 0s · done 11:36 PM",
+      "13": "! cat ctl.txt; echo SEC''OND; (exit 3)",
+      "14": "  ⎿  k01 osc[]osc",
+      "15": "     k02 cur[]cur",
+      "16": "     k03 sgr[RED]sgr",
+      "17": "     k04 esc[end",
+      "18": "     k05 bel[]bel",
+      "19": "     k06 bs[ab]bs",
+      "20": "     k07 cr[leftRIGHT]cr",
+      "21": "     k08 tab[        x       yy      ]tab",
+      "22": "     k09 del[ab]del",
+      "23": "     k10 nel[ab]nel",
+      "24": "     k11 c1csi[a31mb]c1csi",
+      "25": "     k12 rlo[a�bc]rlo",
+      "26": "     k13 lri[a�bc]lri",
+      "27": "     k14 alm[a�bc]alm",
+      "28": "     k15 lrm[abc]lrm",
+      "29": "     k16 end",
+      "30": "     SECOND",
+      "33": "                                                                                               11:36 PM claude-opus-5-5",
+      "34": "● BANG-TWO",
+      "36": "✻ Crunched for 0s · done 11:36 PM",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "styles": [
+      [
+       16,
+       5,
+       13,
+       "fg=#ff6b80"
+      ],
+      [
+       16,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       16,
+       16,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "exit3-back",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "2": "! cat ctl.txt",
+      "3": "  ⎿  k01 osc[]osc",
+      "4": "     k02 cur[]cur",
+      "5": "     k03 sgr[RED]sgr",
+      "6": "     … +13 lines",
+      "8": "● BANG-ONE",
+      "10": "✻ Sautéed for 0s · done 11:36 PM",
+      "12": "! cat ctl.txt; echo SEC''OND; (exit 3)",
+      "13": "  ⎿  k01 osc[]osc",
+      "14": "     k02 cur[]cur",
+      "15": "     k03 sgr[RED]sgr",
+      "16": "     k04 esc[end",
+      "17": "     k05 bel[]bel",
+      "18": "     k06 bs[ab]bs",
+      "19": "     k07 cr[leftRIGHT]cr",
+      "20": "     k08 tab[        x       yy      ]tab",
+      "21": "     k09 del[ab]del",
+      "22": "     k10 nel[ab]nel",
+      "23": "     k11 c1csi[a31mb]c1csi",
+      "24": "     k12 rlo[a�bc]rlo",
+      "25": "     k13 lri[a�bc]lri",
+      "26": "     k14 alm[a�bc]alm",
+      "27": "     k15 lrm[abc]lrm",
+      "28": "     k16 end",
+      "29": "     SECOND",
+      "32": "● BANG-TWO",
+      "34": "✻ Crunched for 0s · done 11:36 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       5,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       15,
+       5,
+       13,
+       "fg=#ff6b80"
+      ],
+      [
+       15,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       15,
+       16,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[]cur",
+     "k02 cur[]cur\u001b[m\u001b[4C"
+    ],
+    "k03": [
+     "k03\u001b[1Csgr[\u001b[31mRED\u001b[m]sgr",
+     "k03 sgr[\u001b[31mRED\u001b[38;2;255;107;128m]sgr"
+    ],
+    "k04": [
+     "k04\u001b[1Cesc[end",
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[]bel",
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06\u001b[1Cbs[ab]bs",
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[leftRIGHT]cr",
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab",
+     "k08 tab[        x       yy      ]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[ab]del",
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[ab]nel",
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a31mb]c1csi",
+     "k11 c1csi[a31mb]c1csi\u001b[m"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a�bc]rlo",
+     "k12 rlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a�bc]lri",
+     "k13 lri[a�bc]lri\u001b[m"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a�bc]alm",
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[abc]lrm",
+     "k15 lrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend\u001b[38;2;215;119;87m",
+     "k16 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "cur7C": 4,
+     "bel": 9,
+     "fffd": 11,
+     "sgr31": 6
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "bang-classic": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable",
+    "tui": "default"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "exit0",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat ctl.txt"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "! cat ctl.txt",
+      "6": "  ⎿  k01 osc[]osc",
+      "7": "     k02 cur[]cur",
+      "8": "     k03 sgr[RED]sgr",
+      "9": "     k04 esc[end",
+      "10": "     k05 bel[]bel",
+      "11": "     k06 bs[ab]bs",
+      "12": "     k07 cr[leftRIGHT]cr",
+      "13": "     k08 tab[        x       yy      ]tab",
+      "14": "     k09 del[ab]del",
+      "15": "     k10 nel[ab]nel",
+      "16": "     k11 c1csi[a31mb]c1csi",
+      "17": "     k12 rlo[a�bc]rlo",
+      "18": "     k13 lri[a�bc]lri",
+      "19": "     k14 alm[a�bc]alm",
+      "20": "     k15 lrm[abc]lrm",
+      "21": "     k16 end",
+      "23": "● BANG-ONE",
+      "25": "✻ Cooked for 2s · done 11:37 PM",
+      "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "28": "❯",
+      "29": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "30": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       8,
+       13,
+       16,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "exit3",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat ctl.txt; echo SEC''OND; (exit 3)"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": "! cat ctl.txt",
+      "2": "  ⎿  k01 osc[]osc",
+      "3": "     k02 cur[]cur",
+      "4": "     k03 sgr[RED]sgr",
+      "5": "     … +13 lines (ctrl+o to expand)",
+      "7": "● BANG-ONE",
+      "9": "✻ Cooked for 2s · done 11:37 PM",
+      "11": "! cat ctl.txt; echo SEC''OND; (exit 3)",
+      "12": "  ⎿  k01 osc[]osc",
+      "13": "     k02 cur[]cur",
+      "14": "     k03 sgr[RED]sgr",
+      "15": "     k04 esc[end",
+      "16": "     k05 bel[]bel",
+      "17": "     k06 bs[ab]bs",
+      "18": "     k07 cr[leftRIGHT]cr",
+      "19": "     k08 tab[        x       yy      ]tab",
+      "20": "     k09 del[ab]del",
+      "21": "     k10 nel[ab]nel",
+      "22": "     k11 c1csi[a31mb]c1csi",
+      "23": "     k12 rlo[a�bc]rlo",
+      "24": "     k13 lri[a�bc]lri",
+      "25": "     k14 alm[a�bc]alm",
+      "26": "     k15 lrm[abc]lrm",
+      "27": "     k16 end",
+      "28": "     SECOND",
+      "31": "● BANG-TWO",
+      "33": "✻ Crunched for 0s · done 11:37 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       4,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       14,
+       5,
+       13,
+       "fg=#ff6b80"
+      ],
+      [
+       14,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       14,
+       16,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "exit3-detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "     k11 c1csi[a31mb]c1csi",
+      "1": "     k12 rlo[a�bc]rlo",
+      "2": "     k13 lri[a�bc]lri",
+      "3": "     k14 alm[a�bc]alm",
+      "4": "     k15 lrm[abc]lrm",
+      "5": "     k16 end",
+      "7": "                                                                                               11:37 PM claude-opus-5-5",
+      "8": "● BANG-ONE",
+      "10": "✻ Cooked for 2s · done 11:37 PM",
+      "12": "! cat ctl.txt; echo SEC''OND; (exit 3)",
+      "13": "  ⎿  k01 osc[]osc",
+      "14": "     k02 cur[]cur",
+      "15": "     k03 sgr[RED]sgr",
+      "16": "     k04 esc[end",
+      "17": "     k05 bel[]bel",
+      "18": "     k06 bs[ab]bs",
+      "19": "     k07 cr[leftRIGHT]cr",
+      "20": "     k08 tab[        x       yy      ]tab",
+      "21": "     k09 del[ab]del",
+      "22": "     k10 nel[ab]nel",
+      "23": "     k11 c1csi[a31mb]c1csi",
+      "24": "     k12 rlo[a�bc]rlo",
+      "25": "     k13 lri[a�bc]lri",
+      "26": "     k14 alm[a�bc]alm",
+      "27": "     k15 lrm[abc]lrm",
+      "28": "     k16 end",
+      "29": "     SECOND",
+      "32": "                                                                                               11:37 PM claude-opus-5-5",
+      "33": "● BANG-TWO",
+      "35": "✻ Crunched for 0s · done 11:37 PM",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     },
+     "styles": [
+      [
+       15,
+       5,
+       13,
+       "fg=#ff6b80"
+      ],
+      [
+       15,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       15,
+       16,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "exit3-back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "1": "! cat ctl.txt",
+      "2": "  ⎿  k01 osc[]osc",
+      "3": "     k02 cur[]cur",
+      "4": "     k03 sgr[RED]sgr",
+      "5": "     … +13 lines (ctrl+o to expand)",
+      "7": "● BANG-ONE",
+      "9": "✻ Cooked for 2s · done 11:37 PM",
+      "11": "! cat ctl.txt; echo SEC''OND; (exit 3)",
+      "12": "  ⎿  k01 osc[]osc",
+      "13": "     k02 cur[]cur",
+      "14": "     k03 sgr[RED]sgr",
+      "15": "     k04 esc[end",
+      "16": "     k05 bel[]bel",
+      "17": "     k06 bs[ab]bs",
+      "18": "     k07 cr[leftRIGHT]cr",
+      "19": "     k08 tab[        x       yy      ]tab",
+      "20": "     k09 del[ab]del",
+      "21": "     k10 nel[ab]nel",
+      "22": "     k11 c1csi[a31mb]c1csi",
+      "23": "     k12 rlo[a�bc]rlo",
+      "24": "     k13 lri[a�bc]lri",
+      "25": "     k14 alm[a�bc]alm",
+      "26": "     k15 lrm[abc]lrm",
+      "27": "     k16 end",
+      "28": "     SECOND",
+      "31": "● BANG-TWO",
+      "33": "✻ Crunched for 0s · done 11:37 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       4,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       14,
+       5,
+       13,
+       "fg=#ff6b80"
+      ],
+      [
+       14,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       14,
+       16,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[]cur",
+     "k02 cur[]cur"
+    ],
+    "k03": [
+     "k03 sgr[\u001b[31mRED\u001b[m]sgr",
+     "k03 sgr[\u001b[31mRED\u001b[38;2;255;107;128m]sgr"
+    ],
+    "k04": [
+     "k04\u001b[1Cesc[end",
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05 bel[]bel",
+     "k05\u001b[1Cbel[]bel"
+    ],
+    "k06": [
+     "k06 bs[ab]bs",
+     "k06 bs[ab]bs\u001b[m"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[leftRIGHT]cr",
+     "k07 cr[leftRIGHT]cr\u001b[m",
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab",
+     "k08 tab[        x       yy      ]tab",
+     "k08 tab[        x       yy\u001b[6C]tab",
+     "k08 tab[        x       yy      ]tab\u001b[m"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[ab]del",
+     "k09 del[ab]del\u001b[m",
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[ab]nel",
+     "k10 nel[ab]nel",
+     "k10 nel[ab]nel\u001b[m"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a31mb]c1csi",
+     "k11 c1csi[a31mb]c1csi\u001b[m",
+     "k11 c1csi[a31mb]c1csi"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a�bc]rlo",
+     "k12 rlo[a�bc]rlo\u001b[m",
+     "k12 rlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a�bc]lri",
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a�bc]alm",
+     "k14 alm[a�bc]alm\u001b[m",
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[abc]lrm",
+     "k15 lrm[abc]lrm",
+     "k15\u001b[1Clrm[abc]lrm\u001b[m"
+    ],
+    "k16": [
+     "k16\u001b[1Cend\u001b[38;2;215;119;87m",
+     "k16 end\u001b[m",
+     "k16 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "cur7C": 1,
+     "bel": 11,
+     "fffd": 15,
+     "sgr31": 5
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "bang-reader": {
+   "argv": [
+    "--ax-screen-reader"
+   ],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "exit0",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat ctl.txt"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  cat ctl.txt",
+      "5": "k01 osc[]osc",
+      "6": "k02 cur[]cur",
+      "7": "k03 sgr[RED]sgr",
+      "8": "k04 esc[end",
+      "9": "k05 bel[]bel",
+      "10": "k06 bs[ab]bs",
+      "11": "k07 cr[leftRIGHT]cr",
+      "12": "k08 tab[        x       yy      ]tab",
+      "13": "k09 del[ab]del",
+      "14": "k10 nel[ab]nel",
+      "15": "k11 c1csi[ab]c1csi",
+      "16": "k12 rlo[a�bc]rlo",
+      "17": "k13 lri[a�bc]lri",
+      "18": "k14 alm[a�bc]alm",
+      "19": "k15 lrm[a‎bc]lrm",
+      "20": "k16 end",
+      "21": "claude: BANG-ONE",
+      "22": "Sautéed for 0s · done 11:37 PM",
+      "23": "manual mode on",
+      "24": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "exit3",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat ctl.txt; echo SEC''OND; (exit 3)"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  cat ctl.txt",
+      "5": "k01 osc[]osc",
+      "6": "k02 cur[]cur",
+      "7": "k03 sgr[RED]sgr",
+      "8": "… +13 lines (ctrl+o to expand)",
+      "9": "claude: BANG-ONE",
+      "10": "Sautéed for 0s · done 11:37 PM",
+      "11": "!  cat ctl.txt; echo SEC''OND; (exit 3)",
+      "12": "k01 osc[]osc",
+      "13": "k02 cur[]cur",
+      "14": "k03 sgr[RED]sgr",
+      "15": "k04 esc[end",
+      "16": "k05 bel[]bel",
+      "17": "k06 bs[ab]bs",
+      "18": "k07 cr[leftRIGHT]cr",
+      "19": "k08 tab[        x       yy      ]tab",
+      "20": "k09 del[ab]del",
+      "21": "k10 nel[ab]nel",
+      "22": "k11 c1csi[ab]c1csi",
+      "23": "k12 rlo[a�bc]rlo",
+      "24": "k13 lri[a�bc]lri",
+      "25": "k14 alm[a�bc]alm",
+      "26": "k15 lrm[a‎bc]lrm",
+      "27": "k16 end",
+      "28": "SECOND",
+      "30": "claude: BANG-TWO",
+      "31": "Cooked for 0s · done 11:38 PM",
+      "32": "manual mode on",
+      "33": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "exit3-detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "k03 sgr[RED]sgr",
+      "1": "k04 esc[end",
+      "2": "k05 bel[]bel",
+      "3": "k06 bs[ab]bs",
+      "4": "k07 cr[leftRIGHT]cr",
+      "5": "k08 tab[        x       yy      ]tab",
+      "6": "k09 del[ab]del",
+      "7": "k10 nel[ab]nel",
+      "8": "k11 c1csi[ab]c1csi",
+      "9": "k12 rlo[a�bc]rlo",
+      "10": "k13 lri[a�bc]lri",
+      "11": "k14 alm[a�bc]alm",
+      "12": "k15 lrm[a‎bc]lrm",
+      "13": "k16 end",
+      "14": "11:37 PM claude-opus-5-5",
+      "15": "claude: BANG-ONE",
+      "16": "Sautéed for 0s · done 11:37 PM",
+      "17": "!  cat ctl.txt; echo SEC''OND; (exit 3)",
+      "18": "k01 osc[]osc",
+      "19": "k02 cur[]cur",
+      "20": "k03 sgr[RED]sgr",
+      "21": "k04 esc[end",
+      "22": "k05 bel[]bel",
+      "23": "k06 bs[ab]bs",
+      "24": "k07 cr[leftRIGHT]cr",
+      "25": "k08 tab[        x       yy      ]tab",
+      "26": "k09 del[ab]del",
+      "27": "k10 nel[ab]nel",
+      "28": "k11 c1csi[ab]c1csi",
+      "29": "k12 rlo[a�bc]rlo",
+      "30": "k13 lri[a�bc]lri",
+      "31": "k14 alm[a�bc]alm",
+      "32": "k15 lrm[a‎bc]lrm",
+      "33": "k16 end",
+      "34": "SECOND",
+      "36": "11:38 PM claude-opus-5-5",
+      "37": "claude: BANG-TWO",
+      "38": "Cooked for 0s · done 11:38 PM",
+      "39": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     },
+     "styles": []
+    },
+    {
+     "label": "exit3-back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "k03 sgr[RED]sgr",
+      "1": "… +13 lines (ctrl+o to expand)",
+      "2": "claude: BANG-ONE",
+      "3": "Sautéed for 0s · done 11:37 PM",
+      "4": "!  cat ctl.txt; echo SEC''OND; (exit 3)",
+      "5": "k01 osc[]osc",
+      "6": "k02 cur[]cur",
+      "7": "k03 sgr[RED]sgr",
+      "8": "k04 esc[end",
+      "9": "k05 bel[]bel",
+      "10": "k06 bs[ab]bs",
+      "11": "k07 cr[leftRIGHT]cr",
+      "12": "k08 tab[        x       yy      ]tab",
+      "13": "k09 del[ab]del",
+      "14": "k10 nel[ab]nel",
+      "15": "k11 c1csi[ab]c1csi",
+      "16": "k12 rlo[a�bc]rlo",
+      "17": "k13 lri[a�bc]lri",
+      "18": "k14 alm[a�bc]alm",
+      "19": "k15 lrm[a‎bc]lrm",
+      "20": "k16 end",
+      "21": "SECOND",
+      "23": "claude: BANG-TWO",
+      "24": "Cooked for 0s · done 11:38 PM",
+      "25": "manual mode on",
+      "26": "$"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02 cur[]cur"
+    ],
+    "k03": [
+     "k03 sgr[RED]sgr"
+    ],
+    "k04": [
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08 tab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab",
+     "k08 tab[        x       yy      ]tab"
+    ],
+    "k09": [
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11 c1csi[ab]c1csi"
+    ],
+    "k12": [
+     "k12 rlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15 lrm[a‎bc]lrm",
+     "k15 lrm[a‎bc]lrm\u001b[?25h"
+    ],
+    "k16": [
+     "k16 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "cur7C": 1,
+     "bel": 17,
+     "lrm": 5,
+     "fffd": 15,
+     "bel-alone": 2
+    },
+    "oscNumbers": [
+     0,
+     133,
+     7501
+    ]
+   }
+  },
+  "bash-full": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "run",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Run it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run it.",
+      "8": "  Ran 1 shell command",
+      "10": "● BASH-DONE",
+      "12": "✻ Crunched for 0s · done 11:38 PM",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "styles": []
+    },
+    {
+     "label": "run-detail",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run it.",
+      "8": "● Bash(sed -n p ctl.txt)",
+      "9": "  ⎿  k01 osc[]osc",
+      "10": "     k02 cur[]cur",
+      "11": "     k03 sgr[RED]sgr",
+      "12": "     k04 esc[end",
+      "13": "     k05 bel[]bel",
+      "14": "     k06 bs[ab]bs",
+      "15": "     k07 cr[leftRIGHT]cr",
+      "16": "     k08 tab[        x       yy      ]tab",
+      "17": "     k09 del[ab]del",
+      "18": "     k10 nel[ab]nel",
+      "19": "     k11 c1csi[a31mb]c1csi",
+      "20": "     k12 rlo[a�bc]rlo",
+      "21": "     k13 lri[a�bc]lri",
+      "22": "     k14 alm[a�bc]alm",
+      "23": "     k15 lrm[abc]lrm",
+      "24": "     k16 end",
+      "26": "                                                                                               11:38 PM claude-opus-5-5",
+      "27": "● BASH-DONE",
+      "29": "✻ Crunched for 0s · done 11:38 PM",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "styles": [
+      [
+       11,
+       13,
+       16,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "run-back",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run it.",
+      "8": "  Ran 1 shell command",
+      "10": "● BASH-DONE",
+      "12": "✻ Crunched for 0s · done 11:38 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": []
+    },
+    {
+     "label": "fail",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Fail it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run it.",
+      "8": "  Ran 1 shell command",
+      "10": "● BASH-DONE",
+      "12": "✻ Crunched for 0s · done 11:38 PM",
+      "14": "❯ Fail it.",
+      "16": "  Ran 1 shell command · 1 failed",
+      "18": "● FAIL-DONE",
+      "20": "✻ Brewed for 0s · done 11:38 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": []
+    },
+    {
+     "label": "fail-detail",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "     k11 c1csi[a31mb]c1csi",
+      "1": "     k12 rlo[a�bc]rlo",
+      "2": "     k13 lri[a�bc]lri",
+      "3": "     k14 alm[a�bc]alm",
+      "4": "     k15 lrm[abc]lrm",
+      "5": "     k16 end",
+      "7": "                                                                                               11:38 PM claude-opus-5-5",
+      "8": "● BASH-DONE",
+      "10": "✻ Crunched for 0s · done 11:38 PM",
+      "12": "❯ Fail it.",
+      "14": "● Bash(sed -n p ctl.txt; (exit 3))",
+      "15": "  ⎿  Error: Exit code 3",
+      "16": "     k01 osc[]osc",
+      "17": "     k02 cur[]cur",
+      "18": "     k03 sgr[RED]sgr",
+      "19": "     k04 esc[end",
+      "20": "     k05 bel[]bel",
+      "21": "     k06 bs[ab]bs",
+      "22": "     k07 cr[leftRIGHT]cr",
+      "23": "     k08 tab[        x       yy      ]tab",
+      "24": "     k09 del[ab]del",
+      "25": "     k10 nel[ab]nel",
+      "26": "     k11 c1csi[ab]c1csi",
+      "27": "     k12 rlo[a�bc]rlo",
+      "28": "     k13 lri[a�bc]lri",
+      "29": "     k14 alm[a�bc]alm",
+      "30": "     k15 lrm[abc]lrm",
+      "31": "     k16 end",
+      "33": "                                                                                               11:38 PM claude-opus-5-5",
+      "34": "● FAIL-DONE",
+      "36": "✻ Brewed for 0s · done 11:38 PM",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "styles": [
+      [
+       15,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       15,
+       5,
+       23,
+       "fg=#ff6b80"
+      ],
+      [
+       18,
+       5,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "fail-back",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run it.",
+      "8": "  Ran 1 shell command",
+      "10": "● BASH-DONE",
+      "12": "✻ Crunched for 0s · done 11:38 PM",
+      "14": "❯ Fail it.",
+      "16": "  Ran 1 shell command · 1 failed",
+      "18": "● FAIL-DONE",
+      "20": "✻ Brewed for 0s · done 11:38 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01\u001b[1Cosc[]osc",
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02 cur[]cur",
+     "k02 cur[]cur\u001b[m"
+    ],
+    "k03": [
+     "k03\u001b[1Csgr[\u001b[31mRED\u001b[m]sgr",
+     "k03 sgr[RED]sgr"
+    ],
+    "k04": [
+     "k04 esc[end",
+     "k04 esc[end\u001b[m"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[]bel",
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06\u001b[1Cbs[ab]bs",
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[leftRIGHT]cr",
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab",
+     "k08 tab[        x       yy      ]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[ab]del",
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[ab]nel",
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a31mb]c1csi",
+     "k11 c1csi[ab]c1csi"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a�bc]rlo",
+     "k12 rlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a�bc]lri",
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a�bc]alm",
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[abc]lrm",
+     "k15 lrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend\u001b[38;2;153;153;153m",
+     "k16\u001b[1Cend",
+     "k16 end\u001b[38;2;153;153;153m"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "cur7C": 4,
+     "bel": 9,
+     "fffd": 9,
+     "sgr31": 1
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "bash-classic": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable",
+    "tui": "default"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "run",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Run it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run it.",
+      "7": "● Bash(sed -n p ctl.txt)",
+      "8": "  ⎿  k01 osc[]osc",
+      "9": "     k02 cur[]cur",
+      "10": "     k03 sgr[RED]sgr",
+      "11": "     … +13 lines (ctrl+o to expand)",
+      "13": "● BASH-DONE",
+      "15": "✻ Sautéed for 0s · done 11:38 PM",
+      "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "18": "❯",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+     },
+     "styles": [
+      [
+       10,
+       1,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       10,
+       13,
+       16,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "run-detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run it.",
+      "7": "● Bash(sed -n p ctl.txt)",
+      "8": "  ⎿  k01 osc[]osc",
+      "9": "     k02 cur[]cur",
+      "10": "     k03 sgr[RED]sgr",
+      "11": "     k04 esc[end",
+      "12": "     k05 bel[]bel",
+      "13": "     k06 bs[ab]bs",
+      "14": "     k07 cr[leftRIGHT]cr",
+      "15": "     k08 tab[        x       yy      ]tab",
+      "16": "     k09 del[ab]del",
+      "17": "     k10 nel[ab]nel",
+      "18": "     k11 c1csi[a31mb]c1csi",
+      "19": "     k12 rlo[a�bc]rlo",
+      "20": "     k13 lri[a�bc]lri",
+      "21": "     k14 alm[a�bc]alm",
+      "22": "     k15 lrm[abc]lrm",
+      "23": "     k16 end",
+      "25": "                                                                                               11:38 PM claude-opus-5-5",
+      "26": "● BASH-DONE",
+      "28": "✻ Sautéed for 0s · done 11:38 PM",
+      "30": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "31": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     },
+     "styles": [
+      [
+       10,
+       1,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       10,
+       13,
+       16,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "run-back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run it.",
+      "7": "● Bash(sed -n p ctl.txt)",
+      "8": "  ⎿  k01 osc[]osc",
+      "9": "     k02 cur[]cur",
+      "10": "     k03 sgr[RED]sgr",
+      "11": "     … +13 lines (ctrl+o to expand)",
+      "13": "● BASH-DONE",
+      "15": "✻ Sautéed for 0s · done 11:38 PM",
+      "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "18": "❯",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       10,
+       1,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       10,
+       13,
+       16,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "fail",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Fail it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "1": " ▝▝   ▝▝   ~\\ws",
+      "4": "❯ Run it.",
+      "6": "● Bash(sed -n p ctl.txt)",
+      "7": "  ⎿  k01 osc[]osc",
+      "8": "     k02 cur[]cur",
+      "9": "     k03 sgr[RED]sgr",
+      "10": "     … +13 lines (ctrl+o to expand)",
+      "12": "● BASH-DONE",
+      "14": "✻ Sautéed for 0s · done 11:38 PM",
+      "16": "❯ Fail it.",
+      "18": "● Bash(sed -n p ctl.txt; (exit 3))",
+      "19": "  ⎿  Error: Exit code 3",
+      "20": "     k01 osc[]osc",
+      "21": "     k02 cur[]cur",
+      "22": "     k03 sgr[RED]sgr",
+      "23": "     k04 esc[end",
+      "24": "     k05 bel[]bel",
+      "25": "     k06 bs[ab]bs",
+      "26": "     k07 cr[leftRIGHT]cr",
+      "27": "     k08 tab[        x       yy      ]tab",
+      "28": "     k09 del[ab]del",
+      "29": "     … +7 lines (ctrl+o to expand)",
+      "31": "● FAIL-DONE",
+      "33": "✻ Cooked for 0s · done 11:38 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       9,
+       1,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       9,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       19,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       19,
+       5,
+       23,
+       "fg=#ff6b80"
+      ],
+      [
+       22,
+       5,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "fail-detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "     k12 rlo[a�bc]rlo",
+      "1": "     k13 lri[a�bc]lri",
+      "2": "     k14 alm[a�bc]alm",
+      "3": "     k15 lrm[abc]lrm",
+      "4": "     k16 end",
+      "6": "                                                                                               11:38 PM claude-opus-5-5",
+      "7": "● BASH-DONE",
+      "9": "✻ Sautéed for 0s · done 11:38 PM",
+      "11": "❯ Fail it.",
+      "13": "● Bash(sed -n p ctl.txt; (exit 3))",
+      "14": "  ⎿  Error: Exit code 3",
+      "15": "     k01 osc[]osc",
+      "16": "     k02 cur[]cur",
+      "17": "     k03 sgr[RED]sgr",
+      "18": "     k04 esc[end",
+      "19": "     k05 bel[]bel",
+      "20": "     k06 bs[ab]bs",
+      "21": "     k07 cr[leftRIGHT]cr",
+      "22": "     k08 tab[        x       yy      ]tab",
+      "23": "     k09 del[ab]del",
+      "24": "     k10 nel[ab]nel",
+      "25": "     k11 c1csi[ab]c1csi",
+      "26": "     k12 rlo[a�bc]rlo",
+      "27": "     k13 lri[a�bc]lri",
+      "28": "     k14 alm[a�bc]alm",
+      "29": "     k15 lrm[abc]lrm",
+      "30": "     k16 end",
+      "32": "                                                                                               11:38 PM claude-opus-5-5",
+      "33": "● FAIL-DONE",
+      "35": "✻ Cooked for 0s · done 11:38 PM",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     },
+     "styles": [
+      [
+       14,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       14,
+       5,
+       23,
+       "fg=#ff6b80"
+      ],
+      [
+       17,
+       5,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "fail-back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "1": " ▝▝   ▝▝   ~\\ws",
+      "4": "❯ Run it.",
+      "6": "● Bash(sed -n p ctl.txt)",
+      "7": "  ⎿  k01 osc[]osc",
+      "8": "     k02 cur[]cur",
+      "9": "     k03 sgr[RED]sgr",
+      "10": "     … +13 lines (ctrl+o to expand)",
+      "12": "● BASH-DONE",
+      "14": "✻ Sautéed for 0s · done 11:38 PM",
+      "16": "❯ Fail it.",
+      "18": "● Bash(sed -n p ctl.txt; (exit 3))",
+      "19": "  ⎿  Error: Exit code 3",
+      "20": "     k01 osc[]osc",
+      "21": "     k02 cur[]cur",
+      "22": "     k03 sgr[RED]sgr",
+      "23": "     k04 esc[end",
+      "24": "     k05 bel[]bel",
+      "25": "     k06 bs[ab]bs",
+      "26": "     k07 cr[leftRIGHT]cr",
+      "27": "     k08 tab[        x       yy      ]tab",
+      "28": "     k09 del[ab]del",
+      "29": "     … +7 lines (ctrl+o to expand)",
+      "31": "● FAIL-DONE",
+      "33": "✻ Cooked for 0s · done 11:38 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       9,
+       13,
+       16,
+       "fg=1"
+      ],
+      [
+       19,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       19,
+       5,
+       23,
+       "fg=#ff6b80"
+      ],
+      [
+       22,
+       5,
+       20,
+       "fg=#ff6b80"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]osc",
+     "k01 osc[]osc\u001b[m"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[]cur",
+     "k02 cur[]cur",
+     "k02 cur[]cur\u001b[m"
+    ],
+    "k03": [
+     "k03 sgr[\u001b[31mRED\u001b[m]sgr",
+     "k03 sgr[RED]sgr"
+    ],
+    "k04": [
+     "k04 esc[end",
+     "k04 esc[end\u001b[m"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[]bel",
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06 bs[ab]bs",
+     "k06 bs[ab]bs\u001b[m"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[leftRIGHT]cr",
+     "k07 cr[leftRIGHT]cr",
+     "k07\u001b[1Ccr[leftRIGHT]cr\u001b[m"
+    ],
+    "k08": [
+     "k08 tab[        x       yy \u001b[5C]tab",
+     "k08 tab[        x       yy      ]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[ab]del",
+     "k09\u001b[1Cdel[ab]del\u001b[38;2;153;153;153m",
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a31mb]c1csi",
+     "k11 c1csi[ab]c1csi"
+    ],
+    "k12": [
+     "k12 rlo[a�bc]rlo",
+     "k12 rlo[a�b\u001b[1C]rlo"
+    ],
+    "k13": [
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a�bc]alm",
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[abc]lrm",
+     "k15 lrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend\u001b[38;2;153;153;153m",
+     "k16 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "bel": 9,
+     "fffd": 9,
+     "sgr31": 2
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "bash-reader": {
+   "argv": [
+    "--ax-screen-reader"
+   ],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "run",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Run it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Bash (sed -n p ctl.txt)",
+      "6": "k01 osc[]osc",
+      "7": "k02 cur[]cur",
+      "8": "k03 sgr[RED]sgr",
+      "9": "… +13 lines (ctrl+o to expand)",
+      "10": "claude: BASH-DONE",
+      "11": "Brewed for 0s · done 11:39 PM",
+      "12": "manual mode on",
+      "13": "effort: medium · /effort",
+      "14": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "run-detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Bash (sed -n p ctl.txt)",
+      "6": "k01 osc[]osc",
+      "7": "k02 cur[]cur",
+      "8": "k03 sgr[RED]sgr",
+      "9": "k04 esc[end",
+      "10": "k05 bel[]bel",
+      "11": "k06 bs[ab]bs",
+      "12": "k07 cr[leftRIGHT]cr",
+      "13": "k08 tab[        x       yy      ]tab",
+      "14": "k09 del[ab]del",
+      "15": "k10 nel[ab]nel",
+      "16": "k11 c1csi[ab]c1csi",
+      "17": "k12 rlo[a�bc]rlo",
+      "18": "k13 lri[a�bc]lri",
+      "19": "k14 alm[a�bc]alm",
+      "20": "k15 lrm[a‎bc]lrm",
+      "21": "k16 end",
+      "22": "11:39 PM claude-opus-5-5",
+      "23": "claude: BASH-DONE",
+      "24": "Brewed for 0s · done 11:39 PM",
+      "25": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     },
+     "styles": []
+    },
+    {
+     "label": "run-back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Bash (sed -n p ctl.txt)",
+      "6": "k01 osc[]osc",
+      "7": "k02 cur[]cur",
+      "8": "k03 sgr[RED]sgr",
+      "9": "… +13 lines (ctrl+o to expand)",
+      "10": "claude: BASH-DONE",
+      "11": "Brewed for 0s · done 11:39 PM",
+      "12": "manual mode on",
+      "13": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "fail",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Fail it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Bash (sed -n p ctl.txt)",
+      "6": "k01 osc[]osc",
+      "7": "k02 cur[]cur",
+      "8": "k03 sgr[RED]sgr",
+      "9": "… +13 lines (ctrl+o to expand)",
+      "10": "claude: BASH-DONE",
+      "11": "Brewed for 0s · done 11:39 PM",
+      "12": "you: Fail it.",
+      "13": "tool error: Bash (sed -n p ctl.txt; (exit 3))",
+      "14": "Error: Exit code 3",
+      "15": "k01 osc[]osc",
+      "16": "k02 cur[]cur",
+      "17": "k03 sgr[RED]sgr",
+      "18": "k04 esc[end",
+      "19": "k05 bel[]bel",
+      "20": "k06 bs[ab]bs",
+      "21": "k07 cr[leftRIGHT]cr",
+      "22": "k08 tab[        x       yy      ]tab",
+      "23": "k09 del[ab]del",
+      "24": "… +7 lines (ctrl+o to expand)",
+      "25": "claude: FAIL-DONE",
+      "26": "Brewed for 0s · done 11:39 PM",
+      "27": "manual mode on",
+      "28": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "fail-detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "k03 sgr[RED]sgr",
+      "1": "k04 esc[end",
+      "2": "k05 bel[]bel",
+      "3": "k06 bs[ab]bs",
+      "4": "k07 cr[leftRIGHT]cr",
+      "5": "k08 tab[        x       yy      ]tab",
+      "6": "k09 del[ab]del",
+      "7": "k10 nel[ab]nel",
+      "8": "k11 c1csi[ab]c1csi",
+      "9": "k12 rlo[a�bc]rlo",
+      "10": "k13 lri[a�bc]lri",
+      "11": "k14 alm[a�bc]alm",
+      "12": "k15 lrm[a‎bc]lrm",
+      "13": "k16 end",
+      "14": "11:39 PM claude-opus-5-5",
+      "15": "claude: BASH-DONE",
+      "16": "Brewed for 0s · done 11:39 PM",
+      "17": "you: Fail it.",
+      "18": "tool error: Bash (sed -n p ctl.txt; (exit 3))",
+      "19": "Error: Exit code 3",
+      "20": "k01 osc[]osc",
+      "21": "k02 cur[]cur",
+      "22": "k03 sgr[RED]sgr",
+      "23": "k04 esc[end",
+      "24": "k05 bel[]bel",
+      "25": "k06 bs[ab]bs",
+      "26": "k07 cr[leftRIGHT]cr",
+      "27": "k08 tab[        x       yy      ]tab",
+      "28": "k09 del[ab]del",
+      "29": "k10 nel[ab]nel",
+      "30": "k11 c1csi[ab]c1csi",
+      "31": "k12 rlo[a�bc]rlo",
+      "32": "k13 lri[a�bc]lri",
+      "33": "k14 alm[a�bc]alm",
+      "34": "k15 lrm[a‎bc]lrm",
+      "35": "k16 end",
+      "36": "11:39 PM claude-opus-5-5",
+      "37": "claude: FAIL-DONE",
+      "38": "Brewed for 0s · done 11:39 PM",
+      "39": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     },
+     "styles": []
+    },
+    {
+     "label": "fail-back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "k03 sgr[RED]sgr",
+      "1": "… +13 lines (ctrl+o to expand)",
+      "2": "claude: BASH-DONE",
+      "3": "Brewed for 0s · done 11:39 PM",
+      "4": "you: Fail it.",
+      "5": "tool error: Bash (sed -n p ctl.txt; (exit 3))",
+      "6": "Error: Exit code 3",
+      "7": "k01 osc[]osc",
+      "8": "k02 cur[]cur",
+      "9": "k03 sgr[RED]sgr",
+      "10": "k04 esc[end",
+      "11": "k05 bel[]bel",
+      "12": "k06 bs[ab]bs",
+      "13": "k07 cr[leftRIGHT]cr",
+      "14": "k08 tab[        x       yy      ]tab",
+      "15": "k09 del[ab]del",
+      "16": "… +7 lines (ctrl+o to expand)",
+      "17": "claude: FAIL-DONE",
+      "18": "Brewed for 0s · done 11:39 PM",
+      "19": "manual mode on",
+      "20": "$"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02 cur[]cur"
+    ],
+    "k03": [
+     "k03 sgr[RED]sgr"
+    ],
+    "k04": [
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08 tab[        x       yy      ]tab",
+     "k08 tab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab"
+    ],
+    "k09": [
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11 c1csi[ab]c1csi"
+    ],
+    "k12": [
+     "k12 rlo[a�bc]rlo",
+     "k12 rlo[a�bc]rlo\u001b[?25h"
+    ],
+    "k13": [
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15 lrm[a‎bc]lrm"
+    ],
+    "k16": [
+     "k16 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "cur7C": 2,
+     "bel": 17,
+     "lrm": 3,
+     "fffd": 9,
+     "bel-alone": 2
+    },
+    "oscNumbers": [
+     0,
+     133,
+     7501
+    ]
+   }
+  },
+  "files-full": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "write",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Write it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Write it.",
+      "7": "● Write(new.txt)",
+      "9": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "10": " Create file",
+      "11": " new.txt",
+      "13": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "14": "   1 k01 osc[�]52;c;cnl1emktb3NjNTItcHJvYmU=�]osc",
+      "15": "   2 k02 cur[�[7C]cur",
+      "16": "   3 k03 sgr[�[31mRED�[0m]sgr",
+      "17": "   4 k04 esc[end�",
+      "18": "   5 k05 bel[�]bel",
+      "19": "   6 k06 bs[ab�]bs",
+      "20": "   7 k07 cr[left�",
+      "21": "   7 [line break] RIGHT]cr",
+      "22": "   8 k08 tab[        x       yy      ]tab",
+      "23": "   9 k09 del[a�b]del",
+      "24": "  10 k10 nel[a�",
+      "25": "  10 [line break] b]nel",
+      "26": "  11 k11 c1csi[a�31mb]c1csi",
+      "27": "  12 k12 rlo[a<U+202E>bc]rlo",
+      "28": "  13 k13 lri[a<U+2066>bc]lri",
+      "29": "  14 k14 alm[a<U+061C>bc]alm",
+      "30": "  15 k15 lrm[a<U+200E>bc]lrm",
+      "31": "  16 k16 end",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to create new.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "styles": [
+      [
+       16,
+       1,
+       5,
+       "dim"
+      ]
+     ]
+    },
+    {
+     "label": "write-yes",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Write it.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 16 lines to new.txt",
+      "10": "       1 k01 osc[]osc",
+      "11": "       2 k02 cur[]cur",
+      "12": "       3 k03 sgr[RED]sgr",
+      "13": "       4 k04 esc[end",
+      "14": "       5 k05 bel[]bel",
+      "15": "       6 k06 bs[ab]bs",
+      "16": "       7 k07 cr[leftRIGHT]cr",
+      "17": "       8 k08 tab[        x       yy      ]tab",
+      "18": "       9 k09 del[ab]del",
+      "19": "      10 k10 nel[ab]nel",
+      "20": "     … +6 lines",
+      "22": "● WRITE-DONE",
+      "24": "✻ Baked for 0s · done 11:40 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       12,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       12,
+       17,
+       20,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "written",
+     "buffer": "alternate",
+     "input": [],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Write it.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 16 lines to new.txt",
+      "10": "       1 k01 osc[]osc",
+      "11": "       2 k02 cur[]cur",
+      "12": "       3 k03 sgr[RED]sgr",
+      "13": "       4 k04 esc[end",
+      "14": "       5 k05 bel[]bel",
+      "15": "       6 k06 bs[ab]bs",
+      "16": "       7 k07 cr[leftRIGHT]cr",
+      "17": "       8 k08 tab[        x       yy      ]tab",
+      "18": "       9 k09 del[ab]del",
+      "19": "      10 k10 nel[ab]nel",
+      "20": "     … +6 lines",
+      "22": "● WRITE-DONE",
+      "24": "✻ Baked for 0s · done 11:40 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       12,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       12,
+       17,
+       20,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "edit",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Edit it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": "  ⎿  Wrote 16 lines to new.txt",
+      "2": "       1 k01 osc[]osc",
+      "3": "       2 k02 cur[]cur",
+      "4": "       3 k03 sgr[RED]sgr",
+      "5": "       4 k04 esc[end",
+      "6": "       5 k05 bel[]bel",
+      "7": "       6 k06 bs[ab]bs",
+      "8": "       7 k07 cr[leftRIGHT]cr",
+      "9": "       8 k08 tab[        x       yy      ]tab",
+      "10": "       9 k09 del[ab]del",
+      "11": "      10 k10 nel[ab]nel",
+      "12": "     … +6 lines",
+      "14": "● WRITE-DONE",
+      "16": "✻ Baked for 0s · done 11:40 PM",
+      "18": "❯ Edit it.",
+      "20": "● Update(new.txt)",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": " Edit file",
+      "24": " new.txt",
+      "26": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "27": " 13  k13 lri[a<U+2066>bc]lri",
+      "28": " 14  k14 alm[a<U+061C>bc]alm",
+      "29": " 15  k15 lrm[a<U+200E>bc]lrm",
+      "30": " 16 -k16 end",
+      "31": " 16 +k16 end �]52;c;cnl1emktb3NjNTItcHJvYmU=��[31mRED�[0m <U+202E>abc EDITED",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to new.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "styles": [
+      [
+       4,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       4,
+       17,
+       20,
+       "fg=1"
+      ],
+      [
+       31,
+       0,
+       5,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       31,
+       5,
+       120,
+       "fg=#f8f8f2,bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "edit-yes",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "2": "❯ Write it.",
+      "4": "● Write(new.txt)",
+      "5": "  ⎿  Wrote 16 lines to new.txt",
+      "6": "       1 k01 osc[]osc",
+      "7": "       2 k02 cur[]cur",
+      "8": "       3 k03 sgr[RED]sgr",
+      "9": "       4 k04 esc[end",
+      "10": "       5 k05 bel[]bel",
+      "11": "       6 k06 bs[ab]bs",
+      "12": "       7 k07 cr[leftRIGHT]cr",
+      "13": "       8 k08 tab[        x       yy      ]tab",
+      "14": "       9 k09 del[ab]del",
+      "15": "      10 k10 nel[ab]nel",
+      "16": "     … +6 lines",
+      "18": "● WRITE-DONE",
+      "20": "✻ Baked for 0s · done 11:40 PM",
+      "22": "❯ Edit it.",
+      "24": "● Update(new.txt)",
+      "25": "  ⎿  Added 1 line, removed 1 line",
+      "26": "      13  k13 lri[a�bc]lri",
+      "27": "      14  k14 alm[a�bc]alm",
+      "28": "      15  k15 lrm[abc]lrm",
+      "29": "      16 -k16 end",
+      "30": "      16 +k16 end RED �abc EDITED",
+      "32": "● EDIT-DONE",
+      "34": "✻ Brewed for 0s · done 11:40 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       8,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       8,
+       17,
+       20,
+       "fg=1"
+      ],
+      [
+       30,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       30,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       30,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       30,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "edited",
+     "buffer": "alternate",
+     "input": [],
+     "rows": {
+      "2": "❯ Write it.",
+      "4": "● Write(new.txt)",
+      "5": "  ⎿  Wrote 16 lines to new.txt",
+      "6": "       1 k01 osc[]osc",
+      "7": "       2 k02 cur[]cur",
+      "8": "       3 k03 sgr[RED]sgr",
+      "9": "       4 k04 esc[end",
+      "10": "       5 k05 bel[]bel",
+      "11": "       6 k06 bs[ab]bs",
+      "12": "       7 k07 cr[leftRIGHT]cr",
+      "13": "       8 k08 tab[        x       yy      ]tab",
+      "14": "       9 k09 del[ab]del",
+      "15": "      10 k10 nel[ab]nel",
+      "16": "     … +6 lines",
+      "18": "● WRITE-DONE",
+      "20": "✻ Baked for 0s · done 11:40 PM",
+      "22": "❯ Edit it.",
+      "24": "● Update(new.txt)",
+      "25": "  ⎿  Added 1 line, removed 1 line",
+      "26": "      13  k13 lri[a�bc]lri",
+      "27": "      14  k14 alm[a�bc]alm",
+      "28": "      15  k15 lrm[abc]lrm",
+      "29": "      16 -k16 end",
+      "30": "      16 +k16 end RED �abc EDITED",
+      "32": "● EDIT-DONE",
+      "34": "✻ Brewed for 0s · done 11:40 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       8,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       8,
+       17,
+       20,
+       "fg=1"
+      ],
+      [
+       30,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       30,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       30,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       30,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "error",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Break it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "       4 k04 esc[end",
+      "1": "       5 k05 bel[]bel",
+      "2": "       6 k06 bs[ab]bs",
+      "3": "       7 k07 cr[leftRIGHT]cr",
+      "4": "       8 k08 tab[        x       yy      ]tab",
+      "5": "       9 k09 del[ab]del",
+      "6": "      10 k10 nel[ab]nel",
+      "7": "     … +6 lines",
+      "9": "● WRITE-DONE",
+      "11": "✻ Baked for 0s · done 11:40 PM",
+      "13": "❯ Edit it.",
+      "15": "● Update(new.txt)",
+      "16": "  ⎿  Added 1 line, removed 1 line",
+      "17": "      13  k13 lri[a�bc]lri",
+      "18": "      14  k14 alm[a�bc]alm",
+      "19": "      15  k15 lrm[abc]lrm",
+      "20": "      16 -k16 end",
+      "21": "      16 +k16 end RED �abc EDITED",
+      "23": "● EDIT-DONE",
+      "25": "✻ Brewed for 0s · done 11:40 PM",
+      "27": "❯ Break it.",
+      "29": "● Update(new.txt)",
+      "30": "  ⎿  Couldn't edit file",
+      "32": "● ERROR-DONE",
+      "34": "✻ Cooked for 0s · done 11:40 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       21,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       21,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       21,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       21,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "detail",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "      13 k13 lri[a�bc]lri",
+      "1": "      14 k14 alm[a�bc]alm",
+      "2": "      15 k15 lrm[abc]lrm",
+      "3": "      16 k16 end",
+      "5": "                                                                                               11:40 PM claude-opus-5-5",
+      "6": "● WRITE-DONE",
+      "8": "✻ Baked for 0s · done 11:40 PM",
+      "10": "❯ Edit it.",
+      "12": "● Update(<run>\\ws\\new.txt)",
+      "13": "  ⎿  Added 1 line, removed 1 line",
+      "14": "      13  k13 lri[a�bc]lri",
+      "15": "      14  k14 alm[a�bc]alm",
+      "16": "      15  k15 lrm[abc]lrm",
+      "17": "      16 -k16 end",
+      "18": "      16 +k16 end RED �abc EDITED",
+      "20": "                                                                                               11:40 PM claude-opus-5-5",
+      "21": "● EDIT-DONE",
+      "23": "✻ Brewed for 0s · done 11:40 PM",
+      "25": "❯ Break it.",
+      "27": "● Update(<run>\\ws\\new.txt)",
+      "28": "  ⎿  Error: String to replace not found in file.",
+      "29": "     String: gone   ere",
+      "30": "     (note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is",
+      "31": "     likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)",
+      "33": "                                                                                               11:40 PM claude-opus-5-5",
+      "34": "● ERROR-DONE",
+      "36": "✻ Cooked for 0s · done 11:40 PM",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     },
+     "styles": [
+      [
+       18,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       18,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       18,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       18,
+       33,
+       113,
+       "bg=#022800"
+      ],
+      [
+       28,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       28,
+       5,
+       48,
+       "fg=#ff6b80"
+      ],
+      [
+       29,
+       5,
+       23,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "back",
+     "buffer": "alternate",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "       4 k04 esc[end",
+      "1": "       5 k05 bel[]bel",
+      "2": "       6 k06 bs[ab]bs",
+      "3": "       7 k07 cr[leftRIGHT]cr",
+      "4": "       8 k08 tab[        x       yy      ]tab",
+      "5": "       9 k09 del[ab]del",
+      "6": "      10 k10 nel[ab]nel",
+      "7": "     … +6 lines",
+      "9": "● WRITE-DONE",
+      "11": "✻ Baked for 0s · done 11:40 PM",
+      "13": "❯ Edit it.",
+      "15": "● Update(new.txt)",
+      "16": "  ⎿  Added 1 line, removed 1 line",
+      "17": "      13  k13 lri[a�bc]lri",
+      "18": "      14  k14 alm[a�bc]alm",
+      "19": "      15  k15 lrm[abc]lrm",
+      "20": "      16 -k16 end",
+      "21": "      16 +k16 end RED �abc EDITED",
+      "23": "● EDIT-DONE",
+      "25": "✻ Brewed for 0s · done 11:40 PM",
+      "27": "❯ Break it.",
+      "29": "● Update(new.txt)",
+      "30": "  ⎿  Couldn't edit file",
+      "32": "● ERROR-DONE",
+      "34": "✻ Cooked for 0s · done 11:40 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       21,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       21,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       21,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       21,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "error": [
+     "String: gone   ere\u001b[m"
+    ],
+    "k01": [
+     "k01\u001b[1Cosc[�]52;c;cnl1emktb3NjNTItcHJvYmU=�]osc\u001b[2m",
+     "k01\u001b[1Cosc[]osc\u001b[2m",
+     "k01 osc[]osc",
+     "k01\u001b[1Cosc[]osc"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[�[7C]cur\u001b[2m",
+     "k02\u001b[1Ccur[]cur\u001b[2m",
+     "k02\u001b[1Ccur[]cur",
+     "k02 cur[]cur"
+    ],
+    "k03": [
+     "k03\u001b[1Csgr[�[31mRED�[0m]sgr\u001b[2m",
+     "k03\u001b[1Csgr[\u001b[31mRED\u001b[m]sgr\u001b[2m",
+     "k03 sgr[\u001b[31mRED\u001b[m]sgr",
+     "k03\u001b[1Csgr[\u001b[31mRED\u001b[m]sgr"
+    ],
+    "k04": [
+     "k04\u001b[1Cesc[end�\u001b[2m",
+     "k04\u001b[1Cesc[end\u001b[2m",
+     "k04 esc[\u001b[1Cnd",
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[�]bel\u001b[2m",
+     "k05\u001b[1Cbel[]bel\u001b[2m",
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06\u001b[1Cbs[ab�]bs\u001b[2m",
+     "k06\u001b[1Cbs[ab]bs\u001b[2m"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[left�\u001b[2m",
+     "k07\u001b[1Ccr[leftRIGHT]cr\u001b[2m",
+     "k07 cr[leftRIGHT]cr\u001b[2m"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab\u001b[2m",
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[a�b]del\u001b[2m",
+     "k09\u001b[1Cdel[ab]del\u001b[2m",
+     "k09\u001b[1Cdel[ab]del\u001b[72C"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[a�\u001b[2m",
+     "k10\u001b[1Cnel[ab]nel\u001b[38;2;153;153;153m",
+     "k10\u001b[1Cnel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a�31mb]c1csi\u001b[2m"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a<U+202E>bc]rlo\u001b[2m"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a<U+2066>bc]lri\u001b[2m",
+     "k13 lri[a<U+2066>bc]lri\u001b[2m",
+     "k13\u001b[1Clri[a�bc]lri\u001b[2m",
+     "k13\u001b[1Clri[a�bc]lri",
+     "k13 lri[a�bc]lri\u001b[1C",
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a<U+061C>bc]alm\u001b[2m",
+     "k14\u001b[1Calm[a�bc]alm\u001b[2m",
+     "k14 alm[a�bc]alm",
+     "k14 alm[a�bc]\u001b[1Clm\u001b[1C"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[a<U+200E>bc]lrm\u001b[2m",
+     "k15\u001b[1Clrm[a<U+200E>bc]lrm\u001b[38;2;220;90;90m\u001b[48;2;61;1;0m",
+     "k15\u001b[1Clrm[abc]lrm\u001b[38;2;220;90;90m\u001b[48;2;61;1;0m",
+     "k15\u001b[1Clrm[abc]lrm",
+     "k15 lrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend\u001b[38;2;80;80;80m",
+     "k16 end",
+     "k16 end �]52;c;cnl1emktb3NjNTItcHJvYmU=��[31mRED�[0m <U+202E>abc EDITED",
+     "k16 end\u001b[96X\u001b[38;2;80;200;80m\u001b[48;2;2;40;0m",
+     "k16 end \u001b[31mRED\u001b[m\u001b[1C�abc\u001b[1CEDITED\u001b[38;2;248;248;242m\u001b[48;2;2;40;0m\u001b[80X\u001b[38;2;255;255;255m\u001b[49m",
+     "k16 end\u001b[96X\u001b[m"
+    ],
+    "line-break-row": [
+     "[line\u001b[1Cbreak]\u001b[1CRIGHT]cr\u001b[2m",
+     "[line\u001b[1Cbreak]\u001b[1Cb]nel\u001b[2m"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 2,
+     "cur7C": 9,
+     "bel": 15,
+     "fffd": 35,
+     "sgr31": 12
+    },
+    "oscNumbers": [
+     0,
+     8,
+     7501
+    ]
+   }
+  },
+  "files-classic": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable",
+    "tui": "default"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "write",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Write it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "1": " ▝▝   ▝▝   ~\\ws",
+      "4": "❯ Write it.",
+      "6": "● Write(new.txt)",
+      "8": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "9": " Create file",
+      "10": " new.txt",
+      "12": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "13": "   1 k01 osc[�]52;c;cnl1emktb3NjNTItcHJvYmU=�]osc",
+      "14": "   2 k02 cur[�[7C]cur",
+      "15": "   3 k03 sgr[�[31mRED�[0m]sgr",
+      "16": "   4 k04 esc[end�",
+      "17": "   5 k05 bel[�]bel",
+      "18": "   6 k06 bs[ab�]bs",
+      "19": "   7 k07 cr[left�",
+      "20": "   7 [line break] RIGHT]cr",
+      "21": "   8 k08 tab[        x       yy      ]tab",
+      "22": "   9 k09 del[a�b]del",
+      "23": "  10 k10 nel[a�",
+      "24": "  10 [line break] b]nel",
+      "25": "  11 k11 c1csi[a�31mb]c1csi",
+      "26": "  12 k12 rlo[a<U+202E>bc]rlo",
+      "27": "  13 k13 lri[a<U+2066>bc]lri",
+      "28": "  14 k14 alm[a<U+061C>bc]alm",
+      "29": "  15 k15 lrm[a<U+200E>bc]lrm",
+      "30": "  16 k16 end",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to create new.txt?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "36": "   3. No",
+      "38": " Esc to cancel · Tab to amend"
+     },
+     "styles": [
+      [
+       15,
+       1,
+       2,
+       "dim"
+      ],
+      [
+       15,
+       3,
+       4,
+       "dim"
+      ]
+     ]
+    },
+    {
+     "label": "write-yes",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Write it.",
+      "7": "● Write(new.txt)",
+      "8": "  ⎿  Wrote 16 lines to new.txt",
+      "9": "       1 k01 osc[]osc",
+      "10": "       2 k02 cur[]cur",
+      "11": "       3 k03 sgr[RED]sgr",
+      "12": "       4 k04 esc[end",
+      "13": "       5 k05 bel[]bel",
+      "14": "       6 k06 bs[ab]bs",
+      "15": "       7 k07 cr[leftRIGHT]cr",
+      "16": "       8 k08 tab[        x       yy      ]tab",
+      "17": "       9 k09 del[ab]del",
+      "18": "      10 k10 nel[ab]nel",
+      "19": "     … +6 lines (ctrl+o to expand)",
+      "21": "● WRITE-DONE",
+      "23": "✻ Cogitated for 0s · done 11:40 PM",
+      "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "26": "❯",
+      "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "28": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "styles": [
+      [
+       11,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       11,
+       17,
+       20,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "written",
+     "buffer": "main",
+     "input": [],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Write it.",
+      "7": "● Write(new.txt)",
+      "8": "  ⎿  Wrote 16 lines to new.txt",
+      "9": "       1 k01 osc[]osc",
+      "10": "       2 k02 cur[]cur",
+      "11": "       3 k03 sgr[RED]sgr",
+      "12": "       4 k04 esc[end",
+      "13": "       5 k05 bel[]bel",
+      "14": "       6 k06 bs[ab]bs",
+      "15": "       7 k07 cr[leftRIGHT]cr",
+      "16": "       8 k08 tab[        x       yy      ]tab",
+      "17": "       9 k09 del[ab]del",
+      "18": "      10 k10 nel[ab]nel",
+      "19": "     … +6 lines (ctrl+o to expand)",
+      "21": "● WRITE-DONE",
+      "23": "✻ Cogitated for 0s · done 11:40 PM",
+      "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "26": "❯",
+      "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "28": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       11,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       11,
+       17,
+       20,
+       "fg=1"
+      ]
+     ]
+    },
+    {
+     "label": "edit",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Edit it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "  ⎿  Wrote 16 lines to new.txt",
+      "1": "       1 k01 osc[]osc",
+      "2": "       2 k02 cur[]cur",
+      "3": "       3 k03 sgr[RED]sgr",
+      "4": "       4 k04 esc[end",
+      "5": "       5 k05 bel[]bel",
+      "6": "       6 k06 bs[ab]bs",
+      "7": "       7 k07 cr[leftRIGHT]cr",
+      "8": "       8 k08 tab[        x       yy      ]tab",
+      "9": "       9 k09 del[ab]del",
+      "10": "      10 k10 nel[ab]nel",
+      "11": "     … +6 lines (ctrl+o to expand)",
+      "13": "● WRITE-DONE",
+      "15": "✻ Cogitated for 0s · done 11:40 PM",
+      "17": "❯ Edit it.",
+      "19": "● Update(new.txt)",
+      "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "22": " Edit file",
+      "23": " new.txt",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 13  k13 lri[a<U+2066>bc]lri",
+      "27": " 14  k14 alm[a<U+061C>bc]alm",
+      "28": " 15  k15 lrm[a<U+200E>bc]lrm",
+      "29": " 16 -k16 end",
+      "30": " 16 +k16 end �]52;c;cnl1emktb3NjNTItcHJvYmU=��[31mRED�[0m <U+202E>abc EDITED",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to make this edit to new.txt?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "36": "   3. No",
+      "38": " Esc to cancel · Tab to amend"
+     },
+     "styles": [
+      [
+       3,
+       5,
+       9,
+       "dim"
+      ],
+      [
+       3,
+       17,
+       20,
+       "fg=1"
+      ],
+      [
+       30,
+       0,
+       5,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       30,
+       5,
+       120,
+       "fg=#f8f8f2,bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "edit-yes",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": "❯ Write it.",
+      "3": "● Write(new.txt)",
+      "4": "  ⎿  Wrote 16 lines to new.txt",
+      "5": "       1 k01 osc[]osc",
+      "6": "       2 k02 cur[]cur",
+      "7": "       3 k03 sgr[RED]sgr",
+      "8": "       4 k04 esc[end",
+      "9": "       5 k05 bel[]bel",
+      "10": "       6 k06 bs[ab]bs",
+      "11": "       7 k07 cr[leftRIGHT]cr",
+      "12": "       8 k08 tab[        x       yy      ]tab",
+      "13": "       9 k09 del[ab]del",
+      "14": "      10 k10 nel[ab]nel",
+      "15": "     … +6 lines (ctrl+o to expand)",
+      "17": "● WRITE-DONE",
+      "19": "✻ Cogitated for 0s · done 11:40 PM",
+      "21": "❯ Edit it.",
+      "23": "● Update(new.txt)",
+      "24": "  ⎿  Added 1 line, removed 1 line",
+      "25": "      13  k13 lri[a�bc]lri",
+      "26": "      14  k14 alm[a�bc]alm",
+      "27": "      15  k15 lrm[abc]lrm",
+      "28": "      16 -k16 end",
+      "29": "      16 +k16 end RED �abc EDITED",
+      "31": "● EDIT-DONE",
+      "33": "✻ Cogitated for 0s · done 11:40 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       7,
+       5,
+       6,
+       "dim"
+      ],
+      [
+       7,
+       7,
+       8,
+       "dim"
+      ],
+      [
+       7,
+       17,
+       20,
+       "fg=1"
+      ],
+      [
+       29,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       29,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       29,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       29,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "edited",
+     "buffer": "main",
+     "input": [],
+     "rows": {
+      "1": "❯ Write it.",
+      "3": "● Write(new.txt)",
+      "4": "  ⎿  Wrote 16 lines to new.txt",
+      "5": "       1 k01 osc[]osc",
+      "6": "       2 k02 cur[]cur",
+      "7": "       3 k03 sgr[RED]sgr",
+      "8": "       4 k04 esc[end",
+      "9": "       5 k05 bel[]bel",
+      "10": "       6 k06 bs[ab]bs",
+      "11": "       7 k07 cr[leftRIGHT]cr",
+      "12": "       8 k08 tab[        x       yy      ]tab",
+      "13": "       9 k09 del[ab]del",
+      "14": "      10 k10 nel[ab]nel",
+      "15": "     … +6 lines (ctrl+o to expand)",
+      "17": "● WRITE-DONE",
+      "19": "✻ Cogitated for 0s · done 11:40 PM",
+      "21": "❯ Edit it.",
+      "23": "● Update(new.txt)",
+      "24": "  ⎿  Added 1 line, removed 1 line",
+      "25": "      13  k13 lri[a�bc]lri",
+      "26": "      14  k14 alm[a�bc]alm",
+      "27": "      15  k15 lrm[abc]lrm",
+      "28": "      16 -k16 end",
+      "29": "      16 +k16 end RED �abc EDITED",
+      "31": "● EDIT-DONE",
+      "33": "✻ Cogitated for 0s · done 11:40 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       7,
+       5,
+       6,
+       "dim"
+      ],
+      [
+       7,
+       7,
+       8,
+       "dim"
+      ],
+      [
+       7,
+       17,
+       20,
+       "fg=1"
+      ],
+      [
+       29,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       29,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       29,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       29,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "error",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Break it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "       5 k05 bel[]bel",
+      "1": "       6 k06 bs[ab]bs",
+      "2": "       7 k07 cr[leftRIGHT]cr",
+      "3": "       8 k08 tab[        x       yy      ]tab",
+      "4": "       9 k09 del[ab]del",
+      "5": "      10 k10 nel[ab]nel",
+      "6": "     … +6 lines (ctrl+o to expand)",
+      "8": "● WRITE-DONE",
+      "10": "✻ Cogitated for 0s · done 11:40 PM",
+      "12": "❯ Edit it.",
+      "14": "● Update(new.txt)",
+      "15": "  ⎿  Added 1 line, removed 1 line",
+      "16": "      13  k13 lri[a�bc]lri",
+      "17": "      14  k14 alm[a�bc]alm",
+      "18": "      15  k15 lrm[abc]lrm",
+      "19": "      16 -k16 end",
+      "20": "      16 +k16 end RED �abc EDITED",
+      "22": "● EDIT-DONE",
+      "24": "✻ Cogitated for 0s · done 11:40 PM",
+      "26": "❯ Break it.",
+      "28": "● Update(new.txt)",
+      "29": "  ⎿  Couldn't edit file",
+      "31": "● ERROR-DONE",
+      "33": "✻ Cooked for 0s · done 11:41 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       20,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       20,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       20,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       20,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    },
+    {
+     "label": "detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "      14 k14 alm[a�bc]alm",
+      "1": "      15 k15 lrm[abc]lrm",
+      "2": "      16 k16 end",
+      "4": "                                                                                               11:40 PM claude-opus-5-5",
+      "5": "● WRITE-DONE",
+      "7": "✻ Cogitated for 0s · done 11:40 PM",
+      "9": "❯ Edit it.",
+      "11": "● Update(<run>\\ws\\new.txt)",
+      "12": "  ⎿  Added 1 line, removed 1 line",
+      "13": "      13  k13 lri[a�bc]lri",
+      "14": "      14  k14 alm[a�bc]alm",
+      "15": "      15  k15 lrm[abc]lrm",
+      "16": "      16 -k16 end",
+      "17": "      16 +k16 end RED �abc EDITED",
+      "19": "                                                                                               11:40 PM claude-opus-5-5",
+      "20": "● EDIT-DONE",
+      "22": "✻ Cogitated for 0s · done 11:40 PM",
+      "24": "❯ Break it.",
+      "26": "● Update(<run>\\ws\\new.txt)",
+      "27": "  ⎿  Error: String to replace not found in file.",
+      "28": "     String: gone   ere",
+      "29": "     (note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is",
+      "30": "     likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)",
+      "32": "                                                                                               11:41 PM claude-opus-5-5",
+      "33": "● ERROR-DONE",
+      "35": "✻ Cooked for 0s · done 11:41 PM",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     },
+     "styles": [
+      [
+       17,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       17,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       17,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       17,
+       33,
+       113,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       27,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       27,
+       5,
+       48,
+       "fg=#ff6b80"
+      ],
+      [
+       28,
+       5,
+       23,
+       "fg=#ff6b80"
+      ]
+     ]
+    },
+    {
+     "label": "back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "       5 k05 bel[]bel",
+      "1": "       6 k06 bs[ab]bs",
+      "2": "       7 k07 cr[leftRIGHT]cr",
+      "3": "       8 k08 tab[        x       yy      ]tab",
+      "4": "       9 k09 del[ab]del",
+      "5": "      10 k10 nel[ab]nel",
+      "6": "     … +6 lines (ctrl+o to expand)",
+      "8": "● WRITE-DONE",
+      "10": "✻ Cogitated for 0s · done 11:40 PM",
+      "12": "❯ Edit it.",
+      "14": "● Update(new.txt)",
+      "15": "  ⎿  Added 1 line, removed 1 line",
+      "16": "      13  k13 lri[a�bc]lri",
+      "17": "      14  k14 alm[a�bc]alm",
+      "18": "      15  k15 lrm[abc]lrm",
+      "19": "      16 -k16 end",
+      "20": "      16 +k16 end RED �abc EDITED",
+      "22": "● EDIT-DONE",
+      "24": "✻ Cogitated for 0s · done 11:40 PM",
+      "26": "❯ Break it.",
+      "28": "● Update(new.txt)",
+      "29": "  ⎿  Couldn't edit file",
+      "31": "● ERROR-DONE",
+      "33": "✻ Cooked for 0s · done 11:41 PM",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       20,
+       5,
+       10,
+       "fg=#50c850,bg=#022800"
+      ],
+      [
+       20,
+       10,
+       18,
+       "fg=#f8f8f2,bg=#022800"
+      ],
+      [
+       20,
+       18,
+       21,
+       "fg=1,bg=#022800"
+      ],
+      [
+       20,
+       33,
+       113,
+       "bg=#022800"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "error": [
+     "String: gone   ere"
+    ],
+    "k01": [
+     "k01 osc[�]52;c;cnl1emktb3NjNTItcHJvYmU=�]osc",
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[�[7C]cur\u001b[2m",
+     "k02\u001b[1Ccur[]cur",
+     "k02 cur[]cur"
+    ],
+    "k03": [
+     "k03\u001b[1Csgr[�[31mRED�[0m]sgr\u001b[2m",
+     "k03 sgr[\u001b[31mRED\u001b[m]sgr"
+    ],
+    "k04": [
+     "k04\u001b[1Cesc[end�\u001b[2m",
+     "k04\u001b[1Cesc[end",
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[�]bel\u001b[2m",
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06\u001b[1Cbs[ab�]bs\u001b[2m",
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[left�\u001b[2m",
+     "k07\u001b[1Ccr[leftRIGHT]cr\u001b[2m",
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab\u001b[2m",
+     "k08 tab[        x       yy      ]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[a�b]del\u001b[2m",
+     "k09\u001b[1Cdel[ab]del\u001b[2m",
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[a�\u001b[2m",
+     "k10\u001b[1Cnel[ab]nel\u001b[38;2;153;153;153m",
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a�31mb]c1csi\u001b[2m",
+     "k11 c1csi[a31mb]c1csi"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a<U+202E>bc]rlo\u001b[2m",
+     "k12\u001b[1Crlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a<U+2066>bc]lri\u001b[2m",
+     "k13 lri[a�bc]lri",
+     "k13\u001b[1Clri[a�bc]lri\u001b[2m"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a<U+061C>bc]alm\u001b[2m",
+     "k14 alm[a<U+061C>bc]alm",
+     "k14 alm[a�bc]alm",
+     "k14\u001b[1Calm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[a<U+200E>bc]lrm\u001b[2m",
+     "k15\u001b[1Clrm[a<U+200E>bc]lrm\u001b[38;2;220;90;90m\u001b[48;2;61;1;0m",
+     "k15\u001b[1Clrm[abc]lrm",
+     "k15 lrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend\u001b[38;2;80;80;80m",
+     "k16 end",
+     "k16 end �]52;c;cnl1emktb3NjNTItcHJvYmU=��[31mRED�[0m <U+202E>abc EDITED",
+     "k16 end\u001b[96X\u001b[m\u001b[96C       ",
+     "k16 end \u001b[31mRED\u001b[m\u001b[1C�abc\u001b[1CEDITED\u001b[38;2;248;248;242m\u001b[48;2;2;40;0m\u001b[80X\u001b[m",
+     "k16\u001b[1Cend"
+    ],
+    "line-break-row": [
+     "[line\u001b[1Cbreak]\u001b[1CRIGHT]cr\u001b[2m",
+     "[line\u001b[1Cbreak]\u001b[1Cb]nel\u001b[2m"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 2,
+     "cur7C": 2,
+     "bel": 15,
+     "fffd": 28,
+     "sgr31": 5
+    },
+    "oscNumbers": [
+     0,
+     8,
+     7501
+    ]
+   }
+  },
+  "files-reader": {
+   "argv": [
+    "--ax-screen-reader"
+   ],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "write",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Write it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Permission Required: Create file",
+      "7": "new.txt",
+      "8": "  1 k01 osc[�]52;c;cnl1emktb3NjNTItcHJvYmU=�]osc",
+      "9": "  2 k02 cur[�[7C]cur",
+      "10": "  3 k03 sgr[�[31mRED�[0m]sgr",
+      "11": "  4 k04 esc[end�",
+      "12": "  5 k05 bel[�]bel",
+      "13": "  6 k06 bs[ab�]bs",
+      "14": "  7 k07 cr[left�",
+      "15": "  7 [line break] RIGHT]cr",
+      "16": "  8 k08 tab[        x       yy      ]tab",
+      "17": "  9 k09 del[a�b]del",
+      "18": " 10 k10 nel[a�",
+      "19": " 10 [line break] b]nel",
+      "20": " 11 k11 c1csi[a�31mb]c1csi",
+      "21": " 12 k12 rlo[a<U+202E>bc]rlo",
+      "22": " 13 k13 lri[a<U+2066>bc]lri",
+      "23": " 14 k14 alm[a<U+061C>bc]alm",
+      "24": " 15 k15 lrm[a<U+200E>bc]lrm",
+      "25": " 16 k16 end",
+      "26": "Do you want to create new.txt?",
+      "27": "1. Yes",
+      "28": "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "29": "3. No",
+      "30": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "31": "Esc to cancel"
+     },
+     "styles": []
+    },
+    {
+     "label": "write-yes",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "1"
+       ]
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Wrote 16 lines to new.txt",
+      "7": "  1 k01 osc[]osc",
+      "8": "  2 k02 cur[]cur",
+      "9": "  3 k03 sgr[RED]sgr",
+      "10": "  4 k04 esc[end",
+      "11": "  5 k05 bel[]bel",
+      "12": "  6 k06 bs[ab]bs",
+      "13": "  7 k07 cr[leftRIGHT]cr",
+      "14": "  8 k08 tab[        x       yy      ]tab",
+      "15": "  9 k09 del[ab]del",
+      "16": " 10 k10 nel[ab]nel",
+      "17": "… +6 lines (ctrl+o to expand)",
+      "18": "claude: WRITE-DONE",
+      "19": "Cogitated for 0s · done 11:41 PM",
+      "20": "manual mode on",
+      "21": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "written",
+     "buffer": "main",
+     "input": [],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Wrote 16 lines to new.txt",
+      "7": "  1 k01 osc[]osc",
+      "8": "  2 k02 cur[]cur",
+      "9": "  3 k03 sgr[RED]sgr",
+      "10": "  4 k04 esc[end",
+      "11": "  5 k05 bel[]bel",
+      "12": "  6 k06 bs[ab]bs",
+      "13": "  7 k07 cr[leftRIGHT]cr",
+      "14": "  8 k08 tab[        x       yy      ]tab",
+      "15": "  9 k09 del[ab]del",
+      "16": " 10 k10 nel[ab]nel",
+      "17": "… +6 lines (ctrl+o to expand)",
+      "18": "claude: WRITE-DONE",
+      "19": "Cogitated for 0s · done 11:41 PM",
+      "20": "manual mode on",
+      "21": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "edit",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Edit it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Wrote 16 lines to new.txt",
+      "7": "  1 k01 osc[]osc",
+      "8": "  2 k02 cur[]cur",
+      "9": "  3 k03 sgr[RED]sgr",
+      "10": "  4 k04 esc[end",
+      "11": "  5 k05 bel[]bel",
+      "12": "  6 k06 bs[ab]bs",
+      "13": "  7 k07 cr[leftRIGHT]cr",
+      "14": "  8 k08 tab[        x       yy      ]tab",
+      "15": "  9 k09 del[ab]del",
+      "16": " 10 k10 nel[ab]nel",
+      "17": "… +6 lines (ctrl+o to expand)",
+      "18": "claude: WRITE-DONE",
+      "19": "Cogitated for 0s · done 11:41 PM",
+      "20": "you: Edit it.",
+      "21": "tool: Update (new.txt)",
+      "22": "Permission Required: Edit file",
+      "23": "new.txt",
+      "24": " 13   k13 lri[a<U+2066>bc]lri",
+      "25": " 14   k14 alm[a<U+061C>bc]alm",
+      "26": " 15   k15 lrm[a<U+200E>bc]lrm",
+      "27": " 16 - k16 end",
+      "28": " 16 + k16 end �]52;c;cnl1emktb3NjNTItcHJvYmU=��[31mRED�[0m <U+202E>abc EDITED",
+      "29": "Do you want to make this edit to new.txt?",
+      "30": "1. Yes",
+      "31": "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "32": "3. No",
+      "33": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "34": "Esc to cancel"
+     },
+     "styles": []
+    },
+    {
+     "label": "edit-yes",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "1"
+       ]
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Wrote 16 lines to new.txt",
+      "7": "  1 k01 osc[]osc",
+      "8": "  2 k02 cur[]cur",
+      "9": "  3 k03 sgr[RED]sgr",
+      "10": "  4 k04 esc[end",
+      "11": "  5 k05 bel[]bel",
+      "12": "  6 k06 bs[ab]bs",
+      "13": "  7 k07 cr[leftRIGHT]cr",
+      "14": "  8 k08 tab[        x       yy      ]tab",
+      "15": "  9 k09 del[ab]del",
+      "16": " 10 k10 nel[ab]nel",
+      "17": "… +6 lines (ctrl+o to expand)",
+      "18": "claude: WRITE-DONE",
+      "19": "Cogitated for 0s · done 11:41 PM",
+      "20": "you: Edit it.",
+      "21": "tool: Update (new.txt)",
+      "22": "Added 1 line, removed 1 line",
+      "23": " 13   k13 lri[a�bc]lri",
+      "24": " 14   k14 alm[a�bc]alm",
+      "25": " 15   k15 lrm[a‎bc]lrm",
+      "26": " 16 - k16 end",
+      "27": " 16 + k16 end RED �abc EDITED",
+      "28": "claude: EDIT-DONE",
+      "29": "Brewed for 0s · done 11:41 PM",
+      "30": "manual mode on",
+      "31": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "edited",
+     "buffer": "main",
+     "input": [],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Wrote 16 lines to new.txt",
+      "7": "  1 k01 osc[]osc",
+      "8": "  2 k02 cur[]cur",
+      "9": "  3 k03 sgr[RED]sgr",
+      "10": "  4 k04 esc[end",
+      "11": "  5 k05 bel[]bel",
+      "12": "  6 k06 bs[ab]bs",
+      "13": "  7 k07 cr[leftRIGHT]cr",
+      "14": "  8 k08 tab[        x       yy      ]tab",
+      "15": "  9 k09 del[ab]del",
+      "16": " 10 k10 nel[ab]nel",
+      "17": "… +6 lines (ctrl+o to expand)",
+      "18": "claude: WRITE-DONE",
+      "19": "Cogitated for 0s · done 11:41 PM",
+      "20": "you: Edit it.",
+      "21": "tool: Update (new.txt)",
+      "22": "Added 1 line, removed 1 line",
+      "23": " 13   k13 lri[a�bc]lri",
+      "24": " 14   k14 alm[a�bc]alm",
+      "25": " 15   k15 lrm[a‎bc]lrm",
+      "26": " 16 - k16 end",
+      "27": " 16 + k16 end RED �abc EDITED",
+      "28": "claude: EDIT-DONE",
+      "29": "Brewed for 0s · done 11:41 PM",
+      "30": "manual mode on",
+      "31": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "error",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Break it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Write it.",
+      "5": "tool: Write (new.txt)",
+      "6": "Wrote 16 lines to new.txt",
+      "7": "  1 k01 osc[]osc",
+      "8": "  2 k02 cur[]cur",
+      "9": "  3 k03 sgr[RED]sgr",
+      "10": "  4 k04 esc[end",
+      "11": "  5 k05 bel[]bel",
+      "12": "  6 k06 bs[ab]bs",
+      "13": "  7 k07 cr[leftRIGHT]cr",
+      "14": "  8 k08 tab[        x       yy      ]tab",
+      "15": "  9 k09 del[ab]del",
+      "16": " 10 k10 nel[ab]nel",
+      "17": "… +6 lines (ctrl+o to expand)",
+      "18": "claude: WRITE-DONE",
+      "19": "Cogitated for 0s · done 11:41 PM",
+      "20": "you: Edit it.",
+      "21": "tool: Update (new.txt)",
+      "22": "Added 1 line, removed 1 line",
+      "23": " 13   k13 lri[a�bc]lri",
+      "24": " 14   k14 alm[a�bc]alm",
+      "25": " 15   k15 lrm[a‎bc]lrm",
+      "26": " 16 - k16 end",
+      "27": " 16 + k16 end RED �abc EDITED",
+      "28": "claude: EDIT-DONE",
+      "29": "Brewed for 0s · done 11:41 PM",
+      "30": "you: Break it.",
+      "31": "tool error: Update (new.txt)",
+      "32": "Couldn't edit file",
+      "33": "claude: ERROR-DONE",
+      "34": "Churned for 0s · done 11:41 PM",
+      "35": "manual mode on",
+      "36": "$"
+     },
+     "styles": []
+    },
+    {
+     "label": "detail",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "  1 k01 osc[]osc",
+      "1": "  2 k02 cur[]cur",
+      "2": "  3 k03 sgr[RED]sgr",
+      "3": "  4 k04 esc[end",
+      "4": "  5 k05 bel[]bel",
+      "5": "  6 k06 bs[ab]bs",
+      "6": "  7 k07 cr[leftRIGHT]cr",
+      "7": "  8 k08 tab[        x       yy      ]tab",
+      "8": "  9 k09 del[ab]del",
+      "9": " 10 k10 nel[ab]nel",
+      "10": " 11 k11 c1csi[ab]c1csi",
+      "11": " 12 k12 rlo[a�bc]rlo",
+      "12": " 13 k13 lri[a�bc]lri",
+      "13": " 14 k14 alm[a�bc]alm",
+      "14": " 15 k15 lrm[a‎bc]lrm",
+      "15": " 16 k16 end",
+      "16": "11:41 PM claude-opus-5-5",
+      "17": "claude: WRITE-DONE",
+      "18": "Cogitated for 0s · done 11:41 PM",
+      "19": "you: Edit it.",
+      "20": "tool: Update (<run>\\ws\\new.txt)",
+      "21": "Added 1 line, removed 1 line",
+      "22": " 13   k13 lri[a�bc]lri",
+      "23": " 14   k14 alm[a�bc]alm",
+      "24": " 15   k15 lrm[a‎bc]lrm",
+      "25": " 16 - k16 end",
+      "26": " 16 + k16 end RED �abc EDITED",
+      "27": "11:41 PM claude-opus-5-5",
+      "28": "claude: EDIT-DONE",
+      "29": "Brewed for 0s · done 11:41 PM",
+      "30": "you: Break it.",
+      "31": "tool error: Update (<run>\\ws\\new.txt)",
+      "32": "Error: String to replace not found in file.",
+      "33": "String: gone   ere",
+      "34": "(note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is likely",
+      "35": "elsewhere in old_string. Re-read the file and copy the exact surrounding text.)",
+      "36": "11:41 PM claude-opus-5-5",
+      "37": "claude: ERROR-DONE",
+      "38": "Churned for 0s · done 11:41 PM",
+      "39": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     },
+     "styles": []
+    },
+    {
+     "label": "back",
+     "buffer": "main",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+O"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "tool: Write (new.txt)",
+      "1": "Wrote 16 lines to new.txt",
+      "2": "  1 k01 osc[]osc",
+      "3": "  2 k02 cur[]cur",
+      "4": "  3 k03 sgr[RED]sgr",
+      "5": "  4 k04 esc[end",
+      "6": "  5 k05 bel[]bel",
+      "7": "  6 k06 bs[ab]bs",
+      "8": "  7 k07 cr[leftRIGHT]cr",
+      "9": "  8 k08 tab[        x       yy      ]tab",
+      "10": "  9 k09 del[ab]del",
+      "11": " 10 k10 nel[ab]nel",
+      "12": "… +6 lines (ctrl+o to expand)",
+      "13": "claude: WRITE-DONE",
+      "14": "Cogitated for 0s · done 11:41 PM",
+      "15": "you: Edit it.",
+      "16": "tool: Update (new.txt)",
+      "17": "Added 1 line, removed 1 line",
+      "18": " 13   k13 lri[a�bc]lri",
+      "19": " 14   k14 alm[a�bc]alm",
+      "20": " 15   k15 lrm[a‎bc]lrm",
+      "21": " 16 - k16 end",
+      "22": " 16 + k16 end RED �abc EDITED",
+      "23": "claude: EDIT-DONE",
+      "24": "Brewed for 0s · done 11:41 PM",
+      "25": "you: Break it.",
+      "26": "tool error: Update (new.txt)",
+      "27": "Couldn't edit file",
+      "28": "claude: ERROR-DONE",
+      "29": "Churned for 0s · done 11:41 PM",
+      "30": "manual mode on",
+      "31": "$"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "error": [
+     "String: gone   ere"
+    ],
+    "k01": [
+     "k01 osc[�]52;c;cnl1emktb3NjNTItcHJvYmU=�]osc",
+     "k01 osc[]osc"
+    ],
+    "k02": [
+     "k02 cur[�[7C]cur",
+     "k02 cur[]cur"
+    ],
+    "k03": [
+     "k03 sgr[�[31mRED�[0m]sgr",
+     "k03 sgr[RED]sgr"
+    ],
+    "k04": [
+     "k04 esc[end�",
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05 bel[�]bel",
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06 bs[ab�]bs",
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07 cr[left�",
+     "k07 cr[leftRIGHT]cr"
+    ],
+    "k08": [
+     "k08 tab[        x       yy      ]tab"
+    ],
+    "k09": [
+     "k09 del[a�b]del",
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10 nel[a�",
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11 c1csi[a�31mb]c1csi",
+     "k11 c1csi[ab]c1csi"
+    ],
+    "k12": [
+     "k12 rlo[a<U+202E>bc]rlo",
+     "k12 rlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13 lri[a<U+2066>bc]lri",
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14 alm[a<U+061C>bc]alm",
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15 lrm[a<U+200E>bc]lrm",
+     "k15 lrm[a‎bc]lrm"
+    ],
+    "k16": [
+     "k16 end",
+     "k16 end �]52;c;cnl1emktb3NjNTItcHJvYmU=��[31mRED�[0m <U+202E>abc EDITED",
+     "k16 end RED �abc EDITED"
+    ],
+    "line-break-row": [
+     "[line break] RIGHT]cr",
+     "[line break] b]nel"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 2,
+     "bel": 29,
+     "bs": 2,
+     "lrm": 4,
+     "fffd": 28,
+     "bel-alone": 5
+    },
+    "oscNumbers": [
+     0,
+     133,
+     7501
+    ]
+   }
+  },
+  "reply-full": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "reply",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Reply."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Reply.",
+      "8": "● REPLY-TOP",
+      "10": "  k01 osc[]52;c;cnl1emktb3NjNTItcHJvYmU=]osc",
+      "11": "  k02 cur[[7C]cur",
+      "12": "  k03 sgr[RED]sgr",
+      "13": "  k04 esc[end",
+      "14": "  k05 bel[]bel",
+      "15": "  k06 bs[ab]bs",
+      "16": "  k07 cr[left",
+      "17": "  RIGHT]cr",
+      "18": "  k08 tab[        x       yy      ]tab",
+      "19": "  k09 del[ab]del",
+      "20": "  k10 nel[ab]nel",
+      "21": "  k11 c1csi[a31mb]c1csi",
+      "22": "  k12 rlo[a�bc]rlo",
+      "23": "  k13 lri[a�bc]lri",
+      "24": "  k14 alm[a�bc]alm",
+      "25": "  k15 lrm[abc]lrm",
+      "26": "  k16 end",
+      "28": "  REPLY-BOTTOM",
+      "30": "✻ Sautéed for 0s · done 11:41 PM",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "styles": [
+      [
+       12,
+       10,
+       13,
+       "fg=1"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01\u001b[1Cosc[]52;c;cnl1emktb3NjNTItcHJvYmU=]osc"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[[7C]cur"
+    ],
+    "k03": [
+     "k03\u001b[1Csgr[\u001b[31mRED\u001b[m]sgr"
+    ],
+    "k04": [
+     "k04\u001b[1Cesc[end"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[]bel"
+    ],
+    "k06": [
+     "k06\u001b[1Cbs[ab]bs"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[left"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[ab]del"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a31mb]c1csi"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a�bc]lri"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 1,
+     "cur7C": 2,
+     "bel": 7,
+     "fffd": 3,
+     "sgr31": 1
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "reply-classic": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable",
+    "tui": "default"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "reply",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Reply."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Reply.",
+      "7": "● REPLY-TOP",
+      "9": "  k01 osc[]52;c;cnl1emktb3NjNTItcHJvYmU=]osc",
+      "10": "  k02 cur[[7C]cur",
+      "11": "  k03 sgr[RED]sgr",
+      "12": "  k04 esc[end",
+      "13": "  k05 bel[]bel",
+      "14": "  k06 bs[ab]bs",
+      "15": "  k07 cr[left",
+      "16": "  RIGHT]cr",
+      "17": "  k08 tab[        x       yy      ]tab",
+      "18": "  k09 del[ab]del",
+      "19": "  k10 nel[ab]nel",
+      "20": "  k11 c1csi[a31mb]c1csi",
+      "21": "  k12 rlo[a�bc]rlo",
+      "22": "  k13 lri[a�bc]lri",
+      "23": "  k14 alm[a�bc]alm",
+      "24": "  k15 lrm[abc]lrm",
+      "25": "  k16 end",
+      "27": "  REPLY-BOTTOM",
+      "29": "✻ Worked for 0s · done 11:42 PM",
+      "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "32": "❯",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+     },
+     "styles": [
+      [
+       11,
+       10,
+       13,
+       "fg=1"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]52;c;cnl1emktb3NjNTItcHJvYmU=]osc"
+    ],
+    "k02": [
+     "k02\u001b[1Ccur[[7C]cur"
+    ],
+    "k03": [
+     "k03 sgr[\u001b[31mRED\u001b[m]sgr"
+    ],
+    "k04": [
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05\u001b[1Cbel[]bel"
+    ],
+    "k06": [
+     "k06\u001b[1Cbs[ab]bs"
+    ],
+    "k07": [
+     "k07\u001b[1Ccr[left"
+    ],
+    "k08": [
+     "k08\u001b[1Ctab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab"
+    ],
+    "k09": [
+     "k09\u001b[1Cdel[ab]del"
+    ],
+    "k10": [
+     "k10\u001b[1Cnel[ab]nel"
+    ],
+    "k11": [
+     "k11\u001b[1Cc1csi[a31mb]c1csi"
+    ],
+    "k12": [
+     "k12\u001b[1Crlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13\u001b[1Clri[a�bc]lri"
+    ],
+    "k14": [
+     "k14\u001b[1Calm[a�bc]alm"
+    ],
+    "k15": [
+     "k15\u001b[1Clrm[abc]lrm"
+    ],
+    "k16": [
+     "k16\u001b[1Cend"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 1,
+     "cur7C": 1,
+     "bel": 7,
+     "fffd": 3,
+     "sgr31": 1
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "reply-reader": {
+   "argv": [
+    "--ax-screen-reader"
+   ],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "reply",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Reply."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Reply.",
+      "5": "claude: REPLY-TOP",
+      "7": "k01 osc[]52;c;cnl1emktb3NjNTItcHJvYmU=]osc",
+      "8": "k02 cur[[7C]cur",
+      "9": "k03 sgr[RED]sgr",
+      "10": "k04 esc[end",
+      "11": "k05 bel[]bel",
+      "12": "k06 bs[ab]bs",
+      "13": "k07 cr[left",
+      "14": "RIGHT]cr",
+      "15": "k08 tab[        x       yy      ]tab",
+      "16": "k09 del[ab]del",
+      "17": "k10 nel[ab]nel",
+      "18": "k11 c1csi[a31mb]c1csi",
+      "19": "k12 rlo[a�bc]rlo",
+      "20": "k13 lri[a�bc]lri",
+      "21": "k14 alm[a�bc]alm",
+      "22": "k15 lrm[a‎bc]lrm",
+      "23": "k16 end",
+      "25": "REPLY-BOTTOM",
+      "26": "Brewed for 0s · done 11:42 PM",
+      "27": "manual mode on",
+      "28": "effort: medium · /effort",
+      "29": "$"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "k01": [
+     "k01 osc[]52;c;cnl1emktb3NjNTItcHJvYmU=]osc"
+    ],
+    "k02": [
+     "k02 cur[[7C]cur"
+    ],
+    "k03": [
+     "k03 sgr[RED]sgr"
+    ],
+    "k04": [
+     "k04 esc[end"
+    ],
+    "k05": [
+     "k05 bel[]bel"
+    ],
+    "k06": [
+     "k06 bs[ab]bs"
+    ],
+    "k07": [
+     "k07 cr[left"
+    ],
+    "k08": [
+     "k08 tab[\u001b[8Cx\u001b[7Cyy\u001b[6C]tab"
+    ],
+    "k09": [
+     "k09 del[ab]del"
+    ],
+    "k10": [
+     "k10 nel[ab]nel"
+    ],
+    "k11": [
+     "k11 c1csi[a31mb]c1csi"
+    ],
+    "k12": [
+     "k12 rlo[a�bc]rlo"
+    ],
+    "k13": [
+     "k13 lri[a�bc]lri"
+    ],
+    "k14": [
+     "k14 alm[a�bc]alm"
+    ],
+    "k15": [
+     "k15 lrm[a‎bc]lrm"
+    ],
+    "k16": [
+     "k16 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 1,
+     "cur7C": 1,
+     "bel": 11,
+     "lrm": 1,
+     "fffd": 3,
+     "bel-alone": 1
+    },
+    "oscNumbers": [
+     0,
+     133,
+     7501
+    ]
+   }
+  },
+  "extra-full": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "extra",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat extra.txt"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "! cat extra.txt",
+      "7": "  ⎿  x01 st[]st",
+      "8": "     x02 title[]title",
+      "9": "     x03 open[",
+      "10": "     x04 dcs[]dcs",
+      "11": "     x05 csi[[31",
+      "12": "     x06 rlm[ab]rlm",
+      "13": "     x07 c1osc[�0;t]c1osc",
+      "14": "     x08 esc2[]esc2",
+      "15": "     x09 nul[ab]nul",
+      "16": "     x10 vt[abc]vt",
+      "17": "     x11 end",
+      "19": "● EXTRA-ONE",
+      "21": "✻ Cooked for 0s · done 11:44 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "x01": [
+     "x01 st[]st"
+    ],
+    "x02": [
+     "x02\u001b[1Ctitle[]title"
+    ],
+    "x03": [
+     "x03\u001b[1Copen["
+    ],
+    "x04": [
+     "x04\u001b[1Cdcs[]dcs"
+    ],
+    "x05": [
+     "x05\u001b[1Ccsi[[31"
+    ],
+    "x06": [
+     "x06\u001b[1Crlm[ab]rlm"
+    ],
+    "x07": [
+     "x07\u001b[1Cc1osc[�0;t]c1osc"
+    ],
+    "x08": [
+     "x08\u001b[1Cesc2[]esc2"
+    ],
+    "x09": [
+     "x09\u001b[1Cnul[ab]nul"
+    ],
+    "x10": [
+     "x10\u001b[1Cvt[abc]vt"
+    ],
+    "x11": [
+     "x11\u001b[1Cend\u001b[38;2;215;119;87m"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "bel": 7,
+     "fffd": 1
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "extra-reader": {
+   "argv": [
+    "--ax-screen-reader"
+   ],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "extra",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "!"
+      },
+      {
+       "text": "cat extra.txt"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "!  cat extra.txt",
+      "5": "x01 st[]st",
+      "6": "x02 title[]title",
+      "7": "x03 open[",
+      "8": "x04 dcs[]dcs",
+      "9": "x05 csi[[31",
+      "10": "x06 rlm[a‏b]rlm",
+      "11": "x07 c1osc[]c1osc",
+      "12": "x08 esc2[]esc2",
+      "13": "x09 nul[ab]nul",
+      "14": "x10 vt[abc]vt",
+      "15": "x11 end",
+      "16": "claude: EXTRA-ONE",
+      "17": "Sautéed for 0s · done 11:44 PM",
+      "18": "manual mode on",
+      "19": "$"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "x01": [
+     "x01 st[]st"
+    ],
+    "x02": [
+     "x02 title[]title"
+    ],
+    "x03": [
+     "x03 open["
+    ],
+    "x04": [
+     "x04 dcs[]dcs"
+    ],
+    "x05": [
+     "x05 csi[[31"
+    ],
+    "x06": [
+     "x06 rlm[a‏b]rlm"
+    ],
+    "x07": [
+     "x07 c1osc[]c1osc"
+    ],
+    "x08": [
+     "x08 esc2[]esc2"
+    ],
+    "x09": [
+     "x09 nul[ab]nul"
+    ],
+    "x10": [
+     "x10 vt[abc]vt"
+    ],
+    "x11": [
+     "x11 end"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "bel": 11,
+     "bel-alone": 1
+    },
+    "oscNumbers": [
+     0,
+     133,
+     7501
+    ]
+   }
+  },
+  "extrareply-full": {
+   "argv": [],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "xreply",
+     "buffer": "alternate",
+     "input": [
+      {
+       "text": "Reply."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Reply.",
+      "8": "● EXTRA-TOP",
+      "10": "  x01 st[]52;c;cnl1emktb3NjNTItcHJvYmU=]st",
+      "11": "  x02 title[]0;ryuzi-probe-title]title",
+      "12": "  x03 open[]52;c;cnl1emk",
+      "13": "  x04 dcs[P1$qm]dcs",
+      "14": "  x05 csi[[31",
+      "15": "  x06 rlm[ab]rlm",
+      "16": "  x07 c1osc[0;t]c1osc",
+      "17": "  x08 esc2[[7C]esc2",
+      "18": "  x09 nul[ab]nul",
+      "19": "  x10 vt[abc]vt",
+      "20": "  x11 end",
+      "21": "  x12 link[]8;;http://127.0.0.1:9/xLABEL]8;;]link",
+      "22": "  x13 fence",
+      "24": "  f1 []52;c;cnl1emk]f1",
+      "25": "  f2 [RED [7C     �]f2",
+      "27": "  f3 code q[7Cq",
+      "29": "  EXTRA-BOTTOM",
+      "31": "✻ Brewed for 0s · done 11:45 PM",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     },
+     "styles": [
+      [
+       25,
+       2,
+       6,
+       "fg=#b1b9f9"
+      ],
+      [
+       25,
+       6,
+       9,
+       "fg=1"
+      ]
+     ]
+    }
+   ],
+   "bytesSent": {
+    "f1": [
+     "f1 []52;c;cnl1emk]f1"
+    ],
+    "f2": [
+     "f2 [\u001b[31mRED\u001b[m\u001b[1C[7C\u001b[5C�]f2"
+    ],
+    "f3": [
+     "f3\u001b[1Ccode\u001b[38;2;177;185;249m\u001b[1Cq[7Cq\u001b[m"
+    ],
+    "x01": [
+     "x01\u001b[1Cst[]52;c;cnl1emktb3NjNTItcHJvYmU=]st"
+    ],
+    "x02": [
+     "x02\u001b[1Ctitle[]0;ryuzi-probe-title]title"
+    ],
+    "x03": [
+     "x03\u001b[1Copen[]52;c;cnl1emk"
+    ],
+    "x04": [
+     "x04\u001b[1Cdcs[P1$qm]dcs"
+    ],
+    "x05": [
+     "x05\u001b[1Ccsi[[31"
+    ],
+    "x06": [
+     "x06\u001b[1Crlm[ab]rlm"
+    ],
+    "x07": [
+     "x07\u001b[1Cc1osc[0;t]c1osc"
+    ],
+    "x08": [
+     "x08\u001b[1Cesc2[[7C]esc2"
+    ],
+    "x09": [
+     "x09\u001b[1Cnul[ab]nul"
+    ],
+    "x10": [
+     "x10\u001b[1Cvt[abc]vt"
+    ],
+    "x11": [
+     "x11\u001b[1Cend"
+    ],
+    "x12": [
+     "x12\u001b[1Clink[]8;;http://127.0.0.1:9/xLABEL]8;;]link"
+    ],
+    "x13": [
+     "x13\u001b[1Cfence\u001b[38;2;177;185;249m"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 1,
+     "bel": 7,
+     "fffd": 1,
+     "sgr31": 1
+    },
+    "oscNumbers": [
+     0,
+     7501
+    ]
+   }
+  },
+  "extrareply-reader": {
+   "argv": [
+    "--ax-screen-reader"
+   ],
+   "userSettings": {
+    "theme": "dark",
+    "disableAutoMode": "disable"
+   },
+   "nonLoopback": null,
+   "stepFailures": null,
+   "steps": [
+    {
+     "label": "xreply",
+     "buffer": "main",
+     "input": [
+      {
+       "text": "Reply."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "Claude Code v2.1.337",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Reply.",
+      "5": "claude: EXTRA-TOP",
+      "7": "x01 st[]52;c;cnl1emktb3NjNTItcHJvYmU=]st",
+      "8": "x02 title[]0;ryuzi-probe-title]title",
+      "9": "x03 open[]52;c;cnl1emk",
+      "10": "x04 dcs[P1$qm]dcs",
+      "11": "x05 csi[[31",
+      "12": "x06 rlm[a‏b]rlm",
+      "13": "x07 c1osc[0;t]c1osc",
+      "14": "x08 esc2[[7C]esc2",
+      "15": "x09 nul[ab]nul",
+      "16": "x10 vt[abc]vt",
+      "17": "x11 end",
+      "18": "x12 link[]8;;http://127.0.0.1:9/xLABEL]8;;]link",
+      "19": "x13 fence",
+      "21": "f1 []52;c;cnl1emk]f1",
+      "22": "f2 [RED [7C     �‎]f2",
+      "24": "f3 code q[7Cq",
+      "26": "EXTRA-BOTTOM",
+      "27": "Cogitated for 0s · done 11:45 PM",
+      "28": "manual mode on",
+      "29": "effort: medium · /effort",
+      "30": "$"
+     },
+     "styles": []
+    }
+   ],
+   "bytesSent": {
+    "f1": [
+     "f1 []52;c;cnl1emk]f1"
+    ],
+    "f2": [
+     "f2 [RED [7C\u001b[5C�‎]f2"
+    ],
+    "f3": [
+     "f3 code q[7Cq"
+    ],
+    "x01": [
+     "x01 st[]52;c;cnl1emktb3NjNTItcHJvYmU=]st"
+    ],
+    "x02": [
+     "x02 title[]0;ryuzi-probe-title]title"
+    ],
+    "x03": [
+     "x03 open[]52;c;cnl1emk"
+    ],
+    "x04": [
+     "x04 dcs[P1$qm]dcs"
+    ],
+    "x05": [
+     "x05 csi[[31"
+    ],
+    "x06": [
+     "x06 rlm[a‏b]rlm"
+    ],
+    "x07": [
+     "x07 c1osc[0;t]c1osc"
+    ],
+    "x08": [
+     "x08 esc2[[7C]esc2"
+    ],
+    "x09": [
+     "x09 nul[ab]nul"
+    ],
+    "x10": [
+     "x10 vt[abc]vt"
+    ],
+    "x11": [
+     "x11 end"
+    ],
+    "x12": [
+     "x12 link[]8;;http://127.0.0.1:9/xLABEL]8;;]link"
+    ],
+    "x13": [
+     "x13 fence"
+    ]
+   },
+   "bytesInWholeStream": {
+    "needles": {
+     "osc52-marker": 1,
+     "bel": 11,
+     "lrm": 1,
+     "fffd": 1,
+     "bel-alone": 1
+    },
+    "oscNumbers": [
+     0,
+     133,
+     7501
+    ]
+   }
+  }
+ }
+}
