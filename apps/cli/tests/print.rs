@@ -30,6 +30,9 @@ mod hooks;
 #[cfg(windows)]
 #[path = "print/limits.rs"]
 mod limits;
+#[cfg(windows)]
+#[path = "print/mcp_questions.rs"]
+mod mcp_questions;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
 #[cfg(windows)]

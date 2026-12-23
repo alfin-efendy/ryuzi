@@ -12,8 +12,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{
-    CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted, Transport, BODY_LIMIT,
-    START_LIMIT,
+    cancelled_question, CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted,
+    Transport, BODY_LIMIT, START_LIMIT,
 };
 use crate::adapters::output::http::{Endpoint, MessageStream, PageClock, Persistent};
 use crate::application::tools::Cancel;
@@ -25,6 +25,9 @@ pub struct Config {
     url: String,
     headers: BTreeMap<String, String>,
     timeout: Duration,
+    /// Whether nobody can answer a question the server asks inside a call: so for print mode's
+    /// connection, not for the shell's.
+    pub(super) unattended: bool,
     #[cfg(test)]
     first_change_pending: Arc<std::sync::OnceLock<bool>>,
 }
@@ -132,6 +135,7 @@ impl Config {
             url: expanded,
             headers,
             timeout,
+            unattended: false,
             #[cfg(test)]
             first_change_pending: Arc::default(),
         }))
@@ -1165,6 +1169,10 @@ impl Exchange for Session {
         let id = self.ids.fetch_add(1, Ordering::SeqCst);
         *next = id + 1;
         id
+    }
+
+    fn answer_input(&self, method: &str) -> Option<Value> {
+        cancelled_question(method).filter(|_| self.config.unattended)
     }
 
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
@@ -2428,6 +2436,71 @@ mod tests {
         release.store(true, Ordering::SeqCst);
         wait(|| relisted_names(&peer).is_some_and(|names| names.len() == 3));
         assert_eq!(server.lists(), [json!(1), json!(2), json!(3)]);
+    }
+
+    /// A modern server that asks for input while print mode calls it gets the question
+    /// cancelled, as nobody can answer it, and the call is made again with that answer and the
+    /// server's state (F12 R36; bg-mcp-question-print.json, question, recorded over stdio). The
+    /// shell's connection answers nothing and does not make the call again.
+    #[test]
+    fn a_question_inside_a_call_is_cancelled_in_print_mode_alone() {
+        let asking = |message: &Value, _: Option<&str>| {
+            let result = match message["method"].as_str().unwrap() {
+                "server/discover" => json!({"resultType":"complete",
+                    "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}),
+                "tools/list" => json!({"resultType":"complete",
+                    "tools":[{"name":"ask","inputSchema":{}}]}),
+                _ if message["params"].get("inputResponses").is_none() => json!({
+                    "resultType":"input_required","requestState":"ask-1",
+                    "inputRequests":{"color":{"method":"elicitation/create","params":{}}}}),
+                _ => json!({"resultType":"complete",
+                    "content":[{"type":"text","text":"done"}]}),
+            };
+            let answer = json!({"jsonrpc":"2.0","id":message["id"],"result":result});
+            Reply::Json(answer, None)
+        };
+        let calls = |server: &Streams| -> Vec<Value> {
+            let posts = lock(&server.posts);
+            let calls = posts.iter().filter(|m| m["method"] == "tools/call");
+            calls.map(|message| message["params"].clone()).collect()
+        };
+
+        let server = Streams::start(false, Box::new(asking));
+        let entry = json!({"type":"http","url":server.url});
+        let mut client = Client::start(
+            Scopes {
+                project: std::iter::once(("peer".to_owned(), entry)).collect(),
+                ..Scopes::default()
+            },
+            vec![],
+            vec![],
+            std::path::Path::new("."),
+            "sdk-cli",
+            &mut Vec::new(),
+        );
+        let call = crate::domain::action::ToolUse {
+            id: "toolu_1".into(),
+            name: "mcp__peer__ask".into(),
+            input: serde_json::Map::new(),
+        };
+        let answer = crate::application::tools::mcp::Mcp::call(&mut client, "peer", "ask", &call);
+        assert_eq!(
+            answer.unwrap().content,
+            [json!({"type":"text","text":"done"})]
+        );
+        let sent = calls(&server);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(
+            sent[1]["inputResponses"],
+            json!({"color":{"action":"cancel"}})
+        );
+        assert_eq!(sent[1]["requestState"], "ask-1");
+
+        let server = Streams::start(false, Box::new(asking));
+        let (mut peer, _) = server.peer();
+        let answer = peer.call_tool("ask", json!({}), "t").unwrap();
+        assert_ne!(answer.content, [json!({"type":"text","text":"done"})]);
+        assert_eq!(calls(&server).len(), 1);
     }
 
     /// A list the stream of a session stored is dropped with the session: after the call's

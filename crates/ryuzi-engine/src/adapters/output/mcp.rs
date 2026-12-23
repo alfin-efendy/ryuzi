@@ -409,6 +409,18 @@ const LEGACY: [&str; 5] = [
 const MODERN: &str = "2026-07-28";
 const PROBE_ID: &str = "server-discover-probe-1";
 const UNSUPPORTED_VERSION: i64 = -32022;
+/// The most times a call whose server asks for input is made again (chunk-841v65wt.js `$u`).
+const INPUT_ROUNDS: usize = 10;
+/// The wait before a call is made again only to give the server's state back
+/// (chunk-841v65wt.js `Pu`).
+const INPUT_WAIT: Duration = Duration::from_millis(250);
+
+/// What a question that a server asks inside a call's result gets where nobody can answer it: it
+/// is cancelled (fixtures/background/bg-mcp-question-print.json, question). Nothing else a server
+/// asks there is answered.
+fn cancelled_question(method: &str) -> Option<Value> {
+    (method == "elicitation/create").then(|| json!({"action": "cancel"}))
+}
 type Connection = Result<(Peer, Vec<Tool>), Error>;
 
 #[derive(Default)]
@@ -941,7 +953,11 @@ impl Client {
                     let server = name.clone();
                     let connect = config.map(|config| {
                         move |refused: &mut Refused| match config {
-                            Config::Http(config) => http::connect(server, config, refused),
+                            Config::Http(mut config) => {
+                                // Print mode's connection, as a stdio server's here is.
+                                config.unattended = true;
+                                http::connect(server, config, refused)
+                            }
                             Config::InvalidHttp(field) => {
                                 Err(Error::Http(http::Fault::InvalidCharacter(field)))
                             }
@@ -1515,11 +1531,12 @@ impl PipeCall {
             pipe.io.cancel = cancel.cloned();
         }
         let deadline = self.timeout.map(|d| Instant::now() + d);
-        let id = pipe.next_id;
         let result = pipe.call_tool(name, arguments, tool_use_id, deadline);
         pipe.io.cancel = None;
         if matches!(result, Err(Error::Timeout)) {
-            let _ = pipe.io.send(&cancellation(json!(id), TIMEOUT_REASON));
+            // The request that timed out is the call's last: a server that asks takes more.
+            let last = pipe.next_id - 1;
+            let _ = pipe.io.send(&cancellation(json!(last), TIMEOUT_REASON));
         }
         // A listing that follows the answer is taken up by a later call: the second
         // request of the recorded Turn has no announcement
@@ -1955,6 +1972,11 @@ trait Exchange {
         *next - 1
     }
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
+    /// This end's answer to a request of `method` that a server asks inside a call's result;
+    /// none where it has none.
+    fn answer_input(&self, _method: &str) -> Option<Value> {
+        None
+    }
 }
 
 struct Protocol<T> {
@@ -2212,14 +2234,35 @@ impl<T: Exchange> Protocol<T> {
         name: &str,
         arguments: &Value,
         tool_use_id: &str,
-        deadline: Option<Instant>,
+        mut deadline: Option<Instant>,
     ) -> Result<CallResult, Error> {
-        let id = self.io.allocate(&mut self.next_id);
-        let params = json!({
-            "name":name, "arguments":arguments,
-            "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
-        });
-        let mut result = self.send_request(id, "tools/call", Some(params), deadline)?;
+        // Each request of a call has the call's own time (chunk-841v65wt.js `qu`).
+        let limit = deadline.map(|end| end.saturating_duration_since(Instant::now()));
+        let mut retry = Map::new();
+        let mut rounds = 0;
+        let mut result = loop {
+            let id = self.io.allocate(&mut self.next_id);
+            let mut params = json!({
+                "name":name, "arguments":arguments,
+                "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
+            });
+            params.as_object_mut().expect("an object").extend(retry);
+            let result = self.send_request(id, "tools/call", Some(params), deadline)?;
+            let Some(next) = self.input_retry(&result) else {
+                break result;
+            };
+            if rounds == INPUT_ROUNDS {
+                return Err(Error::Failed(format!(
+                    "MCP server still required input after {INPUT_ROUNDS} rounds"
+                )));
+            }
+            rounds += 1;
+            if !next.contains_key("inputResponses") {
+                thread::sleep(INPUT_WAIT);
+            }
+            retry = next;
+            deadline = limit.map(|limit| Instant::now() + limit);
+        };
         let Value::Array(content) = result["content"].take() else {
             return Err(Error::Failed("Missing tool result content".into()));
         };
@@ -2229,6 +2272,31 @@ impl<T: Exchange> Protocol<T> {
             plain_error: false,
             reconnected_server: None,
         })
+    }
+
+    /// What the next request of a call adds to its params when `result` says that the server
+    /// needs input first (`resultType` `input_required`, of the modern revision alone): the
+    /// answers to all it asks, and the state it gave, as it came (chunk-841v65wt.js `qu`, `Tu`).
+    /// None for any other result, and where this end cannot answer all of it, so that the reply
+    /// stands as the call's, without content.
+    fn input_retry(&self, result: &Value) -> Option<Map<String, Value>> {
+        self.meta.as_ref()?;
+        if result["resultType"] != "input_required" {
+            return None;
+        }
+        let mut answers = Map::new();
+        for (key, request) in result["inputRequests"].as_object().into_iter().flatten() {
+            let method = request["method"].as_str().unwrap_or_default();
+            answers.insert(key.clone(), self.io.answer_input(method)?);
+        }
+        let mut retry = Map::new();
+        if !answers.is_empty() {
+            retry.insert("inputResponses".into(), answers.into());
+        }
+        if let Some(state) = result["requestState"].as_str() {
+            retry.insert("requestState".into(), state.into());
+        }
+        (!retry.is_empty()).then_some(retry)
     }
 
     fn request(
@@ -2319,6 +2387,11 @@ impl<W: Write> Exchange for Pipes<W> {
             )),
             result => result,
         }
+    }
+
+    /// Print mode's connection has nobody to answer.
+    fn answer_input(&self, method: &str) -> Option<Value> {
+        cancelled_question(method).filter(|_| !self.interactive)
     }
 
     /// The server has its own request IDs, which can coincide with ours.
@@ -3154,6 +3227,43 @@ mod tests {
                 count
             );
             assert_eq!(protocol.next_id, pages);
+        }
+    }
+
+    /// A modern server may answer a call that it needs input first and give only its state: the
+    /// call is made again with that state, each time as a new request, and fails after ten such
+    /// rounds (chunk-841v65wt.js `qu`; read from the source, not recorded).
+    #[test]
+    fn a_call_is_made_again_with_the_servers_state_at_most_ten_times() {
+        struct Asking(usize, Vec<Value>);
+        impl Exchange for Asking {
+            fn exchange(&mut self, request: &Value, _: Option<Instant>) -> Result<Value, Error> {
+                self.1.push(request.clone());
+                Ok(match self.1.len() > self.0 {
+                    true => json!({"result":{"resultType":"complete","content":[]}}),
+                    false => {
+                        json!({"result":{"resultType":"input_required","requestState":"wait"}})
+                    }
+                })
+            }
+        }
+        for (asked, sent, answered) in [(2, 3, true), (usize::MAX, 11, false)] {
+            let mut protocol = Protocol {
+                io: Asking(asked, Vec::new()),
+                next_id: 1,
+                meta: Some(json!({})),
+            };
+            let result = protocol.call_tool("ask", &json!({}), "t", None);
+            assert_eq!(result.is_ok(), answered, "{asked}");
+            let requests = &protocol.io.1;
+            assert_eq!(requests.len(), sent, "{asked}");
+            for (n, request) in requests.iter().enumerate() {
+                assert_eq!(request["id"], n + 1);
+                assert_eq!(request["params"]["_meta"]["progressToken"], n + 1);
+                let state = request["params"].get("requestState");
+                assert_eq!(state, (n > 0).then_some(&json!("wait")), "{n}");
+                assert!(request["params"].get("inputResponses").is_none());
+            }
         }
     }
 }
