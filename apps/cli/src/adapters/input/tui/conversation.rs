@@ -2657,13 +2657,15 @@ impl Conversation {
     }
 
     /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
-    /// above its question the screen-reader mode quotes, or the plan dialog.
+    /// above its question the screen-reader mode quotes, or the plan and exit dialogs. The
+    /// fullscreen offer is no such panel: the reference reads it as a y/n question
+    /// (chunk-yvcsrpsf.js `U4i`), which Ryuzi lacks.
     pub fn numbered_panel(&self) -> Option<bool> {
         match &self.panel {
             Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
                 Some(true)
             }
-            Some(Panel::Plan(_)) => Some(false),
+            Some(Panel::Plan(_) | Panel::BackgroundExit(_)) => Some(false),
             _ => None,
         }
     }

@@ -564,5 +564,5 @@
     "Placeholders as in fixtures/terminal/fullscreen-offer-120x40.json. Rows not listed are blank; trailing spaces are dropped. The composer's first row is '❯' with a no-break space, U+00A0",
     "The terminal cursor is not a member"
   ],
-  "coverage": "Two runs of each case agreed on every member (driver/f02_121_build.py). The keys reached the program through the console host as single characters. Not covered: full-width and other digits, a digit inside the first frame's arrival, other sizes, the fullscreen renderer's offer (launch g of fullscreen-offer-120x40.json draws it there), Windows Terminal itself"
+  "coverage": "Two runs of each case agreed on every member (driver/f02_121_build.py). The keys reached the program through the console host as single characters. Not covered: 2 with the focus on 'Not now', full-width and other digits, a digit inside the first frame's arrival, other sizes, the fullscreen renderer's offer (launch g of fullscreen-offer-120x40.json draws it there), Windows Terminal itself"
 }

@@ -58,8 +58,8 @@ fn digits_choose_in_the_fullscreen_offer() {
 }
 
 /// exit-dialog-digits-120x40.json: a digit takes the option with its number wherever the focus
-/// is, and 0 and a number above the last option change nothing. Ryuzi has no background
-/// session, so `Stay` is its option 2 and 3 is above the last one.
+/// is, and 0 and a number above the last option change nothing. Ryuzi does not offer `Move to
+/// background and exit`, so `Stay` is its option 2 and 3 is above the last one.
 #[test]
 fn digits_choose_in_the_exit_dialog() {
     enum Then {
@@ -103,6 +103,33 @@ fn digits_choose_in_the_exit_dialog() {
                 assert!(shell.conversation.background_exit_open(), "{context}");
                 assert_eq!(shell.screen(), before, "{context}");
             }
+        }
+    }
+}
+
+/// The screen-reader mode reads the exit dialog as a numbered prompt with an answer line, as the
+/// reference's list does there (chunk-yvcsrpsf.js `L$e`; no recording): a digit answers nothing
+/// until Enter, and Enter alone does nothing.
+#[test]
+fn screen_reader_digits_in_the_exit_dialog_wait_for_enter() {
+    for (digit, answered) in [('1', true), ('2', true), ('3', false), ('0', false)] {
+        let mut boot = Boot::default();
+        let (mut shell, _, _release) = started(&mut boot, 1);
+        shell.reader = Some(shell::Reader::new(
+            reader::Settings::read(true, |_| None).unwrap(),
+        ));
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(shell.key(Key::CtrlC).is_empty());
+        for key in [Key::Char(digit), Key::Backspace, Key::Enter, Key::Char(digit)] {
+            assert!(shell.key(key).is_empty(), "{digit}: {key:?}");
+            assert!(shell.conversation.background_exit_open(), "{digit}: {key:?}");
+        }
+        let effects = shell.key(Key::Enter);
+        if digit == '1' {
+            assert_eq!(effects, [Effect::Exit]);
+        } else {
+            assert!(effects.is_empty(), "{digit}: {effects:?}");
+            assert_eq!(shell.conversation.background_exit_open(), !answered, "{digit}");
         }
     }
 }

@@ -581,6 +581,6 @@
       }
     ],
     "rule": "1, 2 and 3 choose the option with that number at once, wherever the focus is (1 and 2 above, 3 and 1 here). 0 and a number above the last option change nothing: the focus stays, the dialog stays open and the process keeps running",
-    "coverage": "Two runs of each case agreed on every member. 2 was not pressed again, so 2 with the focus on another option is not recorded"
+    "coverage": "Two runs of each case agreed on every member. 2 was not pressed again: it is recorded with the focus on 1 only (the cases above), not on 2 or 3"
   }
 }
