@@ -90,6 +90,66 @@ fn asks_for_anthropic(shell: &Shell) -> bool {
         .any(|row| row.contains("Send conversation history to anthropic"))
 }
 
+/// The prompt text of each title request `provider` took.
+fn title_prompts(provider: &Recording) -> Vec<String> {
+    let requests = provider.requests();
+    requests
+        .iter()
+        .filter_map(|request| match &request.messages[..] {
+            [Message::User(prompt)] => prompt.split_once("User prompt:\n"),
+            _ => None,
+        })
+        .map(|(_, text)| text.to_owned())
+        .collect()
+}
+
+/// Opens a new Session, the only kind that asks for a title.
+fn open_new(shell: &mut Shell, scratch: &Scratch) {
+    shell.transcript = shell
+        .conversation
+        .open_launch(cleared_journal(scratch), &Reopened::default());
+}
+
+#[test]
+fn a_combo_session_asks_for_its_title_while_the_turn_still_runs() {
+    let scratch = Scratch::new("combo-title-running");
+    let mut boot = Boot::default();
+    // The first reply calls Write, whose permission question keeps the Turn running.
+    let write = write_call("w", r"D:\p\ws\new.txt", "new");
+    let first = openai_one().turns(vec![vec![write]]).shared();
+    let second = anthropic_two().shared();
+    let mut shell = combo_shell(&mut boot, first.clone(), second.clone());
+    open_new(&mut shell, &scratch);
+    shell.enter("Alpha topic.");
+    shell.wait(|_| first.requests().len() >= 2);
+    assert!(shell.conversation.turn_running());
+    assert_eq!(title_prompts(&first), ["Alpha topic."]);
+    assert!(second.requests().is_empty());
+}
+
+/// The hooks see the prompt before it is sent, and the title request waits for them.
+#[test]
+fn a_combo_session_whose_hooks_judge_prompts_asks_for_its_title() {
+    use crate::adapters::output::hooks::Commands;
+    let scratch = Scratch::new("combo-title-hooks");
+    let mut boot = Boot::default();
+    let first = openai_one().shared();
+    let mut shell = combo_shell(&mut boot, first.clone(), anthropic_two().shared());
+    let settings = serde_json::json!({"hooks":{"UserPromptSubmit":[{"hooks":[
+        {"type":"command","command":"cat >/dev/null"}
+    ]}]}});
+    shell.conversation.hooks = Some(ToolHooks::new(
+        Commands::shell_from_settings(&settings),
+        scratch.0.clone(),
+        scratch.0.clone(),
+        "combo-title",
+    ));
+    open_new(&mut shell, &scratch);
+    shell.prompt("Alpha topic.");
+    shell.wait(|_| first.requests().len() >= 2);
+    assert_eq!(title_prompts(&first), ["Alpha topic."]);
+}
+
 #[test]
 fn both_notice_lines_mask_the_keys_of_api_key_targets() {
     let echo = format!("Rejected {FIRST_KEY}\nand {SECOND_KEY}.");

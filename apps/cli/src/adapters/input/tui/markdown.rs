@@ -40,6 +40,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::highlight::reply::{Fence, Message};
+use super::javascript;
 use super::selection::{Copying, Join};
 use super::theme::Level;
 use super::wrap;
@@ -55,6 +56,16 @@ const BARS: usize = 16;
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
+}
+
+/// [`rows`] with the rows that continue the one above them.
+pub(super) fn joined_rows(text: &str, width: usize) -> (Vec<String>, Vec<(usize, Join)>) {
+    let code = Code {
+        theme: Some("dark"),
+        level: Level::None,
+    };
+    let (rows, _, copying) = layout(text, width, width, false, code);
+    (rows, copying.joins)
 }
 
 /// A reply cell containing code, a language name, struck text or highlighted code in its style,
@@ -547,8 +558,7 @@ fn fence(line: &str) -> Option<&str> {
 fn info(line: &str, fence: &str) -> String {
     static ESCAPE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\\([\p{P}\p{S}])").expect("fence label escape"));
-    let label = line.trim_start()[fence.len()..]
-        .trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+    let label = javascript::trim(&line.trim_start()[fence.len()..]);
     if label.contains('\\') {
         ESCAPE.replace_all(label, "$1").into_owned()
     } else {

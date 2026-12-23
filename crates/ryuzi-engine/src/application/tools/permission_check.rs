@@ -1668,6 +1668,22 @@ impl<E: Effects> Actions<E> {
     }
 }
 
+/// Whether `content`, the result of a Write or an Edit (`tool`) that did not run, is the error of
+/// a refusal: an input check's, or a change that no longer applies. A deny rule's denial, which two
+/// rules mark as a check's error, a rejection and an interruption are not. A reopened Session tells
+/// them apart by this text alone.
+pub fn refused_change(tool: &str, content: &str) -> bool {
+    let denied = [Denial::Path, Denial::ReadRule]
+        .iter()
+        .any(|denial| denial_text(tool, denial) == content);
+    // A count of matches starts the text of [`many_matches`].
+    !denied
+        && (content.starts_with("<tool_use_error>")
+            || content == STALE
+            || content == NOT_APPLIED
+            || content.starts_with("Found "))
+}
+
 /// The text a denial gives the Model.
 pub(super) fn denial_text(tool: &str, denial: &Denial) -> String {
     let denied = |target: &str| format!("Permission to use {target} has been denied.");

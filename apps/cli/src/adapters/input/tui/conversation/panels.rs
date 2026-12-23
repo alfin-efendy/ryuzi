@@ -14,6 +14,35 @@ impl Conversation {
         self.panel_rows(width, height, false, &mut None)
     }
 
+    /// What the open panel's rows say as it was given, before it was wrapped or cut to the
+    /// screen: a call's input, a question, a plan or a sign-in address, and nothing for a panel
+    /// that shows no such text. None without a panel.
+    pub(in super::super) fn panel_text(&self) -> Option<String> {
+        fn strings(value: &serde_json::Value, text: &mut Vec<String>) {
+            match value {
+                serde_json::Value::String(line) => text.push(line.clone()),
+                serde_json::Value::Array(items) => items.iter().for_each(|v| strings(v, text)),
+                serde_json::Value::Object(items) => items.values().for_each(|v| strings(v, text)),
+                _ => {}
+            }
+        }
+        let mut text = Vec::new();
+        match self.panel.as_ref()? {
+            Panel::Permission(prompt) => {
+                prompt
+                    .call
+                    .input
+                    .values()
+                    .for_each(|v| strings(v, &mut text));
+            }
+            Panel::Collect(dialog) => text.extend(dialog.texts()),
+            Panel::Plan(dialog) => text.extend(dialog.text().map(str::to_owned)),
+            Panel::Connect(panel) => text.extend(panel.address().map(str::to_owned)),
+            _ => {}
+        }
+        Some(text.join("\n"))
+    }
+
     /// These lists normally clip around the selection. Paging moves the
     /// viewport independently, without changing the selected action.
     pub(in super::super) fn list_rows(&self, width: usize, classic: bool) -> Option<Vec<String>> {

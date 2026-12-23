@@ -1749,3 +1749,76 @@ mod result_kinds {
         replay("shell", "… +17 lines", Some("     20"));
     }
 }
+
+// fixtures/terminal/replayed-results-120x40.json: the Session of a file call reopened with
+// --resume, in both renderers and across /tui.
+#[path = "common/replayed.rs"]
+mod replayed;
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_short_write() {
+    replayed::replay("short", &["resume", "classic"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_long_write() {
+    replayed::replay("sixty", &["resume", "classic"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_overwrite() {
+    replayed::replay("over", &["resume", "classic"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_short_edit() {
+    replayed::replay("edit", &["resume", "classic"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_large_edit() {
+    replayed::replay("huge", &["resume", "classic"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_failed_edit() {
+    replayed::replay("error", &["resume", "classic"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_wrapped_write() {
+    replayed::replay("wide", &["resume", "classic"]);
+}
+
+// The same recording's focus view: what its summary counts, live and reopened, and a click on it.
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_focus_summary_of_a_write_over_a_file() {
+    replayed::replay("focus-over", &["live", "resumed"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_focus_summary_of_an_edit_that_shares_lines() {
+    replayed::replay("focus-shared", &["live", "resumed"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_focus_summary_of_a_failed_edit() {
+    replayed::replay("focus-refused", &["live", "resumed"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_focus_summary_of_an_edit_that_removes_lines() {
+    replayed::replay("focus-removed", &["live", "resumed"]);
+}

@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
+use super::javascript;
 use super::shell::{Reader, Shell};
 use super::skills::Skills;
 use super::terminal::Console;
@@ -798,6 +799,7 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
+        drawn_message: None,
         draft_press: None,
         right_press: None,
         clipboard_text: clipboard::text,
@@ -1011,9 +1013,7 @@ pub(super) fn approved_with(
 /// a boolean after JavaScript's trim, which removes U+FEFF and keeps U+0085 (ADR 0004,
 /// header-hidden-path-120x40.json).
 fn hides_path(value: &str) -> bool {
-    let value =
-        value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
-    crate::adapters::input::variable::spelled(value) == Some(true)
+    crate::adapters::input::variable::spelled(javascript::trim(value)) == Some(true)
 }
 
 #[test]

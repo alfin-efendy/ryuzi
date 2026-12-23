@@ -574,7 +574,10 @@ fn openai_errors_show_one_display_each_at_120x40() {
         rows.iter().all(|text| !text.starts_with("✻ ")),
         "a completion row: {rows:#?}"
     );
-    let requests = main_requests(mock, 4);
+    // "Say hello." asks for the title, and "Second." asks again with its text. Neither reply is
+    // a title, so the two short prompts after them ask none
+    // (title-cadence-120x40.json, unusable-twice).
+    let requests = main_requests(mock, 2);
     let paths: Vec<&str> = requests
         .iter()
         .map(|request| request["path"].str())

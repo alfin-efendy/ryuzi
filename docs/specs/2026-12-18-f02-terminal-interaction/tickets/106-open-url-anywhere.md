@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/106
 type: story
 title: "Open a URL anywhere on the screen with Ctrl or Alt and a click"
-status: ready-for-agent
+status: done
 blocked_by: [102, 104, 105]
 covers: [R22]
 areas: [screen/url-clicks]

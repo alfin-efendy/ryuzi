@@ -339,6 +339,11 @@ pub trait PromptHooks {
         false
     }
 
+    /// Whether a UserPromptSubmit hook may still block a submitted prompt.
+    fn judges_prompts(&self) -> bool {
+        true
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,
@@ -351,6 +356,10 @@ pub trait PromptHooks {
 impl<H: PromptHooks + ?Sized> PromptHooks for Box<H> {
     fn all_off(&self) -> bool {
         (**self).all_off()
+    }
+
+    fn judges_prompts(&self) -> bool {
+        (**self).judges_prompts()
     }
 
     fn run(
