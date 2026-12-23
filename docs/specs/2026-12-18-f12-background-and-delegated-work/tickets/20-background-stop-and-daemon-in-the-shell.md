@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/20
 type: story
 title: "/background, /stop and /daemon in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [40, 66]
 covers: [R49, R50, R51]
 areas: [background-slash]
