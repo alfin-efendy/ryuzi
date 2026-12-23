@@ -72,6 +72,8 @@ fn clicked(reply: &str, button: u8, twice: bool) -> Vec<String> {
     let opened = Arc::new(Mutex::new(Vec::new()));
     let log = opened.clone();
     shell.links.open = Box::new(move |url| log.lock().unwrap().push(url.to_owned()));
+    // The test may itself run in VS Code's terminal.
+    shell.links.vscode = false;
     shell.transcript.push(Entry::reply(reply.to_owned()));
     let row = shell
         .screen()
@@ -156,4 +158,409 @@ fn bare_file_uri_has_a_click_target_without_osc() {
         clicked("file:///D:/sample/docs/", 16, false),
         ["file:///D:/sample/docs/"]
     );
+}
+
+const URL_CLICKS: &str =
+    include_str!("../../../../../../../tests/fixtures/terminal/url-clicks-120x40.json");
+
+/// What the stand-in browser was asked to open.
+type Opened = Arc<Mutex<Vec<String>>>;
+
+fn url_case(name: &str) -> Value {
+    let recording: Value = serde_json::from_str(URL_CLICKS).unwrap();
+    let cases = recording["cases"].as_array().unwrap();
+    let case = cases.iter().find(|case| case["name"] == name);
+    case.unwrap_or_else(|| panic!("no case {name}")).clone()
+}
+
+/// The reports in `raw`, at `now`. A release after a selection would write this machine's
+/// clipboard, so no release here copies.
+fn report(shell: &mut Shell, raw: &str, now: Instant) {
+    for input in keys::Parser::default().push(raw) {
+        shell.selection.copy_on_select = Some(false);
+        shell.input(input, now, WIDTH, HEIGHT);
+    }
+}
+
+/// A click with `button` on the screen cell (`row`, `column`).
+fn click(shell: &mut Shell, button: u8, (row, column): (usize, usize), now: Instant) {
+    let (x, y) = (column + 1, row + 1);
+    let raw = format!("\x1b[<{button};{x};{y}M\x1b[<{button};{x};{y}m");
+    report(shell, &raw, now);
+}
+
+/// The shell takes its links into a list and starts no program.
+fn stand_in(shell: &mut Shell) -> Opened {
+    let opened = Opened::default();
+    let log = opened.clone();
+    shell.links.open = Box::new(move |url| log.lock().unwrap().push(url.to_owned()));
+    opened
+}
+
+/// The quoted arguments of a recorded printf command, a line each.
+fn printed(command: &str) -> String {
+    let lines = command.split('\'').skip(3).step_by(2);
+    lines.map(|line| format!("{line}\n")).collect::<String>() + "line3\nline4\n"
+}
+
+/// A shell at the recorded case's screen before its first click.
+fn recorded<'a>(boot: &'a mut Boot, case: &Value) -> Shell<'a> {
+    let name = case["name"].as_str().unwrap();
+    let script = &case["script"][0];
+    let mut turns = Vec::new();
+    for tool in script["toolUses"].as_array().into_iter().flatten() {
+        let mut input = tool["input"].as_object().unwrap().clone();
+        if let Some(path) = input.get_mut("file_path") {
+            *path = r"D:\p\ws\note.txt".into();
+        }
+        turns.push(Content::ToolUse(ToolUse {
+            id: format!("toolu_{}", turns.len()),
+            name: tool["name"].as_str().unwrap().into(),
+            input,
+        }));
+    }
+    let mut turns: Vec<Vec<Content>> = turns.into_iter().map(|call| vec![call]).collect();
+    turns.push(text(script["reply"].as_str().unwrap_or("DONE")));
+    let asks = name.starts_with("permission");
+    let allowed: &[&str] = if asks { &[] } else { &["Bash", "Write"] };
+    let launch = permission::Launch {
+        allow: allowed
+            .iter()
+            .map(|rule| Rule::parse(rule).unwrap())
+            .collect(),
+        ..permission::Launch::default()
+    };
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let provider = anthropic().turns(turns).shared();
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) =
+        tool_shell_with(boot, provider, policy, None, places, Vec::new(), true);
+    if let Some(command) = script["toolUses"][0]["input"]["command"].as_str() {
+        put_file(
+            &record.files,
+            Path::new(command),
+            printed(command).as_bytes(),
+        );
+    }
+    if let Some(command) = script["shell"].as_str() {
+        let row = case["rows"]["7"].as_str().unwrap();
+        let output = format!("{}\n", row.trim_start_matches([' ', '⎿', '\u{a0}']));
+        put_file(&record.files, Path::new(command), output.as_bytes());
+    }
+    if let Some(rules) = case["footerLinksRegexes"].as_array() {
+        shell.conversation.footer = super::super::footer::Footer::from("", rules);
+    }
+    if let Some(prompt) = script["prompt"].as_str() {
+        if asks || name.starts_with("question") {
+            shell.enter(prompt);
+            let asked = if asks {
+                "Do you want to proceed?"
+            } else {
+                "Chat about this"
+            };
+            shell.wait(|shell| shell.screen().iter().any(|row| row.contains(asked)));
+        } else {
+            shell.prompt(prompt);
+        }
+    } else if let Some(command) = script["shell"].as_str() {
+        shell.key(Key::Char('!'));
+        shell.prompt(command);
+    } else if let Some(command) = script["command"].as_str() {
+        shell.enter(command);
+    } else {
+        for (line, typed) in script["draft"].as_array().unwrap().iter().enumerate() {
+            if line > 0 {
+                report(&mut shell, "\n", Instant::now());
+            }
+            for c in typed.as_str().unwrap().chars() {
+                shell.key(Key::Char(c));
+            }
+        }
+    }
+    shell
+}
+
+/// The cell of a recorded `[row, column]`.
+fn cell(value: &Value) -> Option<(usize, usize)> {
+    let at = |index: usize| value[index].as_u64().map(|n| n as usize);
+    Some((at(0)?, at(1)?))
+}
+
+/// The rows above the input box.
+fn above_the_box(shell: &Shell) -> Vec<String> {
+    shell.screen()[..33].to_vec()
+}
+
+/// Replays the recorded clicks of `case`: each opens what the comparator's stand-in was given,
+/// or nothing, 500 ms after the last release and once.
+fn replay_clicks(shell: &mut Shell, case: &Value) {
+    let name = case["name"].as_str().unwrap();
+    let opened = stand_in(shell);
+    let mut now = Instant::now();
+    for raw in case["open"].as_array().into_iter().flatten() {
+        report(shell, raw.as_str().unwrap(), now);
+        now += Duration::from_secs(1);
+        shell.tick(now);
+    }
+    for step in case["steps"].as_array().unwrap() {
+        let label = step["label"].as_str().unwrap();
+        let before = above_the_box(shell);
+        opened.lock().unwrap().clear();
+        now += Duration::from_secs(1);
+        let gap = step["gapMs"].as_u64().unwrap_or_default();
+        let writes: Vec<(u64, String)> = (step["raw"].as_array().unwrap().iter())
+            .zip([0, gap])
+            .map(|(raw, at)| (at, on_screen(shell, case, step, raw.as_str().unwrap(), at)))
+            .collect();
+        // What opened, and the millisecond of the step it did: 500 ms after the release of the
+        // write the recording names.
+        let mut seen: Vec<(String, u64)> = Vec::new();
+        let end = writes.last().unwrap().0 + 1300;
+        for ms in 0..=end {
+            let at = now + Duration::from_millis(ms);
+            for (_, raw) in writes.iter().filter(|(written, _)| *written == ms) {
+                report(shell, raw, at);
+            }
+            shell.tick(at);
+            let opened = opened.lock().unwrap();
+            for url in &opened[seen.len()..] {
+                seen.push((url.clone(), ms));
+            }
+        }
+        let expected: Vec<(String, u64)> = (step["opened"].as_array().unwrap().iter())
+            .enumerate()
+            .map(|(index, url)| {
+                let release = step["release"][index].as_u64().unwrap() as usize;
+                (url.as_str().unwrap().to_owned(), writes[release].0 + 500)
+            })
+            .collect();
+        assert_eq!(seen, expected, "{name}: {label}");
+        now += Duration::from_millis(end);
+        assert_eq!(
+            above_the_box(shell) != before,
+            step["transcriptChanged"].as_bool().unwrap(),
+            "{name}: {label}"
+        );
+        if let Some(cursor) = cell(&step["cursorCell"]) {
+            assert!(shell.inverse().contains(&cursor), "{name}: {label}");
+        }
+    }
+}
+
+/// The recorded reports of `raw` at the cells that hold the recorded text here: Ryuzi's dialogs
+/// are not as tall as the comparator's, so a clicked row is found by what it says. A row that
+/// was blank stays where it was. `at` is the write's time in the step.
+fn on_screen(shell: &Shell, case: &Value, step: &Value, raw: &str, at: u64) -> String {
+    let (row, column) = cell(&step[if at == 0 { "at" } else { "then" }]).unwrap();
+    let recorded = case["rows"][row.to_string()].as_str().unwrap_or_default();
+    if recorded.is_empty() || step["kind"] == "drag" {
+        return raw.to_owned();
+    }
+    let screen = shell.screen();
+    // The footer's row names what Ryuzi has no screen for after its badges.
+    let same = |drawn: &String| drawn == recorded || (row == 39 && recorded.starts_with(drawn));
+    let found = (0..screen.len())
+        .filter(|&y| !screen[y].is_empty() && same(&screen[y]))
+        .min_by_key(|&y| y.abs_diff(row));
+    let found =
+        found.unwrap_or_else(|| panic!("{}: no row {recorded:?} in {screen:#?}", case["name"]));
+    raw.replace(
+        &format!(";{};{}", column + 1, row + 1),
+        &format!(";{};{}", column + 1, found + 1),
+    )
+}
+
+/// The recorded case `name` from its setup to its last click.
+fn url_clicks(name: &str) {
+    let mut boot = Boot::default();
+    let case = url_case(name);
+    let mut shell = recorded(&mut boot, &case);
+    shell.links.vscode = false;
+    replay_clicks(&mut shell, &case);
+}
+
+#[test]
+fn url_clicks_in_a_reply() {
+    url_clicks("reply");
+}
+
+#[test]
+fn url_clicks_in_a_submitted_prompt() {
+    url_clicks("prompt");
+}
+
+#[test]
+#[cfg(windows)]
+fn url_clicks_in_tool_results() {
+    url_clicks("result");
+}
+
+#[test]
+#[cfg(windows)]
+fn url_clicks_beside_a_url_in_an_opened_result() {
+    url_clicks("result_beside");
+}
+
+#[test]
+fn url_clicks_in_shell_output() {
+    url_clicks("bang");
+}
+
+#[test]
+fn url_clicks_in_a_commands_result() {
+    url_clicks("command");
+}
+
+#[test]
+fn url_clicks_in_the_draft() {
+    url_clicks("draft");
+}
+
+#[test]
+fn url_clicks_in_the_footer() {
+    url_clicks("footer");
+}
+
+#[test]
+fn url_clicks_in_a_permission_prompt() {
+    url_clicks("permission");
+}
+
+#[test]
+fn url_clicks_on_a_url_that_wraps_in_a_permission_prompt() {
+    url_clicks("permission_wrap");
+}
+
+#[test]
+fn url_clicks_in_a_question() {
+    url_clicks("question");
+}
+
+/// The comparator wraps a question too long for its row behind a bar and opens its URL whole
+/// (question_wrap). Ryuzi draws it on one row that the screen's edge cuts, so no click there
+/// opens the part it shows.
+#[test]
+fn url_clicks_on_a_question_the_screen_cuts_open_nothing() {
+    let mut boot = Boot::default();
+    let case = url_case("question_wrap");
+    let mut shell = recorded(&mut boot, &case);
+    shell.links.vscode = false;
+    let opened = stand_in(&mut shell);
+    let screen = shell.screen();
+    let row = (screen.iter())
+        .position(|row| row.contains("Open https://example.invalid/dialog-wrap"))
+        .unwrap();
+    assert_eq!(wrap::cells(&screen[row]), 120, "{screen:#?}");
+    let now = Instant::now();
+    let click = format!("\x1b[<16;20;{0}M\x1b[<16;20;{0}m", row + 1);
+    report(&mut shell, &click, now);
+    shell.tick(now + Duration::from_secs(1));
+    assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
+}
+
+/// The VS Code cases and the reply frames, in a process of their own with `TERM_PROGRAM=vscode`:
+/// a variable set in this one would reach the tests beside it.
+#[test]
+#[cfg(windows)]
+fn url_clicks_in_vs_code_are_left_to_the_terminal() {
+    const CHILD: &str = "RYUZI_TEST_VSCODE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        for name in ["vs_reply", "vs_result", "vs_footer"] {
+            let mut boot = Boot::default();
+            let case = url_case(name);
+            let mut shell = recorded(&mut boot, &case);
+            replay_clicks(&mut shell, &case);
+        }
+        // The links keep their OSC 8 sequences.
+        check_frames(false);
+        check_frames(true);
+        return;
+    }
+    let name = concat!(
+        "adapters::input::tui::tests::reply_links::",
+        "url_clicks_in_vs_code_are_left_to_the_terminal"
+    );
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--test-threads=1"])
+        .env(CHILD, "1")
+        .env("TERM_PROGRAM", "vscode")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// A `file:///` URL outside a reply goes to the same opener, with its checks, as one in a reply
+/// (chunk-hzjkm5a6.js `xdr`; not recorded, as opening one starts the file manager).
+#[test]
+fn a_file_url_in_a_tool_result_goes_to_the_opener() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.links.vscode = false;
+    let opened = stand_in(&mut shell);
+    let line = "see file:///D:/sample/docs/guide.md.";
+    shell.transcript.push(result("/context", line));
+    let screen = shell.screen();
+    let row = screen.iter().position(|r| r.contains("file:")).unwrap();
+    let column = screen[row].chars().position(|c| c == 'f').unwrap();
+    let now = Instant::now();
+    click(&mut shell, 16, (row, column), now);
+    shell.tick(now + Duration::from_millis(500));
+    assert_eq!(*opened.lock().unwrap(), ["file:///D:/sample/docs/guide.md"]);
+}
+
+/// The jump pill lies over the transcript's last row: a click on it is the pill's, and what the
+/// row under it says opens nowhere.
+#[test]
+fn a_url_under_the_jump_pill_does_not_open() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.links.vscode = false;
+    let opened = stand_in(&mut shell);
+    let line = format!("https://a.invalid/{}", "y".repeat(90));
+    for _ in 0..40 {
+        shell.transcript.push(result("/context", &line));
+    }
+    shell.screen();
+    shell.input(Input::Key(Key::PageUp), Instant::now(), WIDTH, HEIGHT);
+    let pill = "(ctrl+End)";
+    let screen = shell.screen();
+    let row = screen.iter().position(|r| r.contains(pill)).unwrap();
+    let column = screen[row].chars().position(|c| c == '(').unwrap();
+    let now = Instant::now();
+    click(&mut shell, 16, (row, column), now);
+    shell.tick(now + Duration::from_secs(1));
+    assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
+    assert!(!shell.screen().iter().any(|r| r.contains(pill)));
+}
+
+/// The pinned prompt covers the transcript's first row: what that row says opens nowhere.
+#[test]
+fn a_url_under_the_pinned_prompt_does_not_open() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.links.vscode = false;
+    let opened = stand_in(&mut shell);
+    shell.transcript.push(result("/context", "start"));
+    let link = "[Guide](https://a.invalid/guide)";
+    for _ in 0..40 {
+        shell.transcript.push(Entry::reply(link.to_owned()));
+    }
+    shell.screen();
+    shell.input(Input::Key(Key::PageUp), Instant::now(), WIDTH, HEIGHT);
+    let screen = shell.screen();
+    assert!(screen[0].starts_with("❯ /context"), "{screen:#?}");
+    let now = Instant::now();
+    for column in 0..12 {
+        click(&mut shell, 16, (0, column), now);
+    }
+    shell.tick(now + Duration::from_secs(1));
+    assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
 }

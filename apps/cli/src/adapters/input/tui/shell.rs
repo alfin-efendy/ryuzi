@@ -1138,7 +1138,13 @@ impl Shell<'_> {
             return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
-        let link = frame.reply_link(&view, width, height, mouse);
+        // The jump pill lies over the row under it.
+        let link = (mouse.action == MouseAction::Release && target != Some(Target::Jump))
+            .then(|| {
+                let at = (mouse.row, mouse.column);
+                frame.link_at(&view, (width, height), at, &self.conversation.footer)
+            })
+            .flatten();
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1182,12 +1188,17 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !below {
+                if pressed && !self.selection.shown() {
+                    // A click on a link passes through an openable result, which it neither
+                    // opens nor closes, and only Ctrl or Alt open the link
+                    // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
                     if let Some(url) = link {
-                        self.links.click(url, now);
+                        if mouse.ctrl_or_alt {
+                            self.links.click(url, now);
+                        }
                         return None;
                     }
-                    match target {
+                    match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {
                             self.click_result(entry, now, (width, height))
                         }

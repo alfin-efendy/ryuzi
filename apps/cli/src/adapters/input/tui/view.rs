@@ -1013,6 +1013,25 @@ impl Entry {
     }
 }
 
+/// The running Turn's `rows`, each row of a target too wide for the screen continuing the one
+/// before it, so that a URL goes on over them (fixtures/terminal/url-clicks-120x40.json,
+/// permission_wrap, call-first).
+fn call_wraps(rows: &[String], width: usize) -> Laid {
+    /// What goes before each row a target goes on over.
+    const UNDER: &str = "     ";
+    let mut laid = Laid::default();
+    for row in rows {
+        let goes_on = |last: &String| {
+            wrap::cells(last) == width && (last.starts_with("  ⎿  ") || last.starts_with(UNDER))
+        };
+        if row.starts_with(UNDER) && laid.rows.last().is_some_and(goes_on) {
+            laid.join(0, UNDER.len());
+        }
+        laid.push(row.clone());
+    }
+    laid
+}
+
 /// `row` wrapped at words, the rows after the first two cells in and two cells narrower.
 fn wrapped_at_words(row: &str, width: usize) -> Laid {
     let mut pieces = wrap::words(row, width);
@@ -2335,7 +2354,9 @@ impl Frame<'_> {
         above.extend(agent_label);
         if let Some(group) = &self.group {
             above.push(String::new());
-            above.extend(group.iter().cloned());
+            let laid = call_wraps(group, width);
+            copying.append(laid.copying, above.len(), 0);
+            above.extend(laid.rows);
         }
         if self.scroll_test == Some(true) && !self.detailed {
             above.push(String::new());
@@ -2542,31 +2563,24 @@ impl Frame<'_> {
     }
 
     /// The URL under the screen cell (`row`, `column`), with its first and last columns in that
-    /// row. A transcript's URL also reads the rows on the screen that a wrap joins to it; a row
-    /// below the transcript, the draft's among them, is read alone
-    /// (fixtures/terminal/double-click-url-120x40.json).
+    /// row. A transcript's URL also reads the rows on the screen that a wrap joins to it, and so
+    /// does one in a dialog's block behind its bar; any other row below the transcript is read
+    /// alone (fixtures/terminal/url-clicks-120x40.json, permission_wrap).
     pub(super) fn url_at(
         &self,
-        (above, skipped, shown): &(Rc<Above>, usize, usize),
+        view: &(Rc<Above>, usize, usize),
         screen: (usize, usize),
         row: usize,
         column: usize,
     ) -> Option<super::reply_links::Url> {
+        let (above, skipped, shown) = view;
         if row >= *shown {
-            let rows = self.fixed_rows(above, screen, row);
-            let line = rows.first()?.as_str();
-            return super::reply_links::under(|offset| (offset == 0).then_some((line, 0)), column);
+            return self.fixed_url_at(above, screen, (*shown, row), column);
         }
         let at = skipped + row;
-        let covered = !self.detailed && {
-            let room = match (&self.panel, &self.menu) {
-                (None, Some(_)) => self.room(screen.0, screen.1)?.1,
-                _ => *shown,
-            };
-            first_row_covered(above, *skipped, above.rows.len().saturating_sub(room))
-        };
         // The rows whose text the screen shows.
-        let drawn = skipped + usize::from(covered)..skipped + shown;
+        let drawn =
+            skipped + usize::from(self.first_row_is_covered(view, screen)?)..skipped + shown;
         super::reply_links::under(
             |offset| {
                 let index = at.checked_add_signed(offset)?;
@@ -2592,6 +2606,100 @@ impl Frame<'_> {
             },
             column,
         )
+    }
+
+    /// Whether a prompt is pinned over the transcript's first row on the screen, or nothing
+    /// where the screen has no room for the composer.
+    fn first_row_is_covered(
+        &self,
+        (above, skipped, shown): &(Rc<Above>, usize, usize),
+        screen: (usize, usize),
+    ) -> Option<bool> {
+        if self.detailed {
+            return Some(false);
+        }
+        let room = match (&self.panel, &self.menu) {
+            (None, Some(_)) => self.room(screen.0, screen.1)?.1,
+            _ => *shown,
+        };
+        let bottom = above.rows.len().saturating_sub(room);
+        Some(first_row_covered(above, *skipped, bottom))
+    }
+
+    /// [`Frame::url_at`] for the screen row `row` below the transcript, which starts at the row
+    /// `top`. A dialog wraps a long line of its block behind a bar over rows that fill their
+    /// room, and a URL goes on over those. A URL that reaches the screen's last column is one
+    /// the edge cut, as that of a question too long for its row, and is none.
+    fn fixed_url_at(
+        &self,
+        above: &Above,
+        screen: (usize, usize),
+        (top, row): (usize, usize),
+        column: usize,
+    ) -> Option<super::reply_links::Url> {
+        /// What `command_rows` draws before each row of a long command.
+        const BAR: &str = " │ ";
+        let rows = self.fixed_rows(above, screen, top);
+        let at = row - top;
+        let joined = |upper: usize| {
+            let filled = |line: &String| wrap::cells(line.trim_end()) + 1 == screen.0;
+            let barred = |line: &String| line.starts_with(BAR);
+            rows.get(upper)
+                .is_some_and(|line| barred(line) && filled(line))
+                && rows.get(upper + 1).is_some_and(barred)
+        };
+        let found = super::reply_links::under(
+            |offset| {
+                let index = at.checked_add_signed(offset)?;
+                let between = match offset.signum() {
+                    -1 => (index..at).all(joined),
+                    _ => (at..index).all(joined),
+                };
+                let line = rows.get(index).filter(|_| between)?;
+                let start = if line.starts_with(BAR) {
+                    wrap::cells(BAR)
+                } else {
+                    0
+                };
+                Some((line.trim_end(), start))
+            },
+            column,
+        )?;
+        (found.to + 1 < screen.0).then_some(found)
+    }
+
+    /// The URL a click on the screen cell (`row`, `column`) is on: the OSC 8 target the cell was
+    /// drawn with, a `footer` badge's among them, else the URL its text shows
+    /// (chunk-jejvrp4j.js `getHyperlinkAt`). The draft's input box takes its own clicks, so
+    /// there is none in the draft, and the pinned prompt hides what is under it
+    /// (fixtures/terminal/url-clicks-120x40.json, draft).
+    pub(super) fn link_at(
+        &self,
+        view: &(Rc<Above>, usize, usize),
+        (width, height): (usize, usize),
+        (row, column): (usize, usize),
+        footer: &super::footer::Footer,
+    ) -> Option<String> {
+        if column >= width || self.draft_cell(width, height, row, column).is_some() {
+            return None;
+        }
+        let (above, skipped, shown) = view;
+        if row < *shown {
+            if row == 0 && self.first_row_is_covered(view, (width, height))? {
+                return None;
+            }
+            let marks = above.marks.get(skipped + row);
+            if let Some(url) = marks.and_then(|marks| super::reply_links::marked(marks, column)) {
+                return Some(url);
+            }
+        } else if row + 1 == height {
+            let rows = self.fixed_rows(above, (width, height), row);
+            if let Some(url) = footer.link_at(rows.first()?, column) {
+                return Some(url.to_owned());
+            }
+        }
+        let url = self.url_at(view, (width, height), row, column)?;
+        Some(url.url)
     }
 
     pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
@@ -2716,24 +2824,6 @@ impl Frame<'_> {
         // new-message label has one fewer cell.
         let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
         Some((column, format!(" {hint} ")))
-    }
-
-    pub(super) fn reply_link(
-        &self,
-        view: &(Rc<Above>, usize, usize),
-        width: usize,
-        height: usize,
-        mouse: super::keys::Mouse,
-    ) -> Option<String> {
-        if !mouse.ctrl_or_alt || mouse.action != super::keys::MouseAction::Release {
-            return None;
-        }
-        let (row, jump) = self.pointer_row(view, width, height, mouse)?;
-        let above = &view.0;
-        if jump || !matches!(above.roles.get(row)?, Role::Reply(_) | Role::Prose(_)) {
-            return None;
-        }
-        super::reply_links::at(&above.rows[row], &above.marks[row], mouse.column)
     }
 
     /// A release and a motion hit the same visible cells. The painted background

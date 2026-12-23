@@ -3,12 +3,18 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::markdown::Mark;
-use super::{markdown, selection::MULTI_CLICK, wrap};
+use super::{markdown, selection::MULTI_CLICK, terminal, wrap};
 use crate::adapters::input::debug::{self, Level};
 use crate::adapters::output::opener;
 
+/// The link a click opens: it waits out the time in which one more click would make it a
+/// selection.
 pub(super) struct Links {
     pub open: Box<dyn Fn(&str)>,
+    /// VS Code's terminal follows links itself, so the shell opens none there: one click would
+    /// open a link twice (chunk-6tytccr5.js `YOr`;
+    /// fixtures/terminal/url-clicks-120x40.json, vs_reply).
+    pub vscode: bool,
     pending: Option<(Instant, String)>,
 }
 
@@ -16,6 +22,7 @@ impl Default for Links {
     fn default() -> Self {
         Self {
             open: Box::new(|target| log_failed_start(opener::open(target))),
+            vscode: terminal::in_vscode(),
             pending: None,
         }
     }
@@ -30,7 +37,9 @@ pub(super) fn log_failed_start(opened: Result<(), String>) {
 
 impl Links {
     pub fn click(&mut self, url: String, now: Instant) {
-        self.pending = Some((now + MULTI_CLICK, url));
+        if !self.vscode {
+            self.pending = Some((now + MULTI_CLICK, url));
+        }
     }
 
     pub fn cancel(&mut self) {
@@ -50,17 +59,13 @@ impl Links {
     }
 }
 
-/// The OSC 8 target wins. The reference also searches visible words for
-/// URL text, including file URIs without OSC 8 (chunk-jejvrp4j.js, px/yx).
-pub(super) fn at(row: &str, marks: &[markdown::Marked], column: usize) -> Option<String> {
-    for (from, to, mark) in marks {
-        if let Mark::Link(url) = mark {
-            if (*from..*to).contains(&column) {
-                return Some(url.to_string());
-            }
-        }
-    }
-    under(|offset| (offset == 0).then_some((row, 0)), column).map(|found| found.url)
+/// The OSC 8 target of `column` in a row with `marks`. It goes before the URL the row's text
+/// shows (chunk-jejvrp4j.js `getHyperlinkAt`).
+pub(super) fn marked(marks: &[markdown::Marked], column: usize) -> Option<String> {
+    marks.iter().find_map(|(from, to, mark)| match mark {
+        Mark::Link(url) if (*from..*to).contains(&column) => Some(url.to_string()),
+        _ => None,
+    })
 }
 
 /// A URL drawn under a cell: the whole of it, and its first and last columns in the cell's row.

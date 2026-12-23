@@ -1,0 +1,2172 @@
+{
+ "case": "url-clicks-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "eca74869-476a-4801-93b2-92b38ec7b61e",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-106 (driver/f02_106_cases.py with the gestures driver/f02_106_gestures.py writes, label f02-106). Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"} (the footer cases add footerLinksRegexes), so the default renderer is fullscreen, NO_COLOR, copyOnSelect unset (on). Loopback scripted Provider; a title request gets 'ok'. The result cases allow Bash and Write in .claude/settings.local.json, and bang allows Bash.",
+  "BROWSER names a stand-in program that only logs its argument; a copy of it stands first on PATH as rundll32.exe and explorer.exe (neither was started), so that no window opens. A stand-in powershell.exe (tools/clipboard-stand-in) takes the clipboard writes of a selection.",
+  "A click is one raw write of an SGR 1006 press and release with the same button at one cell (16 Ctrl, 8 Alt, 0 plain), then 1300 ms. 'two' is two such writes gapMs apart without a wait between them. 'drag' is a press, a motion with the button held and the release. open lists the click made before the snapshot, which opens the grouped row. Rows and columns are one based on the wire and zero based in this file.",
+  "rows lists the rows before the first gesture that are not blank, trailing spaces removed; <run> is the run folder, {completion} the completion row. opened lists what the stand-in logged before the next gesture, release the write (0 or 1) whose release each followed, afterMs the time from that release to its start, transcriptChanged whether a row above the input box changed, and cursorCell the draft's inverse cell after the click."
+ ],
+ "cases": [
+  {
+   "name": "reply",
+   "run": "f02-106/reply/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Show links.",
+     "reply": "[Guide](https://example.invalid/md?a=1) here.\n\nPlain https://example.invalid/plain?b=2 text.\n\nhttps://example.invalid/wrap?w=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbb&end=cccccccccccccccccccc\n\nREPLY-END"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Show links.",
+    "8": "● Guide here.",
+    "10": "  Plain https://example.invalid/plain?b=2 text.",
+    "12": "  https://example.invalid/wrap?w=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "13": "  bbbbbbbbbb&end=cccccccccccccccccccc",
+    "15": "  REPLY-END",
+    "17": "{completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "md-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;4;9M\u001b[<16;4;9m"
+     ],
+     "at": [
+      8,
+      3
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/md?a=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      549
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "md-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;4;9M\u001b[<8;4;9m"
+     ],
+     "at": [
+      8,
+      3
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/md?a=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      546
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "md-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;4;9M\u001b[<0;4;9m"
+     ],
+     "at": [
+      8,
+      3
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      548
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;13;11M\u001b[<8;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      564
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;13;11M\u001b[<0;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-ctrl-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<24;13;11M\u001b[<24;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 24,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      549
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "before-url",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;8;11M\u001b[<16;8;11m"
+     ],
+     "at": [
+      10,
+      7
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "after-url",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;42;11M\u001b[<16;42;11m"
+     ],
+     "at": [
+      10,
+      41
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "wrap-first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;13M\u001b[<16;11;13m"
+     ],
+     "at": [
+      12,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/wrap?w=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbb&end=cccccccccccccccccccc"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      580
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "wrap-second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;6;14M\u001b[<16;6;14m"
+     ],
+     "at": [
+      13,
+      5
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/wrap?w=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbb&end=cccccccccccccccccccc"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      555
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "twice",
+     "kind": "two",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m",
+      "\u001b[<16;13;11M\u001b[<16;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "then": [
+      10,
+      12
+     ],
+     "thenButton": 16,
+     "gapMs": 150,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "then-other",
+     "kind": "two",
+     "raw": [
+      "\u001b[<16;4;9M\u001b[<16;4;9m",
+      "\u001b[<16;13;11M\u001b[<16;13;11m"
+     ],
+     "at": [
+      8,
+      3
+     ],
+     "button": 16,
+     "then": [
+      10,
+      12
+     ],
+     "thenButton": 16,
+     "gapMs": 150,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      1
+     ],
+     "afterMs": [
+      546
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "then-blank",
+     "kind": "two",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m",
+      "\u001b[<0;61;21M\u001b[<0;61;21m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "then": [
+      20,
+      60
+     ],
+     "thenButton": 0,
+     "gapMs": 150,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      557
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "then-press-blank",
+     "kind": "two",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m",
+      "\u001b[<16;61;21M\u001b[<16;61;21m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "then": [
+      20,
+      60
+     ],
+     "thenButton": 16,
+     "gapMs": 150,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      548
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "twice-slow",
+     "kind": "two",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m",
+      "\u001b[<16;13;11M\u001b[<16;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "then": [
+      10,
+      12
+     ],
+     "thenButton": 16,
+     "gapMs": 800,
+     "opened": [
+      "https://example.invalid/plain?b=2",
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0,
+      1
+     ],
+     "afterMs": [
+      544,
+      544
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "select",
+     "kind": "drag",
+     "raw": [
+      "\u001b[<0;3;7M\u001b[<32;10;7M\u001b[<0;10;7m"
+     ],
+     "at": [
+      6,
+      2
+     ],
+     "to": [
+      6,
+      9
+     ],
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "selection-url-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/plain?b=2"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      542
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "prompt",
+   "run": "f02-106/prompt/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Open https://example.invalid/prompt?c=3 now, then https://example.invalid/prompt-wrap?p=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd&end=eeeeeeeeee please.",
+     "reply": "PROMPT-DONE"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Open https://example.invalid/prompt?c=3 now, then https://example.invalid/prompt-wrap?p=1&ddddddddddddddddddddddddddd",
+    "7": "  ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd&end=eeeeeeeeee please.",
+    "9": "● PROMPT-DONE",
+    "11": "{completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "url-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;7M\u001b[<16;13;7m"
+     ],
+     "at": [
+      6,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/prompt?c=3"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      539
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;13;7M\u001b[<8;13;7m"
+     ],
+     "at": [
+      6,
+      12
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/prompt?c=3"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      538
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;13;7M\u001b[<0;13;7m"
+     ],
+     "at": [
+      6,
+      12
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "wrap-first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;61;7M\u001b[<16;61;7m"
+     ],
+     "at": [
+      6,
+      60
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/prompt-wrap?p=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd&end=eeeeeeeeee"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      538
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "wrap-second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;8M\u001b[<16;11;8m"
+     ],
+     "at": [
+      7,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/prompt-wrap?p=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd&end=eeeeeeeeee"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      535
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "result",
+   "run": "f02-106/result/run-5",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Run it.",
+     "toolUses": [
+      {
+       "name": "Bash",
+       "input": {
+        "command": "printf '%s\\n' 'see https://example.invalid/result?r=1 here' 'https://example.invalid/result-wrap?r=2&ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg' line3 line4",
+        "description": "Print lines"
+       }
+      },
+      {
+       "name": "Write",
+       "input": {
+        "file_path": "<run>\\ws\\note.txt",
+        "content": "see https://example.invalid/written?n=1 here\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\n"
+       }
+      }
+     ],
+     "reply": "RESULT-DONE"
+    }
+   ],
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run it.",
+    "8": "● Bash(printf '%s\\n' 'see https://example.invalid/result?r=1 here' 'https://example.invalid/result-wrap?r=2&ffffffffffff",
+    "9": "  ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg'",
+    "10": "  line3 line4)",
+    "11": "  ⎿  see https://example.invalid/result?r=1 here",
+    "12": "     https://example.invalid/result-wrap?r=2&fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "13": "     fffffffffffffffffffffffffffffffffff&end=gggggggggg",
+    "14": "     line3",
+    "15": "     line4",
+    "18": "● Write(note.txt)",
+    "19": "  ⎿  Wrote 15 lines to note.txt",
+    "20": "       1 see https://example.invalid/written?n=1 here",
+    "21": "       2 line 2",
+    "22": "       3 line 3",
+    "23": "       4 line 4",
+    "24": "       5 line 5",
+    "25": "       6 line 6",
+    "26": "       7 line 7",
+    "27": "       8 line 8",
+    "28": "       9 line 9",
+    "29": "      10 line 10",
+    "30": "     … +5 lines",
+    "32": "● RESULT-DONE",
+    "34": "{completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "steps": [
+    {
+     "label": "folded-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;21;21M\u001b[<16;21;21m"
+     ],
+     "at": [
+      20,
+      20
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/written?n=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      544
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "folded-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;21;21M\u001b[<8;21;21m"
+     ],
+     "at": [
+      20,
+      20
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/written?n=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      541
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "folded-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;21;21M\u001b[<0;21;21m"
+     ],
+     "at": [
+      20,
+      20
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "call-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;36;9M\u001b[<16;36;9m"
+     ],
+     "at": [
+      8,
+      35
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/result?r=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      544
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "opened-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;12M\u001b[<16;13;12m"
+     ],
+     "at": [
+      11,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/result?r=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      544
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "opened-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;13;12M\u001b[<8;13;12m"
+     ],
+     "at": [
+      11,
+      12
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/result?r=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      540
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "opened-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;13;12M\u001b[<0;13;12m"
+     ],
+     "at": [
+      11,
+      12
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "wrap-first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;13M\u001b[<16;11;13m"
+     ],
+     "at": [
+      12,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/result-wrap?r=2&ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      544
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "wrap-second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;14M\u001b[<16;11;14m"
+     ],
+     "at": [
+      13,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/result-wrap?r=2&ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      544
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "folded-beside-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;10;21M\u001b[<16;10;21m"
+     ],
+     "at": [
+      20,
+      9
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": true
+    }
+   ]
+  },
+  {
+   "name": "result_beside",
+   "run": "f02-106/result_beside/run-1",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Run it.",
+     "toolUses": [
+      {
+       "name": "Bash",
+       "input": {
+        "command": "printf '%s\\n' 'see https://example.invalid/result?r=1 here' 'https://example.invalid/result-wrap?r=2&ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg' line3 line4",
+        "description": "Print lines"
+       }
+      },
+      {
+       "name": "Write",
+       "input": {
+        "file_path": "<run>\\ws\\note.txt",
+        "content": "see https://example.invalid/written?n=1 here\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\n"
+       }
+      }
+     ],
+     "reply": "RESULT-DONE"
+    }
+   ],
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run it.",
+    "8": "● Bash(printf '%s\\n' 'see https://example.invalid/result?r=1 here' 'https://example.invalid/result-wrap?r=2&ffffffffffff",
+    "9": "  ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg'",
+    "10": "  line3 line4)",
+    "11": "  ⎿  see https://example.invalid/result?r=1 here",
+    "12": "     https://example.invalid/result-wrap?r=2&fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "13": "     fffffffffffffffffffffffffffffffffff&end=gggggggggg",
+    "14": "     line3",
+    "15": "     line4",
+    "18": "● Write(note.txt)",
+    "19": "  ⎿  Wrote 15 lines to note.txt",
+    "20": "       1 see https://example.invalid/written?n=1 here",
+    "21": "       2 line 2",
+    "22": "       3 line 3",
+    "23": "       4 line 4",
+    "24": "       5 line 5",
+    "25": "       6 line 6",
+    "26": "       7 line 7",
+    "27": "       8 line 8",
+    "28": "       9 line 9",
+    "29": "      10 line 10",
+    "30": "     … +5 lines",
+    "32": "● RESULT-DONE",
+    "34": "{completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "steps": [
+    {
+     "label": "opened-beside-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;7;12M\u001b[<16;7;12m"
+     ],
+     "at": [
+      11,
+      6
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": true
+    }
+   ]
+  },
+  {
+   "name": "bang",
+   "run": "f02-106/bang/run-2",
+   "env": {},
+   "script": [
+    {
+     "shell": "echo https://example.invalid/bang?s=1 ran",
+     "reply": "BANG-DONE"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "! echo https://example.invalid/bang?s=1 ran",
+    "7": "  ⎿  https://example.invalid/bang?s=1 ran",
+    "9": "● BANG-DONE",
+    "11": "{completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "output-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;8M\u001b[<16;11;8m"
+     ],
+     "at": [
+      7,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/bang?s=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      542
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "output-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;11;8M\u001b[<8;11;8m"
+     ],
+     "at": [
+      7,
+      10
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/bang?s=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      536
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "output-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;11;8M\u001b[<0;11;8m"
+     ],
+     "at": [
+      7,
+      10
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "command-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;7M\u001b[<16;13;7m"
+     ],
+     "at": [
+      6,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/bang?s=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      537
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "command",
+   "run": "f02-106/command/run-2",
+   "env": {},
+   "script": [
+    {
+     "command": "/color https://example.invalid/color?k=1"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ /color https://example.invalid/color?k=1",
+    "7": "  ⎿  \"https://example.invalid/color?k=1\" isn't an available color. Options: red, blue, green, yellow, purple, orange,",
+    "8": "     pink, cyan, default",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "result-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;8M\u001b[<16;13;8m"
+     ],
+     "at": [
+      7,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/color?k=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      534
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "result-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;13;8M\u001b[<8;13;8m"
+     ],
+     "at": [
+      7,
+      12
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/color?k=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      530
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "result-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;13;8M\u001b[<0;13;8m"
+     ],
+     "at": [
+      7,
+      12
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "echo-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;15;7M\u001b[<16;15;7m"
+     ],
+     "at": [
+      6,
+      14
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/color?k=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      531
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "draft",
+   "run": "f02-106/draft/run-2",
+   "env": {},
+   "script": [
+    {
+     "draft": [
+      "Draft https://example.invalid/draft?y=2 end",
+      "https://example.invalid/draft-wrap?y=3&hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh&end=iiiiiiiiii"
+     ]
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "33": "                                                                                             ctrl+g to edit in Notepad",
+    "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "35": "❯ Draft https://example.invalid/draft?y=2 end",
+    "36": "  https://example.invalid/draft-wrap?y=3&hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+    "37": "  hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh&end=iiiiiiiiii",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on"
+   },
+   "steps": [
+    {
+     "label": "draft-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;36M\u001b[<16;13;36m"
+     ],
+     "at": [
+      35,
+      12
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false,
+     "cursorCell": [
+      35,
+      12
+     ]
+    },
+    {
+     "label": "draft-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;21;36M\u001b[<8;21;36m"
+     ],
+     "at": [
+      35,
+      20
+     ],
+     "button": 8,
+     "opened": [],
+     "transcriptChanged": false,
+     "cursorCell": [
+      35,
+      20
+     ]
+    },
+    {
+     "label": "draft-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;17;36M\u001b[<0;17;36m"
+     ],
+     "at": [
+      35,
+      16
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false,
+     "cursorCell": [
+      35,
+      16
+     ]
+    },
+    {
+     "label": "wrap-first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;37M\u001b[<16;11;37m"
+     ],
+     "at": [
+      36,
+      10
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false,
+     "cursorCell": [
+      36,
+      10
+     ]
+    },
+    {
+     "label": "wrap-second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;38M\u001b[<16;11;38m"
+     ],
+     "at": [
+      37,
+      10
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false,
+     "cursorCell": [
+      37,
+      10
+     ]
+    },
+    {
+     "label": "beside-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;5;36M\u001b[<16;5;36m"
+     ],
+     "at": [
+      35,
+      4
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false,
+     "cursorCell": [
+      35,
+      4
+     ]
+    }
+   ]
+  },
+  {
+   "name": "footer",
+   "run": "f02-106/footer/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Go.",
+     "reply": "See https://example.test/issue/7 done.\n\nFOOT-END"
+    }
+   ],
+   "footerLinksRegexes": [
+    {
+     "type": "regex",
+     "pattern": "https://example\\.test/issue/(?<number>\\d+)",
+     "label": "Issue {number}",
+     "url": "https://example.test/issue/{number}"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Go.",
+    "8": "● See https://example.test/issue/7 done.",
+    "10": "  FOOT-END",
+    "12": "{completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · Issue 7 · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "badge-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;24;40M\u001b[<16;24;40m"
+     ],
+     "at": [
+      39,
+      23
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.test/issue/7"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      539
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "badge-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;24;40M\u001b[<8;24;40m"
+     ],
+     "at": [
+      39,
+      23
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.test/issue/7"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      533
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "badge-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;24;40M\u001b[<0;24;40m"
+     ],
+     "at": [
+      39,
+      23
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "beside-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;20;40M\u001b[<16;20;40m"
+     ],
+     "at": [
+      39,
+      19
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;9M\u001b[<16;13;9m"
+     ],
+     "at": [
+      8,
+      12
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.test/issue/7"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      534
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "permission",
+   "run": "f02-106/permission/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Fetch it.",
+     "toolUses": [
+      {
+       "name": "Bash",
+       "input": {
+        "command": "curl https://example.invalid/perm?p=1",
+        "description": "Print lines"
+       }
+      }
+     ]
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Fetch it.",
+    "8": "● Printing lines",
+    "9": "  ⎿  $ curl https://example.invalid/perm?p=1",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " Bash command",
+    "27": " Print lines",
+    "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "30": " curl https://example.invalid/perm?p=1",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": " ❯ 1. Yes",
+    "35": "   2. Yes, and don’t ask again for: curl *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "steps": [
+    {
+     "label": "preview-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;31M\u001b[<16;11;31m"
+     ],
+     "at": [
+      30,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/perm?p=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      537
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "preview-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;11;31M\u001b[<8;11;31m"
+     ],
+     "at": [
+      30,
+      10
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/perm?p=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      533
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "preview-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;11;31M\u001b[<0;11;31m"
+     ],
+     "at": [
+      30,
+      10
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "call-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;17;10M\u001b[<16;17;10m"
+     ],
+     "at": [
+      9,
+      16
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/perm?p=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      532
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "question",
+   "run": "f02-106/question/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Ask me.",
+     "toolUses": [
+      {
+       "name": "AskUserQuestion",
+       "input": {
+        "questions": [
+         {
+          "question": "Open https://example.invalid/question?q=1 now?",
+          "header": "Link",
+          "multiSelect": false,
+          "options": [
+           {
+            "label": "Yes",
+            "description": "Read https://example.invalid/option?o=1"
+           },
+           {
+            "label": "No",
+            "description": "Keep it closed"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Ask me.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Link",
+    "29": "Open https://example.invalid/question?q=1 now?",
+    "31": "❯ 1. Yes",
+    "32": "     Read https://example.invalid/option?o=1",
+    "33": "  2. No",
+    "34": "     Keep it closed",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "steps": [
+    {
+     "label": "question-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;30M\u001b[<16;11;30m"
+     ],
+     "at": [
+      29,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/question?q=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      542
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "question-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;11;30M\u001b[<8;11;30m"
+     ],
+     "at": [
+      29,
+      10
+     ],
+     "button": 8,
+     "opened": [
+      "https://example.invalid/question?q=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      536
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "question-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;11;30M\u001b[<0;11;30m"
+     ],
+     "at": [
+      29,
+      10
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "option-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;15;33M\u001b[<16;15;33m"
+     ],
+     "at": [
+      32,
+      14
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/option?o=1"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      540
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "permission_wrap",
+   "run": "f02-106/permission_wrap/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Fetch it.",
+     "toolUses": [
+      {
+       "name": "Bash",
+       "input": {
+        "command": "curl https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk",
+        "description": "Print lines"
+       }
+      }
+     ]
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Fetch it.",
+    "8": "  Printing lines",
+    "9": "  ⎿  $ curl https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "10": "     jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Print lines",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " │ curl https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "30": " │ jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": " ❯ 1. Yes",
+    "35": "   2. Yes, and don’t ask again for: curl *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "steps": [
+    {
+     "label": "call-first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;21;10M\u001b[<16;21;10m"
+     ],
+     "at": [
+      9,
+      20
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      541
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "call-second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;21;11M\u001b[<16;21;11m"
+     ],
+     "at": [
+      10,
+      20
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      536
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "preview-first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;21;30M\u001b[<16;21;30m"
+     ],
+     "at": [
+      29,
+      20
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      532
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "preview-second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;31M\u001b[<16;11;31m"
+     ],
+     "at": [
+      30,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      532
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "question_wrap",
+   "run": "f02-106/question_wrap/run-2",
+   "env": {},
+   "script": [
+    {
+     "prompt": "Ask me.",
+     "toolUses": [
+      {
+       "name": "AskUserQuestion",
+       "input": {
+        "questions": [
+         {
+          "question": "Open https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk now?",
+          "header": "Link",
+          "multiSelect": false,
+          "options": [
+           {
+            "label": "Yes",
+            "description": "Open it"
+           },
+           {
+            "label": "No",
+            "description": "Keep it closed"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Ask me.",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " ☐ Link",
+    "28": "│ Open https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "29": "│ jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk now?",
+    "31": "❯ 1. Yes",
+    "32": "     Open it",
+    "33": "  2. No",
+    "34": "     Keep it closed",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "steps": [
+    {
+     "label": "first",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;21;29M\u001b[<16;21;29m"
+     ],
+     "at": [
+      28,
+      20
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      540
+     ],
+     "transcriptChanged": false
+    },
+    {
+     "label": "second",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;11;30M\u001b[<16;11;30m"
+     ],
+     "at": [
+      29,
+      10
+     ],
+     "button": 16,
+     "opened": [
+      "https://example.invalid/dialog-wrap?d=1&jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj&end=kkkkkkkkkk"
+     ],
+     "release": [
+      0
+     ],
+     "afterMs": [
+      532
+     ],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "vs_reply",
+   "run": "f02-106/vs_reply/run-2",
+   "env": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "script": [
+    {
+     "prompt": "Show links.",
+     "reply": "[Guide](https://example.invalid/md?a=1) here.\n\nPlain https://example.invalid/plain?b=2 text.\n\nhttps://example.invalid/wrap?w=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbb&end=cccccccccccccccccccc\n\nREPLY-END"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Show links.",
+    "8": "● Guide here.",
+    "10": "  Plain https://example.invalid/plain?b=2 text.",
+    "12": "  https://example.invalid/wrap?w=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "13": "  bbbbbbbbbb&end=cccccccccccccccccccc",
+    "15": "  REPLY-END",
+    "17": "{completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "md-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;4;9M\u001b[<16;4;9m"
+     ],
+     "at": [
+      8,
+      3
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "md-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;4;9M\u001b[<8;4;9m"
+     ],
+     "at": [
+      8,
+      3
+     ],
+     "button": 8,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;11M\u001b[<16;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;13;11M\u001b[<0;13;11m"
+     ],
+     "at": [
+      10,
+      12
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "vs_result",
+   "run": "f02-106/vs_result/run-2",
+   "env": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "script": [
+    {
+     "prompt": "Run it.",
+     "toolUses": [
+      {
+       "name": "Bash",
+       "input": {
+        "command": "printf '%s\\n' 'see https://example.invalid/result?r=1 here' 'https://example.invalid/result-wrap?r=2&ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg' line3 line4",
+        "description": "Print lines"
+       }
+      },
+      {
+       "name": "Write",
+       "input": {
+        "file_path": "<run>\\ws\\note.txt",
+        "content": "see https://example.invalid/written?n=1 here\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\n"
+       }
+      }
+     ],
+     "reply": "RESULT-DONE"
+    }
+   ],
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run it.",
+    "8": "● Bash(printf '%s\\n' 'see https://example.invalid/result?r=1 here' 'https://example.invalid/result-wrap?r=2&ffffffffffff",
+    "9": "  ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&end=gggggggggg'",
+    "10": "  line3 line4)",
+    "11": "  ⎿  see https://example.invalid/result?r=1 here",
+    "12": "     https://example.invalid/result-wrap?r=2&fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "13": "     fffffffffffffffffffffffffffffffffff&end=gggggggggg",
+    "14": "     line3",
+    "15": "     line4",
+    "18": "● Write(note.txt)",
+    "19": "  ⎿  Wrote 15 lines to note.txt",
+    "20": "       1 see https://example.invalid/written?n=1 here",
+    "21": "       2 line 2",
+    "22": "       3 line 3",
+    "23": "       4 line 4",
+    "24": "       5 line 5",
+    "25": "       6 line 6",
+    "26": "       7 line 7",
+    "27": "       8 line 8",
+    "28": "       9 line 9",
+    "29": "      10 line 10",
+    "30": "     … +5 lines",
+    "32": "● RESULT-DONE",
+    "34": "{completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "steps": [
+    {
+     "label": "folded-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;21;21M\u001b[<16;21;21m"
+     ],
+     "at": [
+      20,
+      20
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "folded-plain",
+     "kind": "click",
+     "raw": [
+      "\u001b[<0;21;21M\u001b[<0;21;21m"
+     ],
+     "at": [
+      20,
+      20
+     ],
+     "button": 0,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "opened-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;12M\u001b[<16;13;12m"
+     ],
+     "at": [
+      11,
+      12
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "opened-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;13;12M\u001b[<8;13;12m"
+     ],
+     "at": [
+      11,
+      12
+     ],
+     "button": 8,
+     "opened": [],
+     "transcriptChanged": false
+    }
+   ]
+  },
+  {
+   "name": "vs_footer",
+   "run": "f02-106/vs_footer/run-2",
+   "env": {
+    "TERM_PROGRAM": "vscode"
+   },
+   "script": [
+    {
+     "prompt": "Go.",
+     "reply": "See https://example.test/issue/7 done.\n\nFOOT-END"
+    }
+   ],
+   "footerLinksRegexes": [
+    {
+     "type": "regex",
+     "pattern": "https://example\\.test/issue/(?<number>\\d+)",
+     "label": "Issue {number}",
+     "url": "https://example.test/issue/{number}"
+    }
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Go.",
+    "8": "● See https://example.test/issue/7 done.",
+    "10": "  FOOT-END",
+    "12": "{completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ ",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · Issue 7 · ← for agents"
+   },
+   "steps": [
+    {
+     "label": "badge-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;24;40M\u001b[<16;24;40m"
+     ],
+     "at": [
+      39,
+      23
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "badge-alt",
+     "kind": "click",
+     "raw": [
+      "\u001b[<8;24;40M\u001b[<8;24;40m"
+     ],
+     "at": [
+      39,
+      23
+     ],
+     "button": 8,
+     "opened": [],
+     "transcriptChanged": false
+    },
+    {
+     "label": "url-ctrl",
+     "kind": "click",
+     "raw": [
+      "\u001b[<16;13;9M\u001b[<16;13;9m"
+     ],
+     "at": [
+      8,
+      12
+     ],
+     "button": 16,
+     "opened": [],
+     "transcriptChanged": false
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 in the fullscreen renderer (the only one with a mouse), one launch per case.",
+  "A click with Ctrl (16), Alt (8) or both (24) on a URL opens it once, about 500 ms after the release: in a reply, on a markdown link's label and on a URL drawn as text; in a submitted prompt; in the call row and the result of an opened group and in a folded Write preview; in '!' output and its command row; in a command's result and its echo; on a footer badge (its OSC 8 target); in a permission dialog's preview and the call row above it; in a question and in an option's description, which chooses nothing. A URL that wraps opens whole from each of its rows, in a reply, a prompt, a result, a permission dialog and a question.",
+  "A plain click opens nothing anywhere. On a URL in an openable result it neither opens nor closes the result, with or without a held key. A click with Ctrl on a cell beside a URL opens nothing and acts as before: it closes an opened group and opens a folded preview.",
+  "In the draft no click opens a URL, with or without a held key: the click puts the cursor on the cell.",
+  "A second click on the same cell within 500 ms selects the URL and opens nothing. A click with Ctrl on another URL within 500 ms opens only that one; any other click within 500 ms, on a blank cell, leaves the first to open. Two clicks 800 ms apart open the URL twice. A click with Ctrl while a selection is shown opens the URL.",
+  "Under TERM_PROGRAM=vscode no click opens a link, in a reply, a folded preview, an opened result and on a footer badge, and a plain click on a URL in a preview leaves it folded.",
+  "Every kept run left no process of its own, made no connection beyond 127.0.0.1, and started no program to open a URL but the stand-in BROWSER names.",
+  "Not recorded: a file:/// URL (opening one starts the file manager; chunk-hzjkm5a6.js xdr), VS Code's terminal itself, Windows Terminal, a click in the classic renderer (no mouse there), a URL in a notice, in the detailed transcript, in a command menu or panel, on the pinned prompt, under the jump pill, a URL beside a wide character, a plain click on an option's description, and what a failed start of the BROWSER program shows."
+ ]
+}
