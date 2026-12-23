@@ -11,10 +11,12 @@ use ratatui::text::Line;
 use super::wrap;
 use crate::adapters::output::{profile, workflows};
 
-/// The notice's name in the global state file's counts.
+/// The notices' names in the global state file's counts: the folders not read, and the names no
+/// command can have.
 const ID: &str = "workflow-folders-never-trusted";
+const NAMES_ID: &str = "bundled-skill-namesakes";
 
-/// How many launches show it at most.
+/// How many launches show each at most.
 const LAUNCHES: u64 = 3;
 
 /// How far the warning's rows are from each side of the screen, as a status line's are.
@@ -32,16 +34,20 @@ pub(super) fn take(workspace: &Path) -> Option<String> {
     Some(text(&shown(first, workspace, home.as_deref()), more.len()))
 }
 
-/// The warning a launch keeps under the composer while projects' workflows `kept` have no
-/// command, their names being built-in commands' (fixtures/background/
-/// workflow-commands-120x40.json, t-menu and t-names).
-pub(super) fn kept(kept: &[String]) -> Option<String> {
+/// The warning this launch keeps under the composer when projects' workflows have no command,
+/// their names being the built-in commands' `kept` (fixtures/background/
+/// workflow-commands-120x40.json, t-menu and t-names), if fewer than three launches showed it
+/// before (chunk-7efwbsvy.js `l9t`); this one is counted.
+pub(super) fn take_names(kept: &[String]) -> Option<String> {
     let names: Vec<String> = kept.iter().map(|name| format!("/{name}")).collect();
     let (noun, named, whose) = match names.as_slice() {
         [] => return None,
         [_] => ("workflow", "is the name of a built-in command", "the"),
         _ => ("workflows", "are the names of built-in commands", "each"),
     };
+    if !profile::take_impression(NAMES_ID, LAUNCHES).unwrap_or(true) {
+        return None;
+    }
     Some(format!(
         "⚠ No slash command for your {noun}: {} {named}. Change the name in {whose} workflow's \
              meta, then restart",

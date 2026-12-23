@@ -91,12 +91,13 @@ fn commands_of(found: Found) -> Vec<Command> {
 /// whether the Model may load it, which a built-in definition may rule out.
 pub fn command(definition: &Definition, model: bool) -> Option<Command> {
     let meta = validation::read(&definition.script).ok()?;
+    let told = |text: Option<String>| text.filter(|text| !text.is_empty());
     let workflow = NamedWorkflow {
         name: definition.name.clone(),
         description: definition.description.clone(),
-        when_to_use: meta.when_to_use,
+        when_to_use: told(meta.when_to_use),
         phases: (meta.phases.into_iter().flatten())
-            .map(|phase| (phase.title, phase.detail))
+            .map(|phase| (phase.title, told(phase.detail)))
             .collect(),
     };
     let origin = match definition.source {
@@ -288,6 +289,25 @@ mod tests {
                 ("End".to_owned(), None)
             ]
         );
+    }
+
+    /// An empty `whenToUse` or `detail` says nothing, as if it were not there (chunk-g2z69syr.js
+    /// `m`).
+    #[test]
+    fn empty_metadata_is_left_out_of_the_command() {
+        let definition = Definition {
+            source: Source::Project,
+            name: "bare".into(),
+            description: "Bare".into(),
+            script: "export const meta = { name: 'bare', description: 'Bare', whenToUse: '', \
+                     phases: [{ title: 'Find', detail: '' }] };\n"
+                .into(),
+            file: None,
+        };
+        let command = command(&definition, true).unwrap();
+        let workflow = command.file.unwrap().workflow.unwrap();
+        assert_eq!(workflow.when_to_use, None);
+        assert_eq!(workflow.phases, [("Find".to_owned(), None)]);
     }
 
     /// A built-in definition is listed with the built-in prompts, and may disable Model

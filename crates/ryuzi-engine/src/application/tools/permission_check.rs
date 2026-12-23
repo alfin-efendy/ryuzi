@@ -1627,7 +1627,17 @@ impl<E: Effects> Actions<E> {
              and nobody can be asked here."
         );
         let asked = judged.policy.skill_rule(permission::Kind::Ask, name);
-        if asked.is_none() && !name.contains(char::is_whitespace) {
+        // What a rule can name: words of letters, digits, `_`, `.` and `-` with single colons
+        // between them, not begun as one of the tool's inputs (chunk-zd8df33b.js).
+        let word = |part: &str| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
+            !part.is_empty() && part.chars().all(plain)
+        };
+        let plain = name.split(':').all(word)
+            && !["skill:", "args:"]
+                .iter()
+                .any(|input| name.starts_with(input));
+        if asked.is_none() && plain {
             text.push_str(&format!(
                 " The user can add the allow rule Skill({name}) to .ryuzi/settings.local.json \
              to let it load without asking."

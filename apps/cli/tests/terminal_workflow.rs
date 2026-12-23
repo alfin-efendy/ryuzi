@@ -1052,7 +1052,7 @@ fn the_menu_lists_each_workflow_and_asks_the_model_nothing() {
     let case = Case::menu("t-menu");
     // The query of each recorded screen, what says the menu is drawn, and its first row.
     let queries = [
-        ("q58", "/58", "holds it, one line each", 31),
+        ("q58", "/58", "holds it, one line each", 29),
         ("flow", "/flow58", "holds it, one line each", 32),
         ("plain", "/plain58", "Plain marker fifty-eight", 33),
         ("twin", "/twin58", "Project twin fifty-eight", 33),
@@ -1117,6 +1117,28 @@ fn a_built_in_name_decides_whether_a_workflow_has_a_command() {
             !menu.iter().any(|row| row.contains("[dynamic workflow]")),
             "{label}: {menu:?}"
         );
+    }
+}
+
+/// The names a workflow cannot have are told of in three launches at most, counted in the global
+/// state file, as the comparator's launch notice is (chunk-7efwbsvy.js `l9t`,
+/// "bundled-skill-namesakes"; its rows are t-menu's).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_kept_workflow_name_is_told_of_in_three_launches() {
+    let case = Case::menu("t-menu");
+    case.probe.edit_global_state(|members| {
+        let seen = Json::parse(r#"{"bundled-skill-namesakes": 2}"#);
+        members.push(("seenNotifications".to_owned(), seen));
+    });
+    for (launch, told) in [(3, true), (4, false)] {
+        let capture = case.launch(vec![sleep("start", 500)], |_| {});
+        let screen = capture.screen("start");
+        let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+        let shown = rows.iter().any(|row| row.contains("No slash command for"));
+        assert_eq!(shown, told, "launch {launch}: {rows:?}");
+        let seen = &case.probe.global_state()["seenNotifications"]["bundled-skill-namesakes"];
+        assert_eq!(seen.to_text(), "3", "launch {launch}");
     }
 }
 

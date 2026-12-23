@@ -10,8 +10,9 @@
 //! as long as its script passes validation; otherwise the earlier one stays. Custom definitions
 //! come before the plugins' (F10) and the built-in ones (ticket 55) by the same rule.
 
-use std::cmp::Ordering;
 use std::path::PathBuf;
+
+use crate::domain::command::by_name;
 
 /// Where a definition comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,16 +135,6 @@ impl Catalog {
             false => self.names().join(", "),
         }
     }
-}
-
-/// The order of names in the listing (the comparator's `localeCompare`): letters without regard
-/// to case first, with an underscore before a hyphen, then lower case before upper case.
-fn by_name(a: &str, b: &str) -> Ordering {
-    let lower = |text: &str| text.to_lowercase().replace('_', "!");
-    let upper = |text: &str| text.chars().filter(|c| c.is_uppercase()).count();
-    (lower(a).cmp(&lower(b)))
-        .then_with(|| upper(a).cmp(&upper(b)))
-        .then_with(|| a.cmp(b))
 }
 
 #[cfg(test)]

@@ -5,11 +5,13 @@
 //! user-commands-120x40.json, project-commands-120x40.json). The description column is laid out
 //! in the TUI (`menu::column`).
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::fuzzy::{self, Pattern, Text};
+use super::turn;
 use super::workflow_command::NamedWorkflow;
 
 /// Where a command comes from, which decides its group in the menu.
@@ -233,6 +235,20 @@ const UNLISTED: [&str; 27] = [
     "web-setup",
 ];
 
+/// The built-in commands that are bundled skills in the comparator, outside its table of built-in
+/// commands, so that a project's workflow can have their names.
+const BUNDLED_SKILLS: [&str; 9] = [
+    "artifact-capabilities",
+    "artifact-diagramming",
+    "claude-in-chrome",
+    "debug",
+    "design",
+    "design-sync",
+    "schedule",
+    "slides",
+    "web-setup",
+];
+
 /// The listed built-in commands that only serve the comparator's vendor-hosted service.
 const HOSTED: [&str; 3] = ["feedback", "mobile", "radio"];
 
@@ -374,9 +390,13 @@ impl Catalog {
                 *reloadable_prompts.entry(command.name.clone()).or_default() += 1;
             }
         }
-        // Directory skills load before legacy commands. Within each group the user
-        // and then the nearest project folders have precedence.
-        all.sort_by_key(|command| !command.file.as_ref().is_some_and(|file| file.skill));
+        // Directory skills load before legacy commands, which are registered by name. Of one
+        // name the user's and then the nearest project folder's has precedence.
+        let skill = |command: &Command| command.file.as_ref().is_some_and(|file| file.skill);
+        all.sort_by(|a, b| match (skill(a), skill(b)) {
+            (false, false) => by_name(&a.name, &b.name),
+            (a, b) => b.cmp(&a),
+        });
         all.retain(|command| names.insert(command.name.clone()));
         all.extend(
             built_ins().into_iter().filter(|command| {
@@ -434,9 +454,8 @@ impl Catalog {
     /// t-names).
     pub fn with_workflows(mut self, workflows: Vec<Command>) -> Catalog {
         let built_ins = built_ins();
-        // The bundled /debug skill is the one built-in a project's workflow replaces.
         let reserved: HashSet<&str> = (built_ins.iter())
-            .filter(|command| command.name != "debug")
+            .filter(|command| !BUNDLED_SKILLS.contains(&command.name.as_str()))
             .flat_map(|command| std::iter::once(&command.name).chain(&command.aliases))
             .map(String::as_str)
             .chain(["stop"])
@@ -447,19 +466,22 @@ impl Catalog {
             .collect();
         for workflow in workflows {
             let name = workflow.name.clone();
-            if workflow.origin == Origin::Project && reserved.contains(name.as_str()) {
-                self.kept_from_workflows.push(name);
+            let plain = plain_name(&name);
+            if workflow.origin == Origin::Project && reserved.contains(plain.as_str()) {
+                if !self.kept_from_workflows.contains(&plain) {
+                    self.kept_from_workflows.push(plain);
+                }
                 continue;
             }
             let file = workflow.file.as_ref();
             if file.is_some_and(|file| file.user_invocable) {
                 self.workflows.push(name.clone());
             }
-            if files.contains(&name) {
-                continue;
-            }
             if file.is_some_and(|file| file.model_invocable) {
                 *self.reloadable_prompts.entry(name.clone()).or_default() += 1;
+            }
+            if files.contains(&name) {
+                continue;
             }
             for commands in [&mut self.all, &mut self.commands] {
                 commands.retain(|c| {
@@ -477,7 +499,7 @@ impl Catalog {
         &self.workflows
     }
 
-    /// The names of the projects' workflows that have no command, being built-in commands' names.
+    /// The built-in commands' names that projects' workflows have, which get no command.
     pub fn kept_from_workflows(&self) -> &[String] {
         &self.kept_from_workflows
     }
@@ -763,6 +785,26 @@ impl Catalog {
         }
         best.map(|(_, word)| word.to_owned())
     }
+}
+
+/// The order in which commands of files and workflows are registered and listed (the
+/// comparator's `localeCompare`): letters without regard to case first, with an underscore
+/// before a hyphen, then lower case before upper case.
+pub(crate) fn by_name(a: &str, b: &str) -> Ordering {
+    let lower = |text: &str| text.to_lowercase().replace('_', "!");
+    let upper = |text: &str| text.chars().filter(|c| c.is_uppercase()).count();
+    (lower(a).cmp(&lower(b)))
+        .then_with(|| upper(a).cmp(&upper(b)))
+        .then_with(|| a.cmp(b))
+}
+
+/// `name` as it is compared with the built-in commands' names: in lower case, without spaces and
+/// characters that do not show (chunk-de30x3em.js `$u`).
+fn plain_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !turn::is_whitespace(*c) && !turn::is_control_or_format(*c))
+        .collect::<String>()
+        .to_lowercase()
 }
 
 /// The most edits between an unknown name and the one it suggests.
@@ -1196,6 +1238,74 @@ mod tests {
         assert!(is_workflow(first), "{}", first.description);
     }
 
+    /// A built-in command's name is one in another letter case or with characters that do not
+    /// show as well, and the warning names each once, as the built-in command is named
+    /// (chunk-apeq4vjx.js `L_e`, `namesKeptFromWorkflows`; chunk-de30x3em.js `$u`).
+    #[test]
+    fn a_projects_workflow_cannot_dress_up_a_built_in_name() {
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false).with_workflows(vec![
+            flow("Help", Origin::Project, None),
+            flow("he\u{200b}lp", Origin::Project, None),
+            flow("QUIT", Origin::Project, None),
+            flow("Debug", Origin::Project, None),
+            flow("Status", Origin::User, None),
+        ]);
+        assert_eq!(catalog.kept_from_workflows(), ["help", "quit"]);
+        assert_eq!(group(&catalog, Origin::Project), ["Debug*"]);
+        assert_eq!(group(&catalog, Origin::User), ["Status*"]);
+    }
+
+    /// Names the comparator gives bundled skills, which this setup does not register, are free
+    /// for a workflow, unlike those of its built-in command table (chunk-n9vwwz42.js;
+    /// chunk-apeq4vjx.js `pfd` and `L_e`).
+    #[test]
+    fn a_projects_workflow_takes_a_bundled_skills_name() {
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false).with_workflows(vec![
+            flow("design", Origin::Project, None),
+            flow("schedule", Origin::Project, None),
+            flow("teleport", Origin::Project, None),
+        ]);
+        assert_eq!(catalog.kept_from_workflows(), ["teleport"]);
+        assert_eq!(group(&catalog, Origin::Project), ["design*", "schedule*"]);
+        assert!(is_workflow(catalog.find("schedule").unwrap()));
+    }
+
+    /// The Markdown commands of every source are registered by name, after the skills, so equal
+    /// matches of a filter come in that order (fixtures/background/workflow-commands-120x40.json,
+    /// t-menu, q58; chunk-apeq4vjx.js `hqi`). Of one name the user's still wins.
+    #[test]
+    fn commands_of_files_are_registered_by_name_whatever_their_source() {
+        let catalog = Catalog::new(
+            vec![
+                contributed("own58", Origin::User, false),
+                contributed("twin58", Origin::User, false),
+            ],
+            vec![
+                contributed("cmd58", Origin::Project, false),
+                contributed("skill58", Origin::Project, true),
+                contributed("twin58", Origin::Project, false),
+            ],
+            false,
+        );
+        let registered: Vec<&str> = catalog.prompt_files().map(|(name, _)| name).collect();
+        assert_eq!(registered, ["skill58", "cmd58", "own58", "twin58"]);
+        assert_eq!(catalog.find("twin58").unwrap().origin, Origin::User);
+    }
+
+    /// /reload-skills counts each contribution, a workflow that a file's command stands for
+    /// included, as it counts two files of one name (chunk-wgycgjk1.js `Ibe`; the /skills panel
+    /// of t-panels lists both).
+    #[test]
+    fn a_workflow_behind_a_command_is_counted_too() {
+        let catalog = Catalog::new(
+            Vec::new(),
+            vec![contributed("clash58", Origin::Project, false)],
+            false,
+        )
+        .with_workflows(vec![flow("clash58", Origin::Project, None)]);
+        assert_eq!(catalog.reloadable_prompts()["clash58"], 2);
+    }
+
     /// A name with a space or an '@' gets no command for the user, though the Model may load it,
     /// and a built-in workflow that disables Model selection is the user's alone
     /// (workflow-commands-print.json, p-words, p-skill-words and p-skill-deep).
@@ -1211,9 +1321,16 @@ mod tests {
             stand_in.command(Origin::Prompt, PathBuf::new(), false),
             flow("two words58", Origin::Project, None),
             flow("at@58", Origin::Project, None),
+            flow("isolate\u{2066}58", Origin::Project, None),
+            flow("tag\u{e0041}58", Origin::Project, None),
         ]);
 
-        for hidden in ["two words58", "at@58"] {
+        for hidden in [
+            "two words58",
+            "at@58",
+            "isolate\u{2066}58",
+            "tag\u{e0041}58",
+        ] {
             assert_eq!(catalog.find(hidden), None);
             assert!(catalog.model_prompt(hidden).is_ok(), "{hidden}");
             assert!(!catalog.workflows().contains(&hidden.to_owned()));

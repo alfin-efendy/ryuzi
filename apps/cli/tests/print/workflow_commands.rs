@@ -276,22 +276,16 @@ fn workflow_commands_replay_the_recording() {
         for (member, list) in [("slash_commands", "slashCommands"), ("skills", "skills")] {
             let want = only(&expect[list], &workflows(list));
             let got = only(&replayed.init[member], &workflows(list));
-            let sorted = |mut names: Vec<String>| {
-                names.sort();
-                names
-            };
-            assert_eq!(sorted(got), sorted(want), "{name} {member}");
+            assert_eq!(got, want, "{name} {member}");
         }
 
         if count == 0 || name == "p-help" {
             continue;
         }
-        // The listing: the workflows' rows as recorded, in order, after the files' own.
+        // The listing: the files' rows and then the workflows', as recorded, in order.
         let rows = |all: Vec<String>| -> Vec<String> {
-            let file = ["- skill58:", "- clash58:", "- cmd58:", "- own58:"];
             all.into_iter()
                 .filter(|row| !row.starts_with("- workflow-authoring:"))
-                .filter(|row| !file.iter().any(|head| row.starts_with(head)))
                 .collect()
         };
         assert_eq!(
@@ -355,4 +349,73 @@ fn workflow_commands_replay_the_recording() {
             "{name}"
         );
     }
+}
+
+/// The replay of a launch whose Model loads the workflow `name`, `argv` following the print
+/// options, with `more` files beside the workflow's.
+fn load(name: &str, argv: &[&str], more: &[(&str, &str)]) -> Replayed {
+    let script = format!(
+        "export const meta = {{ name: '{name}', description: 'Marker' }};
+return 1;
+"
+    );
+    let mut files = vec![json!({"path": "{ws}/.claude/workflows/own.js", "text": script})];
+    files.extend((more.iter()).map(|(path, text)| json!({"path": path, "text": text})));
+    let mut args = vec!["-p", "Load it.", "--model", MODEL];
+    args.extend(["--output-format", "stream-json", "--verbose"]);
+    args.extend(argv);
+    let case = json!({
+        "case": name,
+        "files": "own",
+        "argv": args,
+        "queue": [
+            {"tool": "Skill", "id": "toolu_own58", "input": {"skill": name}},
+            {"text": "done"},
+        ],
+    });
+    replay(&json!({"files": {"own": files}}), &case)
+}
+
+/// The rule that lets a workflow load is offered only for a name such a rule can hold
+/// (chunk-zd8df33b.js, `checkPermissions`).
+#[test]
+fn no_rule_is_offered_for_a_name_a_rule_cannot_hold() {
+    for (name, offered) in [
+        ("par(en)58", false),
+        ("a::b58", false),
+        ("ns:own.58-x_", true),
+    ] {
+        let replayed = load(name, &[], &[]);
+        let told = said(&replayed.requests, 1)[0]["content"].clone();
+        let told = told.as_str().unwrap();
+        assert!(
+            told.starts_with(&format!("Execute skill: {name}.")),
+            "{told}"
+        );
+        assert_eq!(told.contains(&format!("Skill({name})")), offered, "{told}");
+    }
+}
+
+/// The init record's skills name the folders', the workflows and then the plugins'
+/// (chunk-apeq4vjx.js `ZTs`).
+#[test]
+fn the_init_record_names_workflows_before_the_plugins_skills() {
+    let skill = "---
+description: A skill
+---
+Body
+";
+    let more = [
+        ("{ws}/.claude/skills/own58/SKILL.md", skill),
+        (
+            "{ws}/plug58/.ryuzi-plugin/plugin.json",
+            r#"{"name":"plug58"}"#,
+        ),
+        ("{ws}/plug58/skills/more58/SKILL.md", skill),
+    ];
+    let replayed = load("flow58", &["--plugin-dir", "./plug58"], &more);
+    assert_eq!(
+        strings(&replayed.init["skills"]),
+        ["own58", "flow58", "plug58:more58"]
+    );
 }

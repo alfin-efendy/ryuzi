@@ -505,7 +505,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         draft_press: None,
         right_press: None,
         clipboard_text: || None,
-        workflow_warning: None,
+        workflow_warnings: Vec::new(),
     }
 }
 

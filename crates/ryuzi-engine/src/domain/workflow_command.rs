@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::command::{Command, Origin, PromptFile};
+use super::turn;
 
 /// What a workflow's command says of it, from the literal `meta` of the definition a name runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,10 +79,7 @@ impl NamedWorkflow {
 /// Whether the user can type `name` as a command: it holds no space, no '@' and no character
 /// that does not show (chunk-apeq4vjx.js `d3r`).
 fn typed(name: &str) -> bool {
-    !name.chars().any(|c| {
-        c.is_whitespace()
-            || c.is_control()
-            || matches!(c, '@' | '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}' | '\u{feff}')
-    })
+    !name
+        .chars()
+        .any(|c| c == '@' || turn::is_whitespace(c) || turn::is_control_or_format(c))
 }

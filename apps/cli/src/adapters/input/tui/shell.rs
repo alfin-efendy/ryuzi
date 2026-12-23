@@ -128,9 +128,10 @@ pub(super) struct Shell<'a> {
     pub(super) right_press: Option<(usize, usize)>,
     /// Reads the text a right click pastes; a test puts its own clipboard here.
     pub(super) clipboard_text: fn() -> Option<String>,
-    /// The warning of the workflow folders above the Workspace that were not read, under the
-    /// composer for this launch ([`super::workflow_warning`]).
-    pub(super) workflow_warning: Option<String>,
+    /// The warnings of the workflow folders above the Workspace that were not read and of the
+    /// workflows whose names no command can have, under the composer for this launch
+    /// ([`super::workflow_warning`]).
+    pub(super) workflow_warnings: Vec<String>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -2390,7 +2391,11 @@ impl Shell<'_> {
         self.composer.keybindings =
             profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
-        self.workflow_warning = super::workflow_warning::take(&self.workspace);
+        let kept = (self.skills.as_ref())
+            .and_then(|s| super::workflow_warning::take_names(s.catalog.kept_from_workflows()));
+        self.workflow_warnings = (super::workflow_warning::take(&self.workspace).into_iter())
+            .chain(kept)
+            .collect();
         self.subagent_line = terminal_settings
             .subagent_status_line
             .map(SubagentLine::new);
@@ -2983,13 +2988,8 @@ impl Shell<'_> {
             .as_ref()
             .map(|line| line.rows(width, height, self.conversation.colours()))
             .unwrap_or_default();
-        if let Some(warning) = &self.workflow_warning {
+        for warning in &self.workflow_warnings {
             status_rows.extend(super::workflow_warning::rows(warning, width));
-        }
-        let kept = (self.skills.as_ref())
-            .and_then(|s| super::workflow_warning::kept(s.catalog.kept_from_workflows()));
-        if let Some(warning) = kept {
-            status_rows.extend(super::workflow_warning::rows(&warning, width));
         }
         let mut shown = Shown {
             status_rows,
