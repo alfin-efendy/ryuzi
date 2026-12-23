@@ -459,7 +459,7 @@ impl Catalog {
     }
 
     /// The catalog without the built-in command `name`: /loop is not offered with the Cron tools
-    /// off.
+    /// off, nor /workflows with workflows off.
     pub fn without(mut self, name: &str) -> Catalog {
         let built_in = |command: &Command| command.name == name && command.file.is_none();
         self.all.retain(|command| !built_in(command));

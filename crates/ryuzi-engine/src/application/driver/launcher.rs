@@ -21,7 +21,7 @@ use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, Began, End, Isolate, Requested, Resolved, Spawned, Spawner, Start, Waiting,
+    Attempt, Began, End, Isolate, Replied, Requested, Resolved, Spawned, Spawner, Start, Waiting,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -71,6 +71,8 @@ pub struct ChildRequest<E: Effects> {
     seen: Option<Arc<Mutex<Seen>>>,
     /// The part of a workflow agent's attempt in its prompt prefix ([`ChildRequest::warming`]).
     warming: Option<Entered>,
+    /// Told the tokens of the sub-agent's own replies ([`ChildRequest::replying`]).
+    replying: Option<Replied>,
 }
 
 /// What a workflow's agent leaves besides its completion: the usage the last block of its own
@@ -130,6 +132,7 @@ impl<E: Effects> ChildRequest<E> {
             stall: parent.agents.stall(),
             seen: None,
             warming: None,
+            replying: None,
         };
         Some((child, cancel))
     }
@@ -148,6 +151,7 @@ impl<E: Effects> ChildRequest<E> {
             stall,
             seen: None,
             warming: None,
+            replying: None,
         }
     }
 
@@ -155,6 +159,13 @@ impl<E: Effects> ChildRequest<E> {
     /// the sub-agent's own as it starts, and drops it once the sub-agent ended.
     pub fn warming(mut self, entered: Entered) -> Self {
         self.warming = Some(entered);
+        self
+    }
+
+    /// Tells `replied` the tokens of a reply to a request of the sub-agent's own as each block of
+    /// it completes.
+    pub fn replying(mut self, replied: Replied) -> Self {
+        self.replying = Some(replied);
         self
     }
 
@@ -303,6 +314,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             stall,
             seen,
             warming,
+            replying,
         } = child;
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
@@ -376,6 +388,11 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             }
                             if let Some((watch, _)) = watch {
                                 lock(watch).responding(Instant::now());
+                            }
+                            if let (Some(replied), Some(_), Streamed::Block(part)) =
+                                (&replying, own, &streamed)
+                            {
+                                replied(tokens(&part.usage));
                             }
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
                                 let mut seen = lock(seen);
@@ -778,6 +795,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
                 .seeing(seen.clone())
+                .replying(attempt.replied)
                 .warming(entered);
             if let Some(recorder) = recorder {
                 child = child.with_transcript(Box::new(Conversation {

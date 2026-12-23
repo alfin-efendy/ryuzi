@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::Duration;
 
-use super::{answer, refuse, report, suggest, unsupported, Invocation, UsageError};
+use super::{answer, refuse, report, suggest, unsupported, view_options, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, profile, settings};
 use crate::domain::background::{
     self, ColdStart, CopyReason, Launch, Lookup, Resumed, Resumption, SessionOptions, IDLE_DETAIL,
@@ -180,9 +180,10 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 /// and the prompt after `--` for a Session that goes on or is woken, or with a restart's
 /// permission mode (domain::background::Launch::restart_arguments). A Session a shell handed
 /// over takes that shell's launch options in place of the Session options, its prompt after `--`
-/// only. The words of an option's value can read like the marks, so these are read where they
-/// stand: `--` before the last word, and `--reply-on-resume` as the last. `job` is the Session's
-/// short id.
+/// only. So does a Session the agent view dispatched, whose words are the view's options
+/// (view_options::taken). The words of an option's value can read like the marks, so these are
+/// read where they stand: `--` before the last word, and `--reply-on-resume` as the last. `job` is
+/// the Session's short id.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
     let (resume, id, rest) = match args {
         ["--resume", id, rest @ ..] => (true, *id, rest),
@@ -208,9 +209,22 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         }
         _ => (words, false),
     };
-    let (mut options, taken) = background::leading_options(words).ok()?;
     // A resumed Session, and a copy, works where its worker starts it.
     let conversation = resume || fork_of.is_some();
+    if words.first() == Some(&background::DISPATCHED) {
+        let taken = view_options::taken(words).filter(|_| !reply)?;
+        view_options::shell(&taken.shell).ok()?;
+        return Some(Invocation::Hosted {
+            session_id: id.to_owned(),
+            prompt: marked.map(str::to_owned),
+            resume,
+            fork_of,
+            options: Default::default(),
+            carried: words.iter().map(|word| (*word).to_owned()).collect(),
+            reply,
+        });
+    }
+    let (mut options, taken) = background::leading_options(words).ok()?;
     if conversation && options.worktree.is_some() {
         return None;
     }
@@ -499,7 +513,8 @@ pub fn failed(failure: daemon::Failure) -> String {
 
 /// The shell of the background Session `session_id`: a new Session of that id, launched with
 /// the Session `options` its worker starts it with, or with `resume` the Session's conversation
-/// continued. A Session a shell handed over takes that shell's launch options, `carried`.
+/// continued. A Session a shell handed over takes that shell's launch options, `carried`, and one
+/// the agent view dispatched the view's.
 pub fn shell(
     session_id: String,
     resume: bool,
@@ -516,7 +531,11 @@ pub fn shell(
         (None, false) => super::Reopen::Named(session_id),
     };
     let words: Vec<&str> = carried.iter().map(String::as_str).collect();
-    let carried = (!words.is_empty()).then(|| shell_options(&words)).flatten();
+    let dispatched = view_options::taken(&words);
+    let carried = match &dispatched {
+        Some(taken) => view_options::shell(&taken.shell).ok(),
+        None => (!words.is_empty()).then(|| shell_options(&words)).flatten(),
+    };
     let mut shell = carried.unwrap_or_else(|| Invocation::Interactive {
         slash_commands: true,
         model: None,
@@ -537,8 +556,14 @@ pub fn shell(
         teammate: Default::default(),
         messaging: None,
     });
-    if let Invocation::Interactive { reopen, .. } = &mut shell {
+    if let Invocation::Interactive {
+        reopen,
+        permissions,
+        ..
+    } = &mut shell
+    {
         *reopen = source;
+        permissions.inherited = dispatched.and_then(|taken| taken.inherited);
     }
     shell
 }
@@ -557,10 +582,11 @@ pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
 
 /// The options of `agents` as commander reads them (chunk-sk23fbq3.js): each value option takes
 /// the next word, whatever it is, or the text after `=`; the first unknown option is refused and
-/// ends the reading, and an operand is one too many. The agent view's own options are taken and
-/// left unused; help is not built.
+/// ends the reading, and an operand is one too many. The options of the view and of the Sessions
+/// it dispatches are kept for it; help is not built.
 fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
     let (mut json, mut all, mut cwd, mut operands) = (false, false, None, 0);
+    let mut options: Vec<String> = Vec::new();
     let signature = |name: &str| -> Option<&'static str> {
         (AGENTS_VALUES.iter().copied()).find(|signature| signature.split(' ').next() == Some(name))
     };
@@ -574,22 +600,24 @@ fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
                 operands += words.len();
                 break;
             }
-            flag if AGENTS_FLAGS.contains(&flag) => {}
+            flag if AGENTS_FLAGS.contains(&flag) => options.push(flag.to_owned()),
             option if let Some(signature) = signature(option) => {
                 let Some(value) = words.next() else {
                     return Err(UsageError::MissingValue(signature));
                 };
-                if option == "--cwd" {
-                    cwd = Some((*value).to_owned());
+                match option {
+                    "--cwd" => cwd = Some((*value).to_owned()),
+                    _ => options.extend([option, value].map(str::to_owned)),
                 }
             }
             option
-                if option
+                if let Some((name, value)) = option
                     .split_once('=')
-                    .is_some_and(|(name, _)| signature(name).is_some()) =>
+                    .filter(|(name, _)| signature(name).is_some()) =>
             {
-                if let Some(path) = option.strip_prefix("--cwd=") {
-                    cwd = Some(path.to_owned());
+                match name {
+                    "--cwd" => cwd = Some(value.to_owned()),
+                    _ => options.extend([name, value].map(str::to_owned)),
                 }
             }
             option if option.len() > 1 && option.starts_with('-') => {
@@ -614,18 +642,31 @@ fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
             set_up: false,
         });
     }
-    Ok(Invocation::Agents { json, all, cwd })
+    Ok(Invocation::Agents {
+        json,
+        all,
+        cwd,
+        options,
+    })
 }
 
 /// `agents`: with `json`, the profile's Sessions as a JSON array indented by two spaces, the
 /// ended ones too with `all`, only those under `cwd` with it (chunk-2jcy6e18.js). Without
 /// `json` and with stdout not on a terminal it refuses with a pointer to `--json`; on a terminal
-/// it opens the agent view, which lists the Sessions under `cwd` and ignores `all`.
-pub fn agents(json: bool, all: bool, cwd: Option<String>) -> ExitCode {
+/// it opens the agent view, which lists the Sessions under `cwd`, ignores `all` and dispatches
+/// with `options`.
+pub fn agents(json: bool, all: bool, cwd: Option<String>, options: Vec<String>) -> ExitCode {
     if !json {
-        return match io::stdout().is_terminal() {
-            true => super::super::tui::agent_view(cwd),
-            false => refuse(AGENTS_PIPED, 1),
+        if !io::stdout().is_terminal() {
+            return refuse(AGENTS_PIPED, 1);
+        }
+        let Ok(workspace) = env::current_dir() else {
+            return unsupported();
+        };
+        let setting = settings::agent_setting(&workspace);
+        return match view_options::view(&options, &workspace, setting) {
+            Ok(view) => super::super::tui::agent_view(cwd, view),
+            Err(message) => refuse(&message, 1),
         };
     }
     let Some(profile) = daemon::Profile::current() else {
@@ -1582,7 +1623,7 @@ mod tests {
 
     fn listing(args: &[&str]) -> Result<(bool, bool, Option<String>), String> {
         match command(args) {
-            Some(Ok(Invocation::Agents { json, all, cwd })) => Ok((json, all, cwd)),
+            Some(Ok(Invocation::Agents { json, all, cwd, .. })) => Ok((json, all, cwd)),
             Some(Ok(Invocation::Refused { message, .. })) => Err(message),
             Some(Err(error)) => Err(error.to_string()),
             _ => panic!("{args:?} is no agents command"),
@@ -1640,6 +1681,125 @@ mod tests {
                     "error: too many arguments for 'agents'. Expected 0 arguments but got {got}."
                 ))
             );
+        }
+    }
+
+    /// The view's options are kept in order, each value as a word of its own, and the list's are
+    /// not among them.
+    #[test]
+    fn agents_keeps_the_views_options() {
+        let args = [
+            "agents",
+            "--json",
+            "--model=m",
+            "--add-dir",
+            "a",
+            "--cwd",
+            "x",
+            "--add-dir=--b",
+            "--restricted",
+            "--all",
+            "--cwd=y",
+        ];
+        match command(&args) {
+            Some(Ok(Invocation::Agents { options, .. })) => assert_eq!(
+                options,
+                [
+                    "--model",
+                    "m",
+                    "--add-dir",
+                    "a",
+                    "--add-dir",
+                    "--b",
+                    "--restricted"
+                ]
+            ),
+            _ => panic!("no agents command"),
+        }
+    }
+
+    /// agent-view-options-120x40.json: the Session the view dispatches, and the one it wakes,
+    /// start with the view's options; its effort and inherited mode are its process's own.
+    #[test]
+    fn a_dispatched_sessions_process_takes_the_views_options() {
+        use crate::domain::permission::Mode;
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let taken = |args: &[&str]| match hosted(args, Some("0c12c12c")) {
+            Some(Invocation::Hosted {
+                session_id,
+                prompt,
+                resume,
+                fork_of,
+                options,
+                carried,
+                reply: false,
+            }) => match shell(session_id, resume, fork_of, options, &carried) {
+                Invocation::Interactive {
+                    model,
+                    permissions,
+                    reopen,
+                    ..
+                } => Some((
+                    prompt,
+                    model,
+                    permissions.mode,
+                    permissions.inherited,
+                    reopen,
+                )),
+                _ => panic!("no shell"),
+            },
+            _ => None,
+        };
+        let prompt = Some("AVO_PROMPT".to_owned());
+        let dispatched = [
+            "--session-id",
+            id,
+            "--dispatched",
+            "--model",
+            "claude-sonnet-4-6",
+            "--effort",
+            "low",
+            "--permission-mode",
+            "plan",
+            "--",
+            "AVO_PROMPT",
+        ];
+        assert_eq!(
+            taken(&dispatched),
+            Some((
+                prompt.clone(),
+                Some("claude-sonnet-4-6".into()),
+                Some(Mode::Plan),
+                None,
+                super::super::Reopen::Named(id.into()),
+            ))
+        );
+        let woken = [
+            "--resume",
+            id,
+            "--dispatched",
+            "--inherit-permission-mode",
+            "acceptEdits",
+        ];
+        assert_eq!(
+            taken(&woken),
+            Some((
+                None,
+                None,
+                None,
+                Some(Mode::AcceptEdits),
+                super::super::Reopen::Resume(id.into()),
+            ))
+        );
+        // Words the view does not write are not taken, nor an option its shell refuses.
+        for refused in [
+            &["--continue"][..],
+            &["-w", "c12wt"],
+            &["--restricted"],
+            &["word"],
+        ] {
+            let launch = [&woken[..], refused].concat();
+            assert_eq!(taken(&launch), None, "{refused:?}");
         }
     }
 

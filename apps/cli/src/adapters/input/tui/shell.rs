@@ -669,6 +669,7 @@ impl Shell<'_> {
                     | Effect::TerminalSetup(_)
                     | Effect::Keybindings(_)
                     | Effect::Focus(_)
+                    | Effect::Workflows
                     | Effect::Switch(..)
                     | Effect::Transcript(_)
             ) {
@@ -764,6 +765,8 @@ impl Shell<'_> {
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
                 | Effect::Model { .. } => self.queue.push_back(effect),
+                // At once, also while a Turn runs.
+                Effect::Workflows => self.conversation.show_workflows(),
                 // The housekeeping runs at the first submitted line, a command's included
                 // (fixtures/settings/permissions-panel-flows-120x40.json, delete-project-ask).
                 Effect::Permissions { line } => {
@@ -2583,6 +2586,7 @@ impl Shell<'_> {
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
                         | Effect::Tasks
+                        | Effect::Workflows
                         | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
                         | Effect::Background { .. }

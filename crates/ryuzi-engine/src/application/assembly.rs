@@ -27,6 +27,7 @@ use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
 use crate::domain::context::{Context, Instruction, SystemOptions};
 use crate::domain::journal::{Record, Reopened, SavedMode};
+use crate::domain::orchestration::{self, Switches};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
@@ -230,6 +231,8 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub approved: Vec<PathBuf>,
     /// The permission settings of each settings source.
     pub sources: Vec<(Source, SourceSettings)>,
+    /// What the settings say of workflows.
+    pub workflows: orchestration::Settings,
     /// Whether a trust record trusts the Workspace.
     pub trusted: bool,
     /// What the Workspace's project settings file sets.
@@ -466,6 +469,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         tool_servers,
         provider_access,
         journal,
+        workflows,
     } = inputs;
     let mut notices = Vec::new();
     let ignored_local = sources
@@ -594,6 +598,10 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
     // 0004).
     actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
+    // RYUZI_DISABLE_WORKFLOWS, RYUZI_WORKFLOWS and the RYUZI_WORKFLOW_SIZE_WARNING_ variables:
+    // the comparator's CLAUDE_CODE_ variables of those names (ADR 0004).
+    let switches = Switches::new(workflows, environment);
+    actions.set_orchestration(switches);
     // RYUZI_MAX_SUBAGENT_SPAWN_DEPTH, RYUZI_MAX_CONCURRENT_SUBAGENTS and
     // RYUZI_ASYNC_AGENT_STALL_TIMEOUT_MS: the comparator's CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
     // CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS and CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS (ADR 0004).
@@ -632,6 +640,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     let actions = Arc::new(Mutex::new(actions));
     let mut turns = driver::Handle::new(turns);
     turns.actions = Some(actions.clone());
+    turns.orchestrate(switches);
     let session = Session {
         turns,
         actions,

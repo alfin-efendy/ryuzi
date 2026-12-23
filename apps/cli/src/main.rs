@@ -60,8 +60,16 @@ fn main() -> ExitCode {
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
+            let words: Vec<&str> = carried.iter().map(String::as_str).collect();
+            let view = cli::view_options::taken(&words);
             let shell = cli::background::shell(session_id, resume, fork_of, options, &carried);
-            let hosted = tui::Hosted { job, prompt, reply };
+            let hosted = tui::Hosted {
+                job,
+                prompt,
+                reply,
+                from_view: view.is_some(),
+                effort: view.and_then(|view| view.effort),
+            };
             (Ok(shell), Some(hosted))
         }
         invocation => (invocation, None),
@@ -190,6 +198,16 @@ fn main() -> ExitCode {
                             return cli::refuse(&message, 1);
                         }
                     };
+                // An agent the view names and no definition has leaves the default agent
+                // (agent-view-options-120x40.json, `bad-agent`).
+                if hosted.as_ref().is_some_and(|hosted| hosted.from_view) {
+                    agents.main = match agents.main {
+                        Some(assembly::MainAgent::Option(name)) => {
+                            Some(assembly::MainAgent::Setting(name))
+                        }
+                        main => main,
+                    };
+                }
                 // The option goes before the setting, and both count with agent teams
                 // on alone (fixtures/background/teammate-mode-120x40.json).
                 if agent_teams() {
@@ -471,6 +489,7 @@ fn main() -> ExitCode {
                 added,
                 approved: Vec::new(),
                 sources: tool_sources,
+                workflows: settings::workflow_settings(&workspace),
                 trusted,
                 project_values,
                 web_search,
@@ -793,7 +812,12 @@ fn main() -> ExitCode {
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
-        Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
+        Ok(Invocation::Agents {
+            json,
+            all,
+            cwd,
+            options,
+        }) => cli::background::agents(json, all, cwd, options),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
         Ok(Invocation::Logs { words }) => cli::background::logs(&words),

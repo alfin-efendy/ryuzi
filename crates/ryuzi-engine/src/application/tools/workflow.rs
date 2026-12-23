@@ -69,7 +69,7 @@ pub mod resume;
 pub mod stagger;
 mod watch;
 
-pub use watch::Watch;
+pub use watch::{Seen, SeenAgent, SeenPhase, Standing, Watch};
 
 /// The watches of the runs launched that the Session's Client has not taken up yet, in launch
 /// order: each is listed before its run starts, so that a question of its agents finds it.
@@ -586,6 +586,8 @@ impl Run {
     /// What a Client follows the run with.
     fn watch(&self) -> Watch {
         Watch {
+            id: self.id.clone(),
+            description: self.description.clone(),
             task: self.task.clone(),
             name: self.name.clone(),
             started: self.started,

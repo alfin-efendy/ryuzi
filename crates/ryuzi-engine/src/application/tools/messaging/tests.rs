@@ -896,23 +896,33 @@ fn an_empty_message_is_refused() {
 }
 
 /// A message that is no text is an invalid input, as the schema says, and never delivered as an
-/// empty one: a program can send a structured message, which only a team takes.
+/// empty one: a program can send a structured message, which only a team takes. The refusal is in
+/// the comparator's words, which a program parses (team-shutdown-print.json, p-forms-off).
 #[test]
 fn a_message_that_is_no_text_is_an_invalid_input() {
     use super::super::Check;
     let mut memory = Memory::default();
     let mut actions = entered(&mut memory, Entrypoint::Print);
     launch_named(&mut actions, "a", "alpha");
-    let input = json!({"to": "alpha", "message": {"type": "shutdown_request"}});
-    let Check::Refuse(result, _) = actions.check(&call("s", "SendMessage", &input.to_string()))
-    else {
-        panic!("the send is refused");
-    };
-    assert_eq!(
-        result.content,
-        "<tool_use_error>InputValidationError: SendMessage failed due to missing or invalid \
-         input</tool_use_error>"
-    );
+    for (message, kind) in [
+        (json!({"type": "shutdown_request"}), "object"),
+        (json!(["MARKER."]), "array"),
+        (json!(7), "number"),
+    ] {
+        let input = json!({"to": "alpha", "message": message});
+        let Check::Refuse(result, _) = actions.check(&call("s", "SendMessage", &input.to_string()))
+        else {
+            panic!("the send is refused");
+        };
+        assert_eq!(
+            result.content,
+            format!(
+                "<tool_use_error>InputValidationError: SendMessage failed due to the following \
+                 issue:\nThe parameter `message` type is expected as `string` but provided as \
+                 `{kind}`</tool_use_error>"
+            )
+        );
+    }
 }
 
 const OWN_PIPE: &str = r"\\.\pipe\LOCAL\ryuzi-msg-own";

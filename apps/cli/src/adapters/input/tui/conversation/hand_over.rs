@@ -218,7 +218,7 @@ impl Conversation {
             outgoing,
             self.fallback.as_ref(),
             None,
-            (pending, mode),
+            (pending, mode, false),
             Vec::new(),
             hooks,
             now,

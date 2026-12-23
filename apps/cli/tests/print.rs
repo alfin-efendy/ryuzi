@@ -75,6 +75,8 @@ mod teams;
 mod wakeup;
 #[path = "print/workflow_model.rs"]
 mod workflow_model;
+#[path = "print/workflow_switches.rs"]
+mod workflow_switches;
 
 #[path = "print/workflow.rs"]
 mod workflow;

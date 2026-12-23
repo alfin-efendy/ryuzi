@@ -25,6 +25,7 @@ pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
 mod usage;
 mod user_shell;
+mod workflow_browser;
 mod workflow_review;
 mod workflows;
 
@@ -451,9 +452,8 @@ fn transcript(
             } => {
                 unrecorded(&mut calls, &mut entries);
                 // What a team sent the lead shows as its rows did when it came.
-                if let Some(rows) = tools::team::mail_rows(prompt) {
-                    let shown = rows.iter().map(|row| web_permission_text(row, true));
-                    entries.extend(shown.map(|row| Entry::Wrapped(row.into_owned())));
+                if let Some(shown) = teammates::mail_entries(prompt) {
+                    entries.extend(shown);
                     continue;
                 }
                 // The two marks are at the start of the text and exclude each other: another
@@ -1262,6 +1262,7 @@ enum Panel {
     ScrollSpeed(super::wheel::Dialog),
     Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
+    Workflows(workflow_browser::Browser),
     Mcp(mcp_panel::Panel),
     /// `/background` while the service takes the Session.
     Backgrounding(hand_over::Backgrounding),
@@ -2123,6 +2124,7 @@ impl Conversation {
         let workflows = std::mem::take(&mut self.workflows);
         self.reset_session();
         self.workflows = workflows;
+        self.workflows.forget_ended();
         self.generate_titles = true;
         self.install_recorder(recorder);
     }
@@ -2280,7 +2282,10 @@ impl Conversation {
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
-            self.workflows.follow(shared.launched_workflows());
+            self.workflows
+                .follow(shared.launched_workflows(), shared.orchestration());
+            #[cfg(test)]
+            self.turns.orchestrate(shared.orchestration());
         }
         #[cfg(test)]
         self.turns.set_test_actions(actions.clone());
@@ -2511,6 +2516,10 @@ impl Conversation {
             Panel::Memory(browser) if browser.on_list() => Some(Close),
             Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
             Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Workflows(panel) => {
+                let back = panel.goes_back(&self.workflows.seen());
+                Some(if back { Back } else { Close })
+            }
             Panel::Mcp(panel) => panel.dismissal(),
             Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,
@@ -2857,6 +2866,9 @@ impl Conversation {
             .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
             .chain(self.workflows.deadline())
+            .chain(self.workflows.dismissed_until.filter(|until| *until > now))
+            // The open panel follows the runs that go on.
+            .chain(self.workflows_followed().then(|| now + POLL))
             .min()
     }
 

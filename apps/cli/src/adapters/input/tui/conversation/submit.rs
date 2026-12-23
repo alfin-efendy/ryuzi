@@ -182,7 +182,7 @@ impl Conversation {
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
-                    (submission.recorded, mode),
+                    (submission.recorded, mode, true),
                     attached,
                     hooks,
                     now,
@@ -390,7 +390,7 @@ impl Conversation {
             outgoing,
             self.fallback.as_ref(),
             None,
-            (recorded, mode),
+            (recorded, mode, false),
             Vec::new(),
             hooks,
             now,
@@ -493,7 +493,7 @@ impl Conversation {
             outgoing,
             self.fallback.as_ref(),
             Some(draft),
-            (recorded, mode),
+            (recorded, mode, false),
             Vec::new(),
             hooks,
             now,
@@ -563,7 +563,8 @@ impl Conversation {
     pub fn shell_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
         let footer = self.mode_footer(mode, empty, width, switching);
         // The workflow runs' rows stand under it, after a blank row or under the agents' own.
-        let runs = self.workflows.rows(width);
+        let model = self.chat.model_id().unwrap_or_default();
+        let runs = self.workflows.rows(width, model);
         if runs.is_empty() {
             return footer;
         }
@@ -1110,7 +1111,8 @@ pub(super) fn start(
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
-    (recorded, mode): (Message, Mode),
+    // The prompt as the journal records it, the mode, and whether the user typed it.
+    (recorded, mode, typed): (Message, Mode, bool),
     attached: Vec<Attachment>,
     hooks: Option<driver::TurnHooks>,
     now: Instant,
@@ -1130,6 +1132,7 @@ pub(super) fn start(
         },
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
+        typed,
         prompt_hooks_ran: false,
         interrupt: None,
         recorded,

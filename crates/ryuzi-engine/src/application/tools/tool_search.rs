@@ -1,6 +1,6 @@
 //! Deferred tools. The Session journal already records the exact names in each
 //! successful result, including results before a manual summary.
-use super::{deferred, Judgement, ToolSpec, ToolUse, TOOLS};
+use super::{deferred, messaging, Judgement, ToolSpec, ToolUse, TOOLS};
 use crate::domain::action::{Content, Outcome, ToolResult};
 use crate::domain::session::Message;
 use crate::domain::turn::is_whitespace;
@@ -144,6 +144,11 @@ impl Judgement {
             .filter(|t| deferred(t.name) && !self.disabled_for(t.name, model, None))
             .collect::<Vec<_>>();
         pool.sort_by_key(|t| t.name);
+        if self.takes_protocol() {
+            if let Some(send) = pool.iter_mut().find(|t| t.name == messaging::SEND.name) {
+                *send = messaging::SEND_TEAMED;
+            }
+        }
         pool.extend(self.enabled_mcp(model));
         pool
     }
@@ -228,21 +233,24 @@ pub(super) struct Search {
     pub names: Vec<&'static str>,
 }
 
+/// The issue of an input whose parameter `key` is `value`, which is not of the type `expected`.
+pub(super) fn mistyped(key: &str, expected: &str, value: &Value) -> String {
+    let kind = match value {
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Bool(_) => "boolean",
+        Value::Array(_) => "array",
+        Value::Null => "null",
+        Value::Object(_) => "object",
+    };
+    format!("The parameter `{key}` type is expected as `{expected}` but provided as `{kind}`")
+}
+
 pub(super) fn query(call: &ToolUse) -> Result<(&str, isize), String> {
     let invalid = |key: &str, expected: &str, value: Option<&Value>| {
         let issue = match value {
             None => format!("The required parameter `{key}` is missing"),
-            Some(value) => {
-                let kind = match value {
-                    Value::Number(_) => "number",
-                    Value::String(_) => "string",
-                    Value::Bool(_) => "boolean",
-                    Value::Array(_) => "array",
-                    Value::Null => "null",
-                    Value::Object(_) => "object",
-                };
-                format!("The parameter `{key}` type is expected as `{expected}` but provided as `{kind}`")
-            }
+            Some(value) => mistyped(key, expected, value),
         };
         format!("InputValidationError: ToolSearch failed due to the following issue:\n{issue}")
     };
