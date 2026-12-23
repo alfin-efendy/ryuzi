@@ -21,7 +21,7 @@ use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
 use super::modes::Modes;
 use super::pipe::Connection;
-use super::terminal::{dimensions, frame, Frames, ENDED, INPUT, OUTPUT, REPLACED, RESIZE};
+use super::terminal::{dimensions, frame, Frames, ENDED, INPUT, LEFT, OUTPUT, REPLACED, RESIZE};
 use super::{Attached, Holder, Keys, Profile, Wake};
 
 /// An input that comes this long after the Client's previous one, or after its start, is preceded
@@ -247,6 +247,7 @@ pub fn attach(profile: &Profile, short: &str, colours: bool) -> Attached {
             Ok(Some((REPLACED, notice))) => {
                 return Attached::Replaced(String::from_utf8_lossy(&notice).into_owned())
             }
+            Ok(Some((LEFT, _))) => return Attached::Left,
             Ok(Some((ENDED, _))) | Err(_) => return Attached::Ended,
             Ok(_) => {}
         }

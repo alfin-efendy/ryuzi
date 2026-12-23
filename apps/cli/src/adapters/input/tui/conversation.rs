@@ -6,6 +6,7 @@
 //! Ryuzi's own.
 
 mod background;
+mod hand_over;
 mod key_handling;
 mod list_agents;
 mod login;
@@ -18,6 +19,8 @@ mod running;
 mod spinner;
 mod submit;
 mod subtask;
+mod teammates;
+pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
 mod usage;
 mod user_shell;
@@ -182,6 +185,10 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
     pub(super) hosted: bool,
+    /// The short id of that worker's job.
+    pub(super) job: Option<String>,
+    /// The launch options a Session handed over with `/background` takes.
+    pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -436,6 +443,12 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                // What a team sent the lead shows as its rows did when it came.
+                if let Some(rows) = tools::team::mail_rows(prompt) {
+                    let shown = rows.iter().map(|row| web_permission_text(row, true));
+                    entries.extend(shown.map(|row| Entry::Wrapped(row.into_owned())));
+                    continue;
+                }
                 if let Some(entry) = peers::replayed(prompt) {
                     entries.extend(entry);
                     continue;
@@ -796,10 +809,12 @@ impl Event {
             } => Event::Answered {
                 id,
                 content: if matches!(report, Report::Ran { .. })
-                    && matches!(
+                    && (matches!(
                         called.call.name.as_str(),
                         "Read" | "Bash" | "Grep" | "Monitor" | "SendMessage"
-                    ) {
+                    ) || called.call.name == "TaskStop"
+                        && tools::team::stopped_teammate(&called.result.content).is_some())
+                {
                     called.result.content
                 } else {
                     content
@@ -1196,6 +1211,8 @@ enum Panel {
     Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
+    /// `/background` while the service takes the Session.
+    Backgrounding(hand_over::Backgrounding),
     Transfer {
         drawn: PromptFrame,
         submission: Box<Submission>,
@@ -1767,6 +1784,8 @@ impl Conversation {
         let go_lost = Self::launch_go_account(&chat);
         Conversation {
             hosted: false,
+            job: None,
+            relaunch: Vec::new(),
             chat,
             memory: Default::default(),
             effort: Effort::default(),
@@ -2742,6 +2761,9 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if matches!(self.panel, Some(Panel::Backgrounding(_))) {
+            return Some(now + POLL);
+        }
         let demo = match &self.panel {
             Some(Panel::Powerup(panel)) => panel.deadline(),
             _ => None,
@@ -2754,6 +2776,9 @@ impl Conversation {
         if self.picker.reloading()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
+            // A teammate's row, its messages and its questions come from its own thread.
+            || !self.agents.mates.is_empty()
+            || self.agents.mates.deadline(now).is_some()
         {
             return Some(now + POLL);
         }

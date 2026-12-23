@@ -24,6 +24,14 @@ impl Composer {
         Composer { agents, ..self }
     }
 
+    /// Offers `/stop`, in this catalog and the ones that replace it: the composer of a
+    /// background Session's shell.
+    pub fn offer_stop(&mut self) {
+        self.background_session = true;
+        self.catalog = std::mem::take(&mut self.catalog).in_background_session();
+        self.column = listed_column(&self.catalog);
+    }
+
     /// Describes `/terminal-setup` in the menu with `description`, in this catalog and the ones
     /// that replace it.
     pub fn set_terminal_setup(&mut self, description: String) {
@@ -98,6 +106,9 @@ impl Composer {
     /// Rebuilds the open menu when disk contributions change. Old rows index the old catalog,
     /// so recover the highlighted contribution before replacing either.
     pub fn set_catalog(&mut self, mut catalog: Catalog, now: Instant) {
+        if self.background_session {
+            catalog = catalog.in_background_session();
+        }
         catalog.set_terminal(self.classic, super::super::wheel::jetbrains());
         if let Some(description) = &self.terminal_setup {
             catalog.describe("terminal-setup", description);

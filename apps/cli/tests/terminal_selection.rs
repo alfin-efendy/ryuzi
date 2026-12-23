@@ -19,8 +19,8 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, text, wait_for, wait_gone,
-    Capture, Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, text, wait_for,
+    wait_for_inverse, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
@@ -836,7 +836,6 @@ fn assert_step(
 // Screen selection outside the transcript. Use a fresh launch for each
 // gesture so neither the exit keys nor an earlier click can supply its write.
 fn screen_case(name: &str, label: &str, open: &str, ready: &str, cell: (usize, usize)) {
-    use common::shell::wait_for_inverse;
     let fixture = common::fixture("terminal/screen-selection-120x40.json");
     let case = &fixture["cases"][name];
     let recorded = &case["steps"][label];
@@ -1106,7 +1105,6 @@ fn screen_selection_draft_across_the_rule() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn screen_selection_draft_up_into_the_reply() {
-    use common::shell::wait_for_inverse;
     let fixture = common::fixture("terminal/screen-selection-120x40.json");
     let case = &fixture["cases"]["finaldraft1"];
     let drag = &case["steps"]["draft-cross"];
@@ -1167,4 +1165,290 @@ fn screen_selection_draft_double_and_triple() {
             (37, 2),
         );
     }
+}
+
+const SCROLLED: &str = "terminal/fixed-selection-scroll-120x40.json";
+const DRAFT: &str = "Alpha bravo charlie";
+/// The composer's upper rule, under the transcript's last row.
+const UPPER_RULE: usize = 36;
+
+/// The recorded reply as one message of text blocks: the message's start is one event and each
+/// block three, which the mock holds until a step releases them.
+fn blocks(fixture: &Json) -> String {
+    let mut events = vec![r#"{"type":"message_start","message":{"id":"msg_blocks","type":"message","role":"assistant","model":"{{model}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}"#.to_owned()];
+    for (index, block) in fixture["reply"]["blocks"].array().iter().enumerate() {
+        let lines: Vec<_> = (block[0].integer()..=block[1].integer())
+            .map(|n| format!("Line{n:03} sierra tango"))
+            .collect();
+        let text = Json::String(lines.join("\n")).to_text();
+        events.extend([
+            format!(
+                r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"text","text":""}}}}"#
+            ),
+            format!(
+                r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"text_delta","text":{text}}}}}"#
+            ),
+            format!(r#"{{"type":"content_block_stop","index":{index}}}"#),
+        ]);
+    }
+    events
+        .iter()
+        .map(|data| {
+            let kind = data.split('"').nth(3).expect("an event type");
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
+}
+
+/// The text of a copy with each spinner row, whose word and time vary, masked, and without the
+/// effort hint of the notice row, which goes on its own at another time than the recording's.
+fn masked(write: &str) -> String {
+    write
+        .split('\n')
+        .map(|line| {
+            // The recording's are masked in the fixture already.
+            if line.contains("Working…") {
+                "{spinner}"
+            } else if line.trim().ends_with(" · /effort") {
+                ""
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The inverse runs of a recorded step.
+fn scrolled_runs(step: &Json) -> Vec<(usize, usize, usize)> {
+    step["inverse"]
+        .array()
+        .iter()
+        .map(|run| {
+            (
+                run[0].integer() as usize,
+                run[1].integer() as usize,
+                run[2].integer() as usize,
+            )
+        })
+        .collect()
+}
+
+/// A cell of `step` that is not inverse in `before`, which shows that the step's input is drawn.
+fn newly_inverse(before: &Json, step: &Json) -> Option<(usize, usize)> {
+    let before = scrolled_runs(before);
+    scrolled_runs(step)
+        .into_iter()
+        .flat_map(|(row, from, to)| (from..to).map(move |column| (row, column)))
+        .find(|&(row, column)| {
+            !before
+                .iter()
+                .any(|&(at, from, to)| at == row && (from..to).contains(&column))
+        })
+}
+
+/// The lowest row of the transcript that shows a numbered line.
+fn last_line(screen: &Json) -> Option<(usize, String)> {
+    (0..UPPER_RULE).rev().find_map(|at| {
+        let line = row(screen, at);
+        (line.starts_with("  Line") || line.starts_with("● Line")).then_some((at, line))
+    })
+}
+
+/// Each recorded case of `scenario`, with `copyOnSelect` true and false: the reply's first block
+/// is released, then each recorded report, key and tick goes in. After each the inverse cells, the
+/// transcript's first and last row and the footer's copy hint are compared, and at the end the
+/// clipboard writes. The recording's `help` case is not replayed: Ryuzi queues /help while a Turn
+/// runs, so no reply scrolls under its panel (pointer.rs covers the selection there).
+fn scrolled(scenario: &str) {
+    let fixture = common::fixture(SCROLLED);
+    let cases: Vec<_> = fixture["cases"]
+        .array()
+        .iter()
+        .filter(|case| case["scenario"].str() == scenario)
+        .collect();
+    assert_eq!(cases.len(), 2, "{scenario}");
+    for case in cases {
+        scrolled_case(&fixture, case);
+    }
+}
+
+fn scrolled_case(fixture: &Json, case: &Json) {
+    let name = case["name"].str();
+    let probe = Probe::new();
+    probe.write_settings(r#"{"prefersReducedMotion":true,"spinnerTipsEnabled":false}"#);
+    let root = probe.dir("mock");
+    let script = root.join("blocks.sse");
+    fs::write(&script, blocks(fixture)).unwrap();
+    let script = script.display().to_string();
+    let mock = MockProvider::start_with(
+        &root,
+        &[
+            "--target-model",
+            "claude-opus-5-5",
+            "--manual-ticks",
+            "--queue-events",
+            &script,
+        ],
+    );
+    let url = mock.base_url();
+    let tick = |events: usize| format!("{url}/__mock/tick?n={events}");
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Say the words."),
+        quick(keys("submit", &["Enter"])),
+        wait_for("running", "esc to interrupt"),
+        post("first", &tick(4)),
+        wait_for("reply", "Line060 sierra tango"),
+    ];
+    steps.extend([text("type", DRAFT), wait_for("draft", DRAFT)]);
+    // The recorded steps after the composer's text.
+    let draft = case["steps"]
+        .array()
+        .iter()
+        .position(|step| step["label"].str() == "draft")
+        .expect("a draft step");
+    let recorded = &case["steps"].array()[draft + 1..];
+    let mut ticks = 0;
+    for (index, step) in recorded.iter().enumerate() {
+        let label = step["label"].str();
+        let before = &case["steps"].array()[draft + index];
+        // An input whose step selects a new cell is waited for at that cell; any other, until
+        // the screen is quiet.
+        let drawn = newly_inverse(before, step);
+        for input in step["inputs"].array() {
+            if let Some(Json::Number(_)) = input.get("tick") {
+                ticks += 1;
+                let last = format!("Line{:03} sierra tango", 60 + 3 * ticks);
+                steps.extend([post("tick", &tick(3)), wait_for(label, &last)]);
+                continue;
+            }
+            let send = |label: &str| {
+                if let Some(Json::String(report)) = input.get("raw") {
+                    return raw(label, report);
+                }
+                let names = input["keys"].strings();
+                let names: Vec<_> = names.iter().map(String::as_str).collect();
+                keys(label, &names)
+            };
+            match drawn {
+                Some((row, column)) => steps.extend([
+                    quick(send(&format!("{label}-input"))),
+                    wait_for_inverse(label, row, column),
+                ]),
+                None => steps.push(send(label)),
+            }
+        }
+    }
+    steps.extend([
+        keys("erase", &["Ctrl+U"]),
+        keys("interrupt", &["Esc"]),
+        wait_gone("stopped", "esc to interrupt"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let settings = Json::parse(&format!(
+        r#"{{"copyOnSelect":{},"env":null}}"#,
+        case["copyOnSelect"].bool()
+    ));
+    let (capture, writes) = run(&probe, mock, &steps, Some(&settings), None);
+
+    for step in recorded {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        assert_eq!(
+            inverse_runs(screen),
+            scrolled_runs(step),
+            "{name} {label}: {:#?}",
+            screen["rows"]
+        );
+        assert_eq!(row(screen, 0), step["first"][1].str(), "{name} {label}");
+        let last = &step["last"];
+        assert_eq!(
+            last_line(screen),
+            Some((last[0].integer() as usize, last[1].str().to_owned())),
+            "{name} {label}"
+        );
+        assert_eq!(
+            row(screen, FOOTER_ROW).ends_with(" · ctrl+c to copy"),
+            step["footer"].str().ends_with(" · ctrl+c to copy"),
+            "{name} {label}"
+        );
+    }
+    let expected: Vec<_> = recorded
+        .iter()
+        .flat_map(|step| step["writes"].strings())
+        .collect();
+    let writes: Vec<_> = writes.iter().map(|write| masked(write)).collect();
+    assert_eq!(writes, expected, "{name}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_draft_selection_stays_while_the_transcript_scrolls() {
+    scrolled("draft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_footer_selection_stays_while_the_transcript_scrolls() {
+    scrolled("footer");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_drag_held_in_the_draft_stays_while_the_transcript_scrolls() {
+    scrolled("draft-held");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_selection_from_the_draft_up_stays_while_the_transcript_scrolls() {
+    scrolled("up");
+    scrolled("up-held");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_selection_into_the_draft_keeps_its_cells_once_released() {
+    scrolled("down");
+    scrolled("down-held");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_anchor_scrolled_out_before_a_release_in_the_draft_is_copied() {
+    scrolled("down-held-out");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_transcript_selection_follows_its_text_out_of_view() {
+    scrolled("inside");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_drag_held_in_the_transcript_moves_its_anchor_with_the_text() {
+    scrolled("inside-held");
+    scrolled("inside-held-out");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wheel_notch_leaves_a_draft_selection_and_moves_a_transcript_one() {
+    scrolled("wheel-draft");
+    scrolled("wheel-inside");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_selection_from_row_zero_stays_while_the_transcript_scrolls() {
+    scrolled("top-row");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn word_selections_keep_their_unit_while_the_transcript_scrolls() {
+    scrolled("double-draft");
+    scrolled("double-inside-held");
 }

@@ -776,6 +776,13 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // An Agent call's name is checked before anything starts (team-in-process-print.json,
+        // names-on and names-off).
+        if name == agent::SPEC.name {
+            if let Some(text) = team::name_refusal(call) {
+                return refused(text);
+            }
+        }
         // ObserverReport takes one report that says something, and nothing else
         // (fixtures/background/observer-print.json, report-bad).
         if name == agent::observers::SPEC.name {
@@ -816,6 +823,7 @@ impl<E: Effects> Actions<E> {
             };
             self.take_up_ends();
             if self.stoppable(id).is_none()
+                && !self.agents.team.holds(id)
                 && !self.agents.active().any(|a| a.task.id == id)
                 && !self.mcp_stoppable(id)
                 && !self.stoppable_run(id)

@@ -42,6 +42,8 @@ pub(super) const RESIZE: u8 = b'r';
 pub(super) const REPLACED: u8 = b'k';
 /// To an attached Client: the Session's console has ended.
 pub(super) const ENDED: u8 = b'e';
+/// To an attached Client: the Session sent it to the agent view.
+pub(super) const LEFT: u8 = b'a';
 /// What a replaced Client shows (chunk-fhsb242g.js `rOa`).
 const REPLACED_NOTICE: &str = "Session opened in another window";
 /// How long a Client that attaches waits for the Session's screen before it is told that the
@@ -386,6 +388,8 @@ struct Screen {
     observer: Option<(u64, SyncSender<Vec<u8>>)>,
     /// Whether the Session is over: no further console writes to the screen.
     ended: bool,
+    /// The last Client the Session sent to the agent view.
+    left: Option<u64>,
     /// Whether a console's output is still being read.
     reading: bool,
     /// Whether the console crashed and the next one has printed nothing yet.
@@ -632,9 +636,15 @@ impl Terminal {
         }
     }
 
+    /// Sends the attached Client, if any, to the agent view.
+    pub(super) fn send_to_view(&self) {
+        let mut screen = lock(&self.screen);
+        screen.left = screen.observer.take().map(|(client, _)| client);
+    }
+
     /// Sends the Client `client` the console's `output` on `file` until it is let go, then why:
-    /// another Client took its place, or the console ended. A Client that waits for the screen of
-    /// a crashed Session's next console is told so.
+    /// another Client took its place, the Session sent it to the agent view, or the console
+    /// ended. A Client that waits for the screen of a crashed Session's next console is told so.
     pub(super) fn forward(&self, mut file: File, output: Receiver<Vec<u8>>, client: u64) {
         let first = match output.recv_timeout(SCREEN_WAIT) {
             Err(RecvTimeoutError::Timeout) if lock(&self.screen).restarting => {
@@ -648,9 +658,13 @@ impl Terminal {
                 return;
             }
         }
-        let last = match lock(&self.screen).ended {
-            true => frame(ENDED, &[]),
-            false => frame(REPLACED, REPLACED_NOTICE.as_bytes()),
+        let last = {
+            let screen = lock(&self.screen);
+            match (screen.ended, screen.left == Some(client)) {
+                (true, _) => frame(ENDED, &[]),
+                (false, true) => frame(LEFT, &[]),
+                (false, false) => frame(REPLACED, REPLACED_NOTICE.as_bytes()),
+            }
         };
         let _ = file.write_all(&last);
     }

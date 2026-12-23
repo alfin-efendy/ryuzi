@@ -255,7 +255,7 @@ pub(super) struct Shown {
     bar: Option<String>,
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
-    selection: Option<selection::Highlight>,
+    selection: Option<selection::Placement>,
     opened: Vec<usize>,
     hover: Hover,
 }
@@ -647,6 +647,15 @@ impl Shell<'_> {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
+                // Without a prompt it does not wait for a running Turn or for queued messages,
+                // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
+                // and `busyWithQueuedPrompt`); with one it takes its turn.
+                Effect::Background { line, prompt }
+                    if prompt.is_empty() || (self.queue.is_empty() && self.can_drain()) =>
+                {
+                    self.background(line, &prompt)
+                }
+                Effect::Stop(line) => self.conversation.stop_session(line, &mut self.transcript),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -687,6 +696,11 @@ impl Shell<'_> {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
                 }
+                // A line typed in a teammate's view goes to that teammate
+                // (fixtures/background/team-in-process-120x40.json, t-view `sent`).
+                Effect::Submit(prompt) if self.conversation.viewed_teammate().is_some() => {
+                    self.conversation.message_teammate(prompt.request());
+                }
                 Effect::Submit(prompt) if self.queue.is_empty() && self.can_drain() => {
                     self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
@@ -711,6 +725,7 @@ impl Shell<'_> {
                 | Effect::Tasks
                 | Effect::ListAgents(_)
                 | Effect::Subtask { .. }
+                | Effect::Background { .. }
                 | Effect::Mcp
                 | Effect::Powerup
                 | Effect::SkillPanel(_)
@@ -1118,10 +1133,14 @@ impl Shell<'_> {
         let link = frame.reply_link(&view, width, height, mouse);
         let (_, skipped, shown) = &view;
         let cell = Cell {
-            row: skipped + mouse.row.min(height - 1),
+            row: mouse.row.min(height - 1),
             column: mouse.column.min(width - 1),
         };
-        let fixed = mouse.row >= *shown;
+        let at = selection::View {
+            skipped: *skipped,
+            shown: *shown,
+        };
+        let below = mouse.row >= *shown;
         let screen = (width, height);
         let word = if self.selection.needs_word(mouse.action, cell, now) {
             frame.word_row(&view, screen, mouse.row)
@@ -1140,16 +1159,12 @@ impl Shell<'_> {
                     width,
                     height - *shown,
                 );
-                self.selection.start(cell, now, screen, inset, word);
-                self.selection.fixed = fixed;
+                self.selection.start(cell, at, now, screen, inset, word);
             }
-            MouseAction::Drag => {
-                self.selection.motion(cell, word);
-                self.selection.fixed |= fixed;
-            }
+            MouseAction::Drag => self.selection.motion(cell, at, word),
             MouseAction::Release => {
                 let pressed = self.selection.held();
-                if self.selection.release() && self.selection.copy_on_select != Some(false) {
+                if self.selection.release(at) && self.selection.copy_on_select != Some(false) {
                     let text = self.selected_text();
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
@@ -1157,7 +1172,7 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !fixed {
+                if pressed && !self.selection.shown() && !below {
                     if let Some(url) = link {
                         self.links.click(url, now);
                         return;
@@ -1302,6 +1317,18 @@ impl Shell<'_> {
             && !self.checking_skills()
     }
 
+    /// Runs `/background`, typed as `line` with `prompt`.
+    fn background(&mut self, line: String, prompt: &str) {
+        self.begin_submission();
+        self.conversation.background(
+            line,
+            prompt,
+            &self.session,
+            &self.workspace,
+            &mut self.transcript,
+        );
+    }
+
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
     /// respondToBashCommands is false.
     fn run_shell(&mut self, command: String, now: Instant) {
@@ -1368,6 +1395,7 @@ impl Shell<'_> {
                 Effect::Subtask { line, task } => {
                     self.conversation.subtask(line, &task, &mut self.transcript)
                 }
+                Effect::Background { line, prompt } => self.background(line, &prompt),
                 Effect::Hooks => {
                     let mut hooks =
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
@@ -2449,6 +2477,8 @@ impl Shell<'_> {
                         | Effect::Tasks
                         | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
+                        | Effect::Background { .. }
+                        | Effect::Stop(_)
                         | Effect::Mcp
                         | Effect::Powerup
                         | Effect::SkillPanel(_)
@@ -2479,6 +2509,13 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
+            // The service holds the handed-over Session: the shell ends under its block.
+            if let Some(block) = self.conversation.handed_off(&mut self.transcript) {
+                return Ok(Ending {
+                    block: Some(block),
+                    ..quit(0)
+                });
+            }
         }
     }
 
@@ -2788,6 +2825,7 @@ impl Shell<'_> {
                 // Show the queued menu command without exposing login arguments
                 // or treating it as a prompt for the model.
                 Effect::Login { line, .. } if line == "/login" => line.clone(),
+                Effect::Background { line, .. } => line.clone(),
                 _ => continue,
             };
             queued = true;
@@ -2815,7 +2853,19 @@ impl Shell<'_> {
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
-        if let Some(task) = agent {
+        let teammate = self.conversation.viewed_teammate();
+        if let (Some(task), Some(member)) = (agent, teammate) {
+            agent_hint = Some(format!(
+                "Message @{}…",
+                conversation::web_permission_text(&member.name, false)
+            ));
+            tip = None;
+            spinner = (!member.idle).then(|| {
+                let elapsed = conversation::duration(task.shell.started.elapsed());
+                format!("✽ Working… ({elapsed})")
+            });
+            group = Some(conversation::teammate_view(member, width));
+        } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
@@ -2890,7 +2940,8 @@ impl Shell<'_> {
                 .summary_notice
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
-                .or_else(|| self.conversation.dismissal()),
+                .or_else(|| self.conversation.dismissal())
+                .or_else(|| self.conversation.teammate_notice()),
             footer: self.prefilled(
                 self.composer
                     .footer()
@@ -2926,7 +2977,7 @@ impl Shell<'_> {
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
             panel_styles,
-            selection: self.selection.highlight(),
+            selection: self.selection.placement(),
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
         };
@@ -2938,7 +2989,11 @@ impl Shell<'_> {
             }
         }
         shown.draft.agent = agent.map(|task| {
-            conversation::web_permission_text(&task.shell.description, false).into_owned()
+            let title = match teammate {
+                Some(member) => format!("@{}", member.name),
+                None => task.shell.description.clone(),
+            };
+            conversation::web_permission_text(&title, false).into_owned()
         });
         let frame = Frame {
             workspace: &self.shown,

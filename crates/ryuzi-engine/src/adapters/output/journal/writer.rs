@@ -1,5 +1,6 @@
 //! The Writer of a Session journal: opening, forking, record construction and appending.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -251,6 +252,76 @@ impl Writer {
             parent_recipient: None,
         });
         self.prompt_id = Some(prompt_id);
+    }
+
+    /// Keeps a fork's copy now, taking the Session's lock as its first record would.
+    pub(super) fn publish_copy(&mut self) -> io::Result<()> {
+        if self.fork.is_some() {
+            self.own_new()?;
+            self.publish_fork()?;
+        }
+        Ok(())
+    }
+
+    /// Takes the calls that have no result out of the unwritten copy, with all of the reply they
+    /// ended: a row left with nothing goes, and the rows after it follow its parent.
+    pub(super) fn forget_unanswered_calls(&mut self) {
+        let Some(fork) = &mut self.fork else {
+            return;
+        };
+        let blocks = |row: &Map<String, Value>, kind: &str, id: &str| -> Vec<String> {
+            let content = row
+                .get("message")
+                .and_then(|message| message["content"].as_array());
+            (content.into_iter().flatten())
+                .filter(|block| block["type"] == kind)
+                .filter_map(|block| block[id].as_str().map(str::to_owned))
+                .collect()
+        };
+        let answered: HashSet<String> = (fork.records.iter())
+            .flat_map(|row| blocks(row, "tool_result", "tool_use_id"))
+            .collect();
+        // The last row a reply answers: a reply after it is the one that was cut off.
+        let asked = fork.records.iter().rposition(|row| row["type"] == "user");
+        let mut at = 0;
+        // The rows that went, each with its parent.
+        let mut gone: HashMap<String, Value> = HashMap::new();
+        fork.records.retain_mut(|row| {
+            let cut_off = asked.is_some_and(|asked| at > asked) && row["type"] == "assistant";
+            at += 1;
+            let parent = row.get("parentUuid").and_then(Value::as_str);
+            if let Some(parent) = parent.and_then(|parent| gone.get(parent)).cloned() {
+                row.insert("parentUuid".into(), parent);
+            }
+            if !cut_off {
+                let calls = blocks(row, "tool_use", "id");
+                if calls.iter().all(|call| answered.contains(call)) {
+                    return true;
+                }
+                let Some(content) = row
+                    .get_mut("message")
+                    .and_then(|message| message["content"].as_array_mut())
+                else {
+                    return true;
+                };
+                content.retain(|block| {
+                    block["type"] != "tool_use"
+                        || block["id"].as_str().is_some_and(|id| answered.contains(id))
+                });
+                if !content.is_empty() {
+                    return true;
+                }
+            }
+            if let Some(id) = row.get("uuid").and_then(Value::as_str) {
+                let parent = row.get("parentUuid").cloned().unwrap_or(Value::Null);
+                gone.insert(id.to_owned(), parent);
+            }
+            false
+        });
+        self.ids.retain(|id| !gone.contains_key(id));
+        while let Some(parent) = self.leaf.as_ref().and_then(|leaf| gone.get(leaf)) {
+            self.leaf = parent.as_str().map(str::to_owned);
+        }
     }
 
     pub(super) fn bind_recipient(&mut self, recipient: Option<&str>) {
@@ -932,6 +1003,76 @@ mod tests {
         for at in [1, 3, 4] {
             assert!(!records[at].contains_key("promptId"), "{:?}", records[at]);
         }
+    }
+
+    /// slash-background-120x40.json `busyTool`: the copy of a Turn left at a call keeps the prompt
+    /// and its context, and neither the call nor what its reply said before it.
+    #[test]
+    fn a_copy_leaves_out_the_reply_that_ended_in_a_lost_call() {
+        let scratch = Scratch::new("fork-lost-call");
+        let mut writer = writer(&scratch);
+        let row = |kind: &str, id: &str, parent: Value, content: Value| {
+            let row = json!({"type": kind, "uuid": id, "parentUuid": parent,
+                "message": {"role": kind, "content": content}});
+            row.as_object().unwrap().clone()
+        };
+        let mut context = row("system", "context", json!("prompt"), Value::Null);
+        context.insert("subtype".into(), json!("message"));
+        context.insert("content".into(), json!("Hook context."));
+        let said = json!([
+            {"type": "text", "text": "I will run it."},
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}},
+        ]);
+        writer.stage_fork(
+            vec![
+                row("user", "prompt", Value::Null, json!("Run it.")),
+                context,
+                row("assistant", "reply", json!("context"), said),
+            ],
+            "parent",
+        );
+        writer.forget_unanswered_calls();
+        let kept = &writer.fork.as_ref().unwrap().records;
+        let kept: Vec<_> = kept.iter().map(|row| row["uuid"].clone()).collect();
+        assert_eq!(kept, ["prompt", "context"]);
+        assert_eq!(writer.ids, ["prompt", "context"]);
+        assert_eq!(writer.leaf.as_deref(), Some("context"));
+    }
+
+    /// A finished reply and a result that arrived stay in the copy: of the reply whose other call
+    /// was lost only that call goes.
+    #[test]
+    fn a_copy_keeps_the_result_that_arrived_beside_a_lost_call() {
+        let scratch = Scratch::new("fork-kept-result");
+        let mut writer = writer(&scratch);
+        let row = |kind: &str, id: &str, parent: Value, content: Value| {
+            let row = json!({"type": kind, "uuid": id, "parentUuid": parent,
+                "message": {"role": kind, "content": content}});
+            row.as_object().unwrap().clone()
+        };
+        let text = |text: &str| json!({"type": "text", "text": text});
+        let call = |id: &str| json!({"type": "tool_use", "id": id, "name": "Bash", "input": {}});
+        let result = json!([{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]);
+        let both = json!([text("Both."), call("t1"), call("t2")]);
+        writer.stage_fork(
+            vec![
+                row("user", "first", Value::Null, json!("Hello.")),
+                row("assistant", "done", json!("first"), json!([text("Hi.")])),
+                row("user", "prompt", json!("done"), json!("Run both.")),
+                row("assistant", "reply", json!("prompt"), both),
+                row("user", "result", json!("reply"), result),
+            ],
+            "parent",
+        );
+        writer.forget_unanswered_calls();
+        let kept = &writer.fork.as_ref().unwrap().records;
+        assert_eq!(kept.len(), 5);
+        assert_eq!(kept[1]["message"]["content"], json!([text("Hi.")]));
+        assert_eq!(
+            kept[3]["message"]["content"],
+            json!([text("Both."), call("t1")])
+        );
+        assert_eq!(writer.leaf.as_deref(), Some("result"));
     }
 
     /// prompt-bar-colour-120x40.json, colorsSession: an agent-color record with the Session's id

@@ -125,7 +125,8 @@ pub struct Records {
     holds: bool,
     runs: Arc<Mutex<Vec<(String, String)>>>,
     began: RefCell<Vec<Background>>,
-    ended: RefCell<Vec<String>>,
+    /// The ends told, each as [`told_end`] tells it from another.
+    ended: RefCell<Vec<ToldEnd>>,
     answering: RefCell<String>,
     partial: bool,
     streaming: RefCell<Streaming>,
@@ -644,6 +645,7 @@ impl Records {
         if notification.ended.mcp.is_some() {
             return;
         }
+        let end = told_end(&notification.ended);
         if (notification.agent
             && !self
                 .began
@@ -651,11 +653,11 @@ impl Records {
                 .iter()
                 .any(|began| began.task.id == *task))
             || notification.told == Told::Event
-            || self.ended.borrow().contains(task)
+            || self.ended.borrow().contains(&end)
         {
             return;
         }
-        self.ended.borrow_mut().push(task.clone());
+        self.ended.borrow_mut().push(end);
         // A workflow's task records are F01's shapes, not written yet (R66's gap).
         if notification.workflow {
             self.untold_workflows
@@ -879,10 +881,9 @@ impl Records {
             return;
         }
         // A sub-agent a message resumed starts its task anew: a run ID of its own, and an end
-        // to tell again (agent-resume-print.json, p-done, taskRecords).
+        // of its own to tell ([`told_end`]; agent-resume-print.json, p-done, taskRecords).
         if (began.launched.as_ref()).is_some_and(|launched| launched.resumed.is_some()) {
             let task = &began.task.id;
-            self.ended.borrow_mut().retain(|ended| ended != task);
             let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
             runs.retain(|(known, _)| known != task);
         }
@@ -2081,6 +2082,27 @@ fn activity(call: &ToolUse) -> String {
 /// The milliseconds since the background command `shell` started.
 fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
+}
+
+/// An end as the records tell it apart: its task's ID and, for a sub-agent, the call, the prompt
+/// and the end of the run that ended.
+type ToldEnd = (
+    String,
+    Option<(String, String, Option<Result<agent::Final, String>>)>,
+);
+
+/// [`ToldEnd`] of `ended`. A message resumes a sub-agent under the same ID, so each run has an
+/// end of its own; an end a Turn took up comes again with the notification Turn that delivers it,
+/// after the run it went on with began, and is told once (agent-resume-print.json, p-two).
+fn told_end(ended: &Background) -> ToldEnd {
+    let run = (ended.launched.as_ref()).map(|launched| {
+        (
+            ended.call.clone(),
+            launched.prompt.clone(),
+            launched.end.clone(),
+        )
+    });
+    (ended.task.id.clone(), run)
 }
 
 /// Which system/session_state_changed records a run writes: none, each state, or each state
