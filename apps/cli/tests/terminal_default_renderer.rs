@@ -2378,6 +2378,9 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
         let exit_hint = format!("  Press {} again to exit", arm.replace('+', "-"));
         for second in ["esc2", "again", "noesc", "none"] {
             let case = format!("escarm-{tag}-{second}");
+            let probe = Probe::new();
+            let workspace = probe.dir("ws");
+            probe.seed_profile(&[&workspace]);
             // Each frame is read as soon as it is drawn, so that typing, Esc and the second
             // key come inside the 800 ms exit window.
             let mut steps = vec![
@@ -2419,34 +2422,7 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
                 steps.extend(clear_draft("clear", "window"));
                 steps.extend(exit_steps());
             }
-            let launch = || {
-                let probe = Probe::new();
-                let workspace = probe.dir("ws");
-                probe.seed_profile(&[&workspace]);
-                let capture = probe.launch(&workspace, SIZE, &steps);
-                (probe, capture)
-            };
-            // From a key to the last output of the frame that the wait `label` saw.
-            let until = |capture: &Capture, key: &str, label: &str| {
-                let seen = capture.snapshot_time(label);
-                let drawn = capture
-                    .output_times()
-                    .into_iter()
-                    .take_while(|at| *at <= seen);
-                drawn.last().unwrap() - capture.input_times(key)[0]
-            };
-            // On a stalled machine the last frame that belongs inside the exit window can be
-            // drawn when the window is over. Such a launch does not show the case, so it is
-            // repeated, twice at most: a program that is always late fails below.
-            let inside = labels.iter().take_while(|label| **label != "exit-gone");
-            let inside = *inside.last().unwrap();
-            let (mut probe, mut capture) = launch();
-            for _ in 0..2 {
-                if until(&capture, "arm", inside) < *WINDOW.start() {
-                    break;
-                }
-                (probe, capture) = launch();
-            }
+            let capture = probe.launch(&workspace, SIZE, &steps);
             let state = |notice: &str, text: &str, footer: &str| {
                 [notice.to_owned(), draft(text), footer.to_owned()]
             };
@@ -2474,15 +2450,23 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             };
             let labels: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
             assert_eq!(states(&capture, &labels), expected, "{case}");
-            // Each window runs from its key to the frame that ends its hint.
+            // Each window runs from its key to the last output of the frame that ends its hint.
+            let lasted = |key: &str, gone: &str| {
+                let seen = capture.snapshot_time(gone);
+                let drawn = capture
+                    .output_times()
+                    .into_iter()
+                    .take_while(|at| *at <= seen);
+                drawn.last().unwrap() - capture.input_times(key)[0]
+            };
             if !exits {
-                let exit = until(&capture, "arm", "exit-gone");
+                let exit = lasted("arm", "exit-gone");
                 assert!(
                     WINDOW.contains(&exit),
                     "{case}: the exit hint lasted {exit} ms"
                 );
                 if matches!(second, "again" | "none") {
-                    let esc = until(&capture, "esc", "esc-gone");
+                    let esc = lasted("esc", "esc-gone");
                     assert!(
                         WINDOW.contains(&esc),
                         "{case}: the Esc hint lasted {esc} ms"
