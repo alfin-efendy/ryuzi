@@ -561,6 +561,12 @@ fn stream_reply(
                         event = event.replace("{{agent_id}}", &id);
                     }
                 }
+                // A queued Write can name the plan file the plan-mode reminder gave.
+                if event.contains("{{plan_file}}") {
+                    if let Some(path) = plan_file(stream.body) {
+                        event = event.replace("{{plan_file}}", &escape(path));
+                    }
+                }
                 // A queued Read needs the random path from Bash's preceding tool result.
                 // The request already escaped it once. partial_json adds a second layer.
                 if event.contains("{{task_output}}") {
@@ -662,6 +668,16 @@ fn listed_agent(body: &str) -> Option<&str> {
         let hex = id.strip_prefix('a')?;
         (hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
     })
+}
+
+/// The plan file a plan-mode reminder of the request `body` names, as the body escapes it.
+fn plan_file(body: &str) -> Option<&str> {
+    ["Create the plan at ", "Read the existing plan at "]
+        .into_iter()
+        .find_map(|marker| {
+            let rest = body.split_once(marker)?.1;
+            Some(&rest[..rest.find(".md")? + ".md".len()])
+        })
 }
 
 /// Takes the first queued script whose directives accept a request with `body`, and gives its
@@ -1204,6 +1220,15 @@ mod tests {
         assert_eq!(split_words("Mock reply."), ["Mock ", "reply."]);
         assert_eq!(split_words(" a  b"), [" ", "a  ", "b"]);
         assert_eq!(split_words("Mock reply.").concat(), "Mock reply.");
+    }
+
+    #[test]
+    fn the_plan_file_is_the_one_a_plan_mode_reminder_names() {
+        let body = r#"{"text":"Create the plan at C:\\p\\plans\\a-b.md with Write."}"#;
+        assert_eq!(plan_file(body), Some(r"C:\\p\\plans\\a-b.md"));
+        let body = r#"{"text":"Read the existing plan at /p/a.md and revise it with Edit."}"#;
+        assert_eq!(plan_file(body), Some("/p/a.md"));
+        assert_eq!(plan_file("{}"), None);
     }
 
     #[test]

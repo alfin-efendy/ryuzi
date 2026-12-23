@@ -1,0 +1,642 @@
+//! A click on an option of a question, permission or plan prompt (f02-terminal-interaction R65;
+//! tests/fixtures/terminal/prompt-option-clicks-120x40.json).
+use super::super::option_clicks::SETTLE;
+use super::*;
+
+/// Presses and releases the left button on the 0-based cell at `at`.
+fn click(shell: &mut Shell, (row, column): (usize, usize), at: Instant) {
+    let (row, column) = (row + 1, column + 1);
+    let reports = format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m");
+    for input in keys::Parser::default().push(&reports) {
+        shell.input(input, at, WIDTH, HEIGHT);
+    }
+}
+
+/// The screen row holding `text`.
+fn row_of(shell: &Shell, text: &str) -> usize {
+    let screen = shell.screen();
+    screen
+        .iter()
+        .position(|row| row.contains(text))
+        .unwrap_or_else(|| panic!("{text:?} is not shown: {screen:#?}"))
+}
+
+/// Runs the shell to its prompt and publishes the prompt's frame at `shown`.
+fn publish(shell: &mut Shell, shown: Instant) {
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.screen();
+    shell.conversation.drawn_at(1, shown);
+}
+
+/// A published `mkdir marker` or Edit prompt, its record and the time of its frame.
+fn asked<'a>(boot: &'a mut Boot, edit: bool) -> (Shell<'a>, ToolRecord, Instant) {
+    let call = match edit {
+        true => edit_call("c1", r"D:\p\ws\unread.txt", "unread line", "edited", None),
+        false => bash_call("c1", "mkdir marker", "Create a marker directory"),
+    };
+    let turns = vec![vec![call], text("Done.")];
+    let policy = Policy::default();
+    let (mut shell, record) = tool_shell_in(boot, turns, policy, None, read_places(), edit_files());
+    shell.enter("Go.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    (shell, record, shown)
+}
+
+/// What an answered prompt leaves behind: the transcript, the requests to the Model, the saved
+/// rules, the commands run, the file and the mode.
+fn outcome(mut shell: Shell, record: &ToolRecord) -> impl PartialEq + std::fmt::Debug {
+    finish_turn(&mut shell);
+    let requests: Vec<_> = (record.provider.requests().into_iter())
+        .map(|request| request.messages)
+        .collect();
+    let rules = record.rules.lock().unwrap().clone();
+    let rows: Vec<_> = (shell.transcript.iter())
+        .flat_map(|entry| entry.rows(WIDTH))
+        .filter(|row| !row.starts_with('✻'))
+        .collect();
+    let file = record.file(r"D:\p\ws\unread.txt");
+    (
+        rows,
+        requests,
+        rules,
+        record.ran(),
+        file,
+        shell.conversation.mode(),
+    )
+}
+
+#[test]
+fn a_click_on_a_bash_or_edit_choice_answers_as_its_number_does() {
+    for edit in [false, true] {
+        for number in 1..=3 {
+            let mut boot = Boot::default();
+            let (mut shell, record, _) = asked(&mut boot, edit);
+            shell.key(Key::Char(char::from_digit(number, 10).unwrap()));
+            let keyed = outcome(shell, &record);
+            // The pointer's cell, the number, the label and the far end of the choice's row.
+            for column in [1, 3, 6, WIDTH - 1] {
+                let mut boot = Boot::default();
+                let (mut shell, record, shown) = asked(&mut boot, edit);
+                let row = row_of(&shell, &format!("{number}. "));
+                click(&mut shell, (row, column), shown + SETTLE);
+                assert!(!shell.conversation.modal(), "{edit} {number} {column}");
+                assert_eq!(outcome(shell, &record), keyed, "{edit} {number} {column}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_click_outside_the_choices_approves_nothing() {
+    for edit in [false, true] {
+        let mut boot = Boot::default();
+        let (mut shell, record, shown) = asked(&mut boot, edit);
+        // The panel and not the screen, whose running row above it blinks.
+        let before = shell.conversation.panel_at(WIDTH, HEIGHT);
+        let first = row_of(&shell, "1. Yes");
+        let last = row_of(&shell, "3. No");
+        let mut at = shown;
+        for row in 0..HEIGHT {
+            for column in 0..WIDTH {
+                if (first..=last).contains(&row) && column > 0 {
+                    continue;
+                }
+                // Apart in time, so that no press is a double click.
+                at += Duration::from_secs(1);
+                click(&mut shell, (row, column), at);
+                assert!(shell.conversation.modal(), "{edit} ({row}, {column})");
+            }
+        }
+        assert_eq!(shell.conversation.panel_at(WIDTH, HEIGHT), before, "{edit}");
+        assert_eq!(record.provider.requests().len(), 1);
+        assert!(record.ran().is_empty() && record.rules.lock().unwrap().is_empty());
+    }
+}
+
+/// One question of one choice, one of several, and both, as the recording asks them.
+fn colour() -> serde_json::Value {
+    serde_json::json!({"question": "Which color?", "header": "Color", "multiSelect": false,
+        "options": [{"label": "Red", "description": "Red option"},
+                    {"label": "Blue", "description": "Blue option"}]})
+}
+
+fn parts() -> serde_json::Value {
+    serde_json::json!({"question": "Which parts?", "header": "Parts", "multiSelect": true,
+        "options": [{"label": "A", "description": "A option"},
+                    {"label": "B", "description": "B option"},
+                    {"label": "C", "description": "C option"}]})
+}
+
+/// A published dialog of `questions`, its record and the time of its frame.
+fn questioned<'a>(
+    boot: &'a mut Boot,
+    questions: &[serde_json::Value],
+) -> (Shell<'a>, ToolRecord, Instant) {
+    let input = serde_json::json!({ "questions": questions });
+    let call = tool_call("q", "AskUserQuestion", input);
+    let provider = anthropic().turns(vec![vec![call], text("Done.")]).shared();
+    let places = read_places();
+    let policy = Policy::default();
+    let (mut shell, record) =
+        tool_shell_with(boot, provider, policy, None, places, Vec::new(), true);
+    shell.enter("Ask me.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    (shell, record, shown)
+}
+
+/// prompt-option-clicks-120x40.json, the single cases.
+#[test]
+fn a_click_on_a_choice_of_one_chooses_as_its_number_does() {
+    for (number, choice) in [(1, "1. Red"), (2, "2. Blue")] {
+        let mut boot = Boot::default();
+        let (mut shell, record, _) = questioned(&mut boot, &[colour()]);
+        shell.key(Key::Char(char::from_digit(number, 10).unwrap()));
+        let keyed = outcome(shell, &record);
+        for column in [0, 2, 6, 19] {
+            let mut boot = Boot::default();
+            let (mut shell, record, shown) = questioned(&mut boot, &[colour()]);
+            let row = row_of(&shell, choice);
+            click(&mut shell, (row, column), shown + SETTLE);
+            assert!(!shell.conversation.modal(), "{choice}");
+            assert_eq!(outcome(shell, &record), keyed, "{choice} {column}");
+        }
+    }
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = questioned(&mut boot, &[colour()]);
+    let red = row_of(&shell, "1. Red");
+    let mut at = shown;
+    let before = shell.conversation.panel_at(WIDTH, HEIGHT);
+    // A description, the question, "Chat about this" and the cells right of the choices choose
+    // nothing.
+    let chat = row_of(&shell, "4. Chat about this");
+    for cell in [
+        (red + 1, 6),
+        (red + 3, 6),
+        (red - 2, 3),
+        (red, 20),
+        (red, 60),
+        (chat, 2),
+        (chat, 6),
+    ] {
+        at += Duration::from_secs(1);
+        click(&mut shell, cell, at);
+        assert_eq!(
+            shell.conversation.panel_at(WIDTH, HEIGHT),
+            before,
+            "{cell:?}"
+        );
+    }
+    // The input takes the focus, as its number gives it.
+    at += Duration::from_secs(1);
+    let other = row_of(&shell, "3. Type something.");
+    click(&mut shell, (other, 6), at);
+    assert!(shell.screen()[other].starts_with("❯ 3."));
+    assert!(shell.conversation.modal());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// prompt-option-clicks-120x40.json, the multi and review cases.
+#[test]
+fn a_click_on_a_choice_of_several_takes_it_where_the_focus_stays() {
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = questioned(&mut boot, &[parts()]);
+    let a = row_of(&shell, "1. [ ] A");
+    let mut at = shown;
+    let mut clicked = |shell: &mut Shell, cell| {
+        at += Duration::from_secs(1);
+        click(shell, cell, at);
+    };
+    // B by its box, then A by its description; B again by its label.
+    clicked(&mut shell, (a + 2, 6));
+    clicked(&mut shell, (a + 1, 10));
+    clicked(&mut shell, (a + 3, 10));
+    clicked(&mut shell, (a + 2, 6));
+    let screen = shell.screen();
+    assert_eq!(screen[a], "❯ 1. [✔] A");
+    assert_eq!(screen[a + 2], "  2. [✔] B");
+    clicked(&mut shell, (a + 2, 6));
+    assert_eq!(shell.screen()[a + 2], "  2. [ ] B");
+    // The input takes the focus and stays unchosen.
+    let other = row_of(&shell, "4. [ ] Type something");
+    clicked(&mut shell, (other, 10));
+    assert_eq!(shell.screen()[other], "❯ 4. [ ] Type something");
+    assert_eq!(shell.screen()[other + 1], "     Submit");
+    clicked(&mut shell, (other + 1, 6));
+    // The review is a page of its own, whose frame the click waits on.
+    assert!(shell.conversation.undrawn_prompt());
+    let shown = at + Duration::from_secs(1);
+    publish(&mut shell, shown);
+    let answers = row_of(&shell, "1. Submit answers");
+    click(
+        &mut shell,
+        (answers, 6),
+        shown + SETTLE - Duration::from_millis(1),
+    );
+    assert!(shell.conversation.modal());
+    click(&mut shell, (answers, 10), shown + SETTLE);
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    let requests = record.provider.requests();
+    let result = format!("{:?}", requests[1].messages);
+    assert!(result.contains(r#"\"Which parts?\"=\"A\""#), "{result}");
+}
+
+/// A published plan dialog and the time of its frame.
+fn planned(boot: &mut Boot) -> (Shell<'_>, Instant) {
+    let mut shell = planning(boot, PLAN);
+    shell.enter("Plan it.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    (shell, shown)
+}
+
+/// prompt-option-clicks-120x40.json, the plan cases.
+#[test]
+fn a_click_on_a_plan_choice_approves_or_takes_the_focus() {
+    // The list runs from its left edge to the end of its widest row, the hint under the input.
+    for (number, choice, column) in [
+        (1, "1. Yes, auto-accept edits", 3),
+        (2, "2. Yes, manually", 46),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = planned(&mut boot);
+        shell.key(Key::Char(char::from_digit(number, 10).unwrap()));
+        finish_turn(&mut shell);
+        let keyed = (shell.transcript.len(), shell.conversation.mode());
+        let mut boot = Boot::default();
+        let (mut shell, shown) = planned(&mut boot);
+        let row = row_of(&shell, choice);
+        click(&mut shell, (row, column), shown + SETTLE);
+        assert!(!shell.conversation.modal(), "{choice}");
+        finish_turn(&mut shell);
+        let clicked = (shell.transcript.len(), shell.conversation.mode());
+        assert_eq!(clicked, keyed, "{choice}");
+    }
+    let mut boot = Boot::default();
+    let (mut shell, shown) = planned(&mut boot);
+    let first = row_of(&shell, "1. Yes");
+    let hint = row_of(&shell, "shift+tab to approve");
+    let mut at = shown;
+    let at_column = |at: &mut Instant, shell: &mut Shell, cell| {
+        *at += Duration::from_secs(1);
+        click(shell, cell, *at);
+    };
+    // The margin, the question, the hint and the cells right of the choices choose nothing.
+    for cell in [
+        (first, 2),
+        (first - 2, 6),
+        (hint, 10),
+        (first, 47),
+        (first + 1, 60),
+    ] {
+        at_column(&mut at, &mut shell, cell);
+        assert!(shell.conversation.modal(), "{cell:?}");
+        assert!(shell.screen()[first].contains('❯'), "{cell:?}");
+    }
+    // The input takes the focus and answers nothing.
+    at_column(&mut at, &mut shell, (first + 2, 8));
+    assert!(shell.conversation.modal());
+    assert!(shell.screen()[first + 2].contains('❯'));
+}
+
+/// prompt-option-clicks-120x40.json, bash-amend-yes and bash-amend-no: a choice that Tab made an
+/// input takes the focus and answers nothing.
+#[test]
+fn a_click_on_a_choice_that_is_an_input_only_takes_the_focus() {
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = asked(&mut boot, false);
+    let yes = row_of(&shell, "1. Yes");
+    shell.key(Key::Tab);
+    for c in "abc".chars() {
+        shell.key(Key::Char(c));
+    }
+    let mut at = shown + SETTLE;
+    // Focused, then from another choice: the words stay and nothing is answered.
+    for down in [false, true] {
+        if down {
+            shell.key(Key::Down);
+        }
+        at += Duration::from_secs(1);
+        click(&mut shell, (yes, 7), at);
+        assert!(shell.conversation.modal(), "{down}");
+        let screen = shell.screen();
+        assert!(screen[yes].starts_with(" ❯ 1. Yes, abc"), "{screen:#?}");
+    }
+    assert!(record.ran().is_empty());
+    // A choice that is no input still answers.
+    let no = row_of(&shell, "3. No");
+    click(&mut shell, (no, 7), at + Duration::from_secs(1));
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    assert!(record.ran().is_empty());
+}
+
+/// prompt-option-clicks-120x40.json, the rule cases: the choice whose rule can be edited is an
+/// input, so a click gives it the focus, from any column, and answers nothing.
+#[test]
+fn a_click_on_the_rule_that_can_be_edited_only_takes_the_focus() {
+    let turns = vec![
+        vec![bash_call("c1", "npm run build", "Build the project")],
+        text("Done."),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Go.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    let rule = row_of(&shell, "npm run *");
+    let mut at = shown + SETTLE;
+    // From Yes, and with the focus on it.
+    for column in [3, 100, 8] {
+        at += Duration::from_secs(1);
+        click(&mut shell, (rule, column), at);
+        assert!(shell.conversation.modal(), "{column}");
+        let screen = shell.screen();
+        assert!(screen[rule].starts_with(" ❯ 2. Yes"), "{screen:#?}");
+    }
+    assert!(record.ran().is_empty() && record.rules.lock().unwrap().is_empty());
+    // Its digits and Enter answer as before.
+    shell.key(Key::Enter);
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    assert_eq!(record.ran().len(), 1);
+}
+
+/// ADR 0025: only Enter on the bypass choice switches into bypass, so a click on it gives it the
+/// focus, as its digit does.
+#[test]
+fn a_click_on_the_bypass_choice_only_takes_the_focus() {
+    let args: Vec<_> = [
+        "--allow-dangerously-skip-permissions",
+        "--permission-mode",
+        "plan",
+    ]
+    .iter()
+    .map(std::ffi::OsString::from)
+    .collect();
+    let Ok(cli::Invocation::Interactive {
+        mut permissions, ..
+    }) = cli::parse(&args)
+    else {
+        panic!("{args:?}");
+    };
+    permissions.bypass_confirmed = true;
+    let mut boot = Boot::default();
+    let policy = shell_policy(&permissions, &[], None, ModeOpening::Picker);
+    let mut shell = planning_with(&mut boot, PLAN, policy);
+    shell.enter("Plan it.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    let row = row_of(&shell, "1. Yes, and switch to BYPASS");
+    shell.key(Key::Down);
+    click(&mut shell, (row, 8), shown + SETTLE);
+    assert!(shell.conversation.modal());
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(shell.screen()[row].contains('❯'));
+    click(
+        &mut shell,
+        (row + 1, 8),
+        shown + SETTLE + Duration::from_secs(1),
+    );
+    assert!(!shell.conversation.modal());
+}
+
+/// Ryuzi asks before EnterPlanMode, which the reference does not, and its question takes clicks as
+/// a permission prompt does.
+#[test]
+fn a_click_answers_the_question_of_enter_plan_mode() {
+    for (below, mode) in [(0, Mode::Plan), (1, Mode::Default)] {
+        let call = tool_call("p1", "EnterPlanMode", serde_json::json!({}));
+        let provider = anthropic()
+            .turns(vec![vec![call], text("Planning.")])
+            .shared();
+        let mut boot = Boot::default();
+        let (policy, places) = (Policy::default(), read_places());
+        let (mut shell, _) =
+            tool_shell_with(&mut boot, provider, policy, None, places, Vec::new(), true);
+        shell.enter("Add a feature.");
+        let shown = Instant::now();
+        publish(&mut shell, shown);
+        let row = row_of(&shell, "Yes, enter plan mode") + below;
+        click(&mut shell, (row, 5), shown + SETTLE);
+        assert!(!shell.conversation.modal(), "{below}");
+        finish_turn(&mut shell);
+        assert_eq!(shell.conversation.mode(), mode, "{below}");
+    }
+}
+
+/// prompt-option-clicks-120x40.json, multi-other-typed and multi-other-typed-keys: Up leaves the
+/// input of several choices with its cursor at the start, where a click finds it again.
+#[test]
+fn a_click_returns_to_the_typed_input_of_several_choices_where_up_left_it() {
+    let mut boot = Boot::default();
+    let (mut shell, _, shown) = questioned(&mut boot, &[parts()]);
+    for key in [Key::Down, Key::Down, Key::Down, Key::Char('x'), Key::Up] {
+        shell.key(key);
+    }
+    let other = row_of(&shell, "4. [✔] x");
+    click(&mut shell, (other, 6), shown + SETTLE);
+    shell.key(Key::Char('y'));
+    assert_eq!(shell.screen()[other], "❯ 4. [✔] yx");
+}
+
+/// prompt-option-clicks-120x40.json, bash-drag, single-drag-across, plan-drag and
+/// bash-selected-option.
+#[test]
+fn a_drag_over_a_choice_selects_text_and_the_next_click_chooses() {
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = asked(&mut boot, false);
+    let row = row_of(&shell, "1. Yes") + 1;
+    let mut at = shown + SETTLE;
+    let drag = format!("\x1b[<0;7;{row}M\x1b[<32;17;{row}M\x1b[<0;17;{row}m");
+    for input in keys::Parser::default().push(&drag) {
+        shell.input(input, at, WIDTH, HEIGHT);
+    }
+    assert!(shell.conversation.modal());
+    assert!(!shell.selected_text().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+    // A click elsewhere drops the selection and leaves the prompt.
+    at += Duration::from_secs(1);
+    click(&mut shell, (row - 2, 3), at);
+    assert!(shell.conversation.modal());
+    assert!(!shell.selection.shown());
+    // With a selection shown again, a click on a choice chooses it and drops the selection.
+    at += Duration::from_secs(1);
+    for input in keys::Parser::default().push(&drag) {
+        shell.input(input, at, WIDTH, HEIGHT);
+    }
+    assert!(shell.selection.shown());
+    let no = row_of(&shell, "3. No");
+    click(&mut shell, (no, 7), at + Duration::from_secs(1));
+    assert!(!shell.conversation.modal());
+    assert!(!shell.selection.shown());
+    finish_turn(&mut shell);
+    assert!(record.ran().is_empty());
+}
+
+/// A click at `at` on the cell of `column` of the screen row, at `size`, that holds `text`.
+fn click_on(
+    shell: &mut Shell,
+    text: &str,
+    column: usize,
+    (width, height): (usize, usize),
+    at: Instant,
+) {
+    let screen = shell.screen_at(width, height);
+    let row = (screen.iter())
+        .position(|row| row.contains(text))
+        .unwrap_or_else(|| panic!("{text:?} is not shown: {screen:#?}"));
+    let report = format!(
+        "\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m",
+        x = column + 1,
+        y = row + 1
+    );
+    for input in keys::Parser::default().push(&report) {
+        shell.input(input, at, width, height);
+    }
+}
+
+/// A `mkdir` prompt whose command has `lines` lines, published.
+fn long_command<'a>(boot: &'a mut Boot, lines: usize) -> (Shell<'a>, ToolRecord, Instant) {
+    let command = (1..=lines)
+        .map(|line| format!("mkdir m{line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let turns = vec![
+        vec![bash_call("c1", &command, "Print many lines")],
+        text("Done."),
+    ];
+    let (mut shell, record) = tool_shell(boot, turns, Policy::default(), None);
+    shell.enter("Go.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    (shell, record, shown)
+}
+
+#[test]
+fn a_click_reaches_the_choice_drawn_on_a_cut_or_wrapped_prompt() {
+    // Taller than the screen, its top cut: the choices are drawn at the bottom.
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = long_command(&mut boot, 60);
+    assert!(!shell.screen().iter().any(|row| row.ends_with("mkdir m1")));
+    click_on(&mut shell, "3. No", 6, (WIDTH, HEIGHT), shown + SETTLE);
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    assert!(record.ran().is_empty());
+
+    // Scrolled up, its bottom cut: the row the click is on is the one drawn there.
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = long_command(&mut boot, 30);
+    while shell.screen().iter().any(|row| row.contains("3. No")) {
+        shell.key(Key::WheelUp);
+    }
+    click_on(&mut shell, "1. Yes", 6, (WIDTH, HEIGHT), shown + SETTLE);
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    assert_eq!(record.ran().len(), 1);
+
+    // A wrapped choice (prompt-choice-wrap-120x40-80x24.json), whole and with its first row
+    // above the screen.
+    for height in [24, 4] {
+        let mut boot = Boot::default();
+        let (mut shell, record, shown) = asked(&mut boot, false);
+        let size = (48, height);
+        let screen = shell.screen_at(size.0, size.1);
+        assert_eq!(
+            screen.iter().any(|row| row.contains("2. Yes")),
+            height == 24
+        );
+        click_on(&mut shell, "from this project", 8, size, shown + SETTLE);
+        assert!(!shell.conversation.modal(), "{screen:#?}");
+        finish_turn(&mut shell);
+        assert_eq!(record.ran().len(), 1, "{height}");
+    }
+}
+
+#[test]
+fn a_click_that_answers_a_scrolled_prompt_leaves_the_next_at_its_end() {
+    let command = (1..=30)
+        .map(|line| format!("mkdir m{line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let turns = vec![
+        vec![
+            bash_call("c1", &command, "Print many lines"),
+            bash_call("c2", &command, "Print many lines again"),
+        ],
+        text("Done."),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Go.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    while shell.screen().iter().any(|row| row.contains("3. No")) {
+        shell.key(Key::WheelUp);
+    }
+    click_on(&mut shell, "1. Yes", 6, (WIDTH, HEIGHT), shown + SETTLE);
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    let screen = shell.screen();
+    assert!(
+        screen.iter().any(|row| row.contains("3. No")),
+        "{screen:#?}"
+    );
+}
+
+/// prompt-option-clicks-120x40.json, bash2-double and bash2-double-late: the second click of a
+/// pair does not answer the prompt that took the first one's place.
+#[test]
+fn a_second_click_does_not_answer_the_next_prompt() {
+    let turns = vec![
+        vec![
+            bash_call("c1", "mkdir m1", "Create directory m1"),
+            bash_call("c2", "mkdir m2", "Create directory m2"),
+        ],
+        text("Done."),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Go.");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    let row = row_of(&shell, "1. Yes");
+    let first = shown + SETTLE;
+    click(&mut shell, (row, 7), first);
+    publish(&mut shell, first + Duration::from_millis(10));
+    click(&mut shell, (row, 7), first + Duration::from_millis(80));
+    assert!(shell.conversation.modal());
+    assert_eq!(record.ran().len(), 1);
+    click(&mut shell, (row, 7), first + Duration::from_millis(600));
+    assert!(!shell.conversation.modal());
+    finish_turn(&mut shell);
+    assert_eq!(record.ran().len(), 2);
+}
+
+#[test]
+fn a_click_is_dropped_until_the_prompt_is_300_ms_old() {
+    fn check(mut shell: Shell, option: &str) {
+        let shown = Instant::now();
+        publish(&mut shell, shown);
+        let row = row_of(&shell, option);
+        // Two cells apart, so that the second press is no double click.
+        click(&mut shell, (row, 6), shown + Duration::from_millis(299));
+        assert!(shell.conversation.modal(), "{option:?} taken at 299 ms");
+        click(&mut shell, (row, 10), shown + Duration::from_millis(300));
+        assert!(
+            !shell.conversation.modal(),
+            "{option:?} not taken at 300 ms"
+        );
+    }
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    check(shell, "1. Yes");
+    let mut boot = Boot::default();
+    check(question_shell(&mut boot), "1. ");
+    let mut boot = Boot::default();
+    let mut shell = planning(&mut boot, PLAN);
+    shell.enter("Plan it.");
+    check(shell, "2. Yes, manually approve edits");
+}

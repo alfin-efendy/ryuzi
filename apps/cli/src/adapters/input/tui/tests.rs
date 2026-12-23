@@ -73,6 +73,7 @@ mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
 mod model_picker;
+mod option_clicks;
 mod panel;
 mod peer_messages;
 mod permission_recordings;

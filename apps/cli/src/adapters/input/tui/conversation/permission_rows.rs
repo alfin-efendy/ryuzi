@@ -404,21 +404,29 @@ pub(in super::super) fn web_permission_text(
 /// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength;
 /// authorization/prompt-choice-wrap-120x40-80x24.json).
 pub(super) fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
-    permission_rows_from(prompt, width, height, None)
+    permission_rows_from(prompt, width, height, None, &mut Options::default())
 }
 
+/// [`permission_rows`], under the name of the agent the question is `from`, and the cells of each
+/// choice in `options`.
 pub(super) fn permission_rows_from(
     prompt: &Prompt,
     width: usize,
     height: usize,
     from: Option<&str>,
+    options: &mut Options,
 ) -> Vec<String> {
     let call = &prompt.call;
     if call.name == tools::plan::ENTER.name {
-        return super::super::plan::enter_rows(prompt.focus, width);
+        let rows = super::super::plan::enter_rows(prompt.focus, width);
+        let first = rows.len() - super::super::plan::ENTER_CHOICES.len();
+        for (option, row) in (first..rows.len()).enumerate() {
+            options.add(row..row + 1, 1..width, option);
+        }
+        return rows;
     }
     if let Some(review) = &prompt.workflow {
-        return super::workflow_review::rows(prompt, review, width, height);
+        return super::workflow_review::rows(prompt, review, width, height, options);
     }
     let text = |key: &str| call.text(key).unwrap_or_default();
     let name = |path: &str| {
@@ -702,13 +710,17 @@ pub(super) fn permission_rows_from(
     rows.extend(margin.then(String::new));
     rows.push(format!(" {question}"));
     for (index, label) in prompt.choices().iter().enumerate() {
+        let from = rows.len();
         rows.extend(choice_layout(prompt, index, label, width).0);
+        options.add(from..rows.len(), 1..width, index);
     }
     if call.name != "WebFetch" {
         rows.extend([String::new(), prompt.hint().to_owned()]);
     }
     if prompt.mcp.is_some() {
-        return view::fitted(rows, height).0;
+        let (rows, hidden) = view::fitted(rows, height);
+        options.cut(hidden);
+        return rows;
     }
     rows
 }

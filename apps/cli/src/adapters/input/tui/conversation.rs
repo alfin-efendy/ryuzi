@@ -6,6 +6,7 @@
 //! Ryuzi's own.
 
 mod background;
+mod clicks;
 mod hand_over;
 mod key_handling;
 mod list_agents;
@@ -43,6 +44,7 @@ use super::grouped;
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
+use super::option_clicks::{Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
@@ -224,6 +226,8 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    /// When the frame that first showed the open prompt was published.
+    prompt_appeared: Option<Instant>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -1861,6 +1865,7 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            prompt_appeared: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -2767,11 +2772,21 @@ impl Conversation {
 
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1);
+        self.drawn_at(1, Instant::now());
     }
 
-    /// Record the publication that transferred input to this prompt.
-    pub fn drawn_at(&mut self, frame: u64) {
+    /// Record the publication that transferred input to this prompt at `now`.
+    pub fn drawn_at(&mut self, frame: u64, now: Instant) {
+        // The plan dialog is drawn anew when it scrolls; that is not the prompt appearing.
+        let appears = match &self.panel {
+            Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::Collect(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none(),
+            _ => false,
+        };
+        if appears {
+            self.prompt_appeared = Some(now);
+        }
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,

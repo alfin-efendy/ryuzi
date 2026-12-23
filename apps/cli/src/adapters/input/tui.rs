@@ -38,6 +38,7 @@ mod menu;
 mod mermaid;
 mod model_picker;
 mod onboarding;
+mod option_clicks;
 mod peer_review;
 mod permissions;
 mod plan;

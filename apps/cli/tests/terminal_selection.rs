@@ -13,6 +13,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/prompt_clicks.rs"]
+mod prompt_clicks;
 
 use std::fs;
 
@@ -2355,4 +2357,126 @@ fn replay_right_click(name: &str) {
         })
         .collect();
     assert_eq!(made, recorded, "{name}: the clipboard calls, in order");
+}
+
+/// prompt-option-clicks-120x40.json, the Bash prompt (f02-terminal-interaction R65).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_bash_choices() {
+    prompt_clicks::replay(&[
+        "bash-o1-num",
+        "bash-o1-label",
+        "bash-o1-blank",
+        "bash-o4-num",
+        "bash-o4-label",
+        "bash-o4-blank",
+        "bash-pointer",
+        "bash-past-label",
+        "bash-margin",
+        "bash-question",
+        "bash-command",
+        "bash-title",
+        "bash-footer",
+        "bash-gap",
+        "bash-at100",
+        "bash-at500",
+        "bash-ctrl",
+        "bash-amend-yes",
+        "bash-amend-no",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the choice that grants access, double clicks, a drag and a selection.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_grant_drag_or_repeat() {
+    prompt_clicks::replay(&["bash-o2-num"]);
+    prompt_clicks::replay(&["bash-o2-wrapped"]);
+    prompt_clicks::replay(&["bash-double"]);
+    prompt_clicks::replay(&["bash2-double"]);
+    prompt_clicks::replay(&["bash2-double-late"]);
+    prompt_clicks::replay(&["bash-drag"]);
+    prompt_clicks::replay(&["bash-selected-option"]);
+    prompt_clicks::replay(&["bash-selected-blank"]);
+}
+
+/// prompt-option-clicks-120x40.json, the rule prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_a_rule_that_can_be_edited() {
+    prompt_clicks::replay(&[
+        "rule-o2-num",
+        "rule-o2-label",
+        "rule-o2-blank",
+        "rule-o2-focused-label",
+        "rule-o2-focused-input",
+        "rule-o1-from-rule",
+        "rule-o4",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the Edit prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_edit_choices() {
+    prompt_clicks::replay(&[
+        "edit-o1-num",
+        "edit-o1-label",
+        "edit-o1-blank",
+        "edit-o3-num",
+        "edit-o3-label",
+        "edit-o3-blank",
+        "edit-diff",
+        "edit-question",
+        "edit-at100",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the Edit prompt's second choice.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_allow_all_edits() {
+    prompt_clicks::replay(&["edit-o2-label"]);
+    prompt_clicks::replay(&["edit-o2-blank"]);
+}
+
+/// prompt-option-clicks-120x40.json, the plan prompt where it stays.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_leave_the_plan_open() {
+    prompt_clicks::replay(&[
+        "plan-o1-blank",
+        "plan-o2-blank",
+        "plan-text-num",
+        "plan-text-label",
+        "plan-text-blank",
+        "plan-text-desc",
+        "plan-text-focused",
+        "plan-text-focused-blank",
+        "plan-text-focused-hint",
+        "plan-typed-o3",
+        "plan-question",
+        "plan-margin",
+        "plan-col2",
+        "plan-col47",
+        "plan-col50",
+        "plan-at100",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the plan prompt's approvals and a drag over it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_that_approve_the_plan() {
+    prompt_clicks::replay(&["plan-o1-num"]);
+    prompt_clicks::replay(&["plan-o1-label"]);
+    prompt_clicks::replay(&["plan-o2-num"]);
+    prompt_clicks::replay(&["plan-o2-label"]);
+    prompt_clicks::replay(&["plan-col31"]);
+    prompt_clicks::replay(&["plan-col33"]);
+    prompt_clicks::replay(&["plan-col35"]);
+    prompt_clicks::replay(&["plan-col46"]);
+    prompt_clicks::replay(&["plan-at500"]);
+    prompt_clicks::replay(&["plan-typed-o1"]);
+    prompt_clicks::replay(&["plan-drag"]);
 }

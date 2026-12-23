@@ -380,7 +380,7 @@ impl Shell<'_> {
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
-            match self.mouse(mouse, now, width, height) {
+            match self.mouse(mouse, before_prompt.is_none(), now, width, height) {
                 Some(paste) => {
                     self.composer.cancel_chord();
                     input = paste;
@@ -1126,9 +1126,17 @@ impl Shell<'_> {
         })
     }
 
-    /// A plain click still belongs to the draft, a result or the jump pill.
+    /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
+    /// prompt, which takes none read before its frame (`after_prompt`).
     /// Text selection spans the entire fullscreen frame, even under a dialog.
-    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) -> Option<Input> {
+    fn mouse(
+        &mut self,
+        mouse: Mouse,
+        after_prompt: bool,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Option<Input> {
         // The right button acts in both renderers and under both mouse variables, which only
         // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
         // mouse-off and clicks-off).
@@ -1165,6 +1173,9 @@ impl Shell<'_> {
                 let at = (mouse.row, mouse.column);
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
+            .flatten();
+        let option = (self.export.is_none() && after_prompt)
+            .then(|| frame.panel_row(mouse.row, height))
             .flatten();
         let (_, skipped, shown) = &view;
         let cell = Cell {
@@ -1218,6 +1229,17 @@ impl Shell<'_> {
                             self.links.click(url, now);
                         }
                         return None;
+                    }
+                    if let Some(row) = option {
+                        let cell = (row, mouse.column);
+                        let screen = (width, height);
+                        let transcript = &mut self.transcript;
+                        let composer = &mut self.composer;
+                        if (self.conversation).click_option(cell, screen, now, composer, transcript)
+                        {
+                            // As a key does.
+                            self.panel_scroll = 0;
+                        }
                     }
                     match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {
@@ -2179,7 +2201,7 @@ impl Shell<'_> {
             {
                 return Ok(());
             }
-            self.conversation.drawn_at(frame);
+            self.conversation.drawn_at(frame, Instant::now());
         }
         Ok(())
     }
