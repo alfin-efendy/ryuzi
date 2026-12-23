@@ -4148,7 +4148,12 @@ fn gpt() -> Recording {
 }
 
 fn claude() -> Recording {
-    Recording::new("anthropic", "Anthropic", &["claude-main"], Some("claude-main"))
+    Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["claude-main"],
+        Some("claude-main"),
+    )
 }
 
 /// A chat on a Combo over `targets` in priority order, with `continueTurn`, each account's key

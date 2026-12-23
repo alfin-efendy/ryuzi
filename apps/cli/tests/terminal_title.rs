@@ -1068,7 +1068,10 @@ fn session_title_on_a_combo_is_asked_of_the_target_that_answered() {
         })
         .collect();
     let expected = [(REFUSING, false), (ANSWERING, false), (ANSWERING, true)];
-    assert_eq!(sent, expected.map(|(model, title)| (model.to_owned(), title)));
+    assert_eq!(
+        sent,
+        expected.map(|(model, title)| (model.to_owned(), title))
+    );
     assert_eq!(
         capture.screen("titled")["title"].str(),
         format!("{GLYPH} Alpha JSON title")
