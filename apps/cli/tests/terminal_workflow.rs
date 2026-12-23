@@ -24,7 +24,8 @@ use std::path::PathBuf;
 
 const MODEL: &str = "claude-opus-5-5";
 const FIXTURE: &str = include_str!("../../../tests/fixtures/background/workflow-shell-120x40.json");
-const BROWSER: &str = include_str!("../../../tests/fixtures/background/workflow-browser-120x40.json");
+const BROWSER: &str =
+    include_str!("../../../tests/fixtures/background/workflow-browser-120x40.json");
 /// What only a workflow agent's request holds: the first sentence of its instructions.
 const AGENT: &str = "You are an agent that a workflow script started.";
 
@@ -996,7 +997,13 @@ fn built(row: &str, inside_a_run: bool) -> String {
     if !hints.ends_with("to close") && !hints.ends_with("to go back") {
         return row.to_owned();
     }
-    let unbuilt = ["x to stop", "x to stop workflow", "p to pause", "s to save", "f to filter"];
+    let unbuilt = [
+        "x to stop",
+        "x to stop workflow",
+        "p to pause",
+        "s to save",
+        "f to filter",
+    ];
     let hints: Vec<&str> = hints
         .split(" · ")
         .filter(|hint| !unbuilt.contains(hint))
@@ -1022,9 +1029,9 @@ impl Case {
         let want = self.screen(label);
         let from = want.iter().position(|row| row.starts_with('▔'));
         let from = from.unwrap_or_else(|| panic!("no panel on the recorded screen {label}"));
-        let inside = want.iter().any(|row| {
-            row.contains("╭ Phases") || row == "  No agents yet."
-        });
+        let inside = want
+            .iter()
+            .any(|row| row.contains("╭ Phases") || row == "  No agents yet.");
         let screen = capture.screen(step);
         let got: Vec<String> = (from..40).map(|n| untimed(&row(screen, n))).collect();
         let want: Vec<String> = want[from..]
@@ -1044,8 +1051,14 @@ impl Case {
 fn assert_closed(capture: &Capture, step: &str) {
     let screen = capture.screen(step);
     let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
-    assert!(!rows.iter().any(|row| row.starts_with('▔')), "{step}: {rows:?}");
-    assert!(rows.iter().any(|row| row.starts_with('❯')), "{step}: {rows:?}");
+    assert!(
+        !rows.iter().any(|row| row.starts_with('▔')),
+        "{step}: {rows:?}"
+    );
+    assert!(
+        rows.iter().any(|row| row.starts_with('❯')),
+        "{step}: {rows:?}"
+    );
 }
 
 /// Types /workflows, sends it and waits for `shows`, the panel under the step `label`.
@@ -1069,7 +1082,13 @@ fn workflows_without_a_run_opens_an_empty_panel_that_esc_closes() {
         press("closed", "Escape"),
     ]);
     let capture = case.launch(steps, |_| {});
-    for label in ["empty", "empty-down", "empty-enter", "again-q", "third-left"] {
+    for label in [
+        "empty",
+        "empty-down",
+        "empty-enter",
+        "again-q",
+        "third-left",
+    ] {
         case.assert_panel(&capture, label);
     }
     assert_closed(&capture, "closed");
@@ -1182,7 +1201,16 @@ fn a_runs_view_shows_each_phases_agents() {
             case.open_gate(2);
         }
     });
-    for label in ["running", "down", "down-2", "down-3", "up", "done", "done-down", "done-down-2"] {
+    for label in [
+        "running",
+        "down",
+        "down-2",
+        "down-3",
+        "up",
+        "done",
+        "done-down",
+        "done-down-2",
+    ] {
         case.assert_panel(&capture, label);
     }
     assert_closed(&capture, "left");
@@ -1252,7 +1280,17 @@ fn the_list_views_a_run_and_goes_back() {
             case.open_gate(1);
         }
     });
-    for label in ["list", "up", "enter", "left", "down", "enter-2", "back", "left-list", "reopened"] {
+    for label in [
+        "list",
+        "up",
+        "enter",
+        "left",
+        "down",
+        "enter-2",
+        "back",
+        "left-list",
+        "reopened",
+    ] {
         case.assert_panel(&capture, label);
     }
     assert_closed(&capture, "escape");

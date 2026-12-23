@@ -24,8 +24,8 @@ pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
 mod usage;
 mod user_shell;
-mod workflow_review;
 mod workflow_browser;
+mod workflow_review;
 mod workflows;
 
 #[cfg(test)]

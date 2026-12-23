@@ -7,8 +7,8 @@ use super::super::background_panel::model_name;
 use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
-use std::path::Path;
 use crate::application::tools::workflow::{records, Seen, SeenAgent, Standing, State};
+use std::path::Path;
 
 #[cfg(test)]
 mod tests;
@@ -170,7 +170,10 @@ fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<S
         );
         return rows;
     }
-    let running = runs.iter().filter(|run| run.state == State::Running).count();
+    let running = runs
+        .iter()
+        .filter(|run| run.state == State::Running)
+        .count();
     let counts: Vec<String> = [(running, "running"), (runs.len() - running, "completed")]
         .into_iter()
         .filter(|(count, _)| *count > 0)
@@ -320,7 +323,10 @@ fn view_rows(
 
     // The rows around the two panes, and the header above the panel.
     let body = height.saturating_sub(11).max(1);
-    let labels = group.agents.iter().map(|a| wrap::cells(&one_line(&a.label)));
+    let labels = group
+        .agents
+        .iter()
+        .map(|a| wrap::cells(&one_line(&a.label)));
     let column = labels.max().unwrap_or_default().clamp(LABEL.0, LABEL.1);
     for at in 0..body {
         let phase = phases.get(at).map_or_else(String::new, |(title, count)| {
@@ -412,7 +418,10 @@ fn agents(count: usize) -> String {
 }
 
 fn tokens(count: u64) -> String {
-    format!("{} tokens", super::workflows::thousands(count).replace(".0", ""))
+    format!(
+        "{} tokens",
+        super::workflows::thousands(count).replace(".0", "")
+    )
 }
 
 fn elapsed(time: Duration) -> String {

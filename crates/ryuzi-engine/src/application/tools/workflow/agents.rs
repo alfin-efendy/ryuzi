@@ -50,9 +50,9 @@ use super::super::bash::{cut_middle, utf16_len};
 use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
-use super::SeenAgent;
 use super::resume::Resumed;
 use super::stagger::{self, Entered, Prefix, Warmth};
+use super::SeenAgent;
 use crate::application::chat::NO_EFFORT;
 use crate::application::session::Recorder;
 use crate::application::workflow::globals::{
