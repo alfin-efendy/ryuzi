@@ -453,10 +453,18 @@ impl Agents {
         self.failed_elapsed.clear();
         self.finished.clear();
         self.known.clear();
-        let active = &self.active;
-        self.said
-            .retain(|id, _| active.iter().any(|task| &task.task.id == id));
         self.mates = Mates::new(self.mates.team.clone());
+    }
+
+    /// Drops what is kept for the view of each agent whose view cannot be opened anymore: one
+    /// that neither runs nor is viewed, and has no failed or stopped row.
+    pub(super) fn forget_cleared(&mut self) {
+        let listed = self.active.iter();
+        let listed = listed.chain(self.stopped.iter().map(|(task, _)| task));
+        let listed = listed.map(|task| &task.task.id).chain(&self.view);
+        let failed = self.known.iter().filter(|task| task.status == "failed");
+        let kept: Vec<&String> = listed.chain(failed.map(|task| &task.id)).collect();
+        self.said.retain(|id, _| kept.contains(&id));
     }
 
     fn viewing_failed(&self) -> bool {
@@ -788,7 +796,6 @@ impl Conversation {
                     } else if agents.failed_elapsed.remove(&id).is_some() {
                         agents.finished.retain(|task| task.task.id != id);
                         agents.known.retain(|task| task.id != id);
-                        agents.said.remove(&id);
                     } else if let Some((shared, _)) = &self.actions {
                         if let Ok(mut actions) = shared.try_lock() {
                             actions.agents.stop_by_person(&id);
@@ -835,6 +842,12 @@ impl Conversation {
             .agents
             .active()
             .count()
+    }
+
+    /// How many sub-agents' conversations are kept for their views.
+    #[cfg(test)]
+    pub(in super::super) fn kept_agent_views(&self) -> usize {
+        self.agents.said.len()
     }
 
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
@@ -980,9 +993,7 @@ impl Conversation {
         self.agents.outgoing = Some(outgoing.clone());
         // Its row comes before the teammates'.
         let on = self.agents.pointed();
-        for (stopped, _) in self.agents.stopped.drain(..) {
-            self.agents.said.remove(&stopped.task.id);
-        }
+        self.agents.stopped.clear();
         let task = child.task.clone();
         let id = task.task.id.clone();
         let journal = keep.as_ref().and_then(|keep| keep(&task));
@@ -1027,7 +1038,7 @@ impl Conversation {
         };
         let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
         let model = task_model.unwrap_or_else(|| outgoing.model().id);
-        let said = Arc::new(Mutex::new(Said::new(model)));
+        let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone())));
         self.agents.said.insert(id, said.clone());
         child = child.with_transcript(Box::new(Watched {
             said,

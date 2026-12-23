@@ -3162,18 +3162,7 @@ impl Conversation {
                 .call
                 .as_ref()
                 .or_else(|| running.pending.last())
-                .filter(|call| {
-                    !matches!(
-                        call.tool.as_str(),
-                        "ToolSearch"
-                            | "AskUserQuestion"
-                            | "ExitPlanMode"
-                            | "EnterPlanMode"
-                            | "ListAgents"
-                            | "SendMessage"
-                            | "ScheduleWakeup"
-                    )
-                })
+                .filter(|call| call.shows_running())
                 .map(|call| {
                     let mut writes = running
                         .pending

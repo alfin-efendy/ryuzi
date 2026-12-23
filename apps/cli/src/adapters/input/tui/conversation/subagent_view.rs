@@ -16,9 +16,11 @@ use std::collections::HashMap;
 pub(super) struct Said {
     /// The Model its replies name.
     model: String,
+    /// The clock its replies are timed by.
+    preferences: Preferences,
     records: Vec<Record>,
-    /// When each shown text block of a reply came, in milliseconds since the Unix epoch.
-    times: Vec<u64>,
+    /// The time and Model of each shown text block of a reply, as it came.
+    labels: Vec<String>,
     /// The change each Write or Edit made, by its call's ID.
     changes: HashMap<String, tools::Change>,
     /// When the last record came: a call with no result yet runs since then.
@@ -26,11 +28,12 @@ pub(super) struct Said {
 }
 
 impl Said {
-    pub(super) fn new(model: String) -> Self {
+    pub(super) fn new(model: String, preferences: Preferences) -> Self {
         Self {
             model,
+            preferences,
             records: Vec::new(),
-            times: Vec::new(),
+            labels: Vec::new(),
             changes: HashMap::new(),
             since: Instant::now(),
         }
@@ -51,12 +54,10 @@ impl Said {
             }
         }
         if let Message::AssistantBlocks(blocks) = message {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64);
+            let label = format!("{} {}", self.preferences.clock(true), self.model);
             let shown = |block: &&Content| matches!(block, Content::Text(text) if !is_blank(text));
             let shown = blocks.iter().filter(shown).count();
-            self.times.extend(std::iter::repeat_n(now, shown));
+            self.labels.extend(std::iter::repeat_n(label, shown));
         }
         self.records.push(Record::Message(message.clone()));
         self.since = Instant::now();
@@ -139,6 +140,7 @@ impl Conversation {
     /// Lays the viewed sub-agent's conversation out again once the view, its records or its end
     /// changed. Whether it did.
     pub(in super::super) fn refresh_agent_view(&mut self) -> bool {
+        self.agents.forget_cleared();
         let viewed = self
             .agent_view()
             .and_then(|task| Some((&task.task.id, task.launched.as_ref()?)));
@@ -179,12 +181,11 @@ impl Conversation {
                 &mut Vec::new(),
                 Some(run),
             );
-            let mut times = said.times.iter();
+            let mut labels = said.labels.iter();
             for entry in &mut rows {
                 if let Entry::Reply { text, label } = entry {
                     *text = web_permission_text(text, true).into_owned();
-                    let clock = times.next().map(|&at| self.preferences.clock_at(at, true));
-                    *label = clock.map(|clock| format!("{clock} {}", said.model));
+                    *label = labels.next().cloned();
                 }
             }
             entries.append(&mut rows);
@@ -235,7 +236,7 @@ impl Conversation {
         detailed: bool,
     ) -> Option<(Laid, bool)> {
         let viewed = &self.agents.viewed;
-        let call = viewed.running.first()?;
+        let call = (viewed.running.first()).filter(|call| call.shows_running())?;
         let elapsed = now.saturating_duration_since(viewed.since?);
         let still = self.reduced_motion;
         let group = match viewed.entries.last() {
@@ -272,5 +273,36 @@ impl Conversation {
         let target = format!("  ⎿  $ {command}{}", after(" (", ")"));
         rows.append(wrapped(&target, 5, width));
         Some((rows, earlier.is_some()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::credentials::Memory;
+
+    /// A call the main transcript shows no row for while it runs has none in the view either.
+    #[test]
+    fn a_call_the_transcript_hides_while_it_runs_has_no_running_row() {
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        for (tool, drawn) in [
+            ("SendMessage", false),
+            ("ToolSearch", false),
+            ("Write", true),
+        ] {
+            let now = Instant::now();
+            let mut call = Call::streaming(tool.into(), now, &McpTools::new());
+            call.phase = Phase::Running;
+            view.agents.viewed = Viewed {
+                running: vec![call],
+                since: Some(now),
+                ..Viewed::default()
+            };
+            for detailed in [false, true] {
+                let rows = view.agent_running(now, 120, detailed);
+                assert_eq!(rows.is_some(), drawn, "{tool}");
+            }
+        }
     }
 }

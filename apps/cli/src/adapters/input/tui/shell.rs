@@ -349,13 +349,7 @@ impl Shell<'_> {
         let detailed = self.conversation.detailed();
         let viewed = self.conversation.viewed_agent().map(str::to_owned);
         let effects = self.dispatch(before_prompt, input, now, width, height);
-        // Each view opens at its bottom, with nothing a click opened.
-        if viewed.as_deref() != self.conversation.viewed_agent() {
-            self.expanded.clear();
-            self.scroll = 0;
-            self.anchor = None;
-        }
-        self.conversation.refresh_agent_view();
+        self.follow_agent_view(viewed.as_deref());
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
         }
@@ -372,6 +366,18 @@ impl Shell<'_> {
             self.anchor = None;
         }
         effects
+    }
+
+    /// Lays the viewed sub-agent's conversation out again if it changed, and, when another view
+    /// than `before` is open or none, starts at its bottom with nothing a click opened. Whether
+    /// the screen changes.
+    fn follow_agent_view(&mut self, before: Option<&str>) -> bool {
+        if before != self.conversation.viewed_agent() {
+            self.expanded.clear();
+            self.scroll = 0;
+            self.anchor = None;
+        }
+        self.conversation.refresh_agent_view()
     }
 
     fn dispatch(
@@ -1990,12 +1996,20 @@ impl Shell<'_> {
         let entries = self
             .anchor
             .filter(|_| self.scroll > 0)
-            .map_or(self.transcript.len(), |anchor| anchor.entries);
+            .map_or_else(|| self.entry_count(), |anchor| anchor.entries);
         self.scroll = offset;
         self.anchor = (offset > 0 && !self.conversation.detailed()).then_some(view::ScrollAnchor {
             first: limit - offset,
             entries,
         });
+    }
+
+    /// How many entries the transcript has, or the viewed sub-agent's conversation in its place.
+    fn entry_count(&self) -> usize {
+        match self.conversation.viewed_agent() {
+            Some(_) => self.conversation.agent_entries(false).len(),
+            None => self.transcript.len(),
+        }
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -2086,12 +2100,13 @@ impl Shell<'_> {
             self.composer.cancel_chord();
             return done;
         }
+        let viewed = self.conversation.viewed_agent().map(str::to_owned);
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
-        // What the viewed sub-agent did since the last frame.
-        let took = self.conversation.refresh_agent_view() || took;
+        // What the viewed sub-agent did since the last frame, or that its view closed.
+        let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);

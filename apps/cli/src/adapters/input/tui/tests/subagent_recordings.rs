@@ -1831,3 +1831,145 @@ fn subagent_view_activity_counts_the_calls_of_a_group() {
         &[6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     );
 }
+
+/// Each reply keeps the time it came, whatever the clock says when the view is laid out again.
+#[test]
+fn subagent_view_activity_keeps_each_replys_time() {
+    use crate::adapters::output::settings::transcript::Preferences;
+    let viewed = Viewed::new(0);
+    let mut boot = Boot::default();
+    let (mut shell, _record, release, open) = viewing(&mut boot, &viewed, None);
+    let came = shell.conversation.preferences.clock(true);
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "Running 1 shell command"));
+    // An hour later the next record lays the view out again.
+    shell.conversation.preferences = Preferences::stopped("", "UTC", 3_600_000);
+    open.send(()).unwrap();
+    shell.wait(|s| shows(s, "SUB_VIEW done"));
+    shell.key(Key::CtrlO);
+    assert!(
+        shell.screen()[9].trim_start().starts_with(&came),
+        "{came}: {:#?}",
+        shell.screen()
+    );
+}
+
+/// What the shell keeps for the view of a sub-agent goes with its row: at once for one that
+/// ended with its view closed, and with the view for one that ended in it.
+#[test]
+fn subagent_view_activity_is_dropped_with_the_row() {
+    for watched in [false, true] {
+        let viewed = Viewed::new(0);
+        let mut boot = Boot::default();
+        let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
+        if !watched {
+            shell.key(Key::Esc);
+        }
+        assert_eq!(shell.conversation.kept_agent_views(), 1);
+        release.send(viewed.reply(2)).unwrap();
+        open.send(()).unwrap();
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+        assert_eq!(
+            shell.conversation.kept_agent_views(),
+            usize::from(watched),
+            "watched: {watched}"
+        );
+        if watched {
+            assert!(shows(&shell, "SUB_VIEW done"), "{:#?}", shell.screen());
+            shell.key(Key::Esc);
+            assert_eq!(shell.conversation.kept_agent_views(), 0);
+        }
+    }
+}
+
+/// A view scrolled up holds its rows while the sub-agent goes on, and counts the sub-agent's new
+/// replies, not the main conversation's.
+#[test]
+fn subagent_view_activity_scrolled_up_holds_its_rows() {
+    let viewed = Viewed::new(0);
+    let mut boot = Boot::default();
+    let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
+    let long: Vec<String> = (1..=60).map(|n| format!("Paragraph {n}.")).collect();
+    let mut reply = viewed.reply(2);
+    reply[0] = Content::Text(long.join(
+        "
+
+",
+    ));
+    release.send(reply).unwrap();
+    shell.wait(|s| shows(s, "Running 1 shell command"));
+    shell.key(Key::PageUp);
+    shell.key(Key::PageUp);
+    let before = shell.screen();
+    assert!(shows(&shell, "Jump to bottom"), "{before:#?}");
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    assert_eq!(shell.screen()[1..20], before[1..20]);
+    assert!(shows(&shell, "1 new message"), "{:#?}", shell.screen());
+}
+
+/// A view that closes because its sub-agent was stopped leaves the main transcript at its bottom.
+#[test]
+fn subagent_view_activity_leaves_no_scroll_behind() {
+    let viewed = Viewed::new(0);
+    let model = viewed.fixture["argv"][1].as_str().unwrap();
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(vec![
+        viewed.reply(0),
+        viewed.reply(1),
+        vec![],
+        vec![],
+        text("STOPPED"),
+    ]);
+    let release = provider.hold_prompt("Say SUB_VIEW.");
+    let stop = provider.hold_prompt("Stop it.");
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    let requests = record.provider.requests();
+    let launch = result(follow_up(&requests, "toolu_va_1"), "toolu_va_1");
+    let id = (launch.lines().nth(1).unwrap()).strip_prefix("agentId: ");
+    let id = serde_json::json!({"task_id": id.unwrap()});
+    shell.enter("Stop it.");
+    shell.wait(|_| record.provider.requests().len() == 4);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    assert!(shows(&shell, "From main"), "{:#?}", shell.screen());
+    shell.scroll = 9;
+    shell.expanded.click(1, Instant::now());
+    stop.send(vec![tool_call("stop", "TaskStop", id)]).unwrap();
+    shell.wait(|s| !s.conversation.busy() && s.conversation.agent_count() == 0);
+    shell.tick(Instant::now());
+    assert!(!shows(&shell, "From main"), "{:#?}", shell.screen());
+    assert_eq!((shell.scroll, shell.expanded.opened()), (0, &[][..]));
+    drop(release);
+}
+
+/// The view of a failed sub-agent can be opened until its row is cleared, so what it did is kept
+/// until then.
+#[test]
+fn subagent_view_activity_of_a_failed_sub_agent_is_kept_until_it_is_cleared() {
+    let viewed = Viewed::new(0);
+    let (mut provider, gate) = anthropic()
+        .turns(vec![viewed.reply(0), viewed.reply(1)])
+        .scripted(Vec::new(), None);
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 400,
+        message: "mock-provider: invalid request".into(),
+        ..Answer::default()
+    }));
+    provider.fail_prompt("Say SUB_VIEW.", failure);
+    drop(gate);
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    assert!(shows(&shell, "failed · "), "{:#?}", shell.screen());
+    assert_eq!(shell.conversation.kept_agent_views(), 1);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    assert!(!shows(&shell, "failed · "), "{:#?}", shell.screen());
+    assert_eq!(shell.conversation.kept_agent_views(), 0);
+}

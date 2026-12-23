@@ -1299,6 +1299,20 @@ impl Call {
         })
     }
 
+    /// Whether the call has rows of its own while it runs.
+    pub(super) fn shows_running(&self) -> bool {
+        !matches!(
+            self.tool.as_str(),
+            "ToolSearch"
+                | "AskUserQuestion"
+                | "ExitPlanMode"
+                | "EnterPlanMode"
+                | "ListAgents"
+                | "SendMessage"
+                | "ScheduleWakeup"
+        )
+    }
+
     /// The command of a Bash call that neither searches, reads nor lists.
     pub(super) fn plain_command(&self) -> Option<&str> {
         let plain = self.tool == "Bash" && self.kind() == Some(grouped::Kind::Command);
