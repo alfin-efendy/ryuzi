@@ -126,6 +126,11 @@ impl Team {
     /// with the body of every request that offered tools, and the probe whose folders last as
     /// long as it does.
     fn run(self, steps: Vec<Step>) -> (Capture, Vec<Value>, Probe) {
+        self.run_with(&[], steps)
+    }
+
+    /// [`Team::run`] with the `options` after the Model.
+    fn run_with(self, options: &[&str], steps: Vec<Step>) -> (Capture, Vec<Value>, Probe) {
         let mut all = vec![wait_for("composer", MODEL)];
         all.extend(steps);
         all.extend(exit_by_ctrl_c_twice());
@@ -133,9 +138,10 @@ impl Team {
             ("ANTHROPIC_BASE_URL", self.mock.base_url()),
             (VARIABLE, "1".into()),
         ];
+        let args: Vec<&str> = ["--model", MODEL].iter().chain(options).copied().collect();
         let capture = self
             .probe
-            .launch_with(&["--model", MODEL], &self.ws, (120, 40), &all, &env);
+            .launch_with(&args, &self.ws, (120, 40), &all, &env);
         let requests = self.mock.finish();
         // Each body with the mock's time of its arrival.
         let bodies = requests
@@ -795,4 +801,78 @@ fn a_line_typed_in_a_teammates_view_reaches_it() {
     assert!(lead_requests(&bodies)
         .iter()
         .all(|b| !b.to_string().contains("USER_NOTE_27")));
+}
+
+/// The mode the shell runs a teammate in (ticket 70;
+/// fixtures/background/teammate-mode-120x40.json), each recorded launch with its setting and
+/// option: the option goes before the setting, and the default is in-process. Ryuzi has no pane
+/// host, so `tmux` and `iterm2` fail the named call as the comparator fails it without theirs,
+/// and nothing starts. The recorded `t-bogus` opens the comparator's settings warning first,
+/// which is F09's; its teammate runs in the process, as here.
+#[test]
+#[ignore = "builds the capture harness and needs the inbox Windows console host"]
+fn the_teammate_mode_option_and_setting_choose_how_a_named_call_runs() {
+    let fixture = common::fixture("background/teammate-mode-120x40.json");
+    let mut offered = None;
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let started = matches!(case["expect"]["teammateStarted"], Json::Bool(true));
+        let mut queue = vec![
+            lead(spawn("toolu_f70_a", "MATE_ALPHA", "alpha")),
+            mate("MATE_ALPHA", 1500, say("ALPHA-ONE")),
+            lead(say("LEAD-DONE")),
+        ];
+        if started {
+            queue.push(lead(say("NOTED-ONE")));
+        }
+        let team = Team::new(&queue);
+        if let Some(mode) = case.get("userSettings") {
+            let mode = mode["teammateMode"].str();
+            team.probe
+                .write_settings(&json!({"teammateMode": mode}).to_string());
+        }
+        let options: Vec<&str> = case["args"].array().iter().skip(2).map(Json::str).collect();
+        let mut steps = submit("go", "Run the team probe.").to_vec();
+        steps.push(wait_for(
+            "done",
+            if started { "NOTED-ONE" } else { "LEAD-DONE" },
+        ));
+        steps.push(sleep("settled", 500));
+        let (capture, bodies, _probe) = team.run_with(&options, steps);
+
+        let (answer, error) = result(&bodies, "toolu_f70_a");
+        let recorded = case["expect"]["agentResult"]["content"].str();
+        let first = recorded.split_inclusive('.').next().unwrap();
+        assert!(answer.starts_with(first), "{name}: {answer}");
+        assert_eq!(error, !started, "{name}: {answer}");
+        assert_eq!(
+            !mate_requests(&bodies, "MATE_ALPHA").is_empty(),
+            started,
+            "{name}"
+        );
+        let lead_count = case["expect"]["leadRequests"].array().len();
+        assert_eq!(lead_requests(&bodies).len(), lead_count, "{name}");
+        // The mode changes neither the offer nor the call: only its result.
+        let tools: Vec<String> = tool_names(lead_requests(&bodies)[0])
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(offered.get_or_insert(tools.clone()), &tools, "{name}");
+        if started {
+            lacks(&capture, "settled", "Error:");
+        } else {
+            // The row under the call holds the refusal, as wide as the screen lets it.
+            let rows = screen(&capture, "settled");
+            let at = rows
+                .iter()
+                .position(|row| row.ends_with("Agent(Worker Alpha)"))
+                .unwrap_or_else(|| panic!("{name}: {rows:#?}"));
+            let shown = rows[at + 1..at + 4].join(" ");
+            let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(
+                shown.contains(&format!("Error: {first}")),
+                "{name}: {rows:#?}"
+            );
+        }
+    }
 }

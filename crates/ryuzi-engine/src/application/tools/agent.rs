@@ -27,6 +27,7 @@ use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::Mode;
 use crate::domain::session::Entrypoint;
+use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Usage};
 use crate::domain::worktree;
 
@@ -555,6 +556,10 @@ pub struct Runner {
     /// Whether a named Agent call of the main conversation starts a teammate: the shell with
     /// agent teams on.
     pub(super) teaming: bool,
+    /// Where such a teammate is to run ([`Actions::set_teammate_mode`]).
+    mode: teammate::Mode,
+    /// The teammate this process is, when one was launched alone ([`Actions::join_alone`]).
+    pub(super) alone: Option<team::Alone>,
     /// The teammates the running Turn started that have no thread yet
     /// ([`Actions::next_teammate`]).
     mates: VecDeque<Queued>,
@@ -1304,6 +1309,12 @@ impl<E: Effects> Actions<E> {
             observers_on,
             ..Runner::default()
         };
+    }
+
+    /// A named call of the main conversation runs its teammate as `mode` says: within this
+    /// process, or in a pane, which Ryuzi cannot open.
+    pub fn set_teammate_mode(&mut self, mode: teammate::Mode) {
+        self.agents.mode = mode;
     }
 
     /// Runs the main conversation of `context` as the agent type of exactly the name `name`,
@@ -3214,13 +3225,13 @@ pub(super) fn run_with_questions<E: Effects>(
     // `subagent_nested_teammate` and `subagent_teammate_background_denied`).
     let by_teammate = actions.judged().teammate.is_some();
     let named = call.text("name").filter(|name| !name.is_empty());
-    if by_teammate {
-        if named.is_some() {
-            return refused(team::NESTED.to_owned());
-        }
-        if (call.input.get("run_in_background")).is_some_and(|value| value == true) {
-            return refused(team::BACKGROUND.to_owned());
-        }
+    // A teammate launched alone starts none either, in any of its conversations
+    // (teammate-alone-print.json, a-spawn).
+    if named.is_some() && (by_teammate || actions.agents.alone.is_some()) {
+        return refused(team::NESTED.to_owned());
+    }
+    if by_teammate && (call.input.get("run_in_background")).is_some_and(|value| value == true) {
+        return refused(team::BACKGROUND.to_owned());
     }
     // A named call of the main conversation starts a teammate, unless the call itself asks for a
     // checkout or a fork of its own (chunk-g998fret.js, `spawnTeammate`).
@@ -3244,6 +3255,10 @@ pub(super) fn run_with_questions<E: Effects>(
         ));
     }
     if let Some(name) = teammate {
+        // A failed call, which the shell shows under its Agent row (t-tmux, t-iterm2).
+        if let Some(text) = team::pane_refusal(actions.agents.mode) {
+            return Ok((ToolResult::ran(&call.id, text, Some(true)), ran));
+        }
         let text = spawn(actions, call, name, child);
         return Ok((ToolResult::ran(&call.id, text, None), ran));
     }

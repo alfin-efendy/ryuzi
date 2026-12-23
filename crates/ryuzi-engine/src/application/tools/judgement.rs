@@ -70,6 +70,10 @@ pub struct Judgement {
     /// Whether agent teams are on: the Agent tool then takes a name and its ignored members
     /// (fixtures/background/team-in-process-print.json, on).
     pub(super) teams: bool,
+    /// The team block of a teammate launched alone ([`super::team::Alone`]): the main
+    /// conversation's system message ends with it, and no conversation of the process can start
+    /// a teammate.
+    pub(super) team_block: Option<String>,
     /// Whether this is an observer's judgement, which is offered ObserverReport.
     pub(super) observer: bool,
     task_tools: tasks::TaskTools,
@@ -345,7 +349,8 @@ impl Judgement {
         let agents = (self.places.root().is_some() && !child && !self.disabled(agent::SPEC.name))
             .then_some(self.agent_list.as_str())
             .filter(|list| !list.is_empty());
-        for text in [self.skill_listing(), agents, announcement]
+        let team = self.team_block.as_deref().filter(|_| !child);
+        for text in [self.skill_listing(), agents, announcement, team]
             .into_iter()
             .flatten()
         {
@@ -438,6 +443,9 @@ impl Judgement {
         };
         if self.teams {
             spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
+        }
+        if self.team_block.is_some() {
+            spec = Some(super::team::nameless(spec.unwrap_or(agent::SPEC)));
         }
         if let Some(spec) = spec {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
@@ -698,6 +706,7 @@ impl<E: Effects> Actions<E> {
                 foreground_child: false,
                 teammate: None,
                 teams: false,
+                team_block: None,
                 observer: false,
                 task_tools: Default::default(),
                 launch_model: None,

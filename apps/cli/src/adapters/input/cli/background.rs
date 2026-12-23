@@ -532,6 +532,7 @@ pub fn shell(
         prefill: None,
         worktree: options.worktree,
         agents: Default::default(),
+        teammate: Default::default(),
         messaging: None,
     });
     if let Invocation::Interactive { reopen, .. } = &mut shell {

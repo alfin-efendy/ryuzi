@@ -17,6 +17,11 @@ use super::agent::Launched;
 use super::messaging::{exact, Spelling};
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
 use crate::domain::cross_session::same_name;
+use crate::domain::teammate::Mode;
+
+mod alone;
+pub(super) use alone::nameless;
+pub use alone::{Alone, Files};
 
 /// The name the main conversation is sent to by, and the one it sends as.
 pub(super) const LEAD: &str = "team-lead";
@@ -66,6 +71,32 @@ Notes:
 /// A teammate's refusals: the comparator's first sentences, then Ryuzi's own guidance.
 pub(super) const NESTED: &str = "Teammates cannot spawn other teammates \u{2014} the team roster is flat. To start a sub-agent instead, leave out `name`.";
 pub(super) const BACKGROUND: &str = "In-process teammates cannot spawn background agents. Leave out run_in_background, or pass false, and the sub-agent runs within the call.";
+/// Ryuzi's own words in every pane refusal, after the comparator's first sentence.
+const NO_PANES: &str =
+    "Ryuzi cannot open teammate panes: set teammateMode, or --teammate-mode, to \"in-process\".";
+
+/// Whether `content` refuses a teammate that wanted a pane: the shell shows it as an error.
+pub fn pane_refused(content: &str) -> bool {
+    content.ends_with(NO_PANES)
+}
+
+/// Why a named call starts no teammate in `mode`, when it does not: a pane needs a host, and
+/// Ryuzi opens none. The first sentences are the comparator's, then Ryuzi's own guidance
+/// (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2). `auto` and `in-process`
+/// start the teammate in the process (t-auto, t-in-process).
+pub(super) fn pane_refusal(mode: Mode) -> Option<String> {
+    let first = match mode {
+        Mode::Auto | Mode::InProcess => return None,
+        Mode::Tmux if cfg!(windows) => {
+            "To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux). "
+        }
+        Mode::Tmux => "",
+        Mode::Iterm2 => {
+            "teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. "
+        }
+    };
+    Some(format!("{first}{NO_PANES}"))
+}
 /// What a teammate's call gets when the person refuses it: its Turn goes on.
 pub(super) const DENIED: &str = "Permission for this tool use was denied. The call did not run: go on without it, or report what you could not do.";
 

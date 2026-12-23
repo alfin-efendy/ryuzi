@@ -1,0 +1,2345 @@
+{
+ "case": "teammate-alone-print",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "0e49610a-fdd4-5839-ba2a-f1fc8537459c",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-70 with the offline harness on the host (driver f12_70_team.py, mock f12_70_mock.py). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory; {ws}/note.txt is seeded (NOTE_CONTENT_70).",
+  "User settings {profile}/settings.json hold disableAutoMode disable and theme auto, and teammateMode where a case gives it. Only 127.0.0.1 is reachable; no sign-in. No tmux and no iTerm2: TMUX, TERM_PROGRAM and ITERM_SESSION_ID are unset."
+ ],
+ "provider": {
+  "tool": "f12_70_mock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "One print process with --agent-id, --agent-name and --team-name and no lead runs one Turn and exits: it does not wait for a lead or read its inbox. With agent teams on the three are all or none; the identity adds the teammate section and the team block, refuses named Agent calls and lets SendMessage write to inbox files under {profile}/teams. --agent-type runs the main conversation as that type. With teams unset every teammate option is ignored.",
+ "cases": [
+  {
+   "name": "a-plain",
+   "note": "Control: teams on, no teammate option.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-plain-off",
+   "note": "Control: teams unset.",
+   "env": {},
+   "args": [],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-all",
+   "note": "Identity, colour, type general-purpose and a verify key.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-all-off",
+   "note": "The same with teams unset: every teammate option is ignored.",
+   "env": {},
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-ids",
+   "note": "Agent ID, name and team alone.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-all"
+   }
+  },
+  {
+   "name": "a-id-only",
+   "note": "Agent ID alone is refused.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team"
+   ],
+   "queue": {},
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --agent-id, --agent-name, and --team-name must be used together\n",
+    "requestCount": 0,
+    "stdout": []
+   }
+  },
+  {
+   "name": "a-name-team",
+   "note": "Name and team without the ID are refused.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team"
+   ],
+   "queue": {},
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: --agent-id, --agent-name, and --team-name must be used together\n",
+    "requestCount": 0,
+    "stdout": []
+   }
+  },
+  {
+   "name": "a-name-only-off",
+   "note": "With teams unset a partial identity is ignored.",
+   "env": {},
+   "args": [
+    "--agent-name",
+    "alpha"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-color-only",
+   "note": "A colour alone is ignored.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-color",
+    "blue"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-type-only",
+   "note": "A type alone is ignored.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-type",
+    "probe-mate"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "workspaceFiles": {
+    ".claude/agents/probe-mate.md": "---\nname: probe-mate\ndescription: PROBE_MATE_DESCRIPTION_70\ntools: Read\n---\nPROBE_MATE_PROMPT_70\n"
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-key-only",
+   "note": "A verify key alone is ignored.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--lead-verify-key",
+    "not-a-key"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-bad-values",
+   "note": "No value is validated.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "x",
+    "--agent-name",
+    "Bad Name",
+    "--team-name",
+    "../t",
+    "--agent-color",
+    "chartreuse",
+    "--lead-verify-key",
+    "not-a-key"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "Bad Name",
+       "teamConfig": "{profile}/teams/../t/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-empty",
+   "note": "Empty values count as absent.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "",
+    "--agent-name",
+    "",
+    "--team-name",
+    ""
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-custom",
+   "note": "A custom agent type: its prompt and tools are the main conversation's.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-type",
+    "probe-mate"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "workspaceFiles": {
+    ".claude/agents/probe-mate.md": "---\nname: probe-mate\ndescription: PROBE_MATE_DESCRIPTION_70\ntools: Read\n---\nPROBE_MATE_PROMPT_70\n"
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "DeferredToolPlaceholder",
+       "Read"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": false
+      },
+      "agentPrompt": [
+       "PROBE_MATE_PROMPT_70"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-custom-off",
+   "note": "The same with teams unset.",
+   "env": {},
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-type",
+    "probe-mate"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "workspaceFiles": {
+    ".claude/agents/probe-mate.md": "---\nname: probe-mate\ndescription: PROBE_MATE_DESCRIPTION_70\ntools: Read\n---\nPROBE_MATE_PROMPT_70\n"
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-plain"
+   }
+  },
+  {
+   "name": "a-unknown-type",
+   "note": "An unknown type is ignored.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-type",
+    "nobody"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-all"
+   }
+  },
+  {
+   "name": "a-explore",
+   "note": "Type Explore restricts the tools.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-type",
+    "Explore"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Bash",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "DeferredToolPlaceholder",
+       "Workflow"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-agent-explore",
+   "note": "Control for a-explore: --agent Explore without an identity.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent",
+    "Explore"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Bash",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "DeferredToolPlaceholder",
+       "Workflow"
+      ],
+      "identityLine": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-agent-custom",
+   "note": "Control for a-custom: --agent without an identity.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent",
+    "probe-mate"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "workspaceFiles": {
+    ".claude/agents/probe-mate.md": "---\nname: probe-mate\ndescription: PROBE_MATE_DESCRIPTION_70\ntools: Read\n---\nPROBE_MATE_PROMPT_70\n"
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "DeferredToolPlaceholder",
+       "Read"
+      ],
+      "identityLine": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [
+       "PROBE_MATE_PROMPT_70"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-type-and-agent",
+   "note": "--agent goes before --agent-type.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent",
+    "probe-mate",
+    "--agent-type",
+    "other-mate"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "workspaceFiles": {
+    ".claude/agents/other-mate.md": "---\nname: other-mate\ndescription: PROBE_MATE_DESCRIPTION_70\ntools: Read\n---\nOTHER_MATE_PROMPT_70\n",
+    ".claude/agents/probe-mate.md": "---\nname: probe-mate\ndescription: PROBE_MATE_DESCRIPTION_70\ntools: Read\n---\nPROBE_MATE_PROMPT_70\n"
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-custom"
+   }
+  },
+  {
+   "name": "a-send",
+   "note": "A message to team-lead goes to its inbox file.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "FROM_ALONE_70"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 3,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_ts",
+        "content": "tool_reference"
+       }
+      ],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s",
+        "content": "{\"success\":true,\"message\":\"Message sent to team-lead's inbox. If team-lead is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"alpha\",\"senderColor\":\"blue\",\"target\":\"@team-lead\",\"summary\":\"a finding\",\"content\":\"FROM_ALONE_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     }
+    ],
+    "teamFiles": {
+     "teams/probe-team/inboxes/team-lead.json": [
+      {
+       "from": "alpha",
+       "text": "FROM_ALONE_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "color": "blue",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a-send-plain",
+   "note": "Control: without an identity nobody is called team-lead.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "FROM_ALONE_70"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 3,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_ts",
+        "content": "tool_reference"
+       }
+      ],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s",
+        "content": "{\"success\":false,\"message\":\"No agent named 'team-lead' is reachable.\\nUse ListAgents to see everyone you can message.\"}"
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-send-off",
+   "note": "With teams unset nobody is called team-lead.",
+   "env": {},
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s0",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "TO_0_70"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 3,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_ts",
+        "content": "tool_reference"
+       }
+      ],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s0",
+        "content": "{\"success\":false,\"message\":\"No agent named 'team-lead' is reachable.\\nUse ListAgents to see everyone you can message.\"}"
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-send-twice",
+   "note": "Two messages are appended in order; without a colour there is no colour member.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s0",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "TO_0_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s1",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "TO_1_70"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 4,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_ts",
+        "content": "tool_reference"
+       }
+      ],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s0",
+        "content": "{\"success\":true,\"message\":\"Message sent to team-lead's inbox. If team-lead is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"alpha\",\"target\":\"@team-lead\",\"summary\":\"a finding\",\"content\":\"TO_0_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 8,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s1",
+        "content": "{\"success\":true,\"message\":\"Message sent to team-lead's inbox. If team-lead is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"alpha\",\"target\":\"@team-lead\",\"summary\":\"a finding\",\"content\":\"TO_1_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     }
+    ],
+    "teamFiles": {
+     "teams/probe-team/inboxes/team-lead.json": [
+      {
+       "from": "alpha",
+       "text": "TO_0_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      },
+      {
+       "from": "alpha",
+       "text": "TO_1_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a-recipients",
+   "note": "Recipients: another name, main, the own name, team-lead in other spellings and as written.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s0",
+       "name": "SendMessage",
+       "input": {
+        "to": "bob",
+        "summary": "a finding",
+        "message": "TO_0_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s1",
+       "name": "SendMessage",
+       "input": {
+        "to": "main",
+        "summary": "a finding",
+        "message": "TO_1_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s2",
+       "name": "SendMessage",
+       "input": {
+        "to": "alpha",
+        "summary": "a finding",
+        "message": "TO_2_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s3",
+       "name": "SendMessage",
+       "input": {
+        "to": "TEAM-LEAD",
+        "summary": "a finding",
+        "message": "TO_3_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s4",
+       "name": "SendMessage",
+       "input": {
+        "to": "Team Lead",
+        "summary": "a finding",
+        "message": "TO_4_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s5",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "TO_5_70"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 8,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_ts",
+        "content": "tool_reference"
+       }
+      ],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s0",
+        "content": "{\"success\":true,\"message\":\"Message sent to bob's inbox. If bob is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"alpha\",\"senderColor\":\"blue\",\"target\":\"@bob\",\"summary\":\"a finding\",\"content\":\"TO_0_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 8,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s1",
+        "content": "{\"success\":false,\"message\":\"You are the main conversation — \\\"main\\\" addresses you. Send to a named agent instead.\"}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 10,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s2",
+        "content": "{\"success\":true,\"message\":\"Message sent to alpha's inbox. If alpha is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"alpha\",\"senderColor\":\"blue\",\"target\":\"@alpha\",\"summary\":\"a finding\",\"content\":\"TO_2_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 13,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s3",
+        "content": "{\"success\":false,\"message\":\"No agent named 'TEAM-LEAD' is reachable.\\nUse ListAgents to see everyone you can message.\"}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 15,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s4",
+        "content": "{\"success\":false,\"message\":\"No agent named 'Team Lead' is reachable.\\nUse ListAgents to see everyone you can message.\"}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 17,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s5",
+        "content": "{\"success\":true,\"message\":\"Message sent to team-lead's inbox. If team-lead is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"alpha\",\"senderColor\":\"blue\",\"target\":\"@team-lead\",\"summary\":\"a finding\",\"content\":\"TO_5_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     }
+    ],
+    "teamFiles": {
+     "teams/probe-team/inboxes/alpha.json": [
+      {
+       "from": "alpha",
+       "text": "TO_2_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "color": "blue",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ],
+     "teams/probe-team/inboxes/bob.json": [
+      {
+       "from": "alpha",
+       "text": "TO_0_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "color": "blue",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ],
+     "teams/probe-team/inboxes/team-lead.json": [
+      {
+       "from": "alpha",
+       "text": "TO_5_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "color": "blue",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a-odd-names",
+   "note": "Odd team and recipient names are made safe for the file name alone.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "x",
+    "--agent-name",
+    "Bad Name",
+    "--team-name",
+    "../Odd Team_1",
+    "--agent-color",
+    "chartreuse"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s0",
+       "name": "SendMessage",
+       "input": {
+        "to": "team-lead",
+        "summary": "a finding",
+        "message": "TO_0_70"
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_s1",
+       "name": "SendMessage",
+       "input": {
+        "to": "../up",
+        "summary": "a finding",
+        "message": "TO_1_70"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 4,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "Bad Name",
+       "teamConfig": "{profile}/teams/../Odd Team_1/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_ts",
+        "content": "tool_reference"
+       }
+      ],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s0",
+        "content": "{\"success\":true,\"message\":\"Message sent to team-lead's inbox. If team-lead is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"Bad Name\",\"senderColor\":\"chartreuse\",\"target\":\"@team-lead\",\"summary\":\"a finding\",\"content\":\"TO_0_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 8,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_s1",
+        "content": "{\"success\":true,\"message\":\"Message sent to ../up's inbox. If ../up is busy, it will not see this message until its current turn ends.\",\"msg_id\":\"{uuid}\",\"routing\":{\"sender\":\"Bad Name\",\"senderColor\":\"chartreuse\",\"target\":\"@../up\",\"summary\":\"a finding\",\"content\":\"TO_1_70\"}}"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     }
+    ],
+    "teamFiles": {
+     "teams/---Odd-Team_1/inboxes/---up.json": [
+      {
+       "from": "Bad Name",
+       "text": "TO_1_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "color": "chartreuse",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ],
+     "teams/---Odd-Team_1/inboxes/team-lead.json": [
+      {
+       "from": "Bad Name",
+       "text": "TO_0_70",
+       "summary": "a finding",
+       "timestamp": "{time}",
+       "color": "chartreuse",
+       "msgV": 1,
+       "msg_id": "{uuid}",
+       "type": "message",
+       "read": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a-spawn",
+   "note": "A named call is refused; a background sub-agent is allowed.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_named",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Beta",
+        "prompt": "BETA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "beta",
+        "run_in_background": false
+       }
+      }
+     },
+     {
+      "toolUse": {
+       "id": "toolu_f70_bg",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Gamma",
+        "prompt": "GAMMA: report ready.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "text": "BETA-ONE"
+     },
+     {
+      "text": "GAMMA-ONE"
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 5,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "system/background_tasks_changed",
+     "system/task_started",
+     "user/",
+     "assistant/",
+     "assistant/",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant/",
+     "result/success",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "alpha",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_named",
+        "content": "Teammates cannot spawn other teammates — the team roster is flat. To spawn a subagent instead, omit the `name` parameter.",
+        "is_error": true
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_bg",
+        "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: a{hex16} (int...[1100]"
+       }
+      ],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "sub-agent",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "Read",
+       "Skill",
+       "ToolSearch",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     },
+     {
+      "conversation": "main",
+      "messages": 8,
+      "results": [],
+      "agentSaysNameUnavailable": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-mailbox",
+   "note": "The process does not read its own inbox.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "sameRequestsAs": "a-all",
+    "teamFiles": {
+     "teams/probe-team/inboxes/alpha.json": [
+      {
+       "from": "team-lead",
+       "text": "FROM_LEAD_70",
+       "timestamp": "{time}",
+       "color": "red",
+       "read": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a-twice",
+   "note": "A repeated option: the last value counts.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-name",
+    "beta"
+   ],
+   "queue": {
+    "main": [
+     {
+      "text": "MAIN-DONE"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "stderr": "",
+    "requestCount": 1,
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "result/success"
+    ],
+    "requests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+      "teammateAddendum": true,
+      "teamBlock": {
+       "heading": "# Team Coordination",
+       "facts": [
+        "the reader is a teammate in the session's agent team",
+        "its own name",
+        "the team file's path",
+        "the lead is called team-lead and gets updates and completion notes",
+        "the team file names the other teammates",
+        "a running teammate is addressed by name, an agentId only resumes a finished background agent"
+       ],
+       "name": "beta",
+       "teamConfig": "{profile}/teams/probe-team/config.json",
+       "example": {
+        "to": "team-lead",
+        "message": "Your message here",
+        "summary": "Brief 5-10 word preview"
+       },
+       "taskList": false,
+       "afterSkillsListing": true
+      },
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a-no-prompt",
+   "note": "No prompt: the usual print refusal; the process does not wait.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5",
+    "--agent-id",
+    "alpha@probe-team",
+    "--agent-name",
+    "alpha",
+    "--team-name",
+    "probe-team",
+    "--agent-color",
+    "blue",
+    "--agent-type",
+    "general-purpose",
+    "--lead-verify-key",
+    "1700000000000.MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+   ],
+   "argsAreWholeLaunch": true,
+   "queue": {},
+   "expect": {
+    "exitCode": 1,
+    "stderr": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+    "requestCount": 0,
+    "stdout": []
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name, the header and the identity line.",
+   "paths": "The .claude settings folder and the CLAUDE_CODE_ variables."
+  }
+ },
+ "normalizations": [
+  "{ws} is the run's workspace, {profile} its profile and <run> the run folder. {hex16} closes an agent ID, {uuid} a message ID, {time} a timestamp.",
+  "A request is given by the facts a test compares: the conversation, the count of messages, the tool results it carries, the offered tools when they change, and for a conversation's first request the identity line, whether the system field ends with the teammate section and what the team block of the system message says. teammateAddendum: the reader is an agent in a team; it reaches others only with SendMessage to a name; plain text is not seen by them; the user mostly talks with the lead; work is coordinated through the task list and messages.",
+  "stdout is the record types and subtypes in order, without system/thinking_tokens."
+ ],
+ "coverage": "One run per case. Unmeasured: an interactive launch with an identity, a lead that launches or answers the process (mailbox polling, the verify key, idle and shutdown messages), a team file, --plan-mode-required and --parent-session-id, a task list, the journal's records."
+}

@@ -24,6 +24,7 @@ use crate::application::chat::{Access, Source};
 use crate::application::session;
 use crate::domain::permission::{Launch, Mode, Rule};
 use crate::domain::plugin::Scope;
+use crate::domain::teammate;
 use crate::identity::{PRODUCT, VERSION};
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
@@ -62,6 +63,7 @@ pub enum Invocation {
         agents: AgentOptions,
         /// The pipe `--messaging-socket-path` names for the Session's inbox.
         messaging: Option<String>,
+        teammate: Box<TeammateOptions>,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -243,6 +245,20 @@ pub struct PrintOptions {
     /// `-w`, `--worktree [name]`: the Session works in a new git worktree, named or not.
     pub worktree: Option<Option<String>>,
     pub agents: AgentOptions,
+    pub teammate: Box<TeammateOptions>,
+}
+
+/// The teammate options the comparator hides from help, as given, the last of each counting:
+/// where a teammate runs, and who a teammate launched alone is. `--lead-verify-key` is taken
+/// and not kept: it serves the handshake with a lead, which is not here.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TeammateOptions {
+    pub mode: Option<teammate::Mode>,
+    pub agent_id: Option<String>,
+    pub agent_name: Option<String>,
+    pub team_name: Option<String>,
+    pub color: Option<String>,
+    pub agent_type: Option<String>,
 }
 
 /// `--agents` and `--agent`, as given: the definitions' JSON or the path of a file that holds
@@ -459,19 +475,39 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
+    let Some((rest, options)) = hidden::teammate(&args)? else {
+        return parse_messaging(&args);
+    };
+    let mut invocation = parse_messaging(&rest)?;
+    match &mut invocation {
+        Invocation::Interactive { teammate, .. } => *teammate = Box::new(options),
+        Invocation::Print(print) => print.teammate = Box::new(options),
+        // These answer the same with the options.
+        Invocation::Version { .. }
+        | Invocation::Help
+        | Invocation::Refused { .. }
+        | Invocation::ShellRefused { .. } => {}
+        // Any other launch with them is parsed as before.
+        _ => return parse_messaging(&args),
+    }
+    Ok(invocation)
+}
+
+/// [`parse_words`] once the screen reader and teammate options are taken out.
+fn parse_messaging(args: &[&str]) -> Result<Invocation, UsageError> {
     // `--messaging-socket-path <path>` names the inbox of an interactive launch; any other use
     // parses as before (chunk-ht86dyvc.js).
-    if let Some((rest, path)) = hidden::messaging(&args) {
+    if let Some((rest, path)) = hidden::messaging(args) {
         let mut invocation = parse_prefilled(&rest);
         if let Ok(Invocation::Interactive { messaging, .. }) = &mut invocation {
             *messaging = Some(path);
             return invocation;
         }
     }
-    parse_prefilled(&args)
+    parse_prefilled(args)
 }
 
-/// [`parse_words`] once the screen reader option is taken out.
+/// [`parse_words`] once the messaging option is taken out.
 fn parse_prefilled(args: &[&str]) -> Result<Invocation, UsageError> {
     let Some((rest, text)) = hidden::prefill(args) else {
         return parse_split(args);
@@ -502,6 +538,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             worktree: None,
             agents: AgentOptions::default(),
             messaging: None,
+            teammate: Box::default(),
         })
     };
     match Some(args) {
@@ -527,6 +564,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             worktree: None,
             agents: AgentOptions::default(),
             messaging: None,
+            teammate: Box::default(),
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -544,6 +582,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
                 worktree: None,
                 agents: AgentOptions::default(),
                 messaging: None,
+                teammate: Box::default(),
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -669,11 +708,13 @@ fn split_combined(words: Vec<String>) -> Vec<String> {
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
-        // The draft and the pipe path stay whole even when they look like combined flags.
+        // The draft, the pipe path and the teammate values stay whole even when they look like
+        // combined flags.
         if matches!(
             word.as_str(),
             "--prefill" | "--prefill-b64" | "--messaging-socket-path"
-        ) {
+        ) || hidden::TEAMMATE_OPTIONS.contains(&word.as_str())
+        {
             split.push(word);
             split.extend(words.next());
             continue;
@@ -1415,6 +1456,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         debug: Box::new(debug),
         worktree,
         agents,
+        teammate: Box::default(),
     }))
 }
 
@@ -1550,6 +1592,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         worktree: None,
         agents: AgentOptions::default(),
         messaging: None,
+        teammate: Box::default(),
     }))
 }
 
@@ -1709,6 +1752,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             worktree,
             agents,
             messaging: None,
+            teammate: Box::default(),
         }),
         Err(message) => shell_refused(message),
     }))
@@ -2147,6 +2191,121 @@ mod tests {
     fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&args)
+    }
+
+    /// The teammate options of the launch `args`, of a shell or of print mode.
+    fn teammate_options(args: &[&str]) -> TeammateOptions {
+        match parsed(args) {
+            Ok(Invocation::Interactive { teammate, .. }) => *teammate,
+            Ok(Invocation::Print(options)) => *options.teammate,
+            _ => panic!("{args:?}: neither a shell nor print mode"),
+        }
+    }
+
+    #[test]
+    fn a_teammate_mode_is_taken_by_a_shell_and_by_print_mode_in_both_forms() {
+        use teammate::Mode;
+        for (args, want) in [
+            (&[][..], None),
+            (&["--teammate-mode", "auto"], Some(Mode::Auto)),
+            (&["--teammate-mode=tmux"], Some(Mode::Tmux)),
+            (&["--teammate-mode", "iterm2"], Some(Mode::Iterm2)),
+            (&["--teammate-mode", "in-process"], Some(Mode::InProcess)),
+            (
+                &["--teammate-mode", "tmux", "--teammate-mode=auto"],
+                Some(Mode::Auto),
+            ),
+            (
+                &["--model", "m", "--teammate-mode", "tmux"],
+                Some(Mode::Tmux),
+            ),
+            (
+                &["--teammate-mode", "tmux", "--model", "m"],
+                Some(Mode::Tmux),
+            ),
+        ] {
+            assert_eq!(teammate_options(args).mode, want, "{args:?}");
+            let print: Vec<&str> = ["-p", "hi"].iter().chain(args).copied().collect();
+            assert_eq!(teammate_options(&print).mode, want, "{print:?}");
+        }
+    }
+
+    /// fixtures/background/teammate-mode-print.json, o-bogus, o-empty, o-case, o-bogus-then-auto
+    /// and o-missing: the parser's words, in the shell as in print mode.
+    #[test]
+    fn a_bad_teammate_mode_is_refused_in_the_comparators_words() {
+        let recording: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/teammate-mode-print.json"
+        ))
+        .unwrap();
+        for name in [
+            "o-bogus",
+            "o-empty",
+            "o-case",
+            "o-bogus-then-auto",
+            "o-missing",
+        ] {
+            let cases = recording["cases"].as_array().unwrap();
+            let case = cases.iter().find(|case| case["name"] == name).unwrap();
+            let args: Vec<&str> = (case["args"].as_array().unwrap().iter())
+                .map(|arg| arg.as_str().unwrap())
+                .collect();
+            let Err(error) = parsed(&args) else {
+                panic!("{name}: accepted");
+            };
+            assert_eq!(
+                format!("{error}\n"),
+                case["expect"]["stderr"].as_str().unwrap(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn teammate_identity_options_are_read_as_given() {
+        let args = [
+            "--agent-id",
+            "alpha@probe-team",
+            "--agent-name=alpha",
+            "--team-name",
+            "-probe team",
+            "--agent-color",
+            "blue",
+            "--agent-type",
+            "Explore",
+            "--lead-verify-key",
+            "not-a-key",
+            "--agent-name",
+            "beta",
+        ];
+        let want = TeammateOptions {
+            mode: None,
+            agent_id: Some("alpha@probe-team".into()),
+            agent_name: Some("beta".into()),
+            team_name: Some("-probe team".into()),
+            color: Some("blue".into()),
+            agent_type: Some("Explore".into()),
+        };
+        assert_eq!(teammate_options(&args), want);
+        // After `--`, and as another option's value, the words are not teammate options.
+        for args in [
+            &["-p", "--", "--agent-id"][..],
+            &["--prefill", "--agent-id"],
+        ] {
+            assert!(!matches!(
+                parsed(args),
+                Err(UsageError::MissingValue("--agent-id <id>"))
+            ));
+        }
+        for option in ["--agent-id", "--agent-name", "--team-name", "--agent-type"] {
+            assert!(
+                matches!(
+                    parsed(&["-p", "hi", option]),
+                    Err(UsageError::MissingValue(_))
+                ),
+                "{option}"
+            );
+        }
     }
 
     #[test]

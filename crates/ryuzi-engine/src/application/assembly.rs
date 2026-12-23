@@ -30,6 +30,7 @@ use crate::domain::journal::{Record, Reopened, SavedMode};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
+use crate::domain::teammate;
 use crate::domain::workspace::{PrintValues, ProjectValues};
 
 mod permissions;
@@ -268,6 +269,10 @@ pub struct LaunchAgents {
     /// (clash-file, clash-builtin).
     pub definitions: Vec<Agent>,
     pub main: Option<MainAgent>,
+    /// The teammate this process is, when it was launched alone with agent teams on (F12 R63).
+    pub alone: Option<super::tools::team::Alone>,
+    /// Where a teammate that a named call starts is to run, in the shell (F12 R62).
+    pub teammate_mode: teammate::Mode,
 }
 
 /// Who names the agent the main conversation runs as: `--agent`, whose unknown name ends the
@@ -593,6 +598,10 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
             let _ = actions.run_as(&mut context, name);
         }
         None => {}
+    }
+    actions.set_teammate_mode(launch_agents.teammate_mode);
+    if let Some(alone) = launch_agents.alone {
+        actions.join_alone(&mut context, alone);
     }
     let (chat, selection) = provider_access.chat()?;
     let tool_servers = ServerStart {

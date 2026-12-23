@@ -656,6 +656,15 @@ fn unreachable(to: &str) -> String {
     format!("No agent named '{to}' is reachable.")
 }
 
+/// SendMessage's answer to a message, `id`, that waits in the inbox of the team member `to`, with
+/// the `routing` it took: the first sentence is the comparator's, the rest Ryuzi's own.
+fn left_in_inbox(to: &str, id: &str, routing: &Value) -> String {
+    let message = format!(
+        "Message sent to {to}'s inbox. A busy {to} reads it only once its current turn has ended."
+    );
+    json!({"success": true, "message": message, "msg_id": id, "routing": routing}).to_string()
+}
+
 /// The answer to a send to a background observer, in the comparator's words
 /// (observer-print.json, send-id and send-id-ended; chunk-nkgzbsyw.js).
 const UNREACHABLE_OBSERVER: &str = "That agent cannot receive messages (it is a background \
@@ -950,13 +959,51 @@ impl<E: Effects> Actions<E> {
             call.text("message").unwrap_or_default(),
         );
         let (to, routing) = self.agents.team.send(from, to, summary, text)?;
-        let message = format!(
-            "Message sent to {to}'s inbox. A busy {to} reads it only once its current turn has \
-             ended."
-        );
-        let answer = json!({"success": true, "message": message, "msg_id": team::message_id(),
-            "routing": routing});
-        Some(answer.to_string())
+        Some(left_in_inbox(&to, &team::message_id(), &routing))
+    }
+
+    /// Delivers the SendMessage `call` of a teammate launched alone, or of one of its sub-agents,
+    /// to the inbox file of the member it names: the answer, or None when the call is one for the
+    /// other senders: to a sub-agent of this process, to an address, or to another Session of this
+    /// machine among `peers`. Its lead is `team-lead`, written so; any other bare name is taken
+    /// for a member, since no team file is read (teammate-alone-print.json, a-recipients and
+    /// a-odd-names).
+    fn deliver_alone(&mut self, peers: &[PeerSession], call: &ToolUse) -> Option<String> {
+        let alone = self.agents.alone.clone()?;
+        let to = call.text("to").filter(|to| !to.is_empty())?;
+        let address = to.starts_with("uds:") || peer::pipe_name(to).is_some();
+        if address || self.agents.names.hold(to) || lookup(&self.agents.listed, to).is_some() {
+            return None;
+        }
+        // The main conversation is the teammate itself (a-recipients).
+        if to == MAIN && self.agent_owner.is_none() {
+            return Some(local::failed(
+                "You are the main conversation \u{2014} \"main\" addresses you. Name the agent \
+                 your message is for.",
+            ));
+        }
+        if to != team::LEAD {
+            if same_name(to, team::LEAD) {
+                return Some(local::failed(&unreachable(to)));
+            }
+            if to == MAIN || to == "*" || local::target(peers, to).is_some() {
+                return None;
+            }
+        }
+        if asks_of_idle(call) {
+            return Some(local::failed(&no_idle_notice(to, TEAMMATE)));
+        }
+        let from = match &self.agent_owner {
+            Some(own) => own.id.clone(),
+            None => alone.identity.name.clone(),
+        };
+        let text = call.text("message").unwrap_or_default();
+        Some(match alone.post(&from, to, call.text("summary"), text) {
+            Ok((routing, id)) => left_in_inbox(to, &id, &routing),
+            Err(error) => local::failed(&format!(
+                "Failed to write to {to}'s inbox \u{2014} nothing was sent: {error}"
+            )),
+        })
     }
 
     /// The sub-agents of this conversation from their launches on, with the ends that arrived
@@ -1042,6 +1089,11 @@ impl<E: Effects> Actions<E> {
         let sub_agent = self.agents.names.hold_sub_agent(to, same_name);
         if !observer && (!sub_agent || self.team_first(to)) {
             if let Some(answer) = self.deliver_to_team(call) {
+                return answer;
+            }
+        }
+        if !observer {
+            if let Some(answer) = self.deliver_alone(peers, call) {
                 return answer;
             }
         }

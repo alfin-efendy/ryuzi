@@ -3,7 +3,8 @@
 //! service, with ADR 0022's wording. A use that passes those checks would need the hosted service,
 //! which Ryuzi does not have, so it is reported unavailable.
 
-use super::{help, Invocation, UsageError};
+use super::{help, Invocation, TeammateOptions, UsageError};
+use crate::domain::teammate;
 
 /// Each hidden option's signature, as its missing-value diagnostic quotes it.
 const SIGNATURES: [&str; 76] = [
@@ -269,6 +270,82 @@ pub(super) fn messaging<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, String)> 
         }
     }
     path.map(|path| (rest, path))
+}
+
+/// The teammate options, each with one value.
+pub(super) const TEAMMATE_OPTIONS: [&str; 7] = [
+    "--teammate-mode",
+    "--agent-id",
+    "--agent-name",
+    "--team-name",
+    "--agent-color",
+    "--agent-type",
+    "--lead-verify-key",
+];
+
+/// The words of a launch without the teammate options, and what they give, when the launch has
+/// one and does not start with a command word. Each value is taken whatever it looks like, as the
+/// reference's parser takes a required value, and every `--teammate-mode` is checked, also with
+/// agent teams off (fixtures/background/teammate-mode-print.json).
+pub(super) fn teammate<'a>(
+    args: &[&'a str],
+) -> Result<Option<(Vec<&'a str>, TeammateOptions)>, UsageError> {
+    if args.first().is_some_and(|word| may_name_command(word)) {
+        return Ok(None);
+    }
+    let mut rest = Vec::with_capacity(args.len());
+    let mut options = TeammateOptions::default();
+    let mut found = false;
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        let (name, joined) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (word, None),
+        };
+        let slot = match name {
+            "--teammate-mode" => None,
+            "--agent-id" => Some(&mut options.agent_id),
+            "--agent-name" => Some(&mut options.agent_name),
+            "--team-name" => Some(&mut options.team_name),
+            "--agent-color" => Some(&mut options.color),
+            "--agent-type" => Some(&mut options.agent_type),
+            // Taken, and kept nowhere.
+            "--lead-verify-key" => Some(&mut None),
+            _ => {
+                rest.push(word);
+                match word {
+                    "--" => rest.extend(words.by_ref()),
+                    "--prefill" | "--prefill-b64" | "--messaging-socket-path" => {
+                        rest.extend(words.next());
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+        };
+        found = true;
+        let value = match joined.or_else(|| words.next()) {
+            Some(value) => value,
+            None => {
+                return Err(UsageError::MissingValue(
+                    signature(name).unwrap_or_default(),
+                ))
+            }
+        };
+        match slot {
+            Some(slot) => *slot = Some(value.to_owned()),
+            None => {
+                options.mode = Some(teammate::Mode::parse(value).ok_or_else(|| {
+                    UsageError::InvalidChoice {
+                        option: signature(name).unwrap_or_default(),
+                        value: value.to_owned(),
+                        choices: &teammate::Mode::NAMES,
+                    }
+                })?);
+            }
+        }
+    }
+    Ok(found.then_some((rest, options)))
 }
 
 /// Classifies the hidden option `option`, whose signature is `signature`, and the arguments

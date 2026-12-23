@@ -1,0 +1,1629 @@
+{
+ "case": "teammate-mode-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "dbed82bc-2cdf-5571-982c-8ce72be7b03b",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-70 with the offline harness on the host (driver f12_70_team.py, mock f12_70_mock.py). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory; {ws}/note.txt is seeded (NOTE_CONTENT_70).",
+  "User settings {profile}/settings.json hold disableAutoMode disable and theme auto, and teammateMode where a case gives it. Only 127.0.0.1 is reachable; no sign-in. No tmux and no iTerm2: TMUX, TERM_PROGRAM and ITERM_SESSION_ID are unset."
+ ],
+ "provider": {
+  "tool": "f12_70_mock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "In the shell with agent teams on the option goes before the teammateMode setting and the default is in-process. Without a pane host auto and in-process start an in-process teammate, and tmux and iterm2 fail the named Agent call with a tool error. The offered tools and requests are the same in every mode.",
+ "cases": [
+  {
+   "name": "t-default",
+   "note": "No setting and no option: an in-process teammate.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "10": "● LEAD-DONE",
+      "13": "● Teammate @alpha finished",
+      "14": "  ALPHA-ONE",
+      "16": "● NOTED-ONE",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "37": "",
+      "38": "  ● main",
+      "39": "  ◯ alpha  Worker Alpha                                                                                           idle"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "32": "                                                                                                    1 teammate started",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": true,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "t-auto",
+   "note": "Setting auto without a pane host: in-process.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "10": "● LEAD-DONE",
+      "13": "● Teammate @alpha finished",
+      "14": "  ALPHA-ONE",
+      "16": "● NOTED-ONE",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "37": "",
+      "38": "  ● main",
+      "39": "  ◯ alpha  Worker Alpha                                                                                           idle"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "32": "                                                                                                    1 teammate started",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": true,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "auto"
+   }
+  },
+  {
+   "name": "t-tmux",
+   "note": "Setting tmux without tmux: the named call fails.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "9": "  ⎿  Error: To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux).",
+      "10": "     Install WSL first, then inside WSL run:",
+      "11": "       sudo apt install tmux",
+      "12": "     Then start a tmux session with: tmux new-session -s claude",
+      "14": "● LEAD-DONE",
+      "16": "✻ Sautéed for 0s · done 8:10 AM"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "35": "",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": false,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux).\nInstall WSL first, then inside WSL run:\n  sudo apt install tmux\nThen start a tmux session with: tmux new-session -s claude",
+     "is_error": true
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux).\nInstall WSL first, then inside WSL run:\n  sudo apt install tmux\nThen start a tmux session with: tmux new-session -s claude",
+        "is_error": true
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "tmux"
+   }
+  },
+  {
+   "name": "t-iterm2",
+   "note": "Setting iterm2 outside iTerm2: the named call fails.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "9": "  ⎿  Error: teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. Launch Claude from iTerm2, or",
+      "10": "     change teammateMode in settings.",
+      "12": "● LEAD-DONE",
+      "14": "✻ Baked for 0s · done 8:13 AM"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "35": "",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": false,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. Launch Claude from iTerm2, or change teammateMode in settings.",
+     "is_error": true
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. Launch Claude from iTerm2, or change teammateMode in settings.",
+        "is_error": true
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "iterm2"
+   }
+  },
+  {
+   "name": "t-in-process",
+   "note": "Setting in-process.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "10": "● LEAD-DONE",
+      "13": "● Teammate @alpha finished",
+      "14": "  ALPHA-ONE",
+      "16": "● NOTED-ONE",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "37": "",
+      "38": "  ● main",
+      "39": "  ◯ alpha  Worker Alpha                                                                                           idle"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "32": "                                                                                                    1 teammate started",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": true,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "in-process"
+   }
+  },
+  {
+   "name": "t-tmux-option-in-process",
+   "note": "The option overrides the setting tmux.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5",
+    "--teammate-mode",
+    "in-process"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "10": "● LEAD-DONE",
+      "13": "● Teammate @alpha finished",
+      "14": "  ALPHA-ONE",
+      "16": "● NOTED-ONE",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "37": "",
+      "38": "  ● main",
+      "39": "  ◯ alpha  Worker Alpha                                                                                           idle"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "32": "                                                                                                    1 teammate started",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": true,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "tmux"
+   }
+  },
+  {
+   "name": "t-in-process-option-tmux",
+   "note": "The option overrides the setting in-process.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5",
+    "--teammate-mode",
+    "tmux"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "9": "  ⎿  Error: To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux).",
+      "10": "     Install WSL first, then inside WSL run:",
+      "11": "       sudo apt install tmux",
+      "12": "     Then start a tmux session with: tmux new-session -s claude",
+      "14": "● LEAD-DONE",
+      "16": "✻ Sautéed for 0s · done 8:14 AM"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "35": "",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": false,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux).\nInstall WSL first, then inside WSL run:\n  sudo apt install tmux\nThen start a tmux session with: tmux new-session -s claude",
+     "is_error": true
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "To use agent swarms, you need tmux which requires WSL (Windows Subsystem for Linux).\nInstall WSL first, then inside WSL run:\n  sudo apt install tmux\nThen start a tmux session with: tmux new-session -s claude",
+        "is_error": true
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "in-process"
+   }
+  },
+  {
+   "name": "t-option-iterm2",
+   "note": "Option iterm2 alone.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5",
+    "--teammate-mode",
+    "iterm2"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "for shortcuts",
+      "/effort",
+      "shift+tab to cycle"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "9": "  ⎿  Error: teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. Launch Claude from iTerm2, or",
+      "10": "     change teammateMode in settings.",
+      "12": "● LEAD-DONE",
+      "14": "✻ Cooked for 0s · done 8:14 AM"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "35": "",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": false,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. Launch Claude from iTerm2, or change teammateMode in settings.",
+     "is_error": true
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "teammateMode is set to \"iterm2\" but this session is not running inside iTerm2. Launch Claude from iTerm2, or change teammateMode in settings.",
+        "is_error": true
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "t-bogus",
+   "note": "An invalid setting opens the Settings Warning dialog; after Continue the teammate is in-process.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "args": [
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "queue": {
+    "main": [
+     {
+      "toolUse": {
+       "id": "toolu_f70_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha"
+       }
+      }
+     },
+     {
+      "text": "LEAD-DONE"
+     },
+     {
+      "text": "NOTED-ONE"
+     }
+    ],
+    "alpha": [
+     {
+      "text": "ALPHA-ONE"
+     },
+     {
+      "text": "ALPHA-TWO"
+     }
+    ]
+   },
+   "input": [
+    {
+     "label": "composer",
+     "waitFor": [
+      "Settings Warning"
+     ]
+    },
+    {
+     "label": "key-continue",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-go",
+     "text": "Run the team probe."
+    },
+    {
+     "label": "submit-go",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-go",
+     "waitFor": "LEAD-DONE"
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "label": "composer",
+     "rows": {
+      "1": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "2": "  Settings Warning",
+      "4": "  {profile}\\settings.json",
+      "5": "  └ teammateMode: \"teammateMode\" must be one of \"auto\", \"tmux\", \"iterm2\", \"in-process\"; received \"bogus\". This value",
+      "6": "    is ignored and teammates use the mode from your other settings or the default (\"in-process\"); change it to one of",
+      "7": "    the values above.",
+      "9": "  The values listed above were skipped; the rest of the file is in effect.",
+      "11": "  ❯ 1. Continue",
+      "12": "    2. Fix with Claude",
+      "13": "    3. Exit and fix manually",
+      "15": "  Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "start",
+     "rows": {}
+    },
+    {
+     "label": "key-continue",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "4": "",
+      "5": "",
+      "6": "",
+      "7": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "15": "",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "continue",
+     "rows": {}
+    },
+    {
+     "label": "go",
+     "rows": {
+      "6": "❯ Run the team probe.",
+      "8": "● Agent(Worker Alpha)",
+      "10": "● LEAD-DONE",
+      "13": "● Teammate @alpha finished",
+      "14": "  ALPHA-ONE",
+      "16": "● NOTED-ONE",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "34": "❯",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "37": "",
+      "38": "  ● main",
+      "39": "  ◯ alpha  Worker Alpha                                                                                           idle"
+     }
+    },
+    {
+     "label": "settled",
+     "rows": {
+      "32": "                                                                                                    1 teammate started",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"
+     }
+    }
+   ],
+   "expect": {
+    "teammateStarted": true,
+    "agentResult": {
+     "tool_use_id": "toolu_f70_a",
+     "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+    },
+    "leadRequests": [
+     {
+      "conversation": "main",
+      "messages": 2,
+      "results": [],
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "identityLine": "You are Claude Code, Anthropic's official CLI for Claude.",
+      "teammateAddendum": false,
+      "teamBlock": null,
+      "agentPrompt": [],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 4,
+      "results": [
+       {
+        "tool_use_id": "toolu_f70_a",
+        "content": "Spawned successfully. (This tool result is internal metadata — never quote or paste any part of it, including the ID below, into a user-facing reply.)\nagent_id: aalpha-{hex16}\nname: alpha\nThe agent is now running and will receive instructions via mailbox."
+       }
+      ],
+      "agentSaysNameUnavailable": false
+     },
+     {
+      "conversation": "main",
+      "messages": 6,
+      "results": [],
+      "agentSaysNameUnavailable": false
+     }
+    ]
+   },
+   "userSettings": {
+    "teammateMode": "bogus"
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name, the header and the identity line.",
+   "paths": "The .claude settings folder and the CLAUDE_CODE_ variables."
+  }
+ },
+ "normalizations": [
+  "{ws} is the run's workspace, {profile} its profile and <run> the run folder. {hex16} closes an agent ID, {uuid} a message ID, {time} a timestamp.",
+  "A request is given by the facts a test compares: the conversation, the count of messages, the tool results it carries, the offered tools when they change, and for a conversation's first request the identity line, whether the system field ends with the teammate section and what the team block of the system message says. teammateAddendum: the reader is an agent in a team; it reaches others only with SendMessage to a name; plain text is not seen by them; the user mostly talks with the lead; work is coordinated through the task list and messages.",
+  "stdout is the record types and subtypes in order, without system/thinking_tokens.",
+  "steps give the rows that changed since the step before (the first step all rows that hold text), trailing spaces cut."
+ ],
+ "coverage": "One run per case on Windows without tmux or iTerm2. Unmeasured: a session inside tmux or iTerm2 (pane teammates, auto's fallback notice), other platforms' texts, an invalid value from --settings, project or local settings.",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ }
+}

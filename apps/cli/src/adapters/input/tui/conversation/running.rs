@@ -497,7 +497,13 @@ impl Running {
         }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
-                Some(web_permission_text(content, false).into_owned())
+                let shown = web_permission_text(content, false);
+                // A teammate that wanted a pane shows as the error it is
+                // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
+                Some(match tools::team::pane_refused(content) {
+                    true => format!("Error: {shown}"),
+                    false => shown.into_owned(),
+                })
             } else {
                 call.result.take()
             };
