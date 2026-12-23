@@ -11,6 +11,8 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/fence.rs"]
+mod fence;
 #[path = "background/isolation.rs"]
 mod isolation;
 #[path = "background/logs.rs"]

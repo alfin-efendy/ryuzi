@@ -3,11 +3,12 @@
 //! static reading; bg-worktree-permission.json and remove-dirty-sibling-120x40.json).
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR_STR};
 
 use super::{Git, Listed};
 use crate::adapters::output::tools::canonical_path;
-use crate::domain::removal::{self, Consent, Kept, Next, Pin, Removed, Unpushed};
+use crate::domain::removal::{self, Consent, Kept, Next, Pin, Removed, Siblings, Unpushed};
 use crate::domain::worktree;
 
 /// Why git's words about a failed removal are shown, at most (`Ql`, head 40 and tail 100).
@@ -53,8 +54,14 @@ impl Recorded {
     }
 
     /// Removes the worktree and `branch`, the branch the job records, unless its files or its
-    /// commits keep it. The caller has seen to its lock, the other jobs and the live Sessions.
-    pub fn remove(&self, branch: Option<&str>, consent: &Consent) -> Result<Removed, Kept> {
+    /// commits keep it, or `siblings`, the other finished jobs, withhold what it would discard.
+    /// The caller has seen to its lock, the running jobs and the live Sessions.
+    pub fn remove(
+        &self,
+        branch: Option<&str>,
+        consent: &Consent,
+        siblings: Siblings,
+    ) -> Result<Removed, Kept> {
         let recorded = self.path.to_string_lossy().into_owned();
         let Some(real) = &self.real else {
             // The folder is gone: git forgets it, and its branch stays.
@@ -69,7 +76,7 @@ impl Recorded {
         let id = worktree_id(real);
         let forced = consent.force.as_deref() == Some(id.as_str()) && self.direct(real);
         let Some(listed) = &self.listed else {
-            return self.unlisted(branch, &id, forced, consent);
+            return self.unlisted(branch, &id, forced, siblings);
         };
         if !self.direct(real) {
             return Err(by_hand(
@@ -88,13 +95,27 @@ impl Recorded {
             .filter(|pin| pin.worktree == id && head.as_deref() == Some(pin.head.as_str()));
         // Only a forced removal asked for with no change to a tracked file is one.
         let forced = forced && !status.tracked;
+        let unpushed = || self.unpushed().map(Box::new);
+        if discard.is_some() || forced {
+            match siblings {
+                Siblings::Claim if discard.is_some() => {
+                    return Err(Kept::UnpushedShared(unpushed()))
+                }
+                Siblings::Claim => return Err(Kept::Shared),
+                Siblings::Unreadable => return Err(Kept::Unreadable),
+                Siblings::None => {}
+            }
+        }
         if status.dirty && !(consent.confirmed || forced || discard.is_some()) {
             return Err(Kept::Dirty);
         }
         if discard.is_none() && !self.pushed() {
-            return Err(Kept::Unpushed {
-                unpushed: self.unpushed().map(Box::new),
-                offer: head.map(|head| Pin { head, worktree: id }),
+            return Err(match siblings {
+                Siblings::Claim => Kept::UnpushedShared(unpushed()),
+                _ => Kept::Unpushed {
+                    unpushed: unpushed(),
+                    offer: head.map(|head| Pin { head, worktree: id }),
+                },
             });
         }
         let checked_out = self
@@ -107,6 +128,10 @@ impl Recorded {
             Ok(Removed::Worktree(recorded.clone()))
         };
         self.unlock(listed);
+        if !unlink_links(&self.path) {
+            return Err(by_hand("unremovable reparse point in the worktree"));
+        }
+        let link = fs::read(self.path.join(".git")).ok();
         let target = self.path.to_string_lossy();
         let mut remove = vec!["worktree", "remove", "--force"];
         if forced {
@@ -114,25 +139,29 @@ impl Recorded {
         }
         remove.push(&target);
         let error = match self.git.run(&self.git.root, &remove) {
-            Ok(_) if forced => return Ok(self.forced(branch)),
             Ok(_) => return removed(),
             Err(error) => error,
         };
         if fs::symlink_metadata(&self.path).is_err() {
             return removed();
         }
-        let next = || match status.tracked {
-            true => Next::Tracked,
-            false => Next::Force {
-                worktree: worktree_id(real),
-                discard: discard.cloned(),
-            },
+        restore(&self.path, link);
+        let failed = |why: String, retry: bool| {
+            let next = match (status.tracked, siblings) {
+                (true, _) => Next::Tracked,
+                (false, Siblings::Claim) => Next::Shared,
+                (false, _) => Next::Force {
+                    worktree: worktree_id(real),
+                    discard: discard.cloned(),
+                    retry,
+                },
+            };
+            Err(Kept::Failed { why, next })
         };
-        let failed = |why: String| Err(Kept::Failed { why, next: next() });
         if forced {
             return match delete(&self.path) {
-                Ok(()) => Ok(self.forced(branch)),
-                Err(why) => failed(why),
+                Ok(()) => Ok(self.forced(checked_out.as_deref().or(branch))),
+                Err(why) => failed(why, true),
             };
         }
         let git_said = format!("git couldn't remove it ({})", shown(&error));
@@ -141,16 +170,19 @@ impl Recorded {
             .linked()
             .is_ok_and(|linked| (linked.iter()).any(|entry| same_folder(&entry.path, &self.path)));
         if still_listed || !self.dropped() {
-            return failed(git_said);
+            return failed(git_said, false);
         }
         // git gave up its registration and left files: they are deleted here.
         match delete(&self.path) {
             Ok(()) => removed(),
-            Err(why) => failed(format!(
-                "git gave up its registration but couldn't delete the directory ({}); Ryuzi \
-                 then tried, and {why}",
-                shown(&error)
-            )),
+            Err(why) => failed(
+                format!(
+                    "git gave up its registration but couldn't delete the directory ({}); Ryuzi \
+                     then tried, and {why}",
+                    shown(&error)
+                ),
+                true,
+            ),
         }
     }
 
@@ -161,17 +193,24 @@ impl Recorded {
         branch: Option<&str>,
         id: &str,
         forced: bool,
-        consent: &Consent,
+        siblings: Siblings,
     ) -> Result<Removed, Kept> {
         if !self.dropped() {
             return Ok(Removed::LeftInPlace(
                 self.path.to_string_lossy().into_owned(),
             ));
         }
-        let next = || match self.real.as_deref().is_some_and(|real| self.direct(real)) {
+        match siblings {
+            Siblings::Claim => return Err(Kept::Shared),
+            Siblings::Unreadable => return Err(Kept::Unreadable),
+            Siblings::None => {}
+        }
+        // No commit can be checked here any more, and the branch is kept: no discard is needed.
+        let next = |retry| match self.real.as_deref().is_some_and(|real| self.direct(real)) {
             true => Next::Force {
                 worktree: id.to_owned(),
-                discard: consent.discard.clone(),
+                discard: None,
+                retry,
             },
             false => Next::ByHand,
         };
@@ -181,16 +220,20 @@ impl Recorded {
                       at that repository, the way a removal that failed partway leaves it), so \
                       nothing can check its files any more"
                     .into(),
-                next: next(),
+                next: next(false),
             });
         }
         match delete(&self.path) {
             Ok(()) => Ok(self.forced(branch)),
-            Err(why) => Err(Kept::Failed { why, next: next() }),
+            Err(why) => Err(Kept::Failed {
+                why,
+                next: next(true),
+            }),
         }
     }
 
-    /// The result of a forced removal: `branch` is left, when the repository has it.
+    /// The result of a removal git could not carry out and Ryuzi forced: `branch` is left, when
+    /// the repository has it.
     fn forced(&self, branch: Option<&str>) -> Removed {
         let branch = branch.filter(|branch| {
             let reference = format!("refs/heads/{branch}");
@@ -281,7 +324,7 @@ impl Recorded {
 
     /// Whether no commit would be lost (`Igc`): every commit of HEAD is on a remote, or on the
     /// local default branch of the main checkout that has it checked out, or HEAD is still the
-    /// commit the worktree was made from.
+    /// commit the worktree was made from, or its changes were merged.
     fn pushed(&self) -> bool {
         let none = |more: &[&str]| {
             let mut args = vec!["rev-list", "--max-count=1", "HEAD", "--not", "--remotes"];
@@ -291,7 +334,8 @@ impl Recorded {
         if none(&[]) {
             return true;
         }
-        if let Some(default) = self.default_branch() {
+        let default = self.default_branch();
+        if let Some(default) = &default {
             let current = ["symbolic-ref", "--quiet", "--short", "HEAD"];
             let current = self.git.run(&self.git.root, &current);
             if current.is_ok_and(|name| name.trim() == default)
@@ -309,6 +353,30 @@ impl Recorded {
             .ok()
             .and_then(|file| fs::read_to_string(self.path.join(file.trim())).ok());
         base.is_some_and(|base| self.head().as_deref() == Some(base.trim()))
+            || default.is_some_and(|default| self.merged(&default))
+    }
+
+    /// Whether the branch's upstream is gone and origin's branch `default` has every change of its
+    /// commits, in commits of its own (`Zn`): a merged branch that was deleted there.
+    fn merged(&self, default: &str) -> bool {
+        let run = |args: &[&str]| self.git.run(&self.path, args).ok();
+        let Some(branch) = run(&["symbolic-ref", "--quiet", "HEAD"]) else {
+            return false;
+        };
+        let track = "--format=%(upstream:track,nobracket)";
+        let track = run(&["for-each-ref", track, branch.trim()]);
+        let range = format!("refs/remotes/origin/{default}...HEAD");
+        let missing = [
+            "rev-list",
+            "--cherry-pick",
+            "--right-only",
+            "--no-merges",
+            "--max-count=1",
+            &range,
+            "--",
+        ];
+        track.is_some_and(|track| track.trim() == "gone")
+            && run(&missing).is_some_and(|missing| missing.trim().is_empty())
     }
 
     /// The default branch of `origin`: what its HEAD names, else `main` or `master`.
@@ -372,8 +440,44 @@ fn worktree_id(real: &Path) -> String {
 
 /// Deletes the folder `path` and what is below it, following no link.
 fn delete(path: &Path) -> Result<(), String> {
-    fs::remove_dir_all(path)
-        .map_err(|error| format!("the directory could not be deleted ({})", error.kind()))
+    let link = fs::read(path.join(".git")).ok();
+    fs::remove_dir_all(path).map_err(|error| {
+        restore(path, link);
+        format!("the directory could not be deleted ({})", error.kind())
+    })
+}
+
+/// Puts the `.git` file `link` back in a worktree that a removal deleted in part (`yn`): it alone
+/// shows whose folder that is, so the next removal can go on.
+fn restore(path: &Path, link: Option<Vec<u8>>) {
+    let folder = fs::symlink_metadata(path).is_ok_and(|entry| entry.is_dir());
+    if let Some(link) = link.filter(|_| folder) {
+        let mut new = fs::OpenOptions::new();
+        if let Ok(mut file) = new.write(true).create_new(true).open(path.join(".git")) {
+            let _ = file.write_all(&link);
+        }
+    }
+}
+
+/// On Windows, removes the links below `folder` and leaves what they lead to (`l3t`): git takes a
+/// junction for a folder of the worktree and deletes the files behind it. Whether none is left.
+fn unlink_links(folder: &Path) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let Ok(mut entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries.all(|entry| {
+        let Ok((path, kind)) = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)))
+        else {
+            return false;
+        };
+        if kind.is_symlink() {
+            return (fs::remove_dir(&path).or_else(|_| fs::remove_file(&path))).is_ok();
+        }
+        !kind.is_dir() || unlink_links(&path)
+    })
 }
 
 /// git's words without its `fatal:`, cut in the middle when they are long.

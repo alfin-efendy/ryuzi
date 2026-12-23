@@ -38,9 +38,15 @@ impl Place {
     }
 }
 
-/// The fence of a process that started in `cwd`, when that is a worktree under a repository's
-/// `.ryuzi/worktrees`: a restarted Session runs in the worktree its job names (ADR 0087).
-pub fn launched_in(cwd: &Place) -> Option<(PathBuf, PathBuf)> {
+/// The fence of a process that started in `cwd`, when that is the worktree `named` by its job: a
+/// restarted Session runs there (ADR 0089). A launch in any other worktree has none.
+pub fn launched_in(cwd: &Place, named: Option<&Place>) -> Option<(PathBuf, PathBuf)> {
+    fence_of(cwd).filter(|(tree, _)| named.is_some_and(|named| same_path(tree, &named.path)))
+}
+
+/// The worktree under a repository's `.ryuzi/worktrees` that holds `cwd`, and the repository's
+/// main checkout.
+pub fn fence_of(cwd: &Place) -> Option<(PathBuf, PathBuf)> {
     let root = cwd.root.as_deref().filter(|_| cwd.linked)?;
     let checkout = background::above_worktrees(root.to_str()?)?;
     Some((root.to_path_buf(), checkout.into()))
@@ -49,7 +55,7 @@ pub fn launched_in(cwd: &Place) -> Option<(PathBuf, PathBuf)> {
 /// Why a write is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closed {
-    /// The Session works in a worktree, and the target is elsewhere in the same repository.
+    /// The conversation works in a worktree, and the target is elsewhere in the same repository.
     Outside,
     /// The Session has not moved into a worktree yet.
     Session,
@@ -58,8 +64,9 @@ pub enum Closed {
 }
 
 /// Why a write to `target` by a conversation working in `cwd` is closed, `child` for a
-/// sub-agent's. `fence` is the Session's worktree and its repository's main checkout, links
-/// followed; `required` closes the shared checkout while there is none.
+/// sub-agent's. `fence` is the worktree the conversation is held to, its own or the Session's, and
+/// its repository's main checkout, links followed; `required` closes the shared checkout while
+/// there is none.
 pub fn closed(
     cwd: &Place,
     target: &Place,
@@ -68,9 +75,7 @@ pub fn closed(
     child: bool,
 ) -> Option<Closed> {
     if let Some((tree, checkout)) = fence {
-        // A sub-agent with a worktree of its own writes there.
-        let own = cwd.linked && cwd.root.as_deref().is_some_and(|own| target.within(own));
-        if target.within(checkout) && !target.within(tree) && !own {
+        if target.within(checkout) && !target.within(tree) {
             return Some(Closed::Outside);
         }
     }
@@ -83,14 +88,16 @@ pub fn closed(
     })
 }
 
-/// What the refused call reads, `tree` being the Session's worktree as it is named.
-pub fn refusal(closed: Closed, tree: Option<&Path>) -> String {
+/// What the refused call reads, `tree` being the worktree the Session, or the sub-agent with one
+/// of its `own`, is held to.
+pub fn refusal(closed: Closed, tree: Option<&Path>, own: bool) -> String {
     const DISABLE: &str = "To turn this guard off for the repository, set \
                            `\"worktree\": {\"bgIsolation\": \"none\"}` in .ryuzi/settings.json.";
     match closed {
         Closed::Outside => format!(
-            "This session is isolated in the worktree {}. Change the copy of this file in that \
+            "This {} is isolated in the worktree {}. Change the copy of this file in that \
              worktree, not the one in the shared checkout.",
+            if own { "agent" } else { "session" },
             tree.map(|tree| tree.display().to_string())
                 .unwrap_or_default()
         ),
@@ -175,13 +182,16 @@ mod tests {
     #[test]
     fn a_process_started_in_a_session_worktree_is_fenced_to_it() {
         let cwd = tree("/repo/.ryuzi/worktrees/w/sub");
+        let named = tree("/repo/.ryuzi/worktrees/w");
         assert_eq!(
-            launched_in(&cwd),
+            launched_in(&cwd, Some(&named)),
             Some(("/repo/.ryuzi/worktrees/w".into(), "/repo".into()))
         );
-        assert_eq!(launched_in(&main("/repo")), None);
+        assert_eq!(launched_in(&main("/repo"), Some(&named)), None);
+        // A launch in a worktree that its job does not name.
+        assert_eq!(launched_in(&cwd, None), None);
         let own = place("/linked", Some("/linked"), true);
-        assert_eq!(launched_in(&own), None);
+        assert_eq!(launched_in(&own, Some(&own)), None);
     }
 
     #[test]
@@ -203,21 +213,21 @@ mod tests {
                 );
             }
         }
-        // A sub-agent with its own worktree writes there, though it lies in the checkout.
-        assert_eq!(
-            closed(
-                &place(
-                    "/repo/.ryuzi/worktrees/theirs",
-                    Some("/repo/.ryuzi/worktrees/theirs"),
-                    true,
-                ),
-                &other,
-                fence,
-                true,
-                true
-            ),
-            None
+        // A sub-agent with its own worktree writes there alone, though it lies in the checkout.
+        let theirs = place(
+            "/repo/.ryuzi/worktrees/theirs",
+            Some("/repo/.ryuzi/worktrees/theirs"),
+            true,
         );
+        let (held, checkout) = fence_of(&theirs).unwrap();
+        let held = Some((held.as_path(), checkout.as_path()));
+        assert_eq!(closed(&theirs, &other, held, true, true), None);
+        for target in [&main("/repo/a.txt"), &own] {
+            assert_eq!(
+                closed(&theirs, target, held, false, true),
+                Some(Closed::Outside)
+            );
+        }
         // Outside the repository nothing is fenced.
         let outside = place("/elsewhere/a.txt", None, false);
         assert_eq!(closed(&cwd, &outside, fence, true, false), None);

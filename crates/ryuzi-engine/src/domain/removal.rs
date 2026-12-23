@@ -93,7 +93,9 @@ pub enum Kept {
     },
     /// The job of this id, which runs, records the worktree too.
     InUse(String),
-    /// Another job records the worktree too.
+    /// The same commits, but another finished job records the worktree too: no discard is offered.
+    UnpushedShared(Option<Box<Unpushed>>),
+    /// Another job records the worktree too, and the removal would discard something of it.
     Shared,
     /// Whether another job records the worktree could not be told.
     Unreadable,
@@ -105,14 +107,29 @@ pub enum Kept {
     Failed { why: String, next: Next },
 }
 
+/// What the profile's other finished jobs say of a worktree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Siblings {
+    /// None records it.
+    None,
+    /// One records it too.
+    Claim,
+    /// One could not be read.
+    Unreadable,
+}
+
 /// What follows a removal that failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
-    /// The forced removal of this worktree id, with the discard already given.
+    /// The forced removal of this worktree id, with the discard already given; `retry` once
+    /// Ryuzi's own deletion of the folder failed.
     Force {
         worktree: String,
         discard: Option<Pin>,
+        retry: bool,
     },
+    /// Another job that records the worktree withholds the forced removal.
+    Shared,
     /// Uncommitted changes to tracked files withhold the forced removal.
     Tracked,
     /// Only by hand.
@@ -155,6 +172,23 @@ impl Kept {
                         "{said} {exist} on no remote, so deleting the worktree would lose {lose}."
                     ),
                     next,
+                ]
+            }
+            Kept::UnpushedShared(unpushed) => {
+                let count = unpushed.as_ref().map_or(2, |unpushed| unpushed.count);
+                let (they, them, exist) = match count {
+                    1 => ("it", "it", "It exists"),
+                    _ => ("they", "them", "They exist"),
+                };
+                let said = unpushed
+                    .as_deref()
+                    .map_or("The worktree has unpushed commits.".into(), Unpushed::said);
+                [
+                    format!(
+                        "{said} {exist} on no remote, and another finished session also records \
+                         this worktree, so {they} may be that session's work."
+                    ),
+                    format!("push {them} first, then {again}"),
                 ]
             }
             Kept::InUse(job) => [
@@ -209,15 +243,27 @@ impl Kept {
                     first.make_ascii_uppercase();
                 }
                 match next {
-                    Next::Force { worktree, discard } => {
+                    Next::Force {
+                        worktree,
+                        discard,
+                        retry,
+                    } => {
                         let discard = discard.as_ref().map_or_else(String::new, |pin| {
                             format!(" --discard-unpushed {}@{}", pin.head, pin.worktree)
                         });
+                        let first = match retry {
+                            true => {
+                                "close anything using the directory or fix its permissions, then \
+                                 retry"
+                            }
+                            false => {
+                                "close anything still using the directory, then delete it anyway"
+                            }
+                        };
                         [
                             format!("Worktree not removed. {why}. {stays}"),
                             format!(
-                                "close anything still using the directory, then delete it anyway: \
-                                 ryuzi rm {id} --force-remove-worktree {worktree}{discard}"
+                                "{first}: ryuzi rm {id} --force-remove-worktree {worktree}{discard}"
                             ),
                         ]
                     }
@@ -229,6 +275,16 @@ impl Kept {
                         format!(
                             "commit or stash its uncommitted changes (or remove the directory \
                              yourself), then {again}"
+                        ),
+                    ],
+                    Next::Shared => [
+                        format!(
+                            "Worktree not removed. {why}. Another session's record names the same \
+                             worktree, so Ryuzi won't delete the directory by force. {stays}"
+                        ),
+                        format!(
+                            "remove the directory yourself once neither session needs it, then \
+                             {again}"
                         ),
                     ],
                     Next::ByHand => [
@@ -261,7 +317,7 @@ pub enum Removed {
     Worktree(String),
     /// git no longer lists the folder, so it is left.
     LeftInPlace(String),
-    /// git could not remove the folder, which was deleted; its branch is left.
+    /// git could not remove the folder, which was deleted by force; its branch is left.
     Forced {
         path: String,
         branch: Option<String>,
@@ -363,13 +419,20 @@ mod tests {
             }
             .lines("0c12c12c")
         };
-        let [first, second] = failed(Next::Force {
+        let force = |retry| Next::Force {
             worktree: DIGEST.into(),
             discard: Some(Pin {
                 head: HEAD.into(),
                 worktree: DIGEST.into(),
             }),
-        });
+            retry,
+        };
+        let [first, second] = failed(force(false));
+        let [_, again] = failed(force(true));
+        assert_eq!(
+            again,
+            format!("close anything using the directory or fix its permissions, then retry: ryuzi rm 0c12c12c --force-remove-worktree {DIGEST} --discard-unpushed {HEAD}@{DIGEST}")
+        );
         assert_eq!(
             first,
             "Worktree not removed. Git couldn't remove it (busy). The session stays until the directory is gone."
@@ -388,6 +451,36 @@ mod tests {
                 }
             ),
             "removed 0c12c12c\n  worktree directory deleted by force: “D:\\w”\n  branch “worktree-w” was left in the repository\n"
+        );
+    }
+
+    /// chunk-06334fgv.js `DFs`, `unpushed_shared` and `forceRemoveWithheld` `shared_record`: what
+    /// another finished job records too is neither discarded nor forced.
+    #[test]
+    fn a_worktree_another_job_records_is_offered_no_discard_and_no_force() {
+        let unpushed = Unpushed {
+            count: 1,
+            branch: Some("worktree-w".into()),
+            head: HEAD.into(),
+            subject: "add work".into(),
+        };
+        assert_eq!(
+            Kept::UnpushedShared(Some(Box::new(unpushed))).lines("0c12c12c"),
+            [
+                "1 unpushed commit on worktree-w: 89abcde add work. It exists on no remote, and another finished session also records this worktree, so it may be that session's work.",
+                "push it first, then run 'ryuzi rm 0c12c12c' again",
+            ]
+        );
+        let failed = Kept::Failed {
+            why: "git couldn't remove it (busy)".into(),
+            next: Next::Shared,
+        };
+        assert_eq!(
+            failed.lines("0c12c12c"),
+            [
+                "Worktree not removed. Git couldn't remove it (busy). Another session's record names the same worktree, so Ryuzi won't delete the directory by force. The session stays until the directory is gone.",
+                "remove the directory yourself once neither session needs it, then run 'ryuzi rm 0c12c12c' again",
+            ]
         );
     }
 

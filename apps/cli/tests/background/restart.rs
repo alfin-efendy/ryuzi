@@ -39,7 +39,7 @@ fn job_becomes(probe: &Probe, short: &str, state: &Value) {
 }
 
 /// The registration of a Session process of `short` other than those of `seen`, once it is idle.
-fn idle_session(probe: &Probe, short: &str, seen: &[u64]) -> Value {
+pub(super) fn idle_session(probe: &Probe, short: &str, seen: &[u64]) -> Value {
     wait_for(DELAY + SLACK, "an idle Session process", || {
         let entries = fs::read_dir(probe.profile.join("sessions")).ok()?;
         (entries.flatten())

@@ -13,7 +13,7 @@ use super::{kill, Profile};
 use crate::adapters::output::git::worktree::removal::Recorded;
 use crate::adapters::output::process;
 use crate::domain::background;
-use crate::domain::removal::{self, Consent, Kept, Next, Removed};
+use crate::domain::removal::{self, Consent, Kept, Next, Removed, Siblings};
 
 /// How long the ended Session's process is waited for, so that it holds no folder any more.
 const ENDING: Duration = Duration::from_secs(5);
@@ -148,7 +148,7 @@ fn worktree_of(
             false => Ok(Removed::Job),
         };
     }
-    claimed(profile, short, path)?;
+    let siblings = claimed(profile, short, path)?;
     let recorded = match Recorded::find(Path::new(workspace), Path::new(path)) {
         Ok(recorded) => recorded,
         Err(_) if !exists => return Ok(Removed::Worktree(path.to_owned())),
@@ -163,11 +163,12 @@ fn worktree_of(
     if let Some(session) = occupant(profile, path).filter(|_| exists) {
         return Err(Kept::Occupied(session));
     }
-    recorded.remove(job["worktreeBranch"].as_str(), consent)
+    recorded.remove(job["worktreeBranch"].as_str(), consent, siblings)
 }
 
-/// Whether another job records the worktree at `path` too, or could.
-fn claimed(profile: &Profile, short: &str, path: &str) -> Result<(), Kept> {
+/// Whether another finished job records the worktree at `path` too, or could; a running one
+/// keeps it (`co` and `tr`).
+fn claimed(profile: &Profile, short: &str, path: &str) -> Result<Siblings, Kept> {
     let (mut shared, mut unreadable) = (false, false);
     for other in profile.job_names() {
         if other == short || !profile.job(&other).join("state.json").exists() {
@@ -185,11 +186,11 @@ fn claimed(profile: &Profile, short: &str, path: &str) -> Result<(), Kept> {
         }
         shared |= same;
     }
-    match (shared, unreadable) {
-        (true, _) => Err(Kept::Shared),
-        (false, true) => Err(Kept::Unreadable),
-        (false, false) => Ok(()),
-    }
+    Ok(match (shared, unreadable) {
+        (true, _) => Siblings::Claim,
+        (false, true) => Siblings::Unreadable,
+        (false, false) => Siblings::None,
+    })
 }
 
 /// The live Session that works in the folder `path` or below it, as the refusal describes it.

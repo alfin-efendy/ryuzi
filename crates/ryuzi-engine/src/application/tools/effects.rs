@@ -455,13 +455,14 @@ pub trait Effects {
         }
     }
     /// Makes the background job `job` of Session `session` name `worktree`, its path and branch,
-    /// or none.
+    /// or none. The error is why the job could not be written.
     fn record_job_worktree(
         &mut self,
         _job: &str,
         _session: &str,
         _worktree: Option<(&Path, &str)>,
-    ) {
+    ) -> Result<(), String> {
+        Ok(())
     }
     /// The worktree at `path`, resolved from `working`, among those `git worktree list` shows for
     /// the repository that holds `working`.
@@ -813,7 +814,12 @@ impl Effects for Box<dyn Effects + Send> {
     fn place(&self, path: &Path) -> Place {
         (**self).place(path)
     }
-    fn record_job_worktree(&mut self, job: &str, session: &str, worktree: Option<(&Path, &str)>) {
+    fn record_job_worktree(
+        &mut self,
+        job: &str,
+        session: &str,
+        worktree: Option<(&Path, &str)>,
+    ) -> Result<(), String> {
         (**self).record_job_worktree(job, session, worktree)
     }
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {

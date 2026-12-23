@@ -3525,6 +3525,8 @@ mod tests {
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
+        /// Why a background job cannot be written.
+        pub(super) unrecorded: Option<String>,
         pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
@@ -3540,6 +3542,15 @@ mod tests {
     }
 
     impl Effects for &mut Memory {
+        fn record_job_worktree(
+            &mut self,
+            _job: &str,
+            _session: &str,
+            _worktree: Option<(&Path, &str)>,
+        ) -> Result<(), String> {
+            self.unrecorded.clone().map_or(Ok(()), Err)
+        }
+
         fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
             let file = folder.join("output.txt");
             self.files.insert(file.clone(), output.into());

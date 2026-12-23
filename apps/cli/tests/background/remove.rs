@@ -9,6 +9,9 @@ use super::*;
 use ryuzi_engine::adapters::output::daemon::{self, Profile, Rm};
 use ryuzi_engine::domain::removal::{Consent, Removed};
 
+#[path = "remove/settled.rs"]
+mod settled;
+
 const REMOVED: &str = include_str!("../../../../tests/fixtures/background/rm-piped.json");
 const PERMISSION: &str =
     include_str!("../../../../tests/fixtures/background/bg-worktree-permission.json");
@@ -670,15 +673,15 @@ fn a_failed_removal_is_forced_only_with_its_worktree_id_and_keeps_the_branch() {
         id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()),
         "{id}"
     );
-    let force = format!(
-        "close anything still using the directory, then delete it anyway: ryuzi rm {short} \
-         --force-remove-worktree {id}"
-    );
+    let force = format!("ryuzi rm {short} --force-remove-worktree {id}");
+    // Ryuzi's own deletion failed, or git no longer lists the worktree.
+    let retry = "close anything using the directory or fix its permissions, then retry: ";
+    let anyway = "close anything still using the directory, then delete it anyway: ";
     let head = format!(
         "kept {short} — its worktree is still at “{}”\n",
         wt.display()
     );
-    let failed = |run: &Run, why: &str| {
+    let failed = |run: &Run, why: &str, first: &str| {
         assert_eq!(run.status.code(), Some(1), "{}{}", run.stdout, run.stderr);
         let lines: Vec<&str> = run.stdout.lines().collect();
         assert_eq!(format!("{}\n", lines[0]), head);
@@ -693,12 +696,13 @@ fn a_failed_removal_is_forced_only_with_its_worktree_id_and_keeps_the_branch() {
             "{}",
             run.stdout
         );
-        assert_eq!(lines[2], format!("  {force}"));
+        assert_eq!(lines[2], format!("  {first}{force}"));
         assert_eq!(lines.len(), 3);
     };
     failed(
         &first,
         "Git gave up its registration but couldn't delete the directory (",
+        retry,
     );
     assert!(held.is_file() && wt.join(".git").is_file());
 
@@ -708,10 +712,12 @@ fn a_failed_removal_is_forced_only_with_its_worktree_id_and_keeps_the_branch() {
         &rm(&["--force-remove-worktree", &other]),
         "Git no longer has it registered as a worktree (its own .git still points at that \
          repository, the way a removal that failed partway leaves it)",
+        anyway,
     );
     failed(
         &rm(&["--force-remove-worktree", &id]),
         "The directory could not be deleted (",
+        retry,
     );
     assert_eq!(repo.probe.job(&short), job);
     drop(file);
