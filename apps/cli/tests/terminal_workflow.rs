@@ -121,13 +121,16 @@ impl Case {
         let mut args: Vec<String> = ["--target-model", MODEL, "--reply", "ok"]
             .map(str::to_owned)
             .to_vec();
+        let delayed = recorded["delayed"] == true;
         let mut queue = |file: String, head: String, reply: &Value| {
             let status = reply["status"].as_u64();
             let mut head = match status {
                 Some(status) => format!("{head}@status {status}\n"),
                 None => head,
             };
-            if let Some(ms) = reply["delayMs"].as_u64() {
+            // Only a replay that asks for them waits out its replies' delays: the other
+            // recordings' replies are timed by their gates.
+            if let Some(ms) = reply["delayMs"].as_u64().filter(|_| delayed) {
                 head.push_str(&format!("@delay {ms}\n"));
             }
             let script = match reply.get("tool") {
@@ -1365,6 +1368,8 @@ fn the_bundled_deep_research_runs_from_its_command() {
         queue.into_iter().partition(|reply| reply["to"] == "main");
     recorded["queue"] = main.into();
     recorded["agentQueue"] = agents.into();
+    // The searches answer late, so that the run is still going while its screens are read.
+    recorded["delayed"] = true.into();
     // As `Case::menu`: a long name keeps the descriptions in the recorded column.
     recorded["files"] = serde_json::json!([
         {"path": "{ws}/.claude/commands/zzzzzzzzzzzzzzzzzzzzzzzz.md", "text": "Z\n"}
