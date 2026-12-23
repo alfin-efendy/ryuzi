@@ -607,6 +607,9 @@ fn a_second_click_does_not_answer_the_next_prompt() {
     publish(&mut shell, first + Duration::from_millis(10));
     click(&mut shell, (row, 7), first + Duration::from_millis(80));
     assert!(shell.conversation.modal());
+    // Five cells away it is no double click: the next prompt's own 300 ms drop it.
+    click(&mut shell, (row, 12), first + Duration::from_millis(150));
+    assert!(shell.conversation.modal(), "taken by a prompt 140 ms old");
     assert_eq!(record.ran().len(), 1);
     click(&mut shell, (row, 7), first + Duration::from_millis(600));
     assert!(!shell.conversation.modal());
