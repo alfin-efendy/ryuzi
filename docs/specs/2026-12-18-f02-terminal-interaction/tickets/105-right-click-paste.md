@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/105
 type: story
 title: "Paste the clipboard or clear a selection with a right click"
-status: ready-for-agent
+status: done
 blocked_by: [98]
 covers: [R22]
 areas: [screen/right-click]
