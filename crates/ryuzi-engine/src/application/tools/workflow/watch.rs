@@ -68,6 +68,13 @@ impl Watch {
         (counts.done, counts.agents, counts.tokens)
     }
 
+    /// How many of the run's agents started.
+    pub fn started(&self) -> usize {
+        let rows = self.agents.as_ref().map(Agents::rows).unwrap_or_default();
+        let waits = |row: &&super::agents::Row| row.state != super::agents::State::Queued;
+        rows.iter().filter(waits).count()
+    }
+
     /// Whether the agent `id` is one of the run's.
     pub fn owns(&self, id: &str) -> bool {
         self.agents.as_ref().is_some_and(|agents| agents.ran(id))

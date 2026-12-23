@@ -26,6 +26,7 @@ pub mod mention;
 pub mod model;
 pub mod notebook;
 pub mod observer;
+pub mod orchestration;
 pub mod patch;
 pub mod peer;
 pub mod permission;

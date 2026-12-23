@@ -445,6 +445,16 @@ impl Catalog {
         self
     }
 
+    /// Takes the built-in command `name` out, as /workflows leaves with workflows off.
+    pub fn without(mut self, name: &str) -> Catalog {
+        for commands in [&mut self.all, &mut self.commands] {
+            commands.retain(|command| {
+                !(command.name == name && command.origin == Origin::Local && command.file.is_none())
+            });
+        }
+        self
+    }
+
     /// Gives the built-in command `name` this description, as the menu describes
     /// `/terminal-setup` for the terminal the shell runs in.
     pub fn describe(&mut self, name: &str, description: &str) {

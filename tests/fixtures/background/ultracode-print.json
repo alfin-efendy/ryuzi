@@ -1,0 +1,864 @@
+{
+ "case": "ultracode-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/31, case files driver/f12_31_print.py and driver/f12_31_tty.py of the comparator harness, normalized by driver/f12_31_fixture.py",
+ "summary": "In print mode the keyword ultracode adds nothing. With the ultracode setting on (user settings or --settings) and workflows on, the first request carries a standing instruction in a system-role message, which stays in the history; a short form follows after 10 further prompts; a resume without the setting adds one note that it is off. The comparator also loads its workflow-authoring skill.",
+ "model": "claude-opus-5-5",
+ "cases": [
+  {
+   "case": "kw",
+   "argv": [
+    "-p",
+    "ultracode: list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-case",
+   "argv": [
+    "-p",
+    "Ultracode list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-longer",
+   "argv": [
+    "-p",
+    "The ultracoder lists the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-trigger-false",
+   "userSettings": {
+    "workflowKeywordTriggerEnabled": false
+   },
+   "argv": [
+    "-p",
+    "ultracode: list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-trigger-true",
+   "userSettings": {
+    "workflowKeywordTriggerEnabled": true
+   },
+   "argv": [
+    "-p",
+    "ultracode: list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-off",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "argv": [
+    "-p",
+    "ultracode: list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-middle",
+   "argv": [
+    "-p",
+    "Please ULTRACODE, list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-end-dot",
+   "argv": [
+    "-p",
+    "List the files with ultracode.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-quoted",
+   "argv": [
+    "-p",
+    "Say \"ultracode\" once.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-backtick",
+   "argv": [
+    "-p",
+    "Explain `ultracode` to me.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-slash",
+   "argv": [
+    "-p",
+    "Open src/ultracode now.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-dash",
+   "argv": [
+    "-p",
+    "Open ultracode-notes now.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-question",
+   "argv": [
+    "-p",
+    "What is ultracode?",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-dot-word",
+   "argv": [
+    "-p",
+    "Open ultracode.rs now.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-apostrophe",
+   "argv": [
+    "-p",
+    "The ultracode's files, don't list them.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-brackets",
+   "argv": [
+    "-p",
+    "Read (ultracode) and [ultracode] and {ultracode} and <ultracode>.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-unclosed",
+   "argv": [
+    "-p",
+    "Say \"ultracode once.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-slash-start",
+   "argv": [
+    "-p",
+    "/no-such-command ultracode",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "kw-stdin",
+   "turns": [
+    {
+     "argv": [
+      "-p",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "stdin": "ultracode: list the files."
+    }
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "uc-user",
+   "userSettings": {
+    "ultracode": true
+   },
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-flag",
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--settings",
+    "{\"ultracode\":true}"
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-false",
+   "userSettings": {
+    "ultracode": false
+   },
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "uc-off",
+   "userSettings": {
+    "ultracode": true,
+    "disableWorkflows": true
+   },
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     []
+    ]
+   }
+  },
+  {
+   "case": "uc-keyword",
+   "userSettings": {
+    "ultracode": true
+   },
+   "argv": [
+    "-p",
+    "ultracode: list the files.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-trigger-false",
+   "userSettings": {
+    "ultracode": true,
+    "workflowKeywordTriggerEnabled": false
+   },
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-effort-low",
+   "userSettings": {
+    "ultracode": true
+   },
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--effort",
+    "low"
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-tool-turn",
+   "userSettings": {
+    "ultracode": true
+   },
+   "argv": [
+    "-p",
+    "Say ok.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-resume",
+   "userSettings": {
+    "ultracode": true
+   },
+   "turns": [
+    {
+     "argv": [
+      "-p",
+      "Turn 1.",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 2.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 3.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 4.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 5.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 6.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 7.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 8.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 9.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 10.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 11.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 12.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      },
+      {
+       "kind": "sparse",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "case": "uc-resume-off",
+   "turns": [
+    {
+     "argv": [
+      "-p",
+      "Turn 1.",
+      "--settings",
+      "{\"ultracode\":true}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 2.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    },
+    {
+     "argv": [
+      "-p",
+      "Turn 3.",
+      "--resume",
+      "{sid}",
+      "--model",
+      "claude-opus-5-5",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ]
+    }
+   ],
+   "expect": {
+    "requests": [
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      },
+      {
+       "kind": "off",
+       "role": "system"
+      }
+     ],
+     [
+      {
+       "kind": "full",
+       "role": "system"
+      },
+      {
+       "kind": "off",
+       "role": "system"
+      }
+     ]
+    ]
+   }
+  }
+ ],
+ "coverage": "Recorded: the keyword in several forms, trigger true and false, the setting true, false, by flag, with workflows off, at low effort, over a tool round, over 12 resumed Turns. Not covered: a Model without ultracode support."
+}

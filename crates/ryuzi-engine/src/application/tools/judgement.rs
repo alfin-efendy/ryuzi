@@ -1,6 +1,7 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::orchestration::Switches;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The text of the system message that announces working directories added to the Session, as
@@ -115,6 +116,8 @@ pub struct Judgement {
     shell_missing: bool,
     /// Whether the effects can run workflow scripts.
     workflows: bool,
+    /// The workflow settings and variables in force.
+    orchestration: Switches,
     /// The StructuredOutput tool a print run's `--json-schema` adds to the main conversation,
     /// or a workflow agent's own, for the schema of its call.
     pub(super) structured: Option<structured_output::Structured>,
@@ -732,6 +735,7 @@ impl<E: Effects> Actions<E> {
                 discovery: Default::default(),
                 shell_missing,
                 workflows,
+                orchestration: Switches::default(),
                 structured: None,
                 coordinator: None,
                 cron: Default::default(),
@@ -1163,6 +1167,25 @@ impl<E: Effects> Actions<E> {
     /// Whether the effects have a shell to run Bash in.
     pub fn has_shell(&self) -> bool {
         self.effects.has_shell()
+    }
+
+    /// Takes up the workflow switches, once the Workflow tool's guidance is chosen: whether it
+    /// is offered, and the size guideline its description ends with.
+    pub fn set_orchestration(&mut self, switches: Switches) {
+        let mut judged = self.judged();
+        judged.workflows &= switches.on;
+        judged.orchestration = switches;
+        if let Some(guideline) = switches.guideline() {
+            let mut spec = judged.workflow_spec.unwrap_or(workflow::SPEC);
+            spec.description =
+                structured_output::interned(format!("{}\n\n{guideline}", spec.description));
+            judged.workflow_spec = Some(spec);
+        }
+    }
+
+    /// The workflow switches in force.
+    pub fn orchestration(&self) -> Switches {
+        self.judged().orchestration
     }
 
     /// The definitions offered for this Session now.

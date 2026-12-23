@@ -551,7 +551,8 @@ impl Conversation {
     pub fn shell_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
         let footer = self.mode_footer(mode, empty, width, switching);
         // The workflow runs' rows stand under it, after a blank row or under the agents' own.
-        let runs = self.workflows.rows(width);
+        let model = self.chat.model_id().unwrap_or_default();
+        let runs = self.workflows.rows(width, model);
         if runs.is_empty() {
             return footer;
         }

@@ -2273,7 +2273,8 @@ impl Conversation {
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
-            self.workflows.follow(shared.launched_workflows());
+            self.workflows
+                .follow(shared.launched_workflows(), shared.orchestration());
         }
         #[cfg(test)]
         self.turns.set_test_actions(actions.clone());
