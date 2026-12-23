@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use crate::application::tools::mcp::{CallResult, Mcp, Server, Tool};
+use crate::application::tools::mcp::{Answer, CallResult, Mcp, Server, ServerTask, Tasks, Tool};
 use crate::application::tools::Cancel;
 use crate::domain::action::ToolUse;
 use crate::domain::permission::Grant;
@@ -393,6 +393,22 @@ const YIELD_POLL: Duration = Duration::from_millis(100);
 const PIPE_POLL: Duration = Duration::from_millis(10);
 /// The failure of a call given up at its cancel.
 const CANCELLED: &str = "MCP call cancelled";
+/// Why a call was cancelled: its Turn's interrupt, or the person's or TaskStop's stop of a call
+/// that ran apart (fixtures/background/bg-mcp-task-tty-120x40.json, esc and stop).
+const USER_CANCEL: &str = "AbortError: user-cancel";
+const ABORTED: &str = "AbortError: The operation was aborted.";
+/// The extension of the 2026-07-28 revision under which a server may make a Task of a call.
+const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
+/// The time between two questions about a server's Task that names none, the least and the most
+/// Ryuzi takes, and the time a question may take.
+const POLL_DEFAULT: Duration = Duration::from_secs(2);
+const POLL_LEAST: Duration = Duration::from_millis(250);
+const POLL_MOST: Duration = Duration::from_secs(30);
+const POLL_LIMIT: Duration = Duration::from_secs(60);
+/// The questions in a row about a server's Task that may go unanswered before it fails.
+const POLL_FAILURES: usize = 5;
+/// The longest ID of a server's Task Ryuzi takes (its own bound).
+const TASK_ID_MOST: usize = 256;
 /// The most tools a server has: a listing stops here, and over a Session a list after a change
 /// adds tools only up to it. Ryuzi's bound, not recorded.
 const TOOL_LIMIT: usize = 10_000;
@@ -1317,7 +1333,8 @@ impl Mcp for Client {
         tool: &str,
         call: &ToolUse,
         cancel: &Cancel,
-    ) -> Option<mpsc::Receiver<Result<CallResult, String>>> {
+        tasks: Tasks,
+    ) -> Option<mpsc::Receiver<Answer>> {
         self.settle();
         let listed = self.lists(server, tool, call);
         let peer = self.peers.get_mut(server).filter(|_| listed)?;
@@ -1327,6 +1344,7 @@ impl Mcp for Client {
             Value::Object(call.input.clone()),
             &call.id,
             cancel,
+            tasks,
         )
     }
 
@@ -1350,7 +1368,12 @@ fn answered(
             timeout.as_secs_f64()
         )));
     }
-    result.map_err(|error| match error {
+    result.map_err(|error| why(server, error))
+}
+
+/// Why a request to `server` failed, as a call's result says it.
+fn why(server: &str, error: Error) -> String {
+    match error {
         Error::Failed(text) | Error::StdioClosed(text) => text,
         Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
         Error::Http(_) => format!("MCP server {server:?} request failed"),
@@ -1358,7 +1381,7 @@ fn answered(
             .as_str()
             .map(str::to_owned)
             .unwrap_or_else(|| error.to_string()),
-    })
+    }
 }
 
 impl Drop for Client {
@@ -1493,9 +1516,10 @@ impl PipeCall {
         }
     }
 
-    /// Makes the call of `name` with `arguments` and gives its result with what it left. Every
-    /// call follows `cancel` while it waits for the pipe; once it holds the pipe, only a call that
-    /// runs `apart` or goes over a shell's pipe does.
+    /// Makes the call of `name` with `arguments` and gives its reply with what it left: with
+    /// `tasks` the call declares the Tasks extension, and the reply may be the server's Task of
+    /// it. Every call follows `cancel` while it waits for the pipe; once it holds the pipe, only
+    /// a call that runs `apart` or goes over a shell's pipe does.
     fn make(
         &self,
         name: &str,
@@ -1503,7 +1527,8 @@ impl PipeCall {
         tool_use_id: &str,
         cancel: Option<&Cancel>,
         apart: bool,
-    ) -> (Result<CallResult, Error>, Left) {
+        tasks: bool,
+    ) -> (Result<Replied, Error>, Left) {
         // A running listing gives the pipe up for the call.
         self.mark.update(|state| state.calls += 1);
         let pipe = self.pipe(cancel, apart);
@@ -1513,37 +1538,177 @@ impl PipeCall {
         };
         if apart || pipe.io.interactive {
             pipe.io.cancel = cancel.cloned();
+            pipe.io.apart = apart;
         }
         let deadline = self.timeout.map(|d| Instant::now() + d);
         let id = pipe.next_id;
-        let result = pipe.call_tool(name, arguments, tool_use_id, deadline);
+        let result = pipe.call_for(name, arguments, tool_use_id, deadline, tasks);
         pipe.io.cancel = None;
         if matches!(result, Err(Error::Timeout)) {
             let _ = pipe.io.send(&cancellation(json!(id), TIMEOUT_REASON));
         }
-        // A listing that follows the answer is taken up by a later call: the second
-        // request of the recorded Turn has no announcement
-        // (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule). A server
-        // that closed its output or was ended gives none.
-        let live = pipe.io.frames.is_some();
-        let left = Left {
-            relisted: self.relisted.after_call(live),
-            closed: !live && pipe.io.eof,
-        };
-        if !live {
-            self.process.end_tree();
-        }
+        let left = self.after(&pipe);
         drop(pipe);
         self.mark.update(|state| state.calls -= 1);
         let result = match result {
-            Err(Error::Rpc(error)) if self.launched => Ok(plain_failure(
+            Err(Error::Rpc(error)) if self.launched => Ok(Replied::Result(plain_failure(
                 self.process
                     .clean(error["message"].as_str().unwrap_or("MCP request failed")),
-            )),
+            ))),
             other => other.map_err(|error| self.process.mask(error)),
         };
         (result, left)
     }
+
+    /// What a use of the pipe leaves for the server's next use. A listing that follows the
+    /// answer is taken up by a later call: the second request of the recorded Turn has no
+    /// announcement (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule). A
+    /// server that closed its output or was ended gives none.
+    fn after(&self, pipe: &Protocol<Pipes<PipeWriter>>) -> Left {
+        let live = pipe.io.frames.is_some();
+        if !live {
+            self.process.end_tree();
+        }
+        Left {
+            relisted: self.relisted.after_call(live),
+            closed: !live && pipe.io.eof,
+        }
+    }
+
+    /// Sends the question `method` about the server's Task `id`, holding the pipe for it alone:
+    /// its reply, and whether the server can still be asked; none when `cancel` was set while
+    /// another held the pipe. What it leaves is kept in `apart`.
+    fn ask(
+        &self,
+        method: &str,
+        id: &str,
+        cancel: Option<&Cancel>,
+        apart: &Mutex<Left>,
+    ) -> Option<(Result<Value, Error>, bool)> {
+        self.mark.update(|state| state.calls += 1);
+        let Some(mut pipe) = self.pipe(cancel, cancel.is_some()) else {
+            self.mark.update(|state| state.calls -= 1);
+            return None;
+        };
+        let reply = pipe.ask_task(method, id, Instant::now() + POLL_LIMIT);
+        let live = pipe.io.frames.is_some();
+        leave(apart, self.after(&pipe));
+        drop(pipe);
+        self.mark.update(|state| state.calls -= 1);
+        Some((reply, live))
+    }
+
+    /// Asks the server about its `task` of a call until the Task ends: what the call is answered
+    /// with. The first question goes at once, each later one after the time the server asks for.
+    /// A stop cancels the Task on the server, unless the Session leaves it there. A Task that
+    /// asks for input, which Ryuzi cannot give (F12 R36, ticket 61), is cancelled and fails.
+    fn follow(&self, task: &ServerTask, cancel: &Cancel, apart: &Mutex<Left>) -> Answer {
+        let failed = |why: String| Answer::Done(Err(why));
+        let said = |error: &Value| {
+            let message = error["message"].as_str().unwrap_or("MCP request failed");
+            self.process.clean(message)
+        };
+        let mut failures = 0;
+        let mut gap = task.poll;
+        let mut wait = Duration::ZERO;
+        loop {
+            let asked = pause(wait, cancel)
+                .then(|| self.ask("tasks/get", &task.id, Some(cancel), apart))
+                .flatten();
+            let Some((reply, live)) = asked else {
+                if !task.left.load(Ordering::SeqCst) {
+                    self.ask("tasks/cancel", &task.id, None, apart);
+                }
+                return failed(CANCELLED.into());
+            };
+            wait = gap;
+            let mut state = match reply {
+                Ok(state) => state,
+                Err(Error::Rpc(error)) => return failed(said(&error)),
+                Err(error) => {
+                    failures += 1;
+                    if live && failures < POLL_FAILURES {
+                        continue;
+                    }
+                    // A stdio request never fails as HTTP, which alone names its server.
+                    return failed(why("", self.process.mask(error)));
+                }
+            };
+            failures = 0;
+            if let Some(ms) = state["pollIntervalMs"].as_u64() {
+                gap = poll_gap(Some(ms));
+                wait = gap;
+            }
+            match state["status"].as_str() {
+                Some("completed") => {
+                    return match call_result(state["result"].take()) {
+                        Ok(result) => {
+                            let clean = |text: &str| self.process.clean(text);
+                            Answer::Done(Ok(cleaned(result, clean)))
+                        }
+                        Err(_) => failed("Missing tool result content".into()),
+                    };
+                }
+                Some("failed") => return failed(said(&state["error"])),
+                Some("cancelled") => return Answer::Cancelled,
+                Some("input_required") => {
+                    self.ask("tasks/cancel", &task.id, None, apart);
+                    return failed(
+                        "The server's task asks for input, which Ryuzi cannot give yet".into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The reply to a call: its result, or the Task the server made of it.
+enum Replied {
+    Result(CallResult),
+    Task { id: String, poll: Duration },
+}
+
+/// The time between two questions about a Task whose server asks for `ms`.
+fn poll_gap(ms: Option<u64>) -> Duration {
+    ms.map_or(POLL_DEFAULT, |ms| {
+        Duration::from_millis(ms).clamp(POLL_LEAST, POLL_MOST)
+    })
+}
+
+/// Waits `gap`, or until `cancel` is set: whether it was not.
+fn pause(gap: Duration, cancel: &Cancel) -> bool {
+    let until = Instant::now() + gap;
+    loop {
+        if cancel.is_cancelled() {
+            return false;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        thread::sleep(left.min(PIPE_POLL));
+    }
+}
+
+/// Keeps what a use of a server's pipe `left` for its next use.
+fn leave(apart: &Mutex<Left>, left: Left) {
+    let mut apart = lock(apart);
+    apart.closed |= left.closed;
+    apart.relisted = left.relisted.or(apart.relisted.take());
+}
+
+/// The blocks and the error flag of a tool's result.
+fn call_result(mut result: Value) -> Result<CallResult, Error> {
+    let Value::Array(content) = result["content"].take() else {
+        return Err(Error::Failed("Missing tool result content".into()));
+    };
+    Ok(CallResult {
+        content,
+        is_error: result["isError"] == true,
+        plain_error: false,
+        reconnected_server: None,
+    })
 }
 
 /// `result` with the text of a tool error as `clean` shows it.
@@ -1785,9 +1950,11 @@ impl Peer {
 
     /// Makes the call of `name` with `arguments` on a thread of its own, as
     /// [`Peer::call_until_cancel`] makes it, stopped through `cancel` alone: the channel its
-    /// answer comes on, as [`Client::call_with_cancel`] gives it. Only a stdio server's call runs
-    /// apart. What it leaves for the server's next use is there before its answer
-    /// ([`Client::settle`]); a later call to the same server waits for the pipe until then.
+    /// [`Answer`] comes on. `tasks` says whether the call declares the Tasks extension, and
+    /// whether the server's Task is told at once; the thread follows that Task to its end. Only a
+    /// stdio server's call runs apart. What it leaves for the server's next use is there before
+    /// its answer ([`Client::settle`]); a later call to the same server waits for the pipe until
+    /// then, but for a followed Task's questions, which hold it each on their own.
     fn start_call(
         &mut self,
         server: &str,
@@ -1795,32 +1962,75 @@ impl Peer {
         arguments: Value,
         tool_use_id: &str,
         cancel: &Cancel,
-    ) -> Option<mpsc::Receiver<Result<CallResult, String>>> {
+        tasks: Tasks,
+    ) -> Option<mpsc::Receiver<Answer>> {
+        let apart = self.apart.clone();
+        // The shell's server is behind its panel's control: what its calls leave is this Peer's.
+        if let Transport::Interactive { live, .. } = &self.transport {
+            let mut live = lock(live);
+            let peer = live.as_mut()?;
+            return peer.start_apart(apart, server, name, arguments, tool_use_id, cancel, tasks);
+        }
+        self.start_apart(apart, server, name, arguments, tool_use_id, cancel, tasks)
+    }
+
+    /// [`Peer::start_call`] over this Peer's own pipe, leaving what it leaves in `apart`.
+    #[allow(clippy::too_many_arguments)]
+    fn start_apart(
+        &mut self,
+        apart: Arc<Mutex<Left>>,
+        server: &str,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+        cancel: &Cancel,
+        tasks: Tasks,
+    ) -> Option<mpsc::Receiver<Answer>> {
         self.pipe_call()?;
         let (send, answer) = mpsc::channel();
         let (server, name, tool_use_id) =
             (server.to_owned(), name.to_owned(), tool_use_id.to_owned());
         let timeout = self.launch.as_ref().and_then(|launch| launch.timeout);
         if let Err(error) = self.restart_closed() {
-            let _ = send.send(answered(&server, &name, timeout, Err(error)));
+            let _ = send.send(Answer::Done(answered(&server, &name, timeout, Err(error))));
             return Some(answer);
         }
         let call = self.pipe_call()?;
-        let (cancel, apart) = (cancel.clone(), self.apart.clone());
+        let cancel = cancel.clone();
         thread::Builder::new()
             .name("mcp-call".into())
             .spawn(move || {
-                let (result, left) =
-                    call.make(&name, &arguments, &tool_use_id, Some(&cancel), true);
-                let result = result.map(|result| cleaned(result, |text| call.process.clean(text)));
-                {
-                    let mut apart = lock(&apart);
-                    apart.closed |= left.closed;
-                    apart.relisted = left.relisted.or(apart.relisted.take());
-                }
+                let declare = tasks != Tasks::Off;
+                let (reply, left) = call.make(
+                    &name,
+                    &arguments,
+                    &tool_use_id,
+                    Some(&cancel),
+                    true,
+                    declare,
+                );
+                leave(&apart, left);
+                let end = match reply {
+                    Ok(Replied::Task { id, poll }) => {
+                        let task = ServerTask {
+                            id,
+                            poll,
+                            left: Default::default(),
+                        };
+                        if tasks == Tasks::Apart {
+                            let _ = send.send(Answer::Task(task.clone()));
+                        }
+                        call.follow(&task, &cancel, &apart)
+                    }
+                    Ok(Replied::Result(result)) => {
+                        let result = cleaned(result, |text| call.process.clean(text));
+                        Answer::Done(answered(&server, &name, timeout, Ok(result)))
+                    }
+                    Err(error) => Answer::Done(answered(&server, &name, timeout, Err(error))),
+                };
                 // The server ends with its Session, which may not wait for this thread.
                 drop(call);
-                let _ = send.send(answered(&server, &name, timeout, result));
+                let _ = send.send(end);
             })
             .ok()?;
         Some(answer)
@@ -1835,7 +2045,11 @@ impl Peer {
     ) -> Result<CallResult, Error> {
         self.restart_closed()?;
         if let Some(call) = self.pipe_call() {
-            let (result, left) = call.make(name, &arguments, tool_use_id, cancel, false);
+            let (reply, left) = call.make(name, &arguments, tool_use_id, cancel, false, false);
+            let result = reply.map(|reply| match reply {
+                Replied::Result(result) => result,
+                Replied::Task { .. } => unreachable!("the call declared no Tasks"),
+            });
             self.relisted = left.relisted;
             if let Some(saved) = self.launch.as_mut().filter(|_| left.closed) {
                 saved.closed = true;
@@ -1938,6 +2152,8 @@ struct Pipes<W> {
     eof: bool,
     interactive: bool,
     cancel: Option<Cancel>,
+    /// The call that holds the pipe runs apart, so that its stop says it was aborted.
+    apart: bool,
     retry: bool,
     unanswered: bool,
     restart: bool,
@@ -2053,6 +2269,7 @@ impl<W: Write> Protocol<Pipes<W>> {
                 eof: false,
                 interactive: false,
                 cancel: None,
+                apart: false,
                 retry: false,
                 unanswered: false,
                 restart: false,
@@ -2214,21 +2431,65 @@ impl<T: Exchange> Protocol<T> {
         tool_use_id: &str,
         deadline: Option<Instant>,
     ) -> Result<CallResult, Error> {
+        match self.call_for(name, arguments, tool_use_id, deadline, false)? {
+            Replied::Result(result) => Ok(result),
+            Replied::Task { .. } => unreachable!("the call declared no Tasks"),
+        }
+    }
+
+    /// As [`Protocol::call_tool`], but with `tasks` the call declares the Tasks extension to a
+    /// server of the revision that has it, which may answer with a Task it made of the call.
+    fn call_for(
+        &mut self,
+        name: &str,
+        arguments: &Value,
+        tool_use_id: &str,
+        deadline: Option<Instant>,
+        tasks: bool,
+    ) -> Result<Replied, Error> {
+        let tasks = tasks && self.meta.is_some();
         let id = self.io.allocate(&mut self.next_id);
         let params = json!({
             "name":name, "arguments":arguments,
             "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
         });
-        let mut result = self.send_request(id, "tools/call", Some(params), deadline)?;
-        let Value::Array(content) = result["content"].take() else {
-            return Err(Error::Failed("Missing tool result content".into()));
-        };
-        Ok(CallResult {
-            content,
-            is_error: result["isError"] == true,
-            plain_error: false,
-            reconnected_server: None,
+        let result = match tasks {
+            true => self.declaring_tasks(|protocol| {
+                protocol.send_request(id, "tools/call", Some(params), deadline)
+            }),
+            false => self.send_request(id, "tools/call", Some(params), deadline),
+        }?;
+        if tasks && result["resultType"] == "task" {
+            let id = result["taskId"].as_str().filter(|id| {
+                !id.is_empty() && id.len() <= TASK_ID_MOST && !id.chars().any(char::is_control)
+            });
+            let id = id.ok_or_else(|| Error::Failed("Invalid MCP task ID".into()))?;
+            return Ok(Replied::Task {
+                id: id.to_owned(),
+                poll: poll_gap(result["pollIntervalMs"].as_u64()),
+            });
+        }
+        call_result(result).map(Replied::Result)
+    }
+
+    /// The question `method` about the server's Task `id`, which declares the Tasks extension.
+    fn ask_task(&mut self, method: &str, id: &str, deadline: Instant) -> Result<Value, Error> {
+        self.declaring_tasks(|protocol| {
+            protocol.request(method, Some(json!({ "taskId": id })), Some(deadline))
         })
+    }
+
+    /// Sends what `send` sends with the Tasks extension declared among the capabilities of its
+    /// requests.
+    fn declaring_tasks<R>(&mut self, send: impl FnOnce(&mut Self) -> R) -> R {
+        let plain = self.meta.clone();
+        if let Some(meta) = &mut self.meta {
+            meta["io.modelcontextprotocol/clientCapabilities"]["extensions"] =
+                json!({TASKS_EXTENSION:{}});
+        }
+        let sent = send(self);
+        self.meta = plain;
+        sent
     }
 
     fn request(
@@ -2301,10 +2562,16 @@ impl<W: Write> Exchange for Pipes<W> {
     fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let limit = Instant::now() + if self.retry { START_LIMIT } else { PROBE_LIMIT };
         let mut interactive;
-        let probe = if self.interactive {
+        // The shell's probe declares the Tasks extension, but for RYUZI_DISABLE_MCP_TASKS
+        // (fixtures/background/bg-mcp-task-tty-120x40.json, tasks-off).
+        let off = crate::application::tools::mcp_task::truthy(
+            &|name| std::env::var(name).ok(),
+            "RYUZI_DISABLE_MCP_TASKS",
+        );
+        let probe = if self.interactive && !off {
             interactive = probe.clone();
             interactive["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]
-                ["extensions"] = json!({"io.modelcontextprotocol/tasks":{}});
+                ["extensions"] = json!({TASKS_EXTENSION:{}});
             &interactive
         } else {
             probe
@@ -2342,7 +2609,12 @@ impl<W: Write> Exchange for Pipes<W> {
         };
         loop {
             if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
-                self.send(&cancellation(id.clone(), "AbortError: user-cancel"))?;
+                let stopped = self.cancel.as_ref().is_some_and(Cancel::stopped);
+                let reason = match self.apart && stopped {
+                    true => ABORTED,
+                    false => USER_CANCEL,
+                };
+                self.send(&cancellation(id.clone(), reason))?;
                 // A late reply has this id and is skipped by the next exchange.
                 return Err(Error::Failed(CANCELLED.into()));
             }

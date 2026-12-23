@@ -476,6 +476,7 @@ mod tests {
 
     use super::*;
     use crate::adapters::output::{mcp::Peer, process, profile::tests::Scratch};
+    use crate::application::tools::mcp::{Answer, Tasks};
 
     #[test]
     fn plugin_paths_expand_under_both_names() {
@@ -670,6 +671,10 @@ mod tests {
         }
         if let Some(mode) = mode.strip_prefix("list-changed:") {
             list_changed_peer(mode);
+            return;
+        }
+        if let Some(end) = mode.strip_prefix("tasks:") {
+            tasks_peer(end);
             return;
         }
         io::stderr().write_all(&vec![b'x'; 256 * 1024]).unwrap();
@@ -933,6 +938,262 @@ mod tests {
         writeln!(log, "eof").unwrap();
     }
 
+    const TASKS: &str = "io.modelcontextprotocol/tasks";
+
+    /// A 2026-07-28 peer that makes a Task `task-1` of a call that declares the Tasks
+    /// extension, polled every 250 ms, and ends it at the second tasks/get as `end` says:
+    /// `done`, `tool-error`, `failed`, `cancelled`, `input` (it asks for input), `working`
+    /// (it never ends) or `unanswering` (the call is never answered). Every line it receives goes
+    /// to the file `requests`.
+    fn tasks_peer(end: &str) {
+        let mut log = fs::File::create("requests").unwrap();
+        let mut polls = 0;
+        for line in io::stdin().lines() {
+            let line = line.unwrap();
+            writeln!(log, "{line}").unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let params = &request["params"];
+            let declared = &params["_meta"]["io.modelcontextprotocol/clientCapabilities"];
+            let declared = declared["extensions"][TASKS].is_object();
+            let content = json!([{"type":"text","text":"slow done: one"}]);
+            let result = match request["method"].as_str().unwrap() {
+                "server/discover" => json!({"resultType":"complete",
+                    "supportedVersions":["2026-07-28"],
+                    "capabilities":{"tools":{},"extensions":{TASKS:{}}},
+                    "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"peer","version":"1"}}}),
+                "tools/list" => json!({"tools":[{"name":"echo","inputSchema":{}}]}),
+                "tools/call" if end == "unanswering" => continue,
+                "tools/call" if declared => json!({"resultType":"task","taskId":"task-1",
+                    "status":"working","pollIntervalMs":250}),
+                "tools/call" => json!({ "content": content }),
+                "tasks/get" => {
+                    assert_eq!(params["taskId"], "task-1");
+                    assert!(declared);
+                    polls += 1;
+                    let ended = match end {
+                        _ if polls < 2 => json!({"status":"working"}),
+                        "done" => json!({"status":"completed","result":{"content":content}}),
+                        "tool-error" => json!({"status":"completed",
+                            "result":{"content":content,"isError":true}}),
+                        "failed" => json!({"status":"failed",
+                            "error":{"code":-32603,"message":"slow broke: one"}}),
+                        "cancelled" => json!({"status":"cancelled"}),
+                        "input" => json!({"status":"input_required"}),
+                        "working" => json!({"status":"working"}),
+                        other => panic!("{other}"),
+                    };
+                    let mut state = json!({"resultType":"complete","taskId":"task-1"});
+                    state
+                        .as_object_mut()
+                        .unwrap()
+                        .extend(ended.as_object().unwrap().clone());
+                    state
+                }
+                "tasks/cancel" => json!({"resultType":"complete"}),
+                _ => continue,
+            };
+            println!(
+                "{}",
+                json!({"jsonrpc":"2.0","id":request["id"],"result":result})
+            );
+        }
+    }
+
+    /// The requests a [`tasks_peer`] received.
+    fn requests(scratch: &Scratch) -> Vec<Value> {
+        let log = fs::read_to_string(scratch.0.join("requests")).unwrap_or_default();
+        log.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    }
+
+    fn sent<'a>(requests: &'a [Value], method: &str) -> Vec<&'a Value> {
+        requests.iter().filter(|r| r["method"] == method).collect()
+    }
+
+    fn declares_tasks(request: &Value) -> bool {
+        let capabilities =
+            &request["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"];
+        capabilities["extensions"][TASKS].is_object()
+    }
+
+    fn tasks_client(end: &str, scratch: &Scratch) -> crate::adapters::output::mcp::Client {
+        crate::adapters::output::mcp::Client::start(
+            Default::default(),
+            vec![("probe".into(), server(&format!("tasks:{end}")))],
+            vec![],
+            &scratch.0,
+            "cli",
+            &mut Vec::new(),
+        )
+    }
+
+    fn next(answers: &std::sync::mpsc::Receiver<Answer>) -> Answer {
+        answers
+            .recv_timeout(Duration::from_secs(10))
+            .expect("an answer")
+    }
+
+    fn apart(
+        client: &mut crate::adapters::output::mcp::Client,
+        cancel: &crate::application::tools::Cancel,
+        tasks: Tasks,
+    ) -> std::sync::mpsc::Receiver<Answer> {
+        use crate::application::tools::mcp::Mcp;
+        let started = client.start_call("probe", "echo", &echo_call("t1"), cancel, tasks);
+        started.expect("the call runs apart")
+    }
+
+    /// bg-mcp-task-tty-120x40.json, slow-modern-tasks: the call declares the extension; the
+    /// server's Task is told at once with its ID and poll, then asked for with tasks/get, which
+    /// declares it too, the first time at once and then after each poll; its end is the result.
+    #[test]
+    fn a_server_task_is_told_at_once_then_followed_to_its_end() {
+        let scratch = Scratch::new("mcp-task-done");
+        let mut client = tasks_client("done", &scratch);
+        let cancel = Default::default();
+        let started = Instant::now();
+        let answers = apart(&mut client, &cancel, Tasks::Apart);
+        let Answer::Task(task) = next(&answers) else {
+            panic!("no task")
+        };
+        assert_eq!(
+            (task.id.as_str(), task.poll),
+            ("task-1", Duration::from_millis(250))
+        );
+        let result = done(next(&answers)).unwrap();
+        assert!(
+            started.elapsed() >= Duration::from_millis(250),
+            "a poll apart"
+        );
+        assert_eq!(
+            result.content,
+            [json!({"type":"text","text":"slow done: one"})]
+        );
+        assert!(!result.is_error);
+        let requests = requests(&scratch);
+        assert!(declares_tasks(sent(&requests, "tools/call")[0]));
+        let polls = sent(&requests, "tasks/get");
+        assert_eq!(polls.len(), 2);
+        assert!(polls.iter().all(|poll| declares_tasks(poll)));
+        assert_eq!(polls[0]["params"]["taskId"], "task-1");
+        assert!(sent(&requests, "tasks/cancel").is_empty());
+    }
+
+    /// An inline Task is followed as part of the call and only its end is told (task-bg-off);
+    /// without Tasks the call declares none (tasks-off).
+    #[test]
+    fn an_inline_task_tells_only_its_end_and_no_tasks_declares_none() {
+        let scratch = Scratch::new("mcp-task-inline");
+        let mut client = tasks_client("done", &scratch);
+        let answers = apart(&mut client, &Default::default(), Tasks::Inline);
+        assert_eq!(done(next(&answers)).unwrap().content.len(), 1);
+        assert_eq!(sent(&requests(&scratch), "tasks/get").len(), 2);
+
+        let scratch = Scratch::new("mcp-task-off");
+        let mut client = tasks_client("done", &scratch);
+        let answers = apart(&mut client, &Default::default(), Tasks::Off);
+        assert_eq!(done(next(&answers)).unwrap().content.len(), 1);
+        let requests = requests(&scratch);
+        assert!(!declares_tasks(sent(&requests, "tools/call")[0]));
+        assert!(sent(&requests, "tasks/get").is_empty());
+    }
+
+    /// The ends the recording shows: a tool error (task-tool-error), a failed Task
+    /// (task-failed), a cancelled one (task-cancelled). A Task that asks for input, which Ryuzi
+    /// cannot give yet (ticket 61), is cancelled and fails.
+    #[test]
+    fn a_server_task_ends_as_its_status_says() {
+        for end in ["tool-error", "failed", "cancelled", "input"] {
+            let scratch = Scratch::new(&format!("mcp-task-{end}"));
+            let mut client = tasks_client(end, &scratch);
+            let answers = apart(&mut client, &Default::default(), Tasks::Inline);
+            match (end, next(&answers)) {
+                ("tool-error", Answer::Done(Ok(result))) => assert!(result.is_error),
+                ("failed", Answer::Done(Err(why))) => assert_eq!(why, "slow broke: one"),
+                ("cancelled", Answer::Cancelled) => {}
+                ("input", Answer::Done(Err(why))) => {
+                    assert!(why.contains("input"), "{why}");
+                    let requests = requests(&scratch);
+                    assert_eq!(sent(&requests, "tasks/cancel").len(), 1);
+                }
+                (end, other) => panic!("{end}: {other:?}"),
+            }
+        }
+    }
+
+    /// Stopping a followed Task cancels it on the server with tasks/cancel (task-stop), unless
+    /// the Session leaves it there (task-exit-stop).
+    #[test]
+    fn stopping_a_followed_task_cancels_it_unless_it_is_left() {
+        for left in [false, true] {
+            let scratch = Scratch::new(&format!("mcp-task-stop-{left}"));
+            let mut client = tasks_client("working", &scratch);
+            let cancel = crate::application::tools::Cancel::default();
+            let answers = apart(&mut client, &cancel, Tasks::Apart);
+            let Answer::Task(task) = next(&answers) else {
+                panic!("no task")
+            };
+            wait_for_peer(|| !sent(&requests(&scratch), "tasks/get").is_empty());
+            task.left.store(left, std::sync::atomic::Ordering::SeqCst);
+            cancel.stop();
+            assert!(done(next(&answers)).is_err());
+            if !left {
+                wait_for_peer(|| !sent(&requests(&scratch), "tasks/cancel").is_empty());
+            }
+            let requests = requests(&scratch);
+            let cancels = sent(&requests, "tasks/cancel");
+            assert_eq!(cancels.len(), usize::from(!left), "{left}");
+            assert!(cancels.iter().all(|c| c["params"]["taskId"] == "task-1"));
+            assert!(sent(&requests, "notifications/cancelled").is_empty());
+        }
+    }
+
+    /// A call apart that is stopped, as the shell's x stops a moved call, says the operation was
+    /// aborted (stop); one that its Turn's interrupt cancels says what any cancelled call says
+    /// (esc).
+    #[test]
+    fn a_stopped_call_apart_says_the_operation_was_aborted() {
+        let aborted = "AbortError: The operation was aborted.";
+        for (stop, reason) in [(true, aborted), (false, "AbortError: user-cancel")] {
+            let scratch = Scratch::new(&format!("mcp-task-abort-{stop}"));
+            let mut client = tasks_client("unanswering", &scratch);
+            let cancel = crate::application::tools::Cancel::default();
+            let answers = apart(&mut client, &cancel, Tasks::Apart);
+            wait_for_peer(|| !sent(&requests(&scratch), "tools/call").is_empty());
+            match stop {
+                true => cancel.stop(),
+                false => cancel.cancel(),
+            }
+            assert!(done(next(&answers)).is_err());
+            wait_for_peer(|| !sent(&requests(&scratch), "notifications/cancelled").is_empty());
+            let requests = requests(&scratch);
+            let told = sent(&requests, "notifications/cancelled");
+            assert_eq!(told[0]["params"]["reason"], reason);
+        }
+    }
+
+    /// The shell's servers, started in the background, run their calls apart too.
+    #[test]
+    fn the_shells_server_call_runs_apart() {
+        use crate::adapters::output::mcp::Startup;
+        let scratch = Scratch::new("mcp-task-shell");
+        let (mut startup, _shutdown) =
+            Startup::begin(vec![("probe".into(), server("tasks:done"))], &scratch.0);
+        let mut ready = None;
+        wait_for_peer(|| {
+            ready = startup.poll();
+            ready.is_some()
+        });
+        let (mut client, _) = ready.unwrap();
+        assert!(
+            declares_tasks(&requests(&scratch)[0]),
+            "the probe declares it"
+        );
+        let answers = apart(&mut client, &Default::default(), Tasks::Inline);
+        assert_eq!(done(next(&answers)).unwrap().content.len(), 1);
+    }
+
     fn methods(scratch: &Scratch) -> Vec<String> {
         fs::read_to_string(scratch.0.join("requests"))
             .unwrap()
@@ -1081,6 +1342,14 @@ mod tests {
         )
     }
 
+    /// The result a call that ran apart ended with.
+    fn done(answer: Answer) -> Result<crate::application::tools::mcp::CallResult, String> {
+        match answer {
+            Answer::Done(result) => result,
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn echo_call(id: &str) -> crate::domain::action::ToolUse {
         crate::domain::action::ToolUse {
             id: id.into(),
@@ -1096,9 +1365,9 @@ mod tests {
     ) -> Result<crate::application::tools::mcp::CallResult, String> {
         use crate::application::tools::mcp::Mcp;
         let cancel = crate::application::tools::Cancel::default();
-        let answer = client.start_call("probe", "echo", &echo_call(id), &cancel);
+        let answer = client.start_call("probe", "echo", &echo_call(id), &cancel, Tasks::Off);
         let limit = Duration::from_secs(5);
-        answer.unwrap().recv_timeout(limit).expect("an answer")
+        done(answer.unwrap().recv_timeout(limit).expect("an answer"))
     }
 
     /// A call that runs apart keeps the server's bookkeeping as any other call does: a server
@@ -1138,17 +1407,18 @@ mod tests {
         let scratch = Scratch::new("mcp-apart-pipe");
         let mut client = probe_client("unanswering", &scratch);
         let (first, second) = (Cancel::default(), Cancel::default());
-        let mut start = |id, cancel| client.start_call("probe", "echo", &echo_call(id), cancel);
+        let mut start =
+            |id, cancel| client.start_call("probe", "echo", &echo_call(id), cancel, Tasks::Off);
         let held = start("t1", &first).unwrap();
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
         let waiting = start("t2", &second).unwrap();
         second.cancel();
         let limit = Duration::from_secs(5);
-        let given_up = waiting.recv_timeout(limit).expect("the cancel is seen");
+        let given_up = done(waiting.recv_timeout(limit).expect("the cancel is seen"));
         assert_eq!(given_up.unwrap_err(), "MCP call cancelled");
         assert!(held.try_recv().is_err(), "the first call goes on");
         first.cancel();
-        assert!(held.recv_timeout(limit).unwrap().is_err());
+        assert!(done(held.recv_timeout(limit).unwrap()).is_err());
         wait_for_peer(|| methods(&scratch).contains(&"notifications/cancelled".into()));
         assert_eq!(
             methods(&scratch)[4..],
@@ -1164,7 +1434,7 @@ mod tests {
         let scratch = Scratch::new("mcp-apart-other");
         let mut client = probe_client("unanswering", &scratch);
         let (first, second) = (Cancel::default(), Cancel::default());
-        let held = client.start_call("probe", "echo", &echo_call("t1"), &first);
+        let held = client.start_call("probe", "echo", &echo_call("t1"), &first, Tasks::Off);
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
         let (send, answer) = std::sync::mpsc::channel();
         let cancel = second.clone();

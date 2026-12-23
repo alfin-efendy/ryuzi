@@ -203,6 +203,7 @@ impl Conversation {
         let hooks = self.turn_hooks();
         self.settle_waiting(transcript);
         self.send_unprompted(vec![prompt], at, hooks, now);
+        self.show_stop_rows(transcript);
         true
     }
 }

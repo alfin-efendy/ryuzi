@@ -1,6 +1,7 @@
 //! Exit confirmation from fixtures/authorization/bash-process-control-120x40.json.
 
 use super::keys::Key;
+use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::RunningShell;
 
 #[derive(Default, PartialEq)]
@@ -19,15 +20,18 @@ pub(super) struct Dialog {
 impl Dialog {
     /// The list stays as it was when the dialog opened, even as a command
     /// finishes (composer-shell-background-120x40.json, exit-2 and wait-exit).
-    pub fn open(shells: &[RunningShell]) -> Self {
+    /// The moved MCP calls follow the commands (bg-mcp-task-tty-120x40.json, exit-stop).
+    pub fn open(shells: &[RunningShell], calls: &[McpRow]) -> Self {
+        let listed = |kind: &str, description: &str| {
+            let description = description.replace(char::is_control, " ");
+            format!("{kind} · {}", super::view::cut(&description, 50))
+        };
         // two-shells-120x40.json lists shells in launch order here, newest last.
+        let shells = shells.iter().rev();
+        let calls = calls.iter().rev();
         let descriptions = shells
-            .iter()
-            .rev()
-            .map(|shell| {
-                let description = shell.description.replace(char::is_control, " ");
-                super::view::cut(&description, 50)
-            })
+            .map(|shell| listed("shell", &shell.description))
+            .chain(calls.map(|call| listed("MCP task", &call.description)))
             .collect();
         Self {
             focus: Choice::default(),
@@ -59,7 +63,7 @@ impl Dialog {
             String::new(),
         ];
         for description in &self.descriptions {
-            rows.push(format!("  shell · {description}"));
+            rows.push(format!("  {description}"));
         }
         rows.push(String::new());
         for (choice, label) in [

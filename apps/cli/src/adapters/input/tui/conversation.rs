@@ -296,6 +296,10 @@ pub struct Conversation {
     workflows: workflows::Workflows,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
+    /// As `footer_shells`, the MCP calls moved to the background.
+    footer_mcp: Vec<tools::mcp_task::McpRow>,
+    /// The rows of the calls the person stopped, to show under the next prompt.
+    stop_rows: Vec<String>,
     shell_focus: bool,
     /// The places the Actions judge calls against when the shell opened, which a call's rows
     /// name its file from.
@@ -1914,6 +1918,8 @@ impl Conversation {
             agents: background::Agents::default(),
             workflows: Default::default(),
             footer_shells: Vec::new(),
+            footer_mcp: Vec::new(),
+            stop_rows: Vec::new(),
             shell_focus: false,
             places: None,
             journal: None,
@@ -2191,6 +2197,9 @@ impl Conversation {
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
+        // The new Session is told nothing of the calls stopped in the one left.
+        self.stop_rows.clear();
+        self.footer_mcp.clear();
         self.titles = TitleRequests::default();
         self.unrecorded_title = None;
         self.agents.reset_finished();
