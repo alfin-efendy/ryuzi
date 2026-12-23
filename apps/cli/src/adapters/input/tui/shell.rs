@@ -3440,9 +3440,10 @@ impl Shell<'_> {
                     }
                 };
                 // An error that joined a change after it was printed goes under it, over the
-                // blank row printed after the change.
-                if !was_detailed && !frame.detailed {
-                    let last = self.transcript[..drawing.printed.min(entry_count)].last();
+                // blank row printed after the change. When entries printed below were taken
+                // back, the count is not that of the entry that is the last one now.
+                if !was_detailed && !frame.detailed && drawing.printed <= entry_count {
+                    let last = self.transcript[..drawing.printed].last();
                     let late = last.map_or(&[][..], view::joined_errors);
                     if let Some(late) = late.get(self.printed_errors..).filter(|l| !l.is_empty()) {
                         printed.extend_from_slice(late);

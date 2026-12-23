@@ -230,4 +230,23 @@ mod tests {
         assert_eq!(classic[3], "     … +1 line (ctrl+o to expand)");
         assert_eq!(classic[4..], errors);
     }
+
+    /// Not recorded: an Edit whose diff is cut behind its size keeps its whole diff apart, as a
+    /// long Write keeps its file, and the error follows it.
+    #[test]
+    fn a_missing_tools_error_follows_an_edits_whole_diff() {
+        let owned = |rows: &[&str]| rows.iter().map(|row| row.to_string()).collect::<Vec<_>>();
+        let rows = owned(&[
+            "● Update(a.txt)",
+            "  ⎿ \u{a0}Added 1 line, removed 1 line",
+            "     … +2 lines (~240 KB)",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+        ]);
+        let full = owned(&["      1 -one", "      1 +two"]);
+        let shown = file_rows(&rows, "a.txt", Some(&full), 120, true, false);
+        assert_eq!(shown[2..4], full);
+        assert_eq!(shown[4..], rows[3..]);
+        let short = file_rows(&rows, "a.txt", Some(&full), 120, false, false);
+        assert_eq!(short, rows);
+    }
 }
