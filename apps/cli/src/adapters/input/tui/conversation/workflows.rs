@@ -48,6 +48,8 @@ pub(super) struct Workflows {
     drawn: Vec<String>,
     /// The workflow switches of the Session.
     switches: Switches,
+    /// The run whose row under the composer is selected, by its Task.
+    focus: Option<String>,
 }
 
 struct Shown {
@@ -134,9 +136,45 @@ impl Workflows {
             .map(|run| run.watch.name.as_str())
     }
 
-    /// A row for each run on a screen `width` columns wide: its name, padded so that the bars
-    /// align, then what [`progress`] shows of it, with a warning while a running run is large for
-    /// a Session of `model`.
+    /// Where the selected row is among the rows.
+    fn focused(&self) -> Option<usize> {
+        let task = self.focus.as_ref()?;
+        self.runs.iter().position(|run| run.watch.task == *task)
+    }
+
+    /// Selects the first row, or the row after the selected one, which the last row stays
+    /// (fixtures/background/workflow-shell-120x40.json, t-two: down, down-2). Whether a row is
+    /// selected.
+    pub(super) fn select_next(&mut self) -> bool {
+        let last = self.runs.len().checked_sub(1);
+        let next = match (self.focused(), last) {
+            (_, None) => return false,
+            (None, Some(_)) => 0,
+            (Some(at), Some(last)) => (at + 1).min(last),
+        };
+        self.focus = Some(self.runs[next].watch.task.clone());
+        true
+    }
+
+    /// Selects the row before the selected one, or none from the first: the composer has the keys
+    /// again.
+    pub(super) fn select_previous(&mut self) {
+        let before = self.focused().and_then(|at| at.checked_sub(1));
+        self.focus = before.map(|at| self.runs[at].watch.task.clone());
+    }
+
+    pub(super) fn unselect(&mut self) {
+        self.focus = None;
+    }
+
+    /// The ID of the run whose row is selected, as /workflows names it.
+    pub(super) fn selected(&self) -> Option<String> {
+        self.focused().map(|at| self.runs[at].watch.seen().id)
+    }
+
+    /// A row for each run on a screen `width` columns wide: the pointer on the selected one, its
+    /// name, padded so that the bars align, then what [`progress`] shows of it, with a warning
+    /// while a running run is large for a Session of `model`.
     pub(super) fn rows(&self, width: usize, model: &str) -> Vec<String> {
         let names: Vec<String> = self
             .runs
@@ -145,10 +183,12 @@ impl Workflows {
             .collect();
         let widest = names.iter().map(|name| wrap::cells(name)).max();
         let column = widest.unwrap_or_default().clamp(NAMES.0, NAMES.1);
+        let focused = self.focused();
         self.runs
             .iter()
             .zip(&names)
-            .map(|(run, name)| {
+            .enumerate()
+            .map(|(at, (run, name))| {
                 let (done, total, tokens) = run.watch.counts();
                 let name = view::cut(name, column);
                 let pad = " ".repeat(column.saturating_sub(wrap::cells(&name)));
@@ -157,7 +197,12 @@ impl Workflows {
                 let large = run.watch.state() == State::Running
                     && (self.switches).large(model, (total, run.watch.started(), tokens));
                 let status = progress((done, total, tokens), run.watch.took(), room, large);
-                let row = format!("  {} {name}{pad}  {status}", glyphs().circle);
+                let pointer = if focused == Some(at) {
+                    glyphs().pointer
+                } else {
+                    " "
+                };
+                let row = format!("{pointer} {} {name}{pad}  {status}", glyphs().circle);
                 row.trim_end().to_owned()
             })
             .collect()
@@ -172,6 +217,9 @@ impl Workflows {
         }
         self.runs
             .retain(|run| run.leaves().is_none_or(|leaves| now < leaves));
+        if self.focused().is_none() {
+            self.focus = None;
+        }
         let mut changed = false;
         for entry in transcript {
             let Entry::Workflow {

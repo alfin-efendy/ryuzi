@@ -5,6 +5,10 @@ use crate::application::tools::{Background, RunningShell};
 use std::time::{Duration, Instant};
 
 pub(super) const FOCUSED: &str = " · enter to view tasks";
+/// The mode row while a workflow run's row under the composer is selected, without the stop
+/// Ryuzi has not built ("  enter to view · x to stop" in
+/// fixtures/background/workflow-shell-120x40.json, t-inline: down).
+pub(super) const WORKFLOW_FOCUSED: &str = "  enter to view";
 pub(super) const OUTPUT_ROWS: usize = 10;
 
 /// A Model as a row of a panel names it.

@@ -18,7 +18,7 @@ use super::session::{MessageDetail, Recorder};
 use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned, SystemBlock};
-use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
+use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 
@@ -2112,8 +2112,10 @@ impl Chat {
 
     /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
     /// (a Combo's target in use): a Model family the Agent tool offers names a Model of `main`'s
-    /// Provider ([`ModelRef::family_member`]); without one, the selection resolves as an ID and
-    /// gets the refusal it got before (spec f12-background-and-delegated-work R12).
+    /// Provider ([`ModelRef::family_member`]); a family that Provider lists no Model of keeps
+    /// `main`, so a family never sends the conversation to another Provider (ADR 0001, amendment
+    /// of 2026-12-24). Any other selection resolves as an ID, a Model of another Provider with
+    /// the consent refusal it got before (spec f12-background-and-delegated-work R12).
     pub fn subagent_resolver(
         &self,
         main: &ModelRef,
@@ -2126,7 +2128,11 @@ impl Chat {
         move |selected| {
             let member = (listed.as_ref())
                 .and_then(|models| main.family_member(selected, models.as_deref()));
-            member.map_or_else(|| resolve(selected), Ok)
+            match member {
+                Some(member) => Ok(member),
+                None if model::is_family(selected) => Ok(main.clone()),
+                None => resolve(selected),
+            }
         }
     }
 
