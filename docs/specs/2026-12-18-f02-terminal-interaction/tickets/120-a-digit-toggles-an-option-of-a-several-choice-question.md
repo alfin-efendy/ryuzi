@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/120
 type: story
 title: "A digit toggles an option of a several-choice question"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R65]
 areas: [questions/digit-toggles]
