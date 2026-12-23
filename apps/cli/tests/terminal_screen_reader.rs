@@ -77,7 +77,7 @@ fn same(template: &str, actual: &str) -> bool {
     let class = |c: char| match &template[start..end] {
         "{verb}" | "{pastVerb}" => c.is_alphabetic(),
         "{seconds}" => c.is_ascii_digit(),
-        "{clock}" => c.is_ascii_digit() || ":APM ".contains(c),
+        "{clock}" | "{stamp}" => c.is_ascii_digit() || ":APM ".contains(c),
         _ => false,
     };
     let taken: usize = rest
@@ -113,9 +113,9 @@ fn is_choice(line: &str) -> bool {
         .is_some_and(|(number, _)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// `lines` as compared: without the effort notice's line, and with a choice that the screen's
-/// width wrapped (its working folder's length differs from run to run) on one line; and, for
-/// each line, the index of the compared line it went into.
+/// `lines` as compared: without the effort notice's line, and with a choice or a missing file's
+/// error that the screen's width wrapped (its working folder's length differs from run to run)
+/// on one line; and, for each line, the index of the compared line it went into.
 fn compared(lines: &[String]) -> (Vec<String>, Vec<usize>) {
     let mut out: Vec<String> = Vec::new();
     let mut map = Vec::with_capacity(lines.len());
@@ -125,7 +125,11 @@ fn compared(lines: &[String]) -> (Vec<String>, Vec<usize>) {
             map.push(out.len());
             continue;
         }
-        let continues = in_choice && !is_choice(line) && !line.starts_with("Select with numbers");
+        let folder = out.last().is_some_and(|last: &String| {
+            last.starts_with("Error: File does not exist.") && !last.ends_with('.')
+        });
+        let continues =
+            folder || in_choice && !is_choice(line) && !line.starts_with("Select with numbers");
         if continues {
             let last = out.last_mut().unwrap();
             last.push(' ');
@@ -213,6 +217,12 @@ fn workspace(probe: &Probe) -> PathBuf {
 /// The recorded base launch: a reply, a Bash call answered at its prompt with 1 and Enter, the
 /// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24.
 fn base_steps(held: &str, start: &str) -> Vec<Step> {
+    // The typed key in the draft: flat in the screen-reader mode, whose announcement is in
+    // brackets, after the pointer otherwise.
+    let drawn = match held.starts_with('[') {
+        true => "$\u{a0} x",
+        false => "❯\u{a0}x",
+    };
     let mut steps = vec![
         wait_for("start", start),
         text("type-p1", "Say hello."),
@@ -224,10 +234,13 @@ fn base_steps(held: &str, start: &str) -> Vec<Step> {
         wait_for("ask", "Esc to cancel"),
         keys("answer-1", &["1"]),
         keys("answer", &["Enter"]),
-        wait_for("p2", "FOLDER_REPLY_TWO"),
+        wait_for("p2-reply", "FOLDER_REPLY_TWO"),
+        // The reply is drawn before its Turn ends: the snapshot is of the ended Turn.
+        wait_gone("p2", "esc to interrupt"),
         keys("mode", &["Shift+Tab"]),
         wait_for("held", held),
-        text("mode-on", "x"),
+        text("mode-type", "x"),
+        wait_for("mode-on", drawn),
         keys("erased", &["Backspace"]),
         resize("resize", 80, 24),
         wait_for("resized", "accept edits on (shift+tab to cycle)"),
@@ -626,7 +639,7 @@ fn the_mode_cycle_does_not_hold_the_next_key() {
     ] {
         let (capture, ws) = base(&["--ax-screen-reader"], &[(variable, value)]);
         assert_base(&capture, name, &ws);
-        let typed = capture.input_times("mode-on")[0];
+        let typed = capture.input_times("mode-type")[0];
         let echo = capture.output_time_of("x", typed).expect("the typed key");
         assert!(echo - typed < 1_000, "{name}: the key was held");
     }
@@ -753,16 +766,20 @@ const ANSWER: &str = "Select with numbers";
 /// for the working folder) or a text reply.
 enum Reply {
     Call(&'static str, &'static str),
+    /// A call whose input is built for the launch.
+    Built(&'static str, String),
     Text(&'static str),
 }
 
-/// How a launch of the questions recording runs: its permission mode, whether the workspace's
-/// local settings allow Bash, Read, Grep and Glob, and whether each reply waits for its ticks.
+/// How a launch of the questions or the details recording runs: its permission mode, whether the
+/// workspace's local settings allow Bash, Read, Grep, Glob, Edit and Write, whether each reply
+/// waits for its ticks, and what its note.txt holds before the launch.
 struct Launch {
     name: &'static str,
     mode: &'static str,
     allow: bool,
     held: bool,
+    note: Option<&'static str>,
 }
 
 impl Launch {
@@ -772,6 +789,7 @@ impl Launch {
             mode: "default",
             allow: false,
             held: false,
+            note: None,
         }
     }
 }
@@ -787,12 +805,18 @@ fn reader_run(
     let probe = Probe::new();
     let ws = workspace(&probe);
     fs::write(ws.join("sample.txt"), "alpha\nneedle one\nbeta\n").unwrap();
-    fs::write(ws.join("other.txt"), "omega\nneedle two\n").unwrap();
+    // The details recording's `missing` launch searched a folder with sample.txt alone.
+    if launch.name != "missing" {
+        fs::write(ws.join("other.txt"), "omega\nneedle two\n").unwrap();
+    }
+    if let Some(note) = launch.note {
+        fs::write(ws.join("note.txt"), note).unwrap();
+    }
     if launch.allow {
         fs::create_dir_all(ws.join(".ryuzi")).unwrap();
         fs::write(
             ws.join(".ryuzi/settings.local.json"),
-            r#"{"permissions":{"allow":["Bash","Read","Grep","Glob"]}}"#,
+            r#"{"permissions":{"allow":["Bash","Read","Grep","Glob","Edit","Write"]}}"#,
         )
         .unwrap();
     }
@@ -804,13 +828,17 @@ fn reader_run(
     }
     for (index, reply) in replies.iter().enumerate() {
         let id = format!("{}_{index}", launch.name.replace('-', "_"));
-        let script = match reply {
-            Reply::Call(tool, input) => tool_use_script(
+        let call = |tool: &str, input: &str| {
+            tool_use_script(
                 &format!("msg_{id}"),
                 &format!("toolu_{id}"),
                 tool,
                 &input.replace("{workspace}", &escaped),
-            ),
+            )
+        };
+        let script = match reply {
+            Reply::Call(tool, input) => call(tool, input),
+            Reply::Built(tool, input) => call(tool, input),
             Reply::Text(text) => text_script(&format!("msg_{id}"), text),
         };
         args.extend(["--queue-events".into(), queue(&probe, &id, script)]);
@@ -1543,4 +1571,287 @@ fn ordinary_bash_calls_are_read_one_by_one() {
     );
     assert_active(&capture, &launch, "o1-active", "Print it.", &ws);
     assert_snapshots(&capture, &launch, &["o1-done"], &ws);
+}
+
+const DETAILS: &str = "terminal/screen-reader-details-120x40.json";
+/// The end of the detailed transcript's last line.
+const DETAILED: &str = "ctrl+e to show all";
+const RUN: [(&str, &str); 1] = [("Run it.", "CASE-DONE")];
+
+/// One launch of the details recording: `turns` as each prompt and the text its Turn ends on,
+/// then Ctrl+O and Ctrl+O again. The snapshots are `before`, `detail` and `back`.
+fn details(launch: Launch, replies: &[Reply], turns: &[(&str, &str)]) -> (Capture, PathBuf) {
+    let launch = Launch {
+        allow: true,
+        ..launch
+    };
+    let (capture, ws, _) = reader_run(launch, replies, |_| {
+        let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+        for (index, (prompt, end)) in turns.iter().enumerate() {
+            steps.push(text(&format!("type-{index}"), prompt));
+            steps.push(keys(&format!("submit-{index}"), &["Enter"]));
+            steps.push(wait_for(&format!("end-{index}"), end));
+            steps.push(wait_gone(&format!("done-{index}"), "esc to interrupt"));
+        }
+        steps.extend([
+            wait_gone("before", "esc to interrupt"),
+            keys("open", &["Ctrl+O"]),
+            wait_for("detail", DETAILED),
+            keys("close", &["Ctrl+O"]),
+            wait_gone("back", DETAILED),
+        ]);
+        steps.extend(exit_by_ctrl_c_twice());
+        steps
+    });
+    (capture, ws)
+}
+
+/// The screens before Ctrl+O, after it and after the second one are the recorded ones of the
+/// launch `name`, and the lines the recording saw leave the screen were written in that order.
+fn assert_details(capture: &Capture, name: &str, ws: &Path) {
+    let fixture = common::fixture(DETAILS);
+    let recorded = question_launch(&fixture, name);
+    for label in ["before", "detail", "back"] {
+        assert_rows(capture, label, snapshot(&recorded, label), ws);
+    }
+    let Some(scrolled) = snapshot(&recorded, "detail").get("scrolledOff") else {
+        return;
+    };
+    let written = capture.transcript();
+    let mut from = 0;
+    for line in scrolled.array() {
+        let want = ours(line.str(), ws);
+        if want.starts_with("{omitted ") {
+            continue;
+        }
+        from += written[from..]
+            .iter()
+            .position(|row| same(&want, row.trim_end()))
+            .unwrap_or_else(|| panic!("{name}: {want:?} was not written after line {from}"))
+            + 1;
+    }
+}
+
+/// [`assert_details`] for a detailed screen whose words are partly the tool's own: `ours` turns
+/// the recorded lines and the shown ones into what both must say.
+fn assert_adapted(
+    capture: &Capture,
+    name: &str,
+    ws: &Path,
+    adapt: impl Fn(&mut Vec<String>, &mut Vec<String>),
+) {
+    let fixture = common::fixture(DETAILS);
+    let recorded = question_launch(&fixture, name);
+    for label in ["before", "back"] {
+        assert_rows(capture, label, snapshot(&recorded, label), ws);
+    }
+    let detail = snapshot(&recorded, "detail");
+    let want: Vec<String> = expected_rows(detail, ws)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    let screen = capture.screen("detail");
+    let shown: Vec<String> = screen["rows"]
+        .array()
+        .iter()
+        .map(|row| row.str().trim_end().to_owned())
+        .filter(|row| !row.is_empty())
+        .collect();
+    assert_eq!(
+        cursor(screen),
+        (shown.len() - 1, recorded_cursor(detail).1, true),
+        "{name}: the cursor ends the last line"
+    );
+    let (mut want, _) = compared(&want);
+    let (mut rows, _) = compared(&shown);
+    adapt(&mut want, &mut rows);
+    assert_eq!(rows.len(), want.len(), "{name}: {rows:?} against {want:?}");
+    for (actual, want) in rows.iter().zip(&want) {
+        assert!(same(want, actual), "{name}: {actual:?}, recorded {want:?}");
+    }
+}
+
+/// A search's files are Ryuzi's to order (as `assert_tool_results` compares a Glob's): their
+/// names under its count are compared in any order.
+fn any_order(want: &mut Vec<String>, rows: &mut Vec<String>) {
+    for lines in [want, rows] {
+        let found = lines
+            .iter()
+            .position(|line| line.starts_with("Found "))
+            .expect("the search's count");
+        let files = lines[found + 1..]
+            .iter()
+            .take_while(|line| line.ends_with(".txt"))
+            .count();
+        lines[found + 1..found + 1 + files].sort();
+    }
+}
+
+/// The words of a Read's failed input check are the tool's: Ryuzi says it in one line, the
+/// recording in two.
+fn own_words(want: &mut Vec<String>, _: &mut Vec<String>) {
+    let at = want
+        .iter()
+        .position(|line| line.starts_with("Error: InputValidationError: "))
+        .expect("the recorded error");
+    want.splice(
+        at..at + 2,
+        ["Error: InputValidationError: Read failed due to missing or invalid input".to_owned()],
+    );
+}
+
+/// Ctrl+O reads each call of a group with its result, a failed one after `tool error:`, and a
+/// second Ctrl+O returns to the counts.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_each_call_of_a_group() {
+    let sample = r#"{"file_path":"{workspace}\\sample.txt"}"#;
+    for (name, mut replies) in [
+        (
+            "group",
+            vec![
+                Reply::Call("Read", sample),
+                Reply::Call("Read", r#"{"file_path":"{workspace}\\other.txt"}"#),
+                Reply::Call("Grep", r#"{"pattern":"needle"}"#),
+            ],
+        ),
+        (
+            "missing",
+            vec![
+                Reply::Call("Read", sample),
+                Reply::Call("Read", r#"{"file_path":"{workspace}\\missing.txt"}"#),
+                Reply::Call("Glob", r#"{"pattern":"*.txt"}"#),
+            ],
+        ),
+        ("invalid-read", vec![Reply::Call("Read", "{}")]),
+    ] {
+        replies.push(Reply::Text("CASE-DONE"));
+        let (capture, ws) = details(Launch::new(name), &replies, &RUN);
+        match name {
+            "invalid-read" => assert_adapted(&capture, name, &ws, own_words),
+            _ => assert_adapted(&capture, name, &ws, any_order),
+        }
+    }
+}
+
+/// A Write, an Edit, one over the limit, one with two hunks and a failed one are read as tool
+/// calls with their numbered rows; Ctrl+O reads the whole path, every line and the whole error.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_file_results_with_their_labels() {
+    let written = |count: usize| {
+        let content: String = (0..count).map(|n| format!("line {n:02}\\n")).collect();
+        let path = r"{workspace}\\note.txt";
+        Reply::Built(
+            "Write",
+            format!(r#"{{"file_path":"{path}","content":"{content}"}}"#),
+        )
+    };
+    let edited = |old: &str, new: &str, all: bool| {
+        let path = r"{workspace}\\note.txt";
+        let edit = format!(r#""old_string":"{old}","new_string":"{new}","replace_all":{all}"#);
+        Reply::Built("Edit", format!(r#"{{"file_path":"{path}",{edit}}}"#))
+    };
+    let fresh: String = (0..4001).map(|n| format!("fresh {n:04}\\n")).collect();
+    let absent: Vec<String> = (0..15).map(|n| format!("absent {n:02}")).collect();
+    let marked = "row 00\nrow 01\nmark\nrow 03\nrow 04\nrow 05\nrow 06\nrow 07\nrow 08\nrow 09\n\
+                  row 10\nmark\nrow 12\nrow 13\n";
+    for (name, note, call) in [
+        ("short", None, written(3)),
+        ("sixty", None, written(60)),
+        (
+            "edit",
+            Some("old\n"),
+            edited(r"old\n", r"fresh 0000\n", false),
+        ),
+        ("huge", Some("old\n"), edited(r"old\n", &fresh, false)),
+        ("hunks", Some(marked), edited("mark", "done", true)),
+        (
+            "error",
+            Some("old\n"),
+            edited(&absent.join(r"\n"), r"x\n", false),
+        ),
+    ] {
+        let launch = Launch {
+            note,
+            ..Launch::new(name)
+        };
+        let (capture, ws) = details(launch, &[call, Reply::Text("CASE-DONE")], &RUN);
+        assert_details(&capture, name, &ws);
+    }
+}
+
+/// The output of every `!` command but the last folds, and Ctrl+O reads it whole.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_older_shell_output_whole() {
+    let (capture, ws) = details(
+        Launch::new("shell"),
+        &[Reply::Text("SHELL-DONE"), Reply::Text("TAIL-DONE")],
+        &[("!seq 1 20", "SHELL-DONE"), ("!echo tail", "TAIL-DONE")],
+    );
+    assert_details(&capture, "shell", &ws);
+}
+
+/// A validation error and a compaction summary are read only where the recording reads them:
+/// before Ctrl+O the error's row says that the parameters were invalid and no summary is read.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_summary_and_a_validation_error_are_read_only_where_recorded() {
+    let (capture, ws) = details(
+        Launch::new("invalid-search"),
+        &[
+            Reply::Call("ToolSearch", r#"{"max_results":3}"#),
+            Reply::Text("CASE-DONE"),
+        ],
+        &RUN,
+    );
+    assert_details(&capture, "invalid-search", &ws);
+
+    let summary = "<summary>\nSUMMARY-FIRST: the user said hello.\n\
+                   SUMMARY-SECOND: the reply greeted them.\n</summary>";
+    let (capture, ws) = details(
+        Launch::new("compact"),
+        &[Reply::Text("HELLO-DONE"), Reply::Text(summary)],
+        &[
+            ("Say hello.", "HELLO-DONE"),
+            ("/compact", "Compacted (ctrl+o to see full summary)"),
+        ],
+    );
+    // The recording's banner over the command and the words around the summary are not this
+    // screen's: the lines both have are compared, in the recorded order.
+    let fixture = common::fixture(DETAILS);
+    let recorded = question_launch(&fixture, "compact");
+    let shared = [
+        "Compact summary",
+        "SUMMARY-FIRST: the user said hello.",
+        "SUMMARY-SECOND: the reply greeted them.",
+        "you: /compact",
+        "Compacted (ctrl+o to see full summary)",
+    ];
+    for label in ["before", "detail", "back"] {
+        let want: Vec<String> = expected_rows(snapshot(&recorded, label), &ws)
+            .into_iter()
+            .map(|(_, text)| text)
+            .filter(|text| shared.contains(&text.as_str()))
+            .collect();
+        let rows: Vec<String> = capture.screen(label)["rows"]
+            .array()
+            .iter()
+            .map(|row| row.str().trim_end().to_owned())
+            .filter(|row| !row.is_empty())
+            .collect();
+        let read: Vec<String> = rows
+            .iter()
+            .filter(|row| shared.contains(&row.as_str()))
+            .cloned()
+            .collect();
+        assert_eq!(read, want, "{label}: {rows:?}");
+        let last = rows.last().expect("a line");
+        assert_eq!(
+            last.ends_with(&format!("{DETAILED} verbose")),
+            label == "detail",
+            "{label}: {rows:?}"
+        );
+    }
 }

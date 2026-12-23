@@ -2,7 +2,9 @@
 //! and `<provider-id>::<model-id>` names the Provider it belongs to. Only the first `::` separates
 //! the Provider. One resolver serves every caller (ADR 0036): a bare ID goes to the active
 //! Provider when it serves the ID, else to the one connected Provider that serves it; an ID
-//! several connected Providers serve names no destination and fails without dispatch.
+//! several connected Providers serve names no destination and fails without dispatch. The one
+//! exception is a sub-agent's Model family, which the Agent tool offers by name: it names a Model
+//! of the Provider in use as the comparator's alias table does ([`ModelRef::family_member`]).
 
 /// A Model as selected: the Provider it names, if any, and its ID unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,12 +61,66 @@ pub enum Unresolved {
     NotConnected(Unconnected),
 }
 
+/// The Model families the Agent tool offers a sub-agent, each with the Model ID the comparator's
+/// alias table gives it on its own API (fixtures/background/subagent-model-print.json, summary;
+/// chunk-gx03qqms.js, `provider_alias_targets`).
+const FAMILIES: [(&str, &str); 4] = [
+    ("sonnet", "claude-sonnet-5-5"),
+    ("opus", "claude-opus-5-5"),
+    ("haiku", "claude-haiku-5-5"),
+    ("fable", "claude-fable-5-2"),
+];
+
 impl ModelRef {
     /// The selector that names this Model with its Provider, `<provider-id>::<model-id>`, as
     /// [`SelectedModel::parse`] reads it back.
     pub fn qualified(&self) -> String {
         format!("{}::{}", self.provider, self.id)
     }
+
+    /// The Model a sub-agent's chosen `family` names while its conversation runs on this Model,
+    /// whose Provider lists `models` (`None`: every ID, as the Anthropic Provider), as the
+    /// comparator chooses it (chunk-apeq4vjx.js, `sHo`): this Model when its ID holds the
+    /// family's word (`awa`), else the family's ID in the comparator's table where the Provider
+    /// lists it, else the newest of the Provider's Models whose ID holds the word. None when
+    /// `family` is not one of the four or the Provider lists no Model of it.
+    pub fn family_member(&self, family: &str, models: Option<&[String]>) -> Option<ModelRef> {
+        let family = family.trim().to_ascii_lowercase();
+        let (word, table) = FAMILIES.iter().find(|(word, _)| *word == family)?;
+        let named = |id: &str| id.to_ascii_lowercase().contains(word);
+        if named(self.id.as_str()) {
+            return Some(self.clone());
+        }
+        let offer = Offer {
+            provider: &self.provider,
+            models,
+            connected: true,
+        };
+        let id = match offer.lists(table) {
+            true => table.to_string(),
+            // The first in the catalog's order of those that are newest.
+            false => (models?.iter().filter(|id| named(id.as_str())).rev())
+                .max_by_key(|id| version(id))?
+                .clone(),
+        };
+        Some(ModelRef {
+            provider: self.provider.clone(),
+            id,
+        })
+    }
+}
+
+/// How new the Model an ID names is: its numbers in order, then those of a date (eight digits or
+/// more), so that `claude-opus-4-1-20250805` is newer than `claude-opus-4-20250514`.
+fn version(id: &str) -> (Vec<u64>, Vec<u64>) {
+    let numbers = id
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|n| !n.is_empty());
+    let (dates, parts): (Vec<&str>, Vec<&str>) = numbers.partition(|n| n.len() >= 8);
+    let parse = |numbers: Vec<&str>| -> Vec<u64> {
+        numbers.iter().filter_map(|n| n.parse().ok()).collect()
+    };
+    (parse(parts), parse(dates))
 }
 
 impl SelectedModel {
@@ -424,6 +480,83 @@ mod tests {
             resolve("other", &[quiet, unread("openai")]),
             not_connected("other", &["openai"])
         );
+    }
+
+    fn member(main: (&str, &str), family: &str, models: Option<&[&str]>) -> Option<ModelRef> {
+        let models: Option<Vec<String>> =
+            models.map(|ids| ids.iter().map(|id| id.to_string()).collect());
+        let main = on(main.0, main.1).unwrap();
+        main.family_member(family, models.as_deref())
+    }
+
+    /// Spec f12 R12, on the Anthropic Provider, which takes any ID: each family the Agent tool
+    /// offers names the comparator's ID of it (subagent-model-print.json, summary), whatever case
+    /// it is written in.
+    #[test]
+    fn a_family_names_the_comparators_id_on_a_provider_that_takes_any_id() {
+        let main = ("anthropic", "claude-haiku-5-5");
+        for (family, id) in [
+            ("sonnet", "claude-sonnet-5-5"),
+            ("opus", "claude-opus-5-5"),
+            (" Fable ", "claude-fable-5-2"),
+        ] {
+            assert_eq!(
+                member(main, family, None),
+                on("anthropic", id).ok(),
+                "{family}"
+            );
+        }
+        assert_eq!(member(main, "claude-sonnet-5-5", None), None);
+        assert_eq!(member(main, "inherit", None), None);
+        assert_eq!(member(main, "anthropic::sonnet", None), None);
+    }
+
+    /// The main conversation's Model, when its ID holds the family's word, before the table
+    /// (chunk-apeq4vjx.js, `awa`).
+    #[test]
+    fn a_family_of_the_main_model_names_the_main_model() {
+        let main = ("anthropic", "claude-sonnet-4-6");
+        assert_eq!(
+            member(main, "sonnet", None),
+            on("anthropic", "claude-sonnet-4-6").ok()
+        );
+        let listed = ["claude-opus-4-8", "claude-opus-5-5"];
+        let main = ("antigravity", "claude-opus-4-8");
+        assert_eq!(
+            member(main, "opus", Some(&listed)),
+            on("antigravity", "claude-opus-4-8").ok()
+        );
+    }
+
+    /// A Provider with a catalog: the comparator's ID where it lists it among the family's
+    /// members, else the newest member, the first in the catalog's order among equals; none where
+    /// it lists no member.
+    #[test]
+    fn a_family_names_the_tables_id_or_else_the_newest_member_a_catalog_lists() {
+        let main = ("antigravity", "gemini-3-pro");
+        let listed = ["claude-sonnet-4-6", "claude-sonnet-5-5", "gemini-3-pro"];
+        let pick = |family, listed: &[&str]| member(main, family, Some(listed));
+        assert_eq!(
+            pick("sonnet", &listed),
+            on("antigravity", "claude-sonnet-5-5").ok()
+        );
+        let listed = [
+            "claude-3-7-sonnet-20250219",
+            "claude-sonnet-4-5-thinking",
+            "claude-sonnet-4-5",
+            "claude-sonnet-4-20250514",
+        ];
+        assert_eq!(
+            pick("sonnet", &listed),
+            on("antigravity", "claude-sonnet-4-5-thinking").ok()
+        );
+        let listed = ["claude-opus-4-20250514", "claude-opus-4-1-20250805"];
+        assert_eq!(
+            pick("opus", &listed),
+            on("antigravity", "claude-opus-4-1-20250805").ok()
+        );
+        assert_eq!(pick("haiku", &listed), None);
+        assert_eq!(pick("haiku", &[]), None);
     }
 
     /// A Provider that offers only what its catalog lists offers no bare ID before that catalog

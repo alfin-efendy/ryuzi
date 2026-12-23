@@ -139,7 +139,7 @@ pub(super) fn error_rows(rows: &[String], path: &str, error: &str, width: usize)
     shown
 }
 
-pub(super) fn shell_preview(entry: &Entry, width: usize) -> Option<Entry> {
+pub(in super::super) fn shell_preview(entry: &Entry, width: usize) -> Option<Entry> {
     let Entry::Shell { line, result } = entry else {
         return None;
     };

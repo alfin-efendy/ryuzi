@@ -1404,3 +1404,137 @@ fn a_double_click_reads_only_the_rows_of_a_url_that_are_on_the_screen() {
         );
     }
 }
+
+// right-click-120x40.json. Each shell reads its own clipboard text, never the machine's.
+
+/// A press of the right button at the zero-based (row, column) `press` and its release at
+/// `release`.
+fn right_click(shell: &mut Shell, press: (usize, usize), release: (usize, usize)) {
+    report(
+        shell,
+        &format!(
+            "\x1b[<2;{};{}M\x1b[<2;{};{}m",
+            press.1 + 1,
+            press.0 + 1,
+            release.1 + 1,
+            release.0 + 1
+        ),
+        Instant::now(),
+    );
+}
+
+#[test]
+fn a_right_click_pastes_the_clipboard_text_into_the_draft() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab ");
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "ab QQ");
+}
+
+#[test]
+fn a_right_release_two_cells_from_the_press_pastes_nothing() {
+    for (release, draft) in [
+        ((20, 21), "QQ"),
+        ((21, 21), "QQ"),
+        ((19, 19), "QQ"),
+        ((20, 22), ""),
+        ((22, 20), ""),
+        ((18, 18), ""),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        right_click(&mut shell, (20, 20), release);
+        assert_eq!(
+            shell.composer.draft().text(),
+            draft,
+            "released at {release:?}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_clipboard_leaves_the_screen_as_it_was() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || None;
+    type_text(&mut shell, "abc");
+    let before = shell.screen();
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abc");
+    assert_eq!(shell.screen(), before);
+}
+
+#[test]
+fn a_right_click_clears_the_selection_and_reads_no_clipboard() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || panic!("a right click on a selection reads no clipboard");
+    type_text(&mut shell, "abc");
+    let now = Instant::now();
+    report(&mut shell, "\x1b[<0;3;2M", now);
+    shell.selection.copy_on_select = Some(false);
+    report(&mut shell, "\x1b[<32;20;2M\x1b[<0;20;2m", now);
+    assert!(shell.selection.shown());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert!(!shell.selection.shown());
+    assert_eq!(shell.composer.draft().text(), "abc");
+}
+
+#[test]
+fn a_right_click_between_two_presses_starts_the_click_count_over() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || None;
+    let row = shell
+        .screen()
+        .iter()
+        .position(|row| row.contains("READ-DONE"))
+        .unwrap();
+    let press = format!("\x1b[<0;4;{}M", row + 1);
+    let release = format!("\x1b[<0;4;{}m", row + 1);
+    let now = Instant::now();
+    report(&mut shell, &format!("{press}{release}"), now);
+    right_click(&mut shell, (20, 20), (20, 20));
+    let next = now + Duration::from_millis(100);
+    report(&mut shell, &press, next);
+    assert!(!shell.selection.shown(), "the second press is a first one");
+    report(&mut shell, &release, next);
+    report(&mut shell, &press, next + Duration::from_millis(100));
+    assert!(shell.selection.shown(), "the third press is the second");
+}
+
+/// chunk-jejvrp4j.js `pasteOnButtonRelease`: any button's release ends the right button's
+/// press, so with both held the left one's release leaves no right click.
+#[test]
+fn a_left_release_before_the_right_one_leaves_no_right_click() {
+    for held in [
+        "\x1b[<0;21;21M\x1b[<2;21;21M\x1b[<0;21;21m",
+        "\x1b[<2;21;21M\x1b[<0;21;21m",
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        report(&mut shell, held, Instant::now());
+        report(&mut shell, "\x1b[<2;21;21m", Instant::now());
+        assert_eq!(shell.composer.draft().text(), "", "{held:?}");
+        right_click(&mut shell, (20, 20), (20, 20));
+        assert_eq!(shell.composer.draft().text(), "QQ", "{held:?}");
+    }
+}
+
+/// A bracketed paste ends a chord that waits for its next key, and so does a right click's.
+#[test]
+fn a_right_click_paste_ends_a_waiting_chord() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab");
+    report(&mut shell, "\x18", Instant::now());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abQQ");
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.composer.draft().text(), "");
+}

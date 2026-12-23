@@ -3,7 +3,9 @@ use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::markdown::Mark;
-use super::{markdown, opener, selection::MULTI_CLICK, wrap};
+use super::{markdown, selection::MULTI_CLICK, wrap};
+use crate::adapters::input::debug::{self, Level};
+use crate::adapters::output::opener;
 
 pub(super) struct Links {
     pub open: Box<dyn Fn(&str)>,
@@ -13,9 +15,16 @@ pub(super) struct Links {
 impl Default for Links {
     fn default() -> Self {
         Self {
-            open: Box::new(opener::open),
+            open: Box::new(|target| log_failed_start(opener::open(target))),
             pending: None,
         }
+    }
+}
+
+/// A link program that did not start leaves a warning in the debug log, and the shell goes on.
+pub(super) fn log_failed_start(opened: Result<(), String>) {
+    if let Err(failure) = opened {
+        debug::log(Level::Warn, &failure);
     }
 }
 

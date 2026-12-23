@@ -29,6 +29,7 @@ use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
+pub(super) use results::shell_preview;
 
 pub use crate::identity::{COMMAND, PRODUCT, VERSION};
 

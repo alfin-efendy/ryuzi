@@ -2,21 +2,13 @@
 //! fixtures/background/subagent-model-print.json: the call's `model` and `effort`, the `--agents`
 //! definition's, and the sub-agent variables, which the recording sets under the comparator's
 //! `CLAUDE_CODE_SUBAGENT_` names and Ryuzi reads under its `RYUZI_SUBAGENT_` names (ADR 0004).
-//! Ryuzi has no aliases of its own (ADR 0001): a chosen alias goes through the Session's Model
-//! resolver as `--model` does (ADR 0036), so where the recording names the comparator's Model ID
-//! of an alias, Ryuzi's request names the request `--model` with that alias gives. Which source
-//! wins is the recording's.
+//! A Model family a source names goes out as the comparator's Model ID of it, as the recording's
+//! sub-agent request names it (spec f12-background-and-delegated-work R12). Which source wins is
+//! the recording's.
 use super::*;
 use common::mock::text_script;
 use serde_json::Value;
 
-/// The comparator's Model IDs of the call's aliases (the recording's summary).
-const ALIASES: [(&str, &str); 4] = [
-    ("sonnet", "claude-sonnet-5-5"),
-    ("opus", "claude-opus-5-5"),
-    ("haiku", "claude-haiku-5-5"),
-    ("fable", "claude-fable-5-2"),
-];
 /// What the sub-agent's first message carries in every case of the recording.
 const TASK: &str = "Do CHILD_TASK_04.";
 
@@ -107,55 +99,9 @@ fn agent_tool(run: &ToolRun) -> Value {
     agent.expect("the Agent tool")
 }
 
-fn option(argv: &[String], name: &str) -> Option<String> {
-    let at = argv.iter().position(|arg| arg == name)?;
-    argv.get(at + 1).cloned()
-}
-
-/// The Model each source of a case names, in the recorded order (call, definition, variable,
-/// the main Model), with what it is sent as in Ryuzi: as named, `inherit` as the main Model.
-fn sources(case: &Value) -> Vec<(&'static str, String)> {
-    let argv = argv(case);
-    let main = option(&argv, "--model").unwrap();
-    let definitions: Value = serde_json::from_str(&option(&argv, "--agents").unwrap()).unwrap();
-    let call = case["queue"][0]["queuedToolUse"]["input"]["model"].as_str();
-    let kind = case["queue"][0]["queuedToolUse"]["input"]["subagent_type"]
-        .as_str()
-        .unwrap();
-    let defined = definitions[kind]["model"].as_str();
-    let variable = case["env"]["CLAUDE_CODE_SUBAGENT_MODEL"].as_str();
-    let named = [
-        ("call", call),
-        ("definition", defined),
-        ("variable", variable),
-    ];
-    let mut sources: Vec<(&'static str, String)> = named
-        .into_iter()
-        .filter_map(|(source, model)| Some((source, model?.to_owned())))
-        .map(|(source, model)| match model.as_str() {
-            "inherit" => (source, main.clone()),
-            _ => (source, model),
-        })
-        .collect();
-    sources.push(("main", main));
-    sources
-}
-
-/// The comparator's Model ID of what a source names.
-fn comparator_id(model: &str) -> &str {
-    let alias = ALIASES.iter().find(|(alias, _)| *alias == model);
-    alias.map_or(model, |(_, id)| id)
-}
-
-/// The Model Ryuzi's sub-agent request names: that of the first source whose Model is the one
-/// the recording's sub-agent request names.
-fn expected_model(case: &Value) -> (&'static str, String) {
-    let recorded = recorded_sub_agent(case)["model"].as_str().unwrap();
-    let sources = sources(case);
-    let found = sources
-        .into_iter()
-        .find(|(_, model)| comparator_id(model) == recorded);
-    found.unwrap_or_else(|| panic!("{}: no source names {recorded}", case["name"]))
+/// The Model the recording's sub-agent request names.
+fn recorded_model(case: &Value) -> &str {
+    recorded_sub_agent(case)["model"].as_str().unwrap()
 }
 
 fn model_cases() -> Vec<String> {
@@ -193,14 +139,12 @@ fn a_sub_agent_runs_on_the_model_the_recorded_order_gives() {
     let mut failures = Vec::new();
     for name in model_cases() {
         let case = case(&name);
-        let (source, expected) = expected_model(&case);
+        let expected = recorded_model(&case);
         let run = run(&case, &[]);
         assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
         let sent = sub_agent(&run)["model"].as_str().unwrap().to_owned();
         if sent != expected {
-            failures.push(format!(
-                "{name}: {sent}, the {source}'s {expected} expected"
-            ));
+            failures.push(format!("{name}: {sent}, {expected} recorded"));
         }
         let recorded = &case["expect"]["requests"][0]["agentTool"]["model"];
         let offered = &agent_tool(&run)["input_schema"]["properties"]["model"];
@@ -212,20 +156,44 @@ fn a_sub_agent_runs_on_the_model_the_recorded_order_gives() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// AC1: an alias the call names goes out as `--model` with that alias sends it: the Session's
-/// Model resolver, with no alias table of Ryuzi's own (ADR 0001, ADR 0036).
+/// `case` with the main conversation on `main` in place of the recorded Model.
+fn on_main(case: &str, main: &str) -> Value {
+    let mut case = self::case(case);
+    let argv = case["argv"].as_array_mut().unwrap();
+    let at = argv.iter().position(|arg| arg == "--model").unwrap();
+    argv[at + 1] = main.into();
+    case
+}
+
+/// Dogfood finding 2026-12-23 02:01: on claude-haiku-5-5, a background general-purpose call that
+/// names `sonnet` sent the family's name to the Anthropic API as the Model's, which it refused
+/// with 404. The sub-agent asks for the comparator's ID of the family (the recording's summary).
 #[test]
-fn a_called_alias_goes_out_as_the_model_option_sends_it() {
-    let case = case("x-c-haiku");
-    assert_eq!(recorded_sub_agent(&case)["model"], "claude-haiku-5-5");
+fn a_background_call_naming_a_family_sends_the_comparators_model_id() {
+    let mut case = on_main("x-bg-c", "claude-haiku-5-5");
+    let input = &mut case["queue"][0]["queuedToolUse"]["input"];
+    input["subagent_type"] = "general-purpose".into();
+    assert_eq!(input["model"], "sonnet");
+    assert_eq!(input["run_in_background"], true);
     let run = run(&case, &[]);
-    let option = ToolRun::new(
-        &["-p", "Do the work.", "--model", "haiku"],
-        &Setup::default(),
-        |_| Vec::new(),
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(bodies(&run)[0]["model"], "claude-haiku-5-5");
+    assert_eq!(sub_agent(&run)["model"], "claude-sonnet-5-5");
+}
+
+/// A call naming the family of the main conversation's Model runs on that Model, not on the
+/// family's ID, as the comparator chooses it (chunk-apeq4vjx.js: `sHo` takes the parent's Model
+/// when `awa` finds the family's word in its name).
+#[test]
+fn a_call_naming_the_main_models_family_keeps_the_main_model() {
+    let case = on_main("m-c", "claude-sonnet-4-6");
+    assert_eq!(
+        case["queue"][0]["queuedToolUse"]["input"]["model"],
+        "sonnet"
     );
-    assert_eq!(option.code(), Some(0), "{}", option.stderr());
-    assert_eq!(sub_agent(&run)["model"], bodies(&option)[0]["model"]);
+    let run = run(&case, &[]);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(sub_agent(&run)["model"], "claude-sonnet-4-6");
 }
 
 /// Edge: a Model the Session's resolver cannot resolve gets, as the call's result, the refusal
@@ -328,8 +296,7 @@ fn no_small_models_alone_changes_neither_the_offer_nor_the_model() {
         let recorded = &case["expect"]["requests"][0]["agentTool"]["model"]["enum"];
         let offered = &agent_tool(&run)["input_schema"]["properties"]["model"]["enum"];
         assert_eq!(offered, recorded, "{name}");
-        let (_, expected) = expected_model(&case);
-        assert_eq!(sub_agent(&run)["model"], expected.as_str(), "{name}");
+        assert_eq!(sub_agent(&run)["model"], recorded_model(&case), "{name}");
     }
 }
 
@@ -364,13 +331,13 @@ fn the_history_variable_leaves_the_sub_agents_request_unchanged() {
 #[test]
 fn a_background_launch_names_the_sub_agents_model() {
     let case = case("x-bg-c");
-    let (_, expected) = expected_model(&case);
+    let expected = recorded_model(&case);
     let recorded = case["expect"]["resolvedModel"].as_array().unwrap();
     assert_eq!(recorded.len(), 1);
-    assert_eq!(comparator_id(&expected), recorded[0]);
+    assert_eq!(expected, recorded[0]);
     let run = run(&case, &[]);
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    assert_eq!(sub_agent(&run)["model"], expected.as_str());
+    assert_eq!(sub_agent(&run)["model"], expected);
     let resolved: Vec<String> = (run.stdout().lines())
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter_map(|record| {

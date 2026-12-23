@@ -38,7 +38,6 @@ mod menu;
 mod mermaid;
 mod model_picker;
 mod onboarding;
-mod opener;
 mod permissions;
 mod plan;
 mod plugin_panel;
