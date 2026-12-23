@@ -15396,8 +15396,20 @@ fn tool_and_file_text_is_drawn_without_control_characters() {
     assert_controls_drawn(&full, "files-full", "edited");
     assert_controls_drawn(&full, "reply-full", "reply");
     assert_controls_drawn(&full, "bang-full", "exit0");
+}
 
-    // A drag over the whole screen copies the same text (AC6).
+/// A drag over the whole screen copies what the renderer draws, not the text it had.
+#[test]
+fn a_copy_holds_no_control_character() {
+    let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
+    let text = fixture["inputs"]["ctl.txt"].as_str().unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.transcript.push(view::Entry::Shell {
+        line: "cat ctl.txt".into(),
+        result: text.lines().map(str::to_owned).collect(),
+    });
+    shell.screen();
     for input in keys::Parser::default().push("\x1b[<0;1;1M") {
         shell.input(input, Instant::now(), WIDTH, HEIGHT);
     }

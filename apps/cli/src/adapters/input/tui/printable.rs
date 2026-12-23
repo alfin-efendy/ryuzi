@@ -13,6 +13,7 @@ use unicode_width::UnicodeWidthChar;
 use super::grouped;
 use super::view::Entry;
 use crate::application::tools::team::Part;
+use crate::domain::turn::is_control_or_format;
 
 /// Whose text it is, and where it is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,42 +203,59 @@ pub(super) fn tabbed(input: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// The rows a permission prompt draws for `line`: a control character as U+FFFD, the rest of its
-/// sequence as text, a direction mark as `<U+XXXX>`; after a carriage return or U+0085 the rest
-/// goes on a further row that starts `[line break]`. A carriage return that ends the line is
-/// left out.
-pub(super) fn consent(line: &str) -> Vec<String> {
-    let line = line.strip_suffix('\r').unwrap_or(line);
-    let mut rows = vec![String::new()];
-    for c in line.chars() {
-        let row = rows.last_mut().unwrap();
+/// `text` as a permission prompt shows it: a control character as U+FFFD, the rest of its sequence
+/// as text, a character that draws nothing or turns the text around as `<U+XXXX>`. A line feed
+/// stays, and so do the joiners, which emoji and some scripts are written with
+/// (chunk-3ng23a62.js `gg`).
+pub(super) fn consent(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
         match c {
-            '\t' | '\n' => row.push(c),
-            '\r' | '\u{85}' => {
-                row.push('\u{fffd}');
-                rows.push("[line break] ".into());
-            }
-            c if c.is_control() => row.push('\u{fffd}'),
-            c if direction(c) => row.push_str(&format!("<U+{:04X}>", u32::from(c))),
-            c => row.push(c),
+            '\t' | '\n' => shown.push(c),
+            c if c.is_control() => shown.push('\u{fffd}'),
+            c if hidden(c) => shown.push_str(&format!("<U+{:04X}>", u32::from(c))),
+            c => shown.push(c),
         }
     }
-    rows.into_iter()
-        .map(|row| tabbed(&row).into_owned())
-        .collect()
+    tabbed(&shown).into_owned()
 }
 
-/// A command's lines as a permission prompt shows them ([`consent`]).
-pub(super) fn consent_lines(command: &str) -> String {
-    let rows: Vec<String> = command.split('\n').flat_map(consent).collect();
-    rows.join("\n")
+/// Whether `c` is a format character other than a joiner, or a line or paragraph separator.
+fn hidden(c: char) -> bool {
+    !c.is_control() && is_control_or_format(c) && !matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// The rows a permission prompt draws for a `line` that a call would add to a file: [`consent`],
+/// and after a character some programs end a line at the rest goes on a further row that starts
+/// with a mark. A line that starts with the mark itself loses its bracket, so it does not pass for
+/// such a row (chunk-cmf2dtz3.js `m`).
+pub(super) fn consent_rows(line: &str) -> Vec<String> {
+    const MARK: &str = "[line break] ";
+    let ends =
+        |c| matches!(c, '\x0b'..='\r' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}');
+    let mut rows: Vec<String> = line
+        .split_inclusive(ends)
+        .enumerate()
+        .map(|(at, part)| match at {
+            0 => consent(part),
+            _ => consent(&format!("{MARK}{part}")),
+        })
+        .collect();
+    match rows.first_mut() {
+        Some(first) if line.trim_start_matches(hidden).starts_with(MARK) => {
+            *first = first.replacen('[', "\u{fffd}", 1);
+        }
+        Some(_) => {}
+        None => rows.push(String::new()),
+    }
+    rows
 }
 
 /// A row of a panel, which hides nothing: each control character and direction mark as a
 /// permission prompt shows it, on the one row.
 pub(super) fn visible(row: &mut String) {
     if row.chars().any(changed) {
-        *row = consent(row).concat();
+        *row = consent(row);
     }
 }
 
@@ -577,6 +595,21 @@ mod tests {
         }
     }
 
+    /// The startup dialogs go to a Paragraph, whose backend prints a control character as it is.
+    #[test]
+    fn a_dialog_shows_the_characters_of_a_path() {
+        use super::super::dialogs::Dialog;
+        let folder = std::path::PathBuf::from("a\x1b]0;t\x07b\u{202e}c");
+        let imports = [folder.clone()];
+        for dialog in [
+            Dialog::AddDirectory(&folder),
+            Dialog::ExternalImports(&imports),
+        ] {
+            let rows = dialog.rows(100, 0, false).join("\n");
+            assert!(rows.contains("a\u{fffd}]0;t\u{fffd}b<U+202E>c"), "{rows}");
+        }
+    }
+
     #[test]
     fn tabs_stop_every_eight_cells_of_the_line() {
         for (input, shown) in [
@@ -609,10 +642,11 @@ mod tests {
                 "[\u{202e}][\u{2066}][\u{61c}][\u{200e}][\u{200f}]",
                 &["[<U+202E>][<U+2066>][<U+061C>][<U+200E>][<U+200F>]"],
             ),
-            ("crlf\r", &["crlf"]),
+            ("cr[\r", &["cr[\u{fffd}"]),
+            ("", &[""]),
             ("tab[\tx]", &["tab[    x]"]),
         ] {
-            assert_eq!(consent(line), shown, "{line:?}");
+            assert_eq!(consent_rows(line), shown, "{line:?}");
         }
     }
 }

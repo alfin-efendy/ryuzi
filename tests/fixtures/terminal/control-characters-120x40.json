@@ -45,8 +45,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "exit0",
@@ -399,8 +399,8 @@
     "disableAutoMode": "disable",
     "tui": "default"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "exit0",
@@ -763,8 +763,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "exit0",
@@ -1031,8 +1031,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "run",
@@ -1350,8 +1350,8 @@
     "disableAutoMode": "disable",
     "tui": "default"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "run",
@@ -1791,8 +1791,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "run",
@@ -2103,8 +2103,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -2830,8 +2830,8 @@
     "disableAutoMode": "disable",
     "tui": "default"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -3563,8 +3563,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -4079,8 +4079,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "reply",
@@ -4207,8 +4207,8 @@
     "disableAutoMode": "disable",
     "tui": "default"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "reply",
@@ -4335,8 +4335,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "reply",
@@ -4456,8 +4456,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "extra",
@@ -4555,8 +4555,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "extra",
@@ -4652,8 +4652,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "xreply",
@@ -4785,8 +4785,8 @@
     "theme": "dark",
     "disableAutoMode": "disable"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "xreply",

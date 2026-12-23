@@ -749,7 +749,7 @@ impl DraftView {
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
         if let (Some(hint), [row]) = (hint, self.rows.as_mut_slice()) {
             row.push(' ');
-            row.push_str(&hint);
+            row.push_str(&printable::line(hint));
         }
         self
     }
@@ -3212,25 +3212,28 @@ pub fn classic_header(
     startup: Option<&str>,
     announcement: Option<&str>,
 ) -> Vec<String> {
-    let mut rows = header(width, workspace, model);
+    let shown = |text: Option<&str>| text.map(|text| printable::line(text.to_owned()));
+    let [model, info, startup, announcement] = [model, info, startup, announcement].map(shown);
+    let workspace = printable::line(workspace.to_owned());
+    let mut rows = header(width, &workspace, model.as_deref());
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
         rows.push(String::new());
     }
-    let info = info_rows(info, width);
+    let info = info_rows(info.as_deref(), width);
     if !info.is_empty() {
         rows.extend(info);
         rows.push(String::new());
     }
-    let startup = startup_rows(startup, width);
+    let startup = startup_rows(startup.as_deref(), width);
     if !startup.is_empty() {
         rows.extend(startup);
         rows.push(String::new());
     }
     // The announcement takes the second blank row's place
     // (fixtures/terminal/company-announcements-120x40.json, ann-one-classic).
-    rows.extend(announcement_rows(announcement, width));
+    rows.extend(announcement_rows(announcement.as_deref(), width));
     rows.push(String::new());
     rows
 }
@@ -5318,6 +5321,40 @@ pub(super) mod tests {
             };
             let rows = classic_frame(120, 40, &frame);
             assert_eq!(rows.last().unwrap(), recorded.as_str().unwrap());
+        }
+    }
+
+    /// The classic renderer prints its header and the draft's row as they are: neither holds a
+    /// control character of a setting, a Model's id or a command's file.
+    #[test]
+    fn the_classic_header_and_the_hint_hold_no_control_characters() {
+        let hostile = |name: &str| format!("{name}[\x1b]52;c;cnl1emk=\x07\x1b[7C\u{9b}\u{202e}]");
+        let header = classic_header(
+            120,
+            &hostile("WS"),
+            None,
+            Some(&hostile("MODEL")),
+            Some(&hostile("INFO")),
+            Some(&hostile("STARTUP")),
+            Some(&hostile("ANNOUNCED")),
+        );
+        let hinted = DraftView::new(&draft("/x "), 120).with_hint(Some(hostile("HINT")));
+        let frame = Frame {
+            workspace: "w",
+            draft: hinted,
+            ..Default::default()
+        };
+        let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+        let rows: Vec<String> = (header.iter().chain(&classic_frame(120, 24, &frame)))
+            .map(|row| style.replace_all(row, "").into_owned())
+            .collect();
+        for name in ["WS", "MODEL", "INFO", "STARTUP", "ANNOUNCED", "HINT"] {
+            let shown = format!("{name}[\u{fffd}]");
+            assert!(rows.iter().any(|row| row.contains(&shown)), "{rows:#?}");
+        }
+        for row in &rows {
+            let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
+            assert_eq!(found, None, "{row:?}");
         }
     }
 
