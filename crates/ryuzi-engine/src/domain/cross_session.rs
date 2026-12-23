@@ -369,7 +369,7 @@ pub fn same_name(to: &str, name: &str) -> bool {
 }
 
 /// The name and ref of a `to` written `name [ref]` (chunk-z91079e9.js `uQ`).
-pub fn bracketed(to: &str) -> Option<(&str, &str)> {
+pub(crate) fn bracketed(to: &str) -> Option<(&str, &str)> {
     let (name, reference) = to.trim().strip_suffix(']')?.rsplit_once('[')?;
     let reference_shaped = (6..=12).contains(&reference.len())
         && reference

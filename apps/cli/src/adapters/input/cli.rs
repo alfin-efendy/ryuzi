@@ -475,12 +475,8 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
-    let (rest, options) = match hidden::teammate(&args) {
-        Ok(Some(taken)) => taken,
-        Ok(None) => return parse_messaging(&args),
-        // The version is told before a value behind its option is checked.
-        Err(_) if parses_version(&args) => return parse_messaging(&args),
-        Err(error) => return Err(error),
+    let Some((rest, options)) = hidden::teammate(&args)? else {
+        return parse_messaging(&args);
     };
     let mut invocation = parse_messaging(&rest)?;
     match &mut invocation {
@@ -2372,12 +2368,61 @@ mod tests {
         }
     }
 
-    /// The version is told as soon as its option is read, before a value behind it is checked.
+    /// So too for every other option that needs a value (chunk-ht86dyvc.js, `parseOptions`), whose
+    /// own check then tells the word that was given.
+    #[test]
+    fn every_option_that_needs_a_value_takes_one_that_reads_like_a_teammate_option() {
+        for (args, refusal) in [
+            (
+                &["-p", "--max-turns", "--teammate-mode", "tmux", "Say hello."][..],
+                "error: option '--max-turns <turns>' argument '--teammate-mode' is invalid. must be a number",
+            ),
+            (
+                &["-p", "Say hello.", "--max-budget-usd", "--agent-name=alpha"],
+                "error: option '--max-budget-usd <amount>' argument '--agent-name=alpha' is invalid. --max-budget-usd must be a number greater than 0",
+            ),
+            (
+                &["-p", "--permission-mode", "--agent-name", "alpha"],
+                "error: option '--permission-mode <mode>' argument '--agent-name' is invalid. Allowed choices are acceptEdits, bypassPermissions, manual, dontAsk, plan.",
+            ),
+        ] {
+            let told = match parsed(args) {
+                Ok(Invocation::Refused { message, .. }) => message,
+                Err(error) => error.to_string(),
+                Ok(_) => panic!("{args:?}: not refused"),
+            };
+            assert_eq!(told, refusal, "{args:?}");
+        }
+        // A Model of that name is not taken yet, and the option is not said to have no value.
+        for option in ["--model", "--name", "--plugin-dir", "--debug-file"] {
+            let args = ["-p", "Say hello.", option, "--agent-type", "Explore"];
+            assert!(
+                matches!(parsed(&args), Ok(Invocation::Unsupported)),
+                "{option}"
+            );
+        }
+    }
+
+    /// The version is told as soon as its option is read, before a value behind it is checked, and
+    /// not when the bad value comes first.
     #[test]
     fn the_version_goes_before_a_bad_teammate_mode() {
+        let bad = ["--teammate-mode", "bogus"];
+        for before in [
+            &["--version"][..],
+            &["--agent-name", "alpha", "--version"],
+            &["--teammate-mode", "tmux", "-v"],
+        ] {
+            let args = [before, &bad].concat();
+            assert!(
+                matches!(parsed(&args), Ok(Invocation::Version { .. })),
+                "{args:?}"
+            );
+        }
+        let args = ["--teammate-mode", "bogus", "--version"];
         assert!(matches!(
-            parsed(&["--version", "--teammate-mode", "bogus"]),
-            Ok(Invocation::Version { .. })
+            parsed(&args),
+            Err(UsageError::InvalidChoice { .. })
         ));
     }
 

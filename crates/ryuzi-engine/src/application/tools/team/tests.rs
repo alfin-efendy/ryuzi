@@ -943,7 +943,8 @@ impl Files for Inboxes {
 /// Without a team file a lone teammate's message to a bare name goes to a member's inbox before
 /// any Session of that name or one it starts, and a reserved name in another spelling, or the ID
 /// of no agent here, reaches nobody (teammate-alone-print.json, a-recipients;
-/// chunk-xs97k5af.js `me` and chunk-z91079e9.js `W4`). A Session's address still reaches it.
+/// chunk-xs97k5af.js `me` and chunk-z91079e9.js `W4`). A Session's address and its `name [ref]`
+/// still reach it.
 #[test]
 fn a_lone_teammate_reaches_a_member_before_a_session_and_nobody_by_a_reserved_name() {
     let mut memory = Memory::default();
@@ -984,8 +985,15 @@ fn a_lone_teammate_reaches_a_member_before_a_session_and_nobody_by_a_reserved_na
     }
     assert_eq!(inboxes.0.lock().unwrap().len(), 3);
     assert_eq!(machine.sent(), Vec::<String>::new());
-    let address = format!("uds:{}", pipe("bob"));
-    let answer = send_to(&mut actions, &address, false);
-    assert_eq!(answer["success"], true, "{answer}");
-    assert_eq!(machine.sent(), [pipe("bob")]);
+    let reference = &messaging::sessions(machine.as_ref())[0].reference;
+    for to in [format!("uds:{}", pipe("bob")), format!("bob [{reference}]")] {
+        let answer = send_to(&mut actions, &to, false);
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+    }
+    assert_eq!(machine.sent(), [pipe("bob"), pipe("bob")]);
+    assert_eq!(
+        send_to(&mut actions, "bob [ffffff]", false)["success"],
+        false
+    );
+    assert_eq!(inboxes.0.lock().unwrap().len(), 3);
 }

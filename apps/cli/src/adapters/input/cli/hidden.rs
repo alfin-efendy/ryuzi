@@ -286,9 +286,10 @@ pub(super) const TEAMMATE_OPTIONS: [&str; 7] = [
 /// The words of a launch without the teammate options, and what they give, when the launch has
 /// one and does not start with a command word. Each value is taken whatever it looks like, as the
 /// reference's parser takes a required value, and every `--teammate-mode` is checked, also with
-/// agent teams off (fixtures/background/teammate-mode-print.json). An operand after a value
-/// stays one: where an option before it could take it too, a second print flag, which changes
-/// nothing, stands between them. A shell launch has no such word, and is parsed as it is.
+/// agent teams off (fixtures/background/teammate-mode-print.json), unless the version, which is
+/// told as soon as its option is read, comes before the bad one. An operand after a value stays
+/// one: where an option before it could take it too, a second print flag, which changes nothing,
+/// stands between them. A shell launch has no such word, and is parsed as it is.
 pub(super) fn teammate<'a>(
     args: &[&'a str],
 ) -> Result<Option<(Vec<&'a str>, TeammateOptions)>, UsageError> {
@@ -300,7 +301,10 @@ pub(super) fn teammate<'a>(
     let mut found = false;
     let (mut print, mut apart) = (false, false);
     let mut words = args.iter().copied().peekable();
-    while let Some(word) = words.next() {
+    let error = loop {
+        let Some(word) = words.next() else {
+            return Ok((found && (print || !apart)).then_some((rest, options)));
+        };
         let (name, joined) = match word.split_once('=') {
             Some((name, value)) => (name, Some(value)),
             None => (word, None),
@@ -319,45 +323,47 @@ pub(super) fn teammate<'a>(
                 match word {
                     "--" => rest.extend(words.by_ref()),
                     "-p" | "--print" => print = true,
-                    // The parser takes the next word as the value of these whatever it reads like.
-                    "--prefill"
-                    | "--prefill-b64"
-                    | "--messaging-socket-path"
-                    | "--agents"
-                    | "--agent" => rest.extend(words.next()),
-                    _ if super::SYSTEM_PROMPT_OPTIONS.contains(&word) => rest.extend(words.next()),
+                    // The parser takes the next word as its value whatever it reads like.
+                    _ if needs_value(word) => rest.extend(words.next()),
                     _ => {}
                 }
                 continue;
             }
         };
         found = true;
-        let value = match joined.or_else(|| words.next()) {
-            Some(value) => value,
-            None => {
-                return Err(UsageError::MissingValue(
-                    signature(name).unwrap_or_default(),
-                ))
-            }
+        let option = signature(name).unwrap_or_default();
+        let Some(value) = joined.or_else(|| words.next()) else {
+            break UsageError::MissingValue(option);
         };
-        match slot {
-            Some(slot) => *slot = Some(value.to_owned()),
-            None => {
-                options.mode = Some(teammate::Mode::parse(value).ok_or_else(|| {
-                    UsageError::InvalidChoice {
-                        option: signature(name).unwrap_or_default(),
-                        value: value.to_owned(),
-                        choices: &teammate::Mode::NAMES,
-                    }
-                })?);
+        match (slot, teammate::Mode::parse(value)) {
+            (Some(slot), _) => *slot = Some(value.to_owned()),
+            (None, Some(mode)) => options.mode = Some(mode),
+            (None, None) => {
+                break UsageError::InvalidChoice {
+                    option,
+                    value: value.to_owned(),
+                    choices: &teammate::Mode::NAMES,
+                }
             }
         }
         if !rest.is_empty() && words.peek().is_some_and(|next| !next.starts_with('-')) {
             rest.push("-p");
             apart = true;
         }
+    };
+    match super::parses_version(&rest) {
+        true => Ok(Some((rest, options))),
+        false => Err(error),
     }
-    Ok((found && (print || !apart)).then_some((rest, options)))
+}
+
+/// Whether the option `word` takes the word after it as its value whatever that reads like, as
+/// the reference's parser does for each option with a required value (chunk-ht86dyvc.js,
+/// `parseOptions`).
+fn needs_value(word: &str) -> bool {
+    signature(word)
+        .or_else(|| help::term(word))
+        .is_some_and(|term| term.contains(" <"))
 }
 
 /// Classifies the hidden option `option`, whose signature is `signature`, and the arguments
