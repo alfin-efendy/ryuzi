@@ -1024,6 +1024,7 @@ impl<E: Effects> Actions<E> {
                             name: &command.name,
                             description: &command.description,
                             declares_tools,
+                            workflow: command.file.as_ref().is_some_and(|f| f.workflow.is_some()),
                         },
                         &judged.places,
                     );
@@ -1605,6 +1606,35 @@ fn clamp_text(command: &str, clamp: &permission::Clamp, outside: &permission::Ou
         command.trim(),
         clamp.rules().join(", ")
     )
+}
+
+impl<E: Effects> Actions<E> {
+    /// What the Model is told of a Skill load that needs a person's approval where nobody can
+    /// be asked. Of a workflow's command, which the user's allow rule lets load, it names that
+    /// rule too, unless an ask rule holds it or a rule cannot name it
+    /// (workflow-commands-print.json, p-skill, p-skill-ask and p-skill-words).
+    pub(super) fn skill_unanswered_text(&self, name: &str) -> String {
+        let judged = self.judged();
+        let workflow = (judged.skills.as_ref())
+            .and_then(|(catalog, _)| catalog.model_prompt(name).ok())
+            .and_then(|command| command.file.as_ref())
+            .is_some_and(|file| file.workflow.is_some());
+        if !workflow {
+            return denial_text("Skill", &Denial::Skill(name.into()));
+        }
+        let mut text = format!(
+            "Execute skill: {name}. A workflow's command loads only after a person approves it, \
+             and nobody can be asked here."
+        );
+        let asked = judged.policy.skill_rule(permission::Kind::Ask, name);
+        if asked.is_none() && !name.contains(char::is_whitespace) {
+            text.push_str(&format!(
+                " The user can add the allow rule Skill({name}) to .ryuzi/settings.local.json \
+             to let it load without asking."
+            ));
+        }
+        text
+    }
 }
 
 /// The text a denial gives the Model.

@@ -633,7 +633,7 @@ pub fn run_with_hooks<E: Effects>(
                         {
                             let name = call.text("skill").expect("validated skill name");
                             tool_record = Some(ToolRecord::Denied);
-                            let text = denial_text("Skill", &Denial::Skill(name.into()));
+                            let text = actions.skill_unanswered_text(name);
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         Answer::Unanswerable => {

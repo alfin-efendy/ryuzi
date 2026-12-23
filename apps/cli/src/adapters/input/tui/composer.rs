@@ -1153,6 +1153,7 @@ mod tests {
                 skill,
                 user_invocable: true,
                 model_invocable: true,
+                workflow: None,
             }),
         }
     }

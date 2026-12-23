@@ -20,7 +20,7 @@ use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
     commands, enrollment, files, git, git_ignore, instructions, mcp, plugins, process, repository,
-    settings, team_files, temporary,
+    settings, team_files, temporary, workflows,
 };
 use application::assembly;
 use application::chat::{
@@ -418,6 +418,7 @@ fn main() -> ExitCode {
                     commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);
                 assembly::Skills {
                     catalog: domain::command::Catalog::new(user, project, false)
+                        .with_workflows(workflows::commands(&workspace, true))
                         .with_plugins(plugins.commands()),
                     expand: commands::expand_skill,
                     find: commands::beside,

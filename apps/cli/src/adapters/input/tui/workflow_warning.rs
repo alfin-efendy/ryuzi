@@ -32,6 +32,23 @@ pub(super) fn take(workspace: &Path) -> Option<String> {
     Some(text(&shown(first, workspace, home.as_deref()), more.len()))
 }
 
+/// The warning a launch keeps under the composer while projects' workflows `kept` have no
+/// command, their names being built-in commands' (fixtures/background/
+/// workflow-commands-120x40.json, t-menu and t-names).
+pub(super) fn kept(kept: &[String]) -> Option<String> {
+    let names: Vec<String> = kept.iter().map(|name| format!("/{name}")).collect();
+    let (noun, named, whose) = match names.as_slice() {
+        [] => return None,
+        [_] => ("workflow", "is the name of a built-in command", "the"),
+        _ => ("workflows", "are the names of built-in commands", "each"),
+    };
+    Some(format!(
+        "⚠ No slash command for your {noun}: {} {named}. Change the name in {whose} workflow's \
+             meta, then restart",
+        names.join(", ")
+    ))
+}
+
 /// The warning's text for the folder `folder`, as it is shown, and `more` other folders.
 fn text(folder: &str, more: usize) -> String {
     let mut text = format!(

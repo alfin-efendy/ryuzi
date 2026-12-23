@@ -117,6 +117,11 @@ impl Catalog {
         self.list.iter().find(|definition| definition.name == name)
     }
 
+    /// The definitions, in the listing's order.
+    pub fn definitions(&self) -> impl Iterator<Item = &Definition> {
+        self.list.iter()
+    }
+
     /// The names, in the listing's order.
     pub fn names(&self) -> Vec<&str> {
         self.list.iter().map(|d| d.name.as_str()).collect()

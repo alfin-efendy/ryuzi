@@ -273,6 +273,13 @@ impl Records {
                     slash_commands.push(name);
                 }
             }
+            // A named workflow is a skill too, one that a file's command stands for included
+            // (fixtures/background/workflow-commands-print.json, p-flow).
+            for name in catalog.workflows() {
+                if !skills.contains(&name.as_str()) {
+                    skills.push(name);
+                }
+            }
         }
         let errors = self
             .plugin_errors

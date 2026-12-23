@@ -224,6 +224,8 @@ pub enum Call<'a> {
         name: &'a str,
         description: &'a str,
         declares_tools: bool,
+        /// A named workflow's command, whose description the dialog draws behind a rule.
+        workflow: bool,
     },
     /// A fetch of the named host.
     WebFetch(&'a str),
@@ -304,6 +306,7 @@ pub enum Ask {
         description: String,
         workspace: PathBuf,
         declares_tools: bool,
+        workflow: bool,
     },
     ToolSearch {
         rule: Rule,

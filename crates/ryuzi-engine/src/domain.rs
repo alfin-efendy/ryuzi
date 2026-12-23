@@ -39,5 +39,6 @@ pub mod teammate;
 pub mod terminal;
 pub mod turn;
 pub mod vcs;
+pub mod workflow_command;
 pub mod workspace;
 pub mod worktree;

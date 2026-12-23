@@ -482,7 +482,12 @@ pub(super) fn permission_rows_from(
             "Do you want to proceed?".to_owned()
         }
         "Skill" => {
-            let Ask::Skill { description, .. } = &prompt.question.ask else {
+            let Ask::Skill {
+                description,
+                workflow,
+                ..
+            } = &prompt.question.ask
+            else {
                 unreachable!("a Skill approval needs its description");
             };
             let skill = web_permission_text(text("skill"), false);
@@ -493,7 +498,16 @@ pub(super) fn permission_rows_from(
             ));
             rows.extend([String::new(), "╌".repeat(width)]);
             let description = web_permission_text(description, false);
-            rows.extend(wrap::hard(&format!(" {description}"), width));
+            // A workflow's description is drawn behind a rule (fixtures/background/
+            // workflow-commands-120x40.json, t-skill); a skill's is not.
+            match workflow {
+                true => rows.extend(
+                    wrap::words(&description, width.saturating_sub(3))
+                        .into_iter()
+                        .map(|row| format!(" │ {row}")),
+                ),
+                false => rows.extend(wrap::hard(&format!(" {description}"), width)),
+            }
             rows.push("╌".repeat(width));
             "Do you want to proceed?".to_owned()
         }

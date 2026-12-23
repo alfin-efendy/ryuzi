@@ -14,6 +14,9 @@ use super::wrap;
 use crate::domain::command::{Catalog, Command, Origin};
 use crate::domain::mention::Suggestion;
 
+/// What the menu says of a command that runs a named workflow, before its description.
+const WORKFLOW_TAG: &str = "[dynamic workflow] ";
+
 /// The rows the fullscreen renderer gives a list, directly above the composer's top rule.
 pub const FULLSCREEN_ROWS: usize = 5;
 
@@ -26,11 +29,25 @@ pub struct Item {
 }
 
 pub fn description(command: &Command) -> String {
+    if runs_workflow(command) {
+        return format!("{WORKFLOW_TAG}{}", one_line(&command.description));
+    }
     match command.origin {
         Origin::User => format!("{} (user)", command.description),
         Origin::Project => format!("{} (project)", command.description),
         Origin::Local | Origin::Prompt | Origin::Plugin => command.description.clone(),
     }
+}
+
+/// Whether `command` runs a named workflow, which the menu and /help say of it
+/// (fixtures/background/workflow-commands-120x40.json, t-menu and t-panels).
+fn runs_workflow(command: &Command) -> bool {
+    command.file.as_ref().is_some_and(|f| f.workflow.is_some())
+}
+
+/// A workflow's description on one row, whatever lines its `meta` gives it.
+fn one_line(description: &str) -> String {
+    description.replace(['\r', '\n'], " ")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +66,10 @@ pub fn help_commands(catalog: &Catalog) -> Vec<HelpCommand> {
             HelpCommand {
                 item: Item {
                     label: format!("/{}", command.name),
-                    description: description(command),
+                    description: match runs_workflow(command) {
+                        true => format!("{} (dynamic workflow)", one_line(&command.description)),
+                        false => description(command),
+                    },
                 },
                 custom: matches!(
                     command.origin,
@@ -243,7 +263,9 @@ fn marker(selected: bool) -> String {
 
 /// An entry's rows: the marker, the label padded to `column` and the description's first row,
 /// then, when `most` is 2, a row that continues it at `column`, cut with '…' when the rest does
-/// not fit. On one row the whole description is cut that way. A label too long for the column
+/// not fit, past [`WORKFLOW_TAG`] where the description begins with it (fixtures/discovery/
+/// slash-menu-120x40.json, /deep-research). On one row the whole description is cut that way. A
+/// label too long for the column
 /// keeps its end after '…', as the comparator cuts a name that holds '/'.
 fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) -> Vec<String> {
     let label = format!(
@@ -254,19 +276,23 @@ fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) 
     let pad = column.saturating_sub(wrap::cells(&label)).max(1);
     let room = width.saturating_sub(2 + column).max(1);
     let text = &item.description;
+    let hang = match text.starts_with(WORKFLOW_TAG) {
+        true => WORKFLOW_TAG.len(),
+        false => 0,
+    };
     let description = match (wrap::cells(text) <= room, most) {
         (true, _) => vec![text.clone()],
         (false, 1) => vec![cut(text, room)],
         (false, _) => {
             let (first, rest) = first_row(text, room);
-            vec![first, cut(rest, room)]
+            vec![first, cut(rest, room.saturating_sub(hang).max(1))]
         }
     };
     let mut rows = vec![format!("{label}{}{}", " ".repeat(pad), description[0])];
     rows.extend(
         description[1..]
             .iter()
-            .map(|row| format!("{}{row}", " ".repeat(column))),
+            .map(|row| format!("{}{row}", " ".repeat(column + hang))),
     );
     rows
 }
@@ -409,6 +435,7 @@ fn cut_start(text: &str, room: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::workflow_command::NamedWorkflow;
 
     fn items(names: &[(&str, &str)]) -> Vec<Item> {
         names
@@ -418,6 +445,49 @@ mod tests {
                 description: (*description).into(),
             })
             .collect()
+    }
+
+    /// F12 R80: a built-in workflow is listed as any other is, tagged, and its description
+    /// continues past the tag, at the column recorded for the comparator's /deep-research
+    /// (fixtures/discovery/slash-menu-120x40.json, menu.entries). Ticket 55 supplies the real
+    /// one.
+    #[test]
+    fn a_built_in_workflow_is_tagged_and_continues_past_its_tag() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/discovery/slash-menu-120x40.json"
+        ))
+        .unwrap();
+        let entries = fixture["menu"]["entries"].as_array().unwrap();
+        let recorded = (entries.iter())
+            .find(|entry| entry["name"] == "/deep-research")
+            .unwrap();
+        let tag = recorded["description"]
+            .as_str()
+            .unwrap()
+            .split('{')
+            .next()
+            .unwrap();
+        let workflow = NamedWorkflow {
+            name: "deep-research".into(),
+            description: "Stand-in words ".repeat(12),
+            when_to_use: None,
+            phases: Vec::new(),
+        };
+        let command = workflow.command(Origin::Prompt, Default::default(), false);
+        let menu = Menu::Commands {
+            items: vec![Item {
+                label: format!("/{}", command.name),
+                description: description(&command),
+            }],
+            selected: None,
+            column: 32,
+        };
+
+        let rows = menu.fullscreen(120);
+
+        assert!(rows[0][32..].starts_with(tag), "{rows:?}");
+        let at = recorded["continuationColumn"].as_u64().unwrap() as usize;
+        assert_eq!(rows[1].len() - rows[1].trim_start().len(), at, "{rows:?}");
     }
 
     #[test]

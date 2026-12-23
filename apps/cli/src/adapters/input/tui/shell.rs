@@ -2986,6 +2986,11 @@ impl Shell<'_> {
         if let Some(warning) = &self.workflow_warning {
             status_rows.extend(super::workflow_warning::rows(warning, width));
         }
+        let kept = (self.skills.as_ref())
+            .and_then(|s| super::workflow_warning::kept(s.catalog.kept_from_workflows()));
+        if let Some(warning) = kept {
+            status_rows.extend(super::workflow_warning::rows(&warning, width));
+        }
         let mut shown = Shown {
             status_rows,
             size: (width, height),

@@ -16,11 +16,14 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use super::workflow::QuickJs;
 use super::{files, profile};
-use crate::application::workflow::lookup::{Definition, Found, Source};
+use crate::application::workflow::lookup::{self, Definition, Found, Source};
 use crate::application::workflow::validation;
 use crate::application::workflow::SCRIPT_BYTES;
 use crate::application::workspace::{untrusted_owners, Profile};
+use crate::domain::command::{Command, Origin};
+use crate::domain::workflow_command::NamedWorkflow;
 use crate::domain::workspace::TrustRoot;
 
 /// What a lookup from `cwd` finds: the custom definitions, and the folders above `cwd` whose
@@ -65,6 +68,45 @@ pub fn discover(cwd: &Path, print: bool) -> Discovered {
         found: Found { user, projects },
         untrusted,
     }
+}
+
+/// The commands of the workflows a lookup from `cwd` finds (F12 R80; ticket 58).
+pub fn commands(cwd: &Path, print: bool) -> Vec<Command> {
+    commands_of(discover(cwd, print).found)
+}
+
+/// The commands of the custom definitions `found`, one for the definition each name runs
+/// (chunk-g2z69syr.js `v`). The Model may load each through the Skill tool.
+fn commands_of(found: Found) -> Vec<Command> {
+    let runtime = QuickJs::default();
+    let valid =
+        |script: &str| validation::validate(script, validation::Origin::Stored, &runtime).is_ok();
+    let catalog = lookup::Catalog::new(Vec::new(), Vec::new(), found, valid);
+    (catalog.definitions())
+        .filter_map(|definition| command(definition, true))
+        .collect()
+}
+
+/// The command of `definition`, from its literal `meta` (chunk-g2z69syr.js `m`); `model` tells
+/// whether the Model may load it, which a built-in definition may rule out.
+pub fn command(definition: &Definition, model: bool) -> Option<Command> {
+    let meta = validation::read(&definition.script).ok()?;
+    let workflow = NamedWorkflow {
+        name: definition.name.clone(),
+        description: definition.description.clone(),
+        when_to_use: meta.when_to_use,
+        phases: (meta.phases.into_iter().flatten())
+            .map(|phase| (phase.title, phase.detail))
+            .collect(),
+    };
+    let origin = match definition.source {
+        Source::User => Origin::User,
+        Source::Project => Origin::Project,
+        Source::Plugin => Origin::Plugin,
+        Source::BuiltIn => Origin::Prompt,
+    };
+    let file = definition.file.clone().unwrap_or_default();
+    Some(workflow.command(origin, file, model))
 }
 
 /// The `.ryuzi/workflows` folders of `cwd` and of each folder above it, nearest first: none of
@@ -191,6 +233,78 @@ mod tests {
         assert!(!read[1].script.contains('\r'));
         assert_eq!(read[1].description, "Marker marker");
         assert_eq!(read[1].source, Source::Project);
+    }
+
+    /// F12 R80 (fixtures/background/workflow-commands-120x40.json, t-menu): a command for the
+    /// definition each name runs, from a valid `meta` alone; the project's replaces the user's and
+    /// the later file of one folder the earlier.
+    #[test]
+    fn a_command_is_made_of_the_definition_each_name_runs() {
+        let scratch = Scratch::new("commands");
+        let flows = |folder: &str| scratch.0.join(folder);
+        let script = |name: &str, description: &str, more: &str| {
+            format!(
+                "export const meta = {{ name: '{name}', description: '{description}'{more} }};\n\
+                 return 1;\n"
+            )
+        };
+        let more = ", whenToUse: 'When.', \
+                    phases: [{ title: 'Find', detail: 'tree' }, { title: 'End' }]";
+        scratch.write("p/flow.js", &script("flow", "Flow", more));
+        scratch.write("p/noname.js", "export const meta = { description: 'x' };\n");
+        scratch.write("p/dup-a.js", &script("dup", "First", ""));
+        scratch.write("p/dup-b.js", &script("dup", "Second", ""));
+        scratch.write("p/twin.js", &script("twin", "Project twin", ""));
+        scratch.write("u/twin.js", &script("twin", "User twin", ""));
+        scratch.write("u/own.js", &script("own", "Own", ""));
+        let found = Found {
+            user: read_folder(&flows("u"), Source::User),
+            projects: vec![read_folder(&flows("p"), Source::Project)],
+        };
+
+        let commands = commands_of(found);
+
+        let listed: Vec<(&str, &str, Origin)> = (commands.iter())
+            .map(|c| (c.name.as_str(), c.description.as_str(), c.origin))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("dup", "Second", Origin::Project),
+                ("flow", "Flow", Origin::Project),
+                ("own", "Own", Origin::User),
+                ("twin", "Project twin", Origin::Project),
+            ]
+        );
+        let file = commands[1].file.as_ref().unwrap();
+        assert_eq!(file.path, flows("p").join("flow.js"));
+        assert!(!file.skill && file.user_invocable && file.model_invocable);
+        let workflow = file.workflow.as_deref().unwrap();
+        assert_eq!(workflow.when_to_use.as_deref(), Some("When."));
+        assert_eq!(
+            workflow.phases,
+            [
+                ("Find".to_owned(), Some("tree".to_owned())),
+                ("End".to_owned(), None)
+            ]
+        );
+    }
+
+    /// A built-in definition is listed with the built-in prompts, and may disable Model
+    /// selection (ticket 55 supplies the real one).
+    #[test]
+    fn a_built_in_definition_makes_a_built_in_prompt_command() {
+        let definition = Definition {
+            source: Source::BuiltIn,
+            name: "stand-in".into(),
+            description: "Stand-in".into(),
+            script: "export const meta = { name: 'stand-in', description: 'Stand-in' };\n".into(),
+            file: None,
+        };
+        let command = command(&definition, false).unwrap();
+        assert_eq!(command.origin, Origin::Prompt);
+        let file = command.file.unwrap();
+        assert!(!file.model_invocable && file.path.as_os_str().is_empty());
     }
 
     /// The walk stops after the repository root and before the home folder (n-repo-trusted's
