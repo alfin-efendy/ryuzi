@@ -399,16 +399,17 @@ const USER_CANCEL: &str = "AbortError: user-cancel";
 const ABORTED: &str = "AbortError: The operation was aborted.";
 /// The extension of the 2026-07-28 revision under which a server may make a Task of a call.
 const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
-/// The time between two questions about a server's Task that names none, the least and the most
-/// Ryuzi takes, and the time a question may take.
+/// The time between two questions about a server's Task that names none, and the least and the
+/// most the client takes (chunk-ag3qv0ee.js `ZPn`), and the time a question may take.
 const POLL_DEFAULT: Duration = Duration::from_secs(2);
 const POLL_LEAST: Duration = Duration::from_millis(250);
 const POLL_MOST: Duration = Duration::from_secs(30);
 const POLL_LIMIT: Duration = Duration::from_secs(60);
-/// The questions in a row about a server's Task that may go unanswered before it fails.
+/// The questions in a row about a server's Task that may fail before it does
+/// (chunk-ag3qv0ee.js `H`).
 const POLL_FAILURES: usize = 5;
-/// The longest ID of a server's Task Ryuzi takes (its own bound).
-const TASK_ID_MOST: usize = 256;
+/// The longest ID of a server's Task (chunk-j3jw9afn.js `Xtt`).
+const TASK_ID_MOST: usize = 1024;
 /// The most tools a server has: a listing stops here, and over a Session a list after a change
 /// adds tools only up to it. Ryuzi's bound, not recorded.
 const TOOL_LIMIT: usize = 10_000;
@@ -1472,9 +1473,22 @@ enum Transport {
         relister: Relister,
         protocol: StdioProtocol,
         relisted: Relisted,
-        process: Arc<stdio::Process>,
+        process: Owner,
     },
     Http(Box<Protocol<http::Session>>),
+}
+
+/// The Peer's hold on its server's process. A call that runs apart holds the process too: the
+/// Peer's end ends it under that call, which then finds the server's output closed.
+struct Owner(Arc<stdio::Process>);
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        // The last to hold the process ends it by dropping it.
+        if Arc::strong_count(&self.0) > 1 {
+            self.0.finish();
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1488,6 +1502,8 @@ struct PipeCall {
     protocol: StdioProtocol,
     relisted: Relisted,
     process: Arc<stdio::Process>,
+    /// The server's input, which takes a request while another call holds the pipe.
+    input: Input,
     /// The launch's time limit of a call, for a server the launch declared.
     timeout: Option<Duration>,
     launched: bool,
@@ -1575,72 +1591,105 @@ impl PipeCall {
         }
     }
 
-    /// Sends the question `method` about the server's Task `id`, holding the pipe for it alone:
-    /// its reply, and whether the server can still be asked; none when `cancel` was set while
-    /// another held the pipe. What it leaves is kept in `apart`.
+    /// Asks the server for the state of its `task`, holding the pipe for this question alone: its
+    /// reply, and whether the server can still be asked; none when `cancel` was set before one
+    /// came. What it leaves is kept in `apart`.
     fn ask(
         &self,
-        method: &str,
-        id: &str,
-        cancel: Option<&Cancel>,
+        task: &ServerTask,
+        cancel: &Cancel,
         apart: &Mutex<Left>,
     ) -> Option<(Result<Value, Error>, bool)> {
         self.mark.update(|state| state.calls += 1);
-        let Some(mut pipe) = self.pipe(cancel, cancel.is_some()) else {
+        let Some(mut pipe) = self.pipe(Some(cancel), true) else {
             self.mark.update(|state| state.calls -= 1);
             return None;
         };
-        let reply = pipe.ask_task(method, id, Instant::now() + POLL_LIMIT);
+        pipe.io.cancel = Some(cancel.clone());
+        pipe.io.apart = true;
+        pipe.io.left = Some(task.left.clone());
+        let reply = pipe.ask_task(&task.id, Instant::now() + POLL_LIMIT);
+        pipe.io.cancel = None;
+        pipe.io.left = None;
         let live = pipe.io.frames.is_some();
         leave(apart, self.after(&pipe));
         drop(pipe);
         self.mark.update(|state| state.calls -= 1);
-        Some((reply, live))
+        (reply.is_ok() || !cancel.is_cancelled()).then_some((reply, live))
+    }
+
+    /// Sends `stop`, the request that cancels the server's Task `id`, without waiting for its
+    /// answer, which the next exchange skips. While another call holds the pipe, and with it the
+    /// next number, the request is named after the Task.
+    fn cancel_task(&self, id: &str, mut stop: Value) {
+        stop["id"] = match self.protocol.try_lock() {
+            Ok(mut pipe) => {
+                let Protocol { io, next_id, .. } = &mut *pipe;
+                json!(io.allocate(next_id))
+            }
+            Err(_) => json!(format!("tasks-cancel-{id}")),
+        };
+        // A server whose input is closed has ended with its Tasks.
+        let input = lock(&self.input);
+        let _ = (input.as_ref()).map(|lines| lines.try_send(format!("{stop}\n").into_bytes()));
     }
 
     /// Asks the server about its `task` of a call until the Task ends: what the call is answered
-    /// with. The first question goes at once, each later one after the time the server asks for.
-    /// A stop cancels the Task on the server, unless the Session leaves it there. A Task that
-    /// asks for input, which Ryuzi cannot give (F12 R36, ticket 61), is cancelled and fails.
-    fn follow(&self, task: &ServerTask, cancel: &Cancel, apart: &Mutex<Left>) -> Answer {
+    /// with. The first question goes at once, each later one after the time the server asks for;
+    /// one that fails as a server's passing trouble does is asked again, up to [`POLL_FAILURES`]
+    /// in a row. A stop cancels the Task on the server with `stop`, unless the Session leaves it
+    /// there. So do an answer no Task has and a Task that asks for input, which Ryuzi cannot give
+    /// (F12 R36, ticket 61); both fail.
+    fn follow(
+        &self,
+        task: &ServerTask,
+        stop: Value,
+        cancel: &Cancel,
+        apart: &Mutex<Left>,
+    ) -> Answer {
         let failed = |why: String| Answer::Done(Err(why));
-        let said = |error: &Value| {
-            let message = error["message"].as_str().unwrap_or("MCP request failed");
-            self.process.clean(message)
-        };
+        let said = |text: &Value| text.as_str().map(|text| self.process.clean(text));
         let mut failures = 0;
         let mut gap = task.poll;
         let mut wait = Duration::ZERO;
         loop {
             let asked = pause(wait, cancel)
-                .then(|| self.ask("tasks/get", &task.id, Some(cancel), apart))
+                .then(|| self.ask(task, cancel, apart))
                 .flatten();
             let Some((reply, live)) = asked else {
                 if !task.left.load(Ordering::SeqCst) {
-                    self.ask("tasks/cancel", &task.id, None, apart);
+                    self.cancel_task(&task.id, stop);
                 }
                 return failed(CANCELLED.into());
             };
             wait = gap;
             let mut state = match reply {
                 Ok(state) => state,
-                Err(Error::Rpc(error)) => return failed(said(&error)),
                 Err(error) => {
                     failures += 1;
-                    if live && failures < POLL_FAILURES {
+                    let again = live && may_pass(&error);
+                    if again && failures < POLL_FAILURES {
                         continue;
                     }
                     // A stdio request never fails as HTTP, which alone names its server.
-                    return failed(why("", self.process.mask(error)));
+                    let why = why("", self.process.mask(error));
+                    return failed(match again {
+                        true => format!(
+                            "The server failed {failures} questions in a row about its task, \
+                             which may still run: {why}"
+                        ),
+                        false => why,
+                    });
                 }
             };
             failures = 0;
-            if let Some(ms) = state["pollIntervalMs"].as_u64() {
+            if let Some(ms) = state["pollIntervalMs"].as_f64() {
                 gap = poll_gap(Some(ms));
                 wait = gap;
             }
             match state["status"].as_str() {
-                Some("completed") => {
+                Some("working") => {}
+                Some("completed") if state["result"].is_object() || state["result"].is_null() => {
                     return match call_result(state["result"].take()) {
                         Ok(result) => {
                             let clean = |text: &str| self.process.clean(text);
@@ -1649,15 +1698,31 @@ impl PipeCall {
                         Err(_) => failed("Missing tool result content".into()),
                     };
                 }
-                Some("failed") => return failed(said(&state["error"])),
-                Some("cancelled") => return Answer::Cancelled,
+                Some("failed") => {
+                    let why = said(&state["error"]["message"]);
+                    let why = why.or_else(|| said(&state["statusMessage"]));
+                    return failed(why.unwrap_or("The server's task gave no reason".into()));
+                }
+                Some("cancelled") => {
+                    let why = said(&state["statusMessage"]);
+                    return Answer::Cancelled(
+                        why.unwrap_or("The server cancelled its task of this call".into()),
+                    );
+                }
                 Some("input_required") => {
-                    self.ask("tasks/cancel", &task.id, None, apart);
+                    self.cancel_task(&task.id, stop);
                     return failed(
                         "The server's task asks for input, which Ryuzi cannot give yet".into(),
                     );
                 }
-                _ => {}
+                _ => {
+                    self.cancel_task(&task.id, stop);
+                    return failed(
+                        "The server's answer about its task could not be read, so Ryuzi asked \
+                         the server to cancel the task"
+                            .into(),
+                    );
+                }
             }
         }
     }
@@ -1666,13 +1731,32 @@ impl PipeCall {
 /// The reply to a call: its result, or the Task the server made of it.
 enum Replied {
     Result(CallResult),
-    Task { id: String, poll: Duration },
+    /// The Task, and the request that cancels it but for its ID, which must come last.
+    Task {
+        id: String,
+        poll: Duration,
+        stop: Value,
+    },
 }
 
 /// The time between two questions about a Task whose server asks for `ms`.
-fn poll_gap(ms: Option<u64>) -> Duration {
+fn poll_gap(ms: Option<f64>) -> Duration {
     ms.map_or(POLL_DEFAULT, |ms| {
-        Duration::from_millis(ms).clamp(POLL_LEAST, POLL_MOST)
+        Duration::from_millis(ms.max(0.0) as u64).clamp(POLL_LEAST, POLL_MOST)
+    })
+}
+
+/// Whether a question that failed with `error` may be answered when it is asked again: any
+/// failure but an error answer that is not one of a server's passing ones (chunk-5fbtktph.js
+/// `x2o`).
+fn may_pass(error: &Error) -> bool {
+    let Error::Rpc(error) = error else {
+        return true;
+    };
+    let code = error["code"].as_i64();
+    code.is_some_and(|code| {
+        let passing = matches!(code, -32603 | -32700 | -32099..=-32000);
+        passing && !matches!(code, -32021 | -32003)
     })
 }
 
@@ -1700,7 +1784,7 @@ fn leave(apart: &Mutex<Left>, left: Left) {
 
 /// The blocks and the error flag of a tool's result.
 fn call_result(mut result: Value) -> Result<CallResult, Error> {
-    let Value::Array(content) = result["content"].take() else {
+    let Some(Value::Array(content)) = result.get_mut("content").map(Value::take) else {
         return Err(Error::Failed("Missing tool result content".into()));
     };
     Ok(CallResult {
@@ -1888,7 +1972,7 @@ impl Peer {
                         relister,
                         protocol,
                         relisted,
-                        process,
+                        process: Owner(process),
                     },
                     relisted: None,
                     apart: Default::default(),
@@ -1942,7 +2026,8 @@ impl Peer {
             mark: relister.mark.clone(),
             protocol: protocol.clone(),
             relisted: relisted.clone(),
-            process: process.clone(),
+            process: process.0.clone(),
+            input: relister.input.clone(),
             timeout: self.launch.as_ref().and_then(|launch| launch.timeout),
             launched: self.launch.is_some(),
         })
@@ -2011,7 +2096,7 @@ impl Peer {
                 );
                 leave(&apart, left);
                 let end = match reply {
-                    Ok(Replied::Task { id, poll }) => {
+                    Ok(Replied::Task { id, poll, stop }) => {
                         let task = ServerTask {
                             id,
                             poll,
@@ -2020,7 +2105,7 @@ impl Peer {
                         if tasks == Tasks::Apart {
                             let _ = send.send(Answer::Task(task.clone()));
                         }
-                        call.follow(&task, &cancel, &apart)
+                        call.follow(&task, stop, &cancel, &apart)
                     }
                     Ok(Replied::Result(result)) => {
                         let result = cleaned(result, |text| call.process.clean(text));
@@ -2154,6 +2239,9 @@ struct Pipes<W> {
     cancel: Option<Cancel>,
     /// The call that holds the pipe runs apart, so that its stop says it was aborted.
     apart: bool,
+    /// Set once the Session leaves the server's Task that the pipe is asked about: the server is
+    /// then not told that the question is given up.
+    left: Option<Arc<AtomicBool>>,
     retry: bool,
     unanswered: bool,
     restart: bool,
@@ -2270,6 +2358,7 @@ impl<W: Write> Protocol<Pipes<W>> {
                 interactive: false,
                 cancel: None,
                 apart: false,
+                left: None,
                 retry: false,
                 unanswered: false,
                 restart: false,
@@ -2461,26 +2550,29 @@ impl<T: Exchange> Protocol<T> {
         }?;
         if tasks && result["resultType"] == "task" {
             let id = result["taskId"].as_str().filter(|id| {
-                !id.is_empty() && id.len() <= TASK_ID_MOST && !id.chars().any(char::is_control)
+                (1..=TASK_ID_MOST).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic())
             });
             let id = id.ok_or_else(|| Error::Failed("Invalid MCP task ID".into()))?;
             return Ok(Replied::Task {
                 id: id.to_owned(),
-                poll: poll_gap(result["pollIntervalMs"].as_u64()),
+                poll: poll_gap(result["pollIntervalMs"].as_f64()),
+                stop: self.declaring_tasks(|protocol| {
+                    protocol.message("tasks/cancel", Some(json!({ "taskId": id })))
+                }),
             });
         }
         call_result(result).map(Replied::Result)
     }
 
-    /// The question `method` about the server's Task `id`, which declares the Tasks extension.
-    fn ask_task(&mut self, method: &str, id: &str, deadline: Instant) -> Result<Value, Error> {
+    /// The state of the server's Task `id`, a question that declares the Tasks extension.
+    fn ask_task(&mut self, id: &str, deadline: Instant) -> Result<Value, Error> {
         self.declaring_tasks(|protocol| {
-            protocol.request(method, Some(json!({ "taskId": id })), Some(deadline))
+            protocol.request("tasks/get", Some(json!({ "taskId": id })), Some(deadline))
         })
     }
 
-    /// Sends what `send` sends with the Tasks extension declared among the capabilities of its
-    /// requests.
+    /// Sends or makes what `send` does with the Tasks extension declared among the capabilities of
+    /// its requests.
     fn declaring_tasks<R>(&mut self, send: impl FnOnce(&mut Self) -> R) -> R {
         let plain = self.meta.clone();
         if let Some(meta) = &mut self.meta {
@@ -2509,6 +2601,17 @@ impl<T: Exchange> Protocol<T> {
         params: Option<Value>,
         deadline: Option<Instant>,
     ) -> Result<Value, Error> {
+        let mut message = self.message(method, params);
+        message["id"] = json!(id);
+        let mut reply = self.io.exchange(&message, deadline)?;
+        if let Some(error) = reply.get_mut("error") {
+            return Err(Error::Rpc(error.take()));
+        }
+        Ok(reply["result"].take())
+    }
+
+    /// The request of `method` with `params`, all but its ID, which comes last.
+    fn message(&self, method: &str, params: Option<Value>) -> Value {
         // Keep the recorded insertion order, including the absence of params for tools/list.
         let mut message = json!({"method":method});
         if let Some(params) = params {
@@ -2520,12 +2623,7 @@ impl<T: Exchange> Protocol<T> {
             }
         }
         message["jsonrpc"] = json!("2.0");
-        message["id"] = json!(id);
-        let mut reply = self.io.exchange(&message, deadline)?;
-        if let Some(error) = reply.get_mut("error") {
-            return Err(Error::Rpc(error.take()));
-        }
-        Ok(reply["result"].take())
+        message
     }
 }
 
@@ -2614,7 +2712,10 @@ impl<W: Write> Exchange for Pipes<W> {
                     true => ABORTED,
                     false => USER_CANCEL,
                 };
-                self.send(&cancellation(id.clone(), reason))?;
+                let left = self.left.as_ref();
+                if !left.is_some_and(|left| left.load(Ordering::SeqCst)) {
+                    self.send(&cancellation(id.clone(), reason))?;
+                }
                 // A late reply has this id and is skipped by the next exchange.
                 return Err(Error::Failed(CANCELLED.into()));
             }

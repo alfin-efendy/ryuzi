@@ -177,12 +177,24 @@ pub struct StoppedByPerson {
 /// the call, the server's Task, the task, that it goes on running on the server and that a
 /// notification brings its result, and that TaskStop stops it.
 pub fn moved_to_server(description: &str, server: &str, id: &str) -> String {
+    let server = shown_id(server);
     format!(
         "MCP tool \"{description}\" started the server-side task {server}, which is now \
          followed in the background as task {id}. It keeps running on the server, and a \
          notification will bring its result once it completes; other work can go on meanwhile. \
          TaskStop with task_id \"{id}\" stops it."
     )
+}
+
+/// The most characters of a server's Task ID that are shown (chunk-j3jw9afn.js `bYe`).
+const ID_MOST: usize = 128;
+
+/// A server's Task ID, all printable ASCII, as Ryuzi shows it: cut when it is long.
+fn shown_id(id: &str) -> String {
+    match id.len() > ID_MOST {
+        true => format!("{}...", &id[..id.floor_char_boundary(ID_MOST - 3)]),
+        false => id.to_owned(),
+    }
 }
 
 /// How a moved call stands.
@@ -263,13 +275,17 @@ impl McpTask {
         }
         let answer = match self.answer.try_recv() {
             Ok(Answer::Done(answer)) => answer,
-            Ok(Answer::Cancelled) => {
+            Ok(Answer::Cancelled(why)) => {
                 self.status = Status::Cancelled;
-                // Ryuzi's own words (ADR 0025).
-                self.result = Some(Err("The server cancelled its task of this call".to_owned()));
+                self.result = Some(Err(why));
                 return self.status;
             }
-            Ok(Answer::Task(_)) | Err(TryRecvError::Empty) => return self.status,
+            Ok(Answer::Task(task)) => {
+                // The call moved at its delay before the server made its Task of it.
+                self.remote = Some(task);
+                return self.poll();
+            }
+            Err(TryRecvError::Empty) => return self.status,
             Err(TryRecvError::Disconnected) => Err("MCP call stopped".to_owned()),
         };
         let (status, result) = ended(&answer);
@@ -291,7 +307,11 @@ impl McpTask {
         self.cancel.cancel();
         if self.status == Status::Working {
             self.status = Status::Stopped;
-            let _ = self.answer.recv_timeout(STOP_WAIT);
+            let until = Instant::now() + STOP_WAIT;
+            let left = || until.saturating_duration_since(Instant::now());
+            while let Ok(Answer::Task(task)) = self.answer.recv_timeout(left()) {
+                self.remote = Some(task);
+            }
         }
     }
 }
@@ -492,9 +512,7 @@ pub(super) fn wait(
     let ended = |answer| match answer {
         Answer::Done(answer) => Waited::Answered(answer),
         Answer::Task(task) => Waited::Task(task),
-        Answer::Cancelled => {
-            Waited::Answered(Err("The server cancelled its task of this call".to_owned()))
-        }
+        Answer::Cancelled(why) => Waited::Answered(Err(why)),
     };
     loop {
         if interrupt.stopped() || interrupt.is_cancelled() {
@@ -697,7 +715,7 @@ impl<E: Effects> Actions<E> {
         let row = |task: &McpTask| McpRow {
             id: task.id.clone(),
             description: task.description(),
-            server_task: (task.remote.as_ref()).map(|remote| (remote.id.clone(), remote.poll)),
+            server_task: (task.remote.as_ref()).map(|remote| (shown_id(&remote.id), remote.poll)),
             started: task.started,
         };
         self.mcp_tasks.running().map(row).collect()
@@ -789,7 +807,7 @@ impl<E: Effects> Actions<E> {
             }
         };
         let status = ended.status();
-        let summary = summary(ended.server_id(), &description, status);
+        let summary = summary(&shown_id(ended.server_id()), &description, status);
         let notice = element(&ended.id, &summary, status, &result, note.as_deref());
         Some(Notification {
             told: Told::Ended,
@@ -1698,7 +1716,11 @@ mod tests {
                 "failed",
                 "Task failed: slow broke: one",
             ),
-            (Answer::Cancelled, "cancelled", "Task cancelled: "),
+            (
+                Answer::Cancelled("the operator ended it".into()),
+                "cancelled",
+                "Task cancelled: the operator ended it",
+            ),
         ];
         for (end, status, result) in ends {
             let (send, answers) = mpsc::channel();
@@ -1738,6 +1760,75 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A server that makes its Task of a call that already moved at its delay: the row and the
+    /// call's end then name that Task, and its stop tells how long after the start it came
+    /// (chunk-t1jddts1.js, `adoptRegistryId`; read from the source, not recorded).
+    #[test]
+    fn a_moved_call_takes_up_the_task_its_server_makes_later() {
+        for stop in [false, true] {
+            let (send, answers) = mpsc::channel();
+            let (fake, _) = slow(answers);
+            let mut memory = Memory::default();
+            let mut actions = shell_actions(&mut memory, Some(1), Tasks::Apart).with_mcp(fake);
+            one_call(&mut actions, &Cancel::default());
+            let id = actions.mcp_rows()[0].id.clone();
+            assert!(actions.mcp_rows()[0].server_task.is_none());
+            send.send(server_task(&Arc::default())).unwrap();
+            if stop {
+                let late = std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    send.send(done("late", false)).is_ok()
+                });
+                let stopped = actions.stop_mcp_by_person(&id).unwrap();
+                assert!(late.join().unwrap(), "the stop waits for the call's thread");
+                assert!(
+                    stopped.row.contains("after the task started"),
+                    "{}",
+                    stopped.row
+                );
+                continue;
+            }
+            assert!(actions.notification().is_none());
+            let server = actions.mcp_rows()[0].server_task.clone();
+            assert_eq!(server, Some(("peer-task-1".into(), Duration::from_secs(5))));
+            send.send(done("slow done: one", false)).unwrap();
+            let told = actions.notification().unwrap();
+            assert_eq!(
+                told.summary,
+                "MCP task peer-task-1 (peer/slow) completed.".to_owned()
+            );
+        }
+    }
+
+    /// A server's long Task ID is shown cut to 128 characters wherever the client writes it, and
+    /// kept whole for the server (chunk-j3jw9afn.js `bYe`; read from the source, not recorded).
+    #[test]
+    fn a_long_server_task_id_is_cut_where_it_is_shown() {
+        let long = "t".repeat(1024);
+        let cut = format!("{}...", "t".repeat(125));
+        let (send, answers) = mpsc::channel();
+        let (fake, _) = slow(answers);
+        let mut memory = Memory::default();
+        let mut actions = shell_actions(&mut memory, None, Tasks::Apart).with_mcp(fake);
+        let task = ServerTask {
+            id: long.clone(),
+            poll: Duration::from_secs(5),
+            left: Arc::default(),
+        };
+        send.send(Answer::Task(task)).unwrap();
+        let (text, _) = one_call(&mut actions, &Cancel::default());
+        assert!(text.contains(&format!("task {cut},")), "{text}");
+        let row = actions.mcp_rows().remove(0);
+        assert_eq!(row.server_task.unwrap().0, cut);
+        assert_eq!(actions.mcp_task(&row.id).unwrap().server_id(), long);
+        send.send(done("slow done: one", false)).unwrap();
+        let told = actions.notification().unwrap();
+        assert_eq!(
+            told.summary,
+            format!("MCP task {cut} (peer/slow) completed.")
+        );
     }
 
     /// The row the recording's `case` shows after its next prompt, its wrapped lines joined.

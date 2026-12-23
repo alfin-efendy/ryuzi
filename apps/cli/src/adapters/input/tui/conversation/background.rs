@@ -57,7 +57,7 @@ impl Conversation {
     pub(super) fn show_stop_rows(&mut self, transcript: &mut Vec<Entry>) {
         if self.running.is_some() {
             let rows = self.stop_rows.drain(..);
-            transcript.extend(rows.map(|row| Entry::Wrapped(format!("● {row}"))));
+            transcript.extend(rows.map(|row| stop_row(&row)));
         }
     }
 
@@ -279,6 +279,12 @@ fn moved_tail(row: &str) -> Option<usize> {
         .iter()
         .any(|kind| counted[at..].ends_with(kind))
         .then_some(at)
+}
+
+/// The row of a call the person stopped, as the transcript shows it: its server named the tool,
+/// so a control character stays visible.
+fn stop_row(row: &str) -> Entry {
+    Entry::Wrapped(format!("● {}", web_permission_text(row, false)))
 }
 
 /// The tail of a completion row while `shells` commands and `calls` moved MCP calls run. Commands
@@ -1383,6 +1389,16 @@ impl Transcript for AgentJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server names its tools: a control character in one stays visible in the row of its
+    /// stopped call instead of reaching the terminal.
+    #[test]
+    fn a_stopped_calls_row_shows_the_controls_in_its_tools_name() {
+        let Entry::Wrapped(row) = stop_row("Task \"peer/sl\u{1b}[2Jow\nx\" was stopped") else {
+            panic!("a wrapped row");
+        };
+        assert_eq!(row, r#"● Task "peer/sl\u{1b}[2Jow\nx" was stopped"#);
+    }
 
     /// A TaskStop during a Turn lists every task left, a moved call among them without a
     /// command, one that moved in that Turn too: none is counted as a command, the stopped call

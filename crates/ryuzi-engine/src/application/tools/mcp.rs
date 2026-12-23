@@ -80,8 +80,8 @@ pub enum Answer {
     Task(ServerTask),
     /// The call's result, as [`Mcp::call_with_cancel`] would give it.
     Done(Result<CallResult, String>),
-    /// The server cancelled its Task of the call.
-    Cancelled,
+    /// The server cancelled its Task of the call, and why.
+    Cancelled(String),
 }
 
 /// A Task a server made of a call.
