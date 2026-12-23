@@ -24,7 +24,9 @@ use super::keys::{Input, Key};
 use super::shell::backend;
 use super::terminal::{self, Console, Event};
 use super::view::{self, COMMAND, CTRL_C_HINT, LOGO, PRODUCT, VERSION};
-use super::{cli, process, profile, wrap, Ending, Line, Paragraph, Terminal, EXIT_WINDOW};
+use super::{
+    cli, printable, process, profile, wrap, Ending, Line, Paragraph, Terminal, EXIT_WINDOW,
+};
 use crate::adapters::input::cli::view_options::ViewOptions;
 use crate::adapters::output::{catalog, daemon, history, settings};
 use crate::domain::background::{shown as plain, Launch, Source};
@@ -390,7 +392,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     let mut rows = vec![String::new(); height];
     let mut put = |index: usize, text: String| {
         if let Some(row) = rows.get_mut(index) {
-            *row = text.trim_end().to_owned();
+            *row = printable::line(text).trim_end().to_owned();
         }
     };
     put(1, format!("{} {PRODUCT} v{VERSION}", LOGO[0]));
@@ -870,6 +872,21 @@ mod tests {
 
     fn view() -> AgentView {
         AgentView::new(NEW_SESSIONS.into())
+    }
+
+    /// The view's rows go to a Paragraph, whose backend prints a control character as it is.
+    #[test]
+    fn no_control_character_reaches_the_view() {
+        let mut view = AgentView::new("m\x1b]52;c;cnl1emk=\x07 \u{202e}ws".into());
+        view.notice = Notice::Failed("no\x1b[7Copen".into());
+        let rows = shown(&view, 0, Instant::now());
+        assert_eq!(
+            rows[2],
+            format!("{} New sessions: m \u{fffd}ws", LOGO[1]),
+            "{rows:#?}"
+        );
+        assert!(rows.iter().any(|row| row.contains("noopen")), "{rows:#?}");
+        assert!(!rows.concat().contains(char::is_control), "{rows:#?}");
     }
 
     /// AC2, `empty-view` and `after-remove` of both launches: the sections with their

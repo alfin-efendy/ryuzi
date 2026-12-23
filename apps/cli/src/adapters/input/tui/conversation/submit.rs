@@ -218,6 +218,7 @@ impl Conversation {
         };
         transcript.push(Entry::Submitted { line, result });
         transcript.extend(chips);
+        self.show_stop_rows(transcript);
         if debug_command {
             if let Some(log) = &self.debug_log {
                 transcript.push(Entry::Notice(log.notice()));
@@ -305,7 +306,9 @@ impl Conversation {
         if !self.background_exit_open() {
             self.panel = None;
         }
-        self.shells_changed(transcript);
+        // A monitor's event ends nothing.
+        let over = batch.iter().any(|ended| ended.event.is_none());
+        self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
             // A monitor's event, or the notice of its stop, is one row cut at the screen's edge,
@@ -340,6 +343,7 @@ impl Conversation {
         self.settle_waiting(transcript);
         let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
         self.send_unprompted(prompts, at, hooks, now);
+        self.show_stop_rows(transcript);
         true
     }
 
@@ -518,6 +522,7 @@ impl Conversation {
         running.wake = wake;
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
+        self.show_stop_rows(transcript);
     }
 
     /// When the shell must look again for a job that comes due while it waits for input: at the
@@ -542,17 +547,24 @@ impl Conversation {
         }
     }
 
-    /// How many background commands the Actions are running: while a Turn's thread
-    /// holds the Actions it is not known, and the shell looks again.
-    pub(super) fn background_count(&self) -> Option<usize> {
+    /// How many background commands and how many moved MCP calls the Actions are running: while
+    /// a Turn's thread holds the Actions it is not known, and the shell looks again.
+    pub(super) fn background_counts(&self) -> Option<(usize, usize)> {
         let Some((actions, _)) = &self.actions else {
-            return Some(0);
+            return Some((0, 0));
         };
-        match actions.try_lock() {
-            Ok(actions) => Some(actions.shell_count()),
-            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().shell_count()),
-            Err(TryLockError::WouldBlock) => None,
-        }
+        let actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some((actions.shell_count(), actions.mcp_rows().len()))
+    }
+
+    /// [`Self::background_counts`], or what the footer last saw.
+    pub(super) fn footer_counts(&self) -> (usize, usize) {
+        self.background_counts()
+            .unwrap_or((self.footer_shells.len(), self.footer_mcp.len()))
     }
 
     /// Whether a background command's notification is still to come: a command the Actions
@@ -588,7 +600,8 @@ impl Conversation {
 
     fn mode_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
         let busy = self.busy() || switching;
-        let count = self.background_count().unwrap_or(self.footer_shells.len());
+        let (shells, calls) = self.footer_counts();
+        let count = shells + calls;
         let mut row = match mode {
             Mode::Default => self.footer.mode(),
             Mode::BypassPermissions => "  ⏵⏵ bypass permissions on".into(),
@@ -609,9 +622,8 @@ impl Conversation {
         if busy && !empty {
             return row;
         }
-        if count > 0 {
-            let noun = if count == 1 { "shell" } else { "shells" };
-            row.push_str(&format!(" · {count} {noun}"));
+        if let Some(counted) = super::super::background_panel::counted(shells, calls) {
+            row.push_str(&format!(" · {counted}"));
         }
         if busy {
             row.push_str(" · esc to interrupt");
@@ -736,6 +748,7 @@ impl Conversation {
                 background::stopped(
                     &mut self.panel,
                     &mut self.footer_shells,
+                    &mut self.footer_mcp,
                     &mut self.shell_focus,
                     left,
                     transcript,

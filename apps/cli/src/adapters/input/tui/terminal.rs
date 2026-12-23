@@ -25,9 +25,10 @@ pub use reading::{Console, Event};
 const SHELL_MODES: &str = "\x1b[?2004h\x1b[?2031h\x1b[?1004h\x1b[<u\x1b[>5u\x1b[>4;2m";
 /// The modes written again before a key read long after the previous one.
 const RESUMED_MODES: &str = "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m";
-/// Leave focus reporting set and reset pixel mouse coordinates even if never enabled
-/// (console-mode-classic-80x24.json and kept-classic-frame-after-tui.json).
-const RESET_SHELL_MODES: &str = "\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l\x1b[?1016l";
+/// Reset pixel mouse coordinates even if never enabled (console-mode-classic-80x24.json and
+/// kept-classic-frame-after-tui.json). The recordings lack 1004: the console host takes its reset
+/// and passes none on. Left set, the next program reads the focus reports as keys.
+const RESET_SHELL_MODES: &str = "\x1b[>4m\x1b[<u\x1b[?1004l\x1b[?2031l\x1b[?2004l\x1b[?1016l";
 const MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 /// The wheel's modes only: presses and releases without motion, in the SGR encoding.
 const SCROLL_MOUSE: &str = "\x1b[?1000h\x1b[?1006h";

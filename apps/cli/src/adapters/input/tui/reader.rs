@@ -5,11 +5,13 @@
 //! accessibility and native-cursor variables, which show the terminal's cursor in the decorated
 //! renderer, are read here too.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use super::conversation::DIFF_INDENT;
 use super::grouped::{self, Folded, Kind};
 use super::markdown;
+use super::printable;
 use super::theme::Level;
 use super::view::{self, Entry, Frame, COMMAND, DETAILED_FOOTER, PRODUCT, VERSION};
 use super::wrap;
@@ -263,6 +265,8 @@ pub(super) fn lines(
 /// `detailed` reads what the collapsed rows leave out
 /// (fixtures/terminal/screen-reader-details-120x40.json).
 fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool) -> Vec<String> {
+    let entry = printable::entry(entry, printable::Place::Read);
+    let entry = entry.as_ref();
     match entry {
         Entry::Summary(summary) if detailed => std::iter::once("Compact summary")
             .chain(summary.lines().map(str::trim_end))
@@ -281,7 +285,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
         Entry::FileChange { rows, .. } => {
             // The error of a missing tool that joined the change's rows is not one of its lines.
             let joined = |row: &&String| row.starts_with("  ⎿ ");
-            let mut lines = entry.transcript_rows(width, detailed, false);
+            let mut lines = entry.laid_held(width, detailed, false).rows;
             let end = lines.iter().skip(2).position(|row| joined(&row));
             lines.truncate(end.map_or(lines.len(), |end| end + 2));
             let errors = rows.iter().skip(2).filter(joined);
@@ -374,7 +378,8 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
                 .collect()
         }
         entry => entry
-            .rows(width)
+            .laid_held(width, false, false)
+            .rows
             .iter()
             .filter_map(|row| flat(row))
             .collect(),
@@ -760,9 +765,15 @@ impl Writer {
             }
         }
         let (width, rows) = size;
+        // Nothing of a line's text moves the cursor or talks to the terminal ([`printable`]).
+        for line in &mut lines {
+            if let Cow::Owned(printed) = printable::text(line, printable::Rule::Reader) {
+                *line = printed;
+            }
+        }
         let fresh: Vec<String> = std::mem::take(&mut self.pending)
             .iter()
-            .flat_map(|text| wrap::hard(text, width))
+            .flat_map(|text| wrap::hard(&printable::text(text, printable::Rule::Reader), width))
             .map(|line| line.trim_end().to_owned())
             .collect();
         if !fresh.is_empty() {
@@ -1693,5 +1704,25 @@ mod tests {
                 DETAILED,
             ]
         );
+    }
+
+    /// The lines and the announcements are written without the control characters of their text
+    /// (fixtures/terminal/control-characters-120x40.json); U+200E stays, as the recording's
+    /// screen reader keeps it.
+    #[test]
+    fn no_control_character_of_a_line_reaches_the_output() {
+        let now = Instant::now();
+        let mut writer = writer(on(), now);
+        writer.announce("note \x1b]52;c;x\x07\u{9d}0;t\u{9c}!".into(), false);
+        let lines = owned(&["a\x1b[7Cb\x07c\u{9b}31md\u{202e}e\u{200e}f\x1b", "$"]);
+        let text = writer.render(lines, None, (120, 40), now).text;
+        assert!(
+            text.starts_with("abcd\u{fffd}e\u{200e}f\r\n$\r\nnote !"),
+            "{text:?}"
+        );
+        let cursor = regex::Regex::new(r"\x1b\[\d*[ABGK]|\r\n").unwrap();
+        let rest = cursor.replace_all(&text, "");
+        let found = rest.chars().find(|c| c.is_control() || *c == '\u{202e}');
+        assert_eq!(found, None, "{text:?}");
     }
 }
