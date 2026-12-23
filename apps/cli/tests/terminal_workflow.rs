@@ -1354,6 +1354,35 @@ fn workflows_off_take_the_named_commands_away() {
     }
 }
 
+/// A folder above the Workspace whose workflows were not read, being untrusted, is named under the
+/// composer, but not while workflows are off, and no launch is counted then (F12 R67; source-only,
+/// chunk-7efwbsvy.js `F9t`; ticket f12-background-and-delegated-work/55).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn workflows_off_name_no_untrusted_folder() {
+    let probe = Probe::new();
+    let ws = probe.dir("outer/ws");
+    let far = probe.dir("outer/.ryuzi/workflows").join("far.js");
+    fs::write(
+        far,
+        "export const meta = { name: 'far', description: 'Far' }\nreturn 1\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[&ws]);
+    let warned = |variables: &[(&'static str, String)]| {
+        let mut steps = vec![wait_for("start", "? for shortcuts")];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&[], &ws, (120, 40), &steps, variables);
+        let rows = shown(&capture, "start");
+        rows.iter()
+            .any(|row| row.contains("  \u{26a0} Workflows in "))
+    };
+    assert!(!warned(&[("RYUZI_DISABLE_WORKFLOWS", "1".into())]));
+    assert!(warned(&[]));
+    let seen = &probe.global_state()["seenNotifications"]["workflow-folders-never-trusted"];
+    assert_eq!(seen.to_text(), "1");
+}
+
 /// deep-research-120x40.json, t-deep (F12 R79, R80; ticket f12-background-and-delegated-work/55):
 /// the bundled workflow's menu row; a submission without a question and one with it; the review of
 /// the launch, whose outline shows the start of Ryuzi's own prompts; the run, its end and the

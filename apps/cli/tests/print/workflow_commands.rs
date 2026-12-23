@@ -246,6 +246,15 @@ fn only(list: &Value, wanted: &[String]) -> Vec<String> {
 #[test]
 fn workflow_commands_replay_the_recording() {
     let recorded = recorded();
+    // Every name a case lists: one that this case does not list must be missing here too, as all
+    // of them are while workflows are off, the bundled one among them.
+    let named = |list: &str| -> Vec<String> {
+        (recorded["cases"].as_array().unwrap().iter())
+            .filter(|case| !case["case"].as_str().unwrap().starts_with("p-names"))
+            .flat_map(|case| strings(&case["expect"][list]))
+            .collect()
+    };
+    let known = [named("slashCommands"), named("skills")];
     for case in recorded["cases"].as_array().unwrap() {
         let name = case["case"].as_str().unwrap();
         if LEFT_OUT.contains(&name) {
@@ -262,15 +271,15 @@ fn workflow_commands_replay_the_recording() {
 
         // Init: the workflows' names among the commands and the skills. The comparator's own
         // bundled commands of the colliding names are no workflow's.
-        let workflows = |list: &str| match name.starts_with("p-names") {
-            true => ["context", "debug", "loop", "status"]
-                .map(str::to_owned)
-                .to_vec(),
-            false => strings(&expect[list]),
-        };
-        for (member, list) in [("slash_commands", "slashCommands"), ("skills", "skills")] {
-            let want = only(&expect[list], &workflows(list));
-            let got = only(&replayed.init[member], &workflows(list));
+        let colliding = ["context", "debug", "loop", "status"].map(str::to_owned);
+        let lists = [("slash_commands", "slashCommands"), ("skills", "skills")];
+        for ((member, list), known) in lists.into_iter().zip(&known) {
+            let workflows = match name.starts_with("p-names") {
+                true => &colliding[..],
+                false => known,
+            };
+            let want = only(&expect[list], workflows);
+            let got = only(&replayed.init[member], workflows);
             assert_eq!(got, want, "{name} {member}");
         }
 
