@@ -1711,8 +1711,11 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    // A shell that hands its Session over sends its own launch options.
-    if launch.source != background::Source::Slash {
+    // A shell that hands its Session over sends its own launch options, and the agent view its
+    // own, marked as the view's.
+    let views = launch.source == background::Source::View
+        && (launch.options.first()).is_some_and(|first| first == background::DISPATCHED);
+    if launch.source != background::Source::Slash && !views {
         background::session_options(&launch.options)?;
     }
     let workspace = Path::new(&launch.workspace);
@@ -1953,6 +1956,24 @@ mod tests {
     fn the_service_refuses_options_the_client_does_not_offer() {
         let mut launch = launch();
         launch.options.push("--model".into());
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason.contains("options")));
+    }
+
+    /// The agent view's options pass the service when they are marked as the view's; its trust
+    /// check comes after, so an untrusted Workspace is what refuses them here.
+    #[test]
+    fn the_service_takes_the_agent_views_marked_options() {
+        let scratch = Scratch::new("view-options-launch");
+        let mut launch = launch();
+        launch.workspace = scratch.0.to_string_lossy().into_owned();
+        launch.source = background::Source::View;
+        launch.options = [background::DISPATCHED, "--model", "m"]
+            .map(str::to_owned)
+            .into();
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason == background::UNTRUSTED));
+        launch.options.remove(0);
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason.contains("options")));
     }

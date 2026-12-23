@@ -1166,8 +1166,8 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
 }
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
-/// `--permission-mode` and the merged settings' `defaultMode`, a later source winning; else the
-/// default mode. bypassPermissions is not acceptable when any source disables it, nor as a
+/// `--permission-mode`, the merged settings' `defaultMode`, a later source winning, and the mode
+/// the launch inherited; else the default mode. bypassPermissions is not acceptable when any source disables it, nor as a
 /// project or local default (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json).
 pub(super) fn start_mode(
@@ -1188,6 +1188,7 @@ pub(super) fn start_mode(
         launch.skip.then_some(Mode::BypassPermissions),
         launch.mode,
         configured,
+        launch.inherited,
     ];
     candidates
         .into_iter()
@@ -3612,6 +3613,30 @@ mod tests {
             assert_eq!(policy.rules(Kind::Deny), [(rule("Write"), Source::Local)]);
             assert_eq!(policy.mode, Mode::AcceptEdits);
         }
+    }
+
+    /// agent-view-options-120x40.json `inherit` and `inherit-cli`: a mode carried from the agent
+    /// view counts only when neither a flag nor a setting names one.
+    #[test]
+    fn an_inherited_mode_counts_only_when_nothing_else_names_one() {
+        let start = |launch: Launch, sources: &[(Source, SourceSettings)]| {
+            policy(launch, sources, true).mode
+        };
+        let inherit = Launch {
+            inherited: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        assert_eq!(start(inherit.clone(), &[]), Mode::AcceptEdits);
+        let flag = Launch {
+            mode: Some(Mode::Plan),
+            ..inherit.clone()
+        };
+        assert_eq!(start(flag, &[]), Mode::Plan);
+        let setting = SourceSettings {
+            default_mode: Some(Some(Mode::Default)),
+            ..SourceSettings::default()
+        };
+        assert_eq!(start(inherit, &[(Source::User, setting)]), Mode::Default);
     }
 
     /// fixtures/settings/permission-default-mode-print.json and

@@ -164,6 +164,9 @@ pub struct Launch {
     pub bypass_confirmed: bool,
     /// `--permission-mode`.
     pub mode: Option<Mode>,
+    /// The mode the agent view carried to a Session it dispatched
+    /// (`--inherit-permission-mode`), used only when nothing else names one.
+    pub inherited: Option<Mode>,
     /// `--allowedTools` and `--disallowedTools`.
     pub allow: Vec<Rule>,
     pub deny: Vec<Rule>,
