@@ -1255,6 +1255,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Cut(_)
         | Entry::Rows(_)
         | Entry::Answered { .. } => roles.fill(Role::Calls),
+        Entry::Refusal(_) => roles.fill(Role::Result),
         _ => {}
     }
     roles

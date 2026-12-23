@@ -689,20 +689,16 @@ impl Running {
                     .and_then(|text| text.strip_suffix("</tool_use_error>"))
                     .unwrap_or(content);
                 let error = web_permission_text(error, false);
-                let row = format!("  ⎿ \u{a0}{error}");
                 match transcript.last_mut() {
                     Some(
                         Entry::Rows(rows)
                         | Entry::SuccessfulCall(rows)
                         | Entry::FileChange { rows, .. }
                         | Entry::FileError { rows, .. },
-                    ) => rows.push(row),
-                    // Nor under the prompt, or under such an error there
-                    // (fixtures/background/bg-mcp-question-120x40.json, tty-offer).
-                    Some(Entry::Submitted { .. } | Entry::Refusal(_)) => {
-                        transcript.push(Entry::Refusal(error.into_owned()))
-                    }
-                    _ => transcript.push(Entry::Rows(vec![row])),
+                    ) => rows.push(format!("  ⎿ \u{a0}{error}")),
+                    // Under any other entry a long error wraps, as a result does
+                    // (fixtures/background/bg-mcp-check-120x40.json).
+                    _ => transcript.push(Entry::Refusal(error.into_owned())),
                 }
                 self.call = None;
                 return;

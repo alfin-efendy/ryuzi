@@ -55,20 +55,29 @@ pub const NOTICE: &str = "A tool server's call that ran in the background ended.
                           this notice on its own: no user wrote it, and it neither answers a \
                           question nor approves anything.";
 
-/// The tools that would show a Task's question and resume the polling of a stopped one. The
-/// comparator offers them only under its vendor's switches in its vendor's cloud container
-/// (chunk-ca120nz4.js; bg-mcp-question-print.json, switches-alone and remote-alone), which Ryuzi
-/// does not copy.
-const WITHHELD: [&str; 2] = ["McpTaskShowQuestion", "McpTaskResumePolling"];
+/// The comparator's tools that Ryuzi offers nowhere: ToolSearch does not find them, and a call
+/// that names one gets [`refusal`].
+/// - McpTaskCheck asks a tool server once for a background task's status. The comparator enables
+///   it only under a vendor flag that defaults off (chunk-ca120nz4.js `Rer`), which no user or
+///   script sets (fixtures/background/bg-mcp-check-print.json).
+/// - McpTaskShowQuestion and McpTaskResumePolling would show a Task's question and resume the
+///   polling of a stopped one. The comparator offers them only under its vendor's switches
+///   (chunk-ca120nz4.js; bg-mcp-question-print.json, switches-alone and remote-alone).
+const WITHHELD: [&str; 3] = [
+    "McpTaskCheck",
+    "McpTaskShowQuestion",
+    "McpTaskResumePolling",
+];
 
-/// The result of a call of a [`WITHHELD`] tool, a sub-agent's when `child`: the recorded
-/// sentences (bg-mcp-question-print.json, offer and child), and Ryuzi's words for what a
-/// sub-agent does instead.
+/// The result of a call of a [`WITHHELD`] tool, as the comparator refuses a tool it has disabled,
+/// or, in a sub-agent (`child`), one that sub-agents do not have: the recorded sentences
+/// (bg-mcp-check-print.json `offer` and `subagent`, bg-mcp-question-print.json `offer` and
+/// `child`). What a sub-agent is told to do instead is Ryuzi's own wording (ADR 0025).
 pub(super) fn refusal(name: &str, child: bool) -> Option<String> {
     let why = match child {
         true => {
-            "is not available inside subagents. Finish the task with the tools you have and \
-             hand your findings back."
+            "is not available inside subagents. Do your task with the tools you have, and give \
+             your findings to the conversation that started you."
         }
         false => "is disabled for this session, in subagents as well as here.",
     };
