@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/116
 type: story
 title: "A missing tool's error stays in the detailed transcript"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R17]
 areas: [transcript/missing-tool-error]
