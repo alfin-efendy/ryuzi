@@ -475,8 +475,12 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
-    let Some((rest, options)) = hidden::teammate(&args)? else {
-        return parse_messaging(&args);
+    let (rest, options) = match hidden::teammate(&args) {
+        Ok(Some(taken)) => taken,
+        Ok(None) => return parse_messaging(&args),
+        // The version is told before a value behind its option is checked.
+        Err(_) if parses_version(&args) => return parse_messaging(&args),
+        Err(error) => return Err(error),
     };
     let mut invocation = parse_messaging(&rest)?;
     match &mut invocation {
@@ -920,7 +924,11 @@ const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
     (&["--session-id"], Values::One, false),
     (&["--fork-session"], Values::None, false),
     (&[SCREEN_READER], Values::None, true),
+    (&[TEAMMATE_MODE], Values::One, true),
 ];
+
+/// The option that names where teammates run.
+const TEAMMATE_MODE: &str = "--teammate-mode";
 
 /// The screen-reader option, which the reference reads wherever it stands in its own arguments
 /// (chunk-74vjqhew.js, `zk("--ax-screen-reader")`).
@@ -947,8 +955,13 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
     while let Some(word) = words.next() {
         match word {
             SCREEN_READER => continue,
-            // As in split_combined, keep the draft and the pipe path verbatim.
-            "--prefill" | "--prefill-b64" | "--messaging-socket-path" => {
+            // As in split_combined, keep the draft, the pipe path and the teammate values verbatim.
+            word if hidden::TEAMMATE_OPTIONS.contains(&word)
+                || matches!(
+                    word,
+                    "--prefill" | "--prefill-b64" | "--messaging-socket-path"
+                ) =>
+            {
                 rest.push(word);
                 rest.extend(words.next());
             }
@@ -970,8 +983,9 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
 /// or starting with `@`, `=` or `-`, a word that names a file under `/dev/` or `/proc/`, or an
 /// option that is not the shell's (chunk-z762jbtw.js, static reading; evidence
 /// 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--permission-mode acceptEdits`, three options
-/// in their order, `--plugin-dir` twice, and none after `--allowedTools "Bash(git log:*)"`). The
-/// comparator's `--option=value` spelling, which no shell launch of Ryuzi accepts, is not read.
+/// in their order, `--plugin-dir` twice, and none after `--allowedTools "Bash(git log:*)"`). Of the
+/// comparator's `--option=value` spellings only `--teammate-mode=`'s starts a shell of Ryuzi, and
+/// no other is read.
 pub fn resume_flags(args: &[OsString]) -> String {
     let Some(args) = args
         .iter()
@@ -996,10 +1010,12 @@ pub fn resume_flags(args: &[OsString]) -> String {
         if !is_option(word) {
             continue;
         }
-        let Some((_, values, repeated)) = SHELL_OPTIONS
+        let option = SHELL_OPTIONS
             .iter()
             .find(|(names, ..)| names.contains(&word))
-        else {
+            .map(|(_, values, repeated)| (*values, *repeated));
+        let joined = (word.split_once('=')).is_some_and(|(name, _)| name == TEAMMATE_MODE);
+        let Some((values, repeated)) = option.or(joined.then_some((Values::None, true))) else {
             return String::new();
         };
         let mut taken = Vec::new();
@@ -2134,6 +2150,13 @@ mod tests {
         assert_eq!(flags(&["--plugin-dir", r"C:\plugins\one"]), "");
         assert_eq!(flags(&["--add-dir", "/dev/shm"]), "");
         assert_eq!(flags(&["--add-dir", "@other"]), "");
+        // The teammate mode goes along, in both forms; who a teammate is ends it.
+        assert_eq!(
+            flags(&["--teammate-mode", "in-process", "--model", "m"]),
+            "--teammate-mode in-process --model m"
+        );
+        assert_eq!(flags(&["--teammate-mode=tmux"]), "--teammate-mode=tmux");
+        assert_eq!(flags(&["--model", "m", "--agent-name", "alpha"]), "");
         // The Session options are left out with their values; any other option ends it.
         assert_eq!(
             flags(&["--resume", "3b9c2f4e", "--fork-session", "--model", "m"]),
@@ -2306,6 +2329,63 @@ mod tests {
                 "{option}"
             );
         }
+    }
+
+    /// Taken out of the line, a teammate option leaves the words around it as the reference's
+    /// parser reads them (chunk-ht86dyvc.js): the word after its value is the prompt, not one
+    /// more value of an option before it.
+    #[test]
+    fn a_teammate_option_leaves_the_words_around_it_as_they_were() {
+        let mode = ["--teammate-mode", "in-process"];
+        for before in [
+            &["-p", "--allowedTools", "Read"][..],
+            &["-p", "--add-dir", "../a"],
+            &["-p", "-w"],
+            &["-p", "-d"],
+            &["-p", "--disallowedTools", "Bash", "--agent-name", "alpha"],
+        ] {
+            let args = [before, &mode, &["Say hello."]].concat();
+            let Ok(Invocation::Print(options)) = parsed(&args) else {
+                panic!("{args:?}: not print mode");
+            };
+            assert_eq!(options.prompt.as_deref(), Some("Say hello."), "{args:?}");
+            assert_eq!(options.teammate.mode, Some(teammate::Mode::InProcess));
+            assert!(options.permissions.allow.len() < 2, "{args:?}");
+            assert!(options.permissions.directories.len() < 2, "{args:?}");
+            assert!(options.worktree.is_none_or(|name| name.is_none()));
+        }
+    }
+
+    /// The value of an option that takes one is that option's whatever it reads like.
+    #[test]
+    fn a_value_that_reads_like_a_teammate_option_is_none() {
+        for value in ["--agent-id", "--teammate-mode=x", "--lead-verify-key"] {
+            let shell = ["--append-system-prompt", value];
+            let Ok(Invocation::Interactive {
+                system, teammate, ..
+            }) = parsed(&shell)
+            else {
+                panic!("{value}: no shell");
+            };
+            assert_eq!(system.append.as_deref(), Some(value));
+            assert_eq!(*teammate, TeammateOptions::default(), "{value}");
+        }
+    }
+
+    /// The version is told as soon as its option is read, before a value behind it is checked.
+    #[test]
+    fn the_version_goes_before_a_bad_teammate_mode() {
+        assert!(matches!(
+            parsed(&["--version", "--teammate-mode", "bogus"]),
+            Ok(Invocation::Version { .. })
+        ));
+    }
+
+    #[test]
+    fn a_teammate_options_value_is_no_screen_reader_option() {
+        let args = ["--agent-name", "--ax-screen-reader"];
+        let name = teammate_options(&args).agent_name;
+        assert_eq!(name.as_deref(), Some("--ax-screen-reader"));
     }
 
     #[test]

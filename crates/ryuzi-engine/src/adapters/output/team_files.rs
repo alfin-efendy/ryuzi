@@ -28,7 +28,8 @@ impl Files for TeamFiles {
         format!("{}/teams/{team}/config.json", self.data.display())
     }
 
-    /// The file is locked while it is rewritten, so that two senders lose no message.
+    /// The file is locked while it is rewritten, so that two senders lose no message. One that
+    /// does not parse counts as empty (chunk-tpy2495e.js `umt`).
     fn post(&self, team: &str, to: &str, message: &Value) -> io::Result<()> {
         let inboxes = self.data.join("teams").join(safe(team)).join("inboxes");
         fs::create_dir_all(&inboxes)?;
@@ -39,12 +40,9 @@ impl Files for TeamFiles {
             .truncate(false)
             .open(inboxes.join(format!("{}.json", safe(to))))?;
         file.lock()?;
-        let mut text = String::new();
-        file.read_to_string(&mut text)?;
-        let mut messages: Vec<Value> = match text.is_empty() {
-            true => Vec::new(),
-            false => serde_json::from_str(&text)?,
-        };
+        let mut text = Vec::new();
+        file.read_to_end(&mut text)?;
+        let mut messages: Vec<Value> = serde_json::from_slice(&text).unwrap_or_default();
         messages.push(message.clone());
         let text = serde_json::to_string_pretty(&messages)?;
         file.rewind()?;
@@ -62,4 +60,29 @@ fn safe(name: &str) -> String {
             _ => '-',
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+    use serde_json::json;
+
+    /// chunk-tpy2495e.js `umt`: an inbox that does not parse is taken for an empty one, so that
+    /// a file a sender left torn does not keep its member from every later message.
+    #[test]
+    fn an_inbox_that_does_not_parse_takes_the_message_as_an_empty_one() {
+        let scratch = Scratch::new("team-files");
+        let files = TeamFiles::new(scratch.0.clone());
+        let inbox = scratch.0.join("teams/probe/inboxes/team-lead.json");
+        let read = || serde_json::from_slice::<Value>(&fs::read(&inbox).unwrap()).unwrap();
+        files.post("probe", "team-lead", &json!({"n": 1})).unwrap();
+        files.post("probe", "team-lead", &json!({"n": 2})).unwrap();
+        assert_eq!(read(), json!([{"n": 1}, {"n": 2}]));
+        for torn in [&b"[{\"n\": 1"[..], b"{}", b"\xff\xfe"] {
+            fs::write(&inbox, torn).unwrap();
+            files.post("probe", "team-lead", &json!({"n": 3})).unwrap();
+            assert_eq!(read(), json!([{"n": 3}]));
+        }
+    }
 }

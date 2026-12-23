@@ -269,8 +269,8 @@ fn shell_options(words: &[&str]) -> Option<Invocation> {
 
 /// The words of a shell's launch that a Session it hands over starts with too: every option but
 /// those that name a Session or a worktree, those of the Model and the permission mode, which go
-/// as they are now, and those of this terminal. The skipping of permission prompts is part of the
-/// mode: left in, it would outrank the one the shell has now.
+/// as they are now, those of this terminal, and those of a teammate. The skipping of permission
+/// prompts is part of the mode: left in, it would outrank the one the shell has now.
 pub fn carried_flags(args: &[String]) -> Vec<String> {
     const ALONE: [&str; 6] = [
         "--continue",
@@ -291,6 +291,8 @@ pub fn carried_flags(args: &[String]) -> Vec<String> {
         "--messaging-socket-path",
     ];
     const OPTIONAL: [&str; 4] = ["--resume", "-r", "--worktree", "-w"];
+    let valued =
+        |option| VALUED.contains(&option) || super::hidden::TEAMMATE_OPTIONS.contains(&option);
     let mut kept = Vec::new();
     // As the shell's own parser split them: `-cw` is `-c -w`.
     let args = super::split_combined(args.to_vec());
@@ -298,10 +300,10 @@ pub fn carried_flags(args: &[String]) -> Vec<String> {
     while let Some(word) = words.next() {
         match word.as_str() {
             word if ALONE.contains(&word) => {}
-            word if VALUED.contains(&word) => {
+            word if valued(word) => {
                 words.next();
             }
-            word if (word.split_once('=')).is_some_and(|(option, _)| VALUED.contains(&option)) => {}
+            word if (word.split_once('=')).is_some_and(|(option, _)| valued(option)) => {}
             word if OPTIONAL.contains(&word) => {
                 words.next_if(|value| !value.starts_with('-'));
             }
@@ -1411,6 +1413,11 @@ mod tests {
                 "{form}"
             );
             assert_eq!(carried_flags(&launch), ["--strict-mcp-config"], "{form}");
+        }
+        // Nor does the reference carry a teammate option (chunk-wj13rxdp.js, `Dxt` and `$Xo`).
+        for form in [&["--teammate-mode", "tmux"][..], &["--teammate-mode=tmux"]] {
+            let launch = [words(form), words(&["--strict-mcp-config"])].concat();
+            assert_eq!(carried_flags(&launch), ["--strict-mcp-config"], "{form:?}");
         }
     }
 

@@ -924,3 +924,68 @@ fn the_leads_name_reaches_no_session() {
     assert_eq!(answer["success"], false, "{answer}");
     assert_eq!(machine.sent(), Vec::<String>::new());
 }
+
+/// The inboxes a lone teammate wrote to, by their members.
+#[derive(Debug, Default)]
+struct Inboxes(Mutex<Vec<String>>);
+
+impl Files for Inboxes {
+    fn config(&self, team: &str) -> String {
+        team.into()
+    }
+
+    fn post(&self, _: &str, to: &str, _: &Value) -> std::io::Result<()> {
+        self.0.lock().unwrap().push(to.into());
+        Ok(())
+    }
+}
+
+/// Without a team file a lone teammate's message to a bare name goes to a member's inbox before
+/// any Session of that name or one it starts, and a reserved name in another spelling, or the ID
+/// of no agent here, reaches nobody (teammate-alone-print.json, a-recipients;
+/// chunk-xs97k5af.js `me` and chunk-z91079e9.js `W4`). A Session's address still reaches it.
+#[test]
+fn a_lone_teammate_reaches_a_member_before_a_session_and_nobody_by_a_reserved_name() {
+    let mut memory = Memory::default();
+    let machine = Arc::new(Machine {
+        names: &["bob", "carol-two", "Main", "Team-Lead"],
+        sent: Mutex::default(),
+    });
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+        .for_client(ClientCapabilities::all(), Entrypoint::Print);
+    let mut context = Context::default();
+    let switches = Switches {
+        teams: true,
+        ..Switches::default()
+    };
+    actions.enable_agents_with(&context, Vec::new(), None, switches);
+    actions.set_peers(machine.clone());
+    let inboxes = Arc::new(Inboxes::default());
+    let identity = crate::domain::teammate::Identity {
+        agent_id: "alpha@probe-team".into(),
+        name: "alpha".into(),
+        team: "probe-team".into(),
+        colour: None,
+    };
+    let files = inboxes.clone();
+    actions.join_alone(&mut context, Alone { identity, files });
+    for to in ["bob", "carol", "team-lead"] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+    }
+    assert_eq!(*inboxes.0.lock().unwrap(), ["bob", "carol", "team-lead"]);
+    for to in ["Main", "Team Lead", "User", "a0123456789abcdef"] {
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(answer["success"], false, "{to}: {answer}");
+        let message = answer["message"].as_str().unwrap();
+        let first = format!("No agent named '{to}' is reachable.");
+        assert!(message.starts_with(&first), "{message}");
+        assert!(message.contains("ListAgents"), "{message}");
+    }
+    assert_eq!(inboxes.0.lock().unwrap().len(), 3);
+    assert_eq!(machine.sent(), Vec::<String>::new());
+    let address = format!("uds:{}", pipe("bob"));
+    let answer = send_to(&mut actions, &address, false);
+    assert_eq!(answer["success"], true, "{answer}");
+    assert_eq!(machine.sent(), [pipe("bob")]);
+}

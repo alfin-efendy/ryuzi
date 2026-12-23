@@ -276,11 +276,17 @@ pub struct LaunchAgents {
 }
 
 /// Who names the agent the main conversation runs as: `--agent`, whose unknown name ends the
-/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown).
+/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown), or
+/// the agent type of a teammate launched alone, whose unknown name leaves the setting's in force
+/// (chunk-8wnzpmd9.js, read from source).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MainAgent {
     Option(String),
     Setting(String),
+    Teammate {
+        agent_type: String,
+        setting: Option<String>,
+    },
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -596,6 +602,16 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         }
         Some(MainAgent::Setting(name)) => {
             let _ = actions.run_as(&mut context, name);
+        }
+        Some(MainAgent::Teammate {
+            agent_type,
+            setting,
+        }) => {
+            if actions.run_as(&mut context, agent_type).is_err() {
+                if let Some(name) = setting {
+                    let _ = actions.run_as(&mut context, name);
+                }
+            }
         }
         None => {}
     }

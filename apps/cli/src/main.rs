@@ -78,6 +78,23 @@ fn main() -> ExitCode {
         Ok(Invocation::Print(options)) => options.worktree.as_ref(),
         _ => None,
     };
+    // A launch that gives half an identity ends before it makes a worktree.
+    let identity = match &invocation {
+        Ok(Invocation::Interactive { teammate, .. }) => match lone_teammate(teammate) {
+            Ok(None) => None,
+            // A shell launched as a teammate is not measured.
+            Ok(Some(_)) => return cli::unsupported(),
+            Err(message) => {
+                tui::name_console();
+                return cli::refuse(message, 1);
+            }
+        },
+        Ok(Invocation::Print(options)) => match lone_teammate(&options.teammate) {
+            Ok(identity) => identity,
+            Err(message) => return cli::refuse(message, 1),
+        },
+        _ => None,
+    };
     let launched = match worktree
         .map(|name| enter_worktree(name.as_deref()))
         .transpose()
@@ -173,15 +190,6 @@ fn main() -> ExitCode {
                             return cli::refuse(&message, 1);
                         }
                     };
-                match lone_teammate(&teammate) {
-                    Ok(None) => {}
-                    // A shell launched as a teammate is not measured.
-                    Ok(Some(_)) => return cli::unsupported(),
-                    Err(message) => {
-                        tui::name_console();
-                        return cli::refuse(message, 1);
-                    }
-                }
                 // The option goes before the setting, and both count with agent teams
                 // on alone (fixtures/background/teammate-mode-120x40.json).
                 if agent_teams() {
@@ -314,10 +322,6 @@ fn main() -> ExitCode {
         Ok(Invocation::Print(mut options)) => {
             let _debug = debug::start(&options.debug, |name| env::var(name).ok());
             debug::log(Level::Debug, "[STARTUP] Print mode started");
-            let identity = match lone_teammate(&options.teammate) {
-                Ok(identity) => identity,
-                Err(message) => return cli::refuse(message, 1),
-            };
             let servers = match mcp::config(options.limits.mcp_config.as_deref()) {
                 Ok(servers) => servers,
                 Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
@@ -898,18 +902,24 @@ fn launch_agents(
         Some(value) => adapters::output::agents::from_option(value, workspace)?,
         None => Vec::new(),
     };
-    // `--agent` goes before a teammate's `--agent-type`, which names an agent as the setting
-    // does: an unknown one is ignored (teammate-alone-print.json, a-unknown-type and
-    // a-type-and-agent).
+    // `--agent` goes before a teammate's `--agent-type`, and that before the setting: an unknown
+    // type is ignored (teammate-alone-print.json, a-unknown-type and a-type-and-agent).
     let main = (options.agent.clone().map(assembly::MainAgent::Option)).or_else(|| {
-        let named = agent_type
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned);
-        let named = named.or_else(|| settings::agent_setting(workspace));
-        named.map(assembly::MainAgent::Setting)
+        let setting = settings::agent_setting(workspace);
+        match agent_type.filter(|name| !name.is_empty()) {
+            Some(agent_type) => Some(assembly::MainAgent::Teammate {
+                agent_type: agent_type.to_owned(),
+                setting,
+            }),
+            None => setting.map(assembly::MainAgent::Setting),
+        }
     });
     let model = main.as_ref().and_then(|main| {
-        let (assembly::MainAgent::Option(name) | assembly::MainAgent::Setting(name)) = main;
+        let (assembly::MainAgent::Option(name)
+        | assembly::MainAgent::Setting(name)
+        | assembly::MainAgent::Teammate {
+            agent_type: name, ..
+        }) = main;
         let definition = definitions.iter().find(|agent| agent.name == *name)?;
         definition.definition.model.clone()
     });

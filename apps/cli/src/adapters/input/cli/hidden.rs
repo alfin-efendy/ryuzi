@@ -286,7 +286,9 @@ pub(super) const TEAMMATE_OPTIONS: [&str; 7] = [
 /// The words of a launch without the teammate options, and what they give, when the launch has
 /// one and does not start with a command word. Each value is taken whatever it looks like, as the
 /// reference's parser takes a required value, and every `--teammate-mode` is checked, also with
-/// agent teams off (fixtures/background/teammate-mode-print.json).
+/// agent teams off (fixtures/background/teammate-mode-print.json). An operand after a value
+/// stays one: where an option before it could take it too, a second print flag, which changes
+/// nothing, stands between them. A shell launch has no such word, and is parsed as it is.
 pub(super) fn teammate<'a>(
     args: &[&'a str],
 ) -> Result<Option<(Vec<&'a str>, TeammateOptions)>, UsageError> {
@@ -296,7 +298,8 @@ pub(super) fn teammate<'a>(
     let mut rest = Vec::with_capacity(args.len());
     let mut options = TeammateOptions::default();
     let mut found = false;
-    let mut words = args.iter().copied();
+    let (mut print, mut apart) = (false, false);
+    let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (name, joined) = match word.split_once('=') {
             Some((name, value)) => (name, Some(value)),
@@ -315,9 +318,14 @@ pub(super) fn teammate<'a>(
                 rest.push(word);
                 match word {
                     "--" => rest.extend(words.by_ref()),
-                    "--prefill" | "--prefill-b64" | "--messaging-socket-path" => {
-                        rest.extend(words.next());
-                    }
+                    "-p" | "--print" => print = true,
+                    // The parser takes the next word as the value of these whatever it reads like.
+                    "--prefill"
+                    | "--prefill-b64"
+                    | "--messaging-socket-path"
+                    | "--agents"
+                    | "--agent" => rest.extend(words.next()),
+                    _ if super::SYSTEM_PROMPT_OPTIONS.contains(&word) => rest.extend(words.next()),
                     _ => {}
                 }
                 continue;
@@ -344,8 +352,12 @@ pub(super) fn teammate<'a>(
                 })?);
             }
         }
+        if !rest.is_empty() && words.peek().is_some_and(|next| !next.starts_with('-')) {
+            rest.push("-p");
+            apart = true;
+        }
     }
-    Ok(found.then_some((rest, options)))
+    Ok((found && (print || !apart)).then_some((rest, options)))
 }
 
 /// Classifies the hidden option `option`, whose signature is `signature`, and the arguments

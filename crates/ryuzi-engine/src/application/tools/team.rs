@@ -148,7 +148,7 @@ pub(super) fn name_refusal(call: &ToolUse) -> Option<String> {
 
 /// Whether `name`, lowercased and with spaces as hyphens, is taken: by one of the fixed names, or
 /// by the shape of an agent ID or a session ID (chunk-z91079e9.js `W4`).
-fn reserved(name: &str) -> bool {
+pub(super) fn reserved(name: &str) -> bool {
     let words: Vec<&str> = name.split_whitespace().collect();
     let name = words.join("-").to_lowercase();
     if [MAIN, LEAD, "user", "system"].contains(&name.as_str()) {

@@ -555,6 +555,46 @@ fn the_agent_type_runs_the_main_conversation_as_the_agent_option_does() {
     replay(&recording, "a-type-and-agent");
 }
 
+/// The refusal comes before the worktree `-w` asks for (chunk-8wnzpmd9.js), so that it leaves none
+/// behind: here, outside a repository, it is the refusal that is told.
+#[test]
+fn a_partial_identity_is_refused_before_a_worktree_is_made() {
+    let recording = alone_recording();
+    let mut case = case(&recording, "a-id-only");
+    let refusal = case["expect"]["stderr"].clone();
+    case["args"] = json!(["--agent-id", "alpha@probe-team", "-w", "kept"]);
+    let ran = run(&case);
+    assert_eq!((ran.code, json!(ran.stderr)), (Some(1), refusal));
+}
+
+/// Read from the source and unmeasured (chunk-8wnzpmd9.js): the `agent` setting names the agent
+/// of a teammate whose `--agent-type` names none, and gives way to one that does.
+#[test]
+fn an_unknown_agent_type_leaves_the_agent_setting_in_force() {
+    let mut case = case(&alone_recording(), "a-type-and-agent");
+    case["userSettings"] = json!({"agent": "probe-mate"});
+    for (agent_type, marker) in [
+        ("other-mate", "OTHER_MATE_PROMPT_70"),
+        ("nobody", "PROBE_MATE_PROMPT_70"),
+    ] {
+        case["args"] = json!([
+            "--agent-id",
+            "alpha@probe-team",
+            "--agent-name",
+            "alpha",
+            "--team-name",
+            "probe-team",
+            "--agent-type",
+            agent_type
+        ]);
+        let ran = run(&case);
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+        let prompt = main_prompt(&ran.requests[0]);
+        assert!(prompt.contains(marker), "{agent_type}: {prompt}");
+        assert!(prompt.contains("# Agent Teammate Communication"));
+    }
+}
+
 #[test]
 fn a_lone_teammates_messages_go_to_the_inbox_files_of_its_team() {
     replay_all(

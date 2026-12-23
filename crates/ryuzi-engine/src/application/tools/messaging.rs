@@ -26,7 +26,7 @@ use super::team::{self, Sender as From};
 use super::{
     bash, Actions, Cancel, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse,
 };
-use crate::domain::cross_session::{same_name, Class, PeerSession};
+use crate::domain::cross_session::{bracketed, same_name, Class, PeerSession};
 use crate::domain::peer;
 use crate::domain::turn::is_blank;
 use serde_json::{json, Map, Value};
@@ -964,11 +964,12 @@ impl<E: Effects> Actions<E> {
 
     /// Delivers the SendMessage `call` of a teammate launched alone, or of one of its sub-agents,
     /// to the inbox file of the member it names: the answer, or None when the call is one for the
-    /// other senders: to a sub-agent of this process, to an address, or to another Session of this
-    /// machine among `peers`. Its lead is `team-lead`, written so; any other bare name is taken
-    /// for a member, since no team file is read (teammate-alone-print.json, a-recipients and
-    /// a-odd-names).
-    fn deliver_alone(&mut self, peers: &[PeerSession], call: &ToolUse) -> Option<String> {
+    /// other senders: to a sub-agent of this process, or to another Session of this machine by its
+    /// address or its `name [ref]`. Its lead is `team-lead`, written so; any other bare name is
+    /// taken for a member before a Session of that name, since no team file is read, unless no
+    /// member can have it (teammate-alone-print.json, a-recipients and a-odd-names;
+    /// chunk-xs97k5af.js `me`, read from source).
+    fn deliver_alone(&mut self, call: &ToolUse) -> Option<String> {
         let alone = self.agents.alone.clone()?;
         let to = call.text("to").filter(|to| !to.is_empty())?;
         let address = to.starts_with("uds:") || peer::pipe_name(to).is_some();
@@ -983,11 +984,12 @@ impl<E: Effects> Actions<E> {
             ));
         }
         if to != team::LEAD {
-            if same_name(to, team::LEAD) {
-                return Some(local::failed(&unreachable(to)));
-            }
-            if to == MAIN || to == "*" || local::target(peers, to).is_some() {
+            if to == MAIN || to == "*" || bracketed(to).is_some() {
                 return None;
+            }
+            if team::reserved(to) {
+                let lists = self.available(LIST.name);
+                return Some(answer(&self.agents.listed, call, lists, false));
             }
         }
         if asks_of_idle(call) {
@@ -1093,7 +1095,7 @@ impl<E: Effects> Actions<E> {
             }
         }
         if !observer {
-            if let Some(answer) = self.deliver_alone(peers, call) {
+            if let Some(answer) = self.deliver_alone(call) {
                 return answer;
             }
         }
