@@ -1016,7 +1016,8 @@ impl Entry {
                     theme: Some("dark"),
                     level: theme::Level::None,
                 };
-                let (body, _, soft) = markdown::layout(&body, column, prose, false, code);
+                let (body, _, soft) =
+                    markdown::layout(&body, column, prose, false, code, markdown::Tables::Natural);
                 let mut laid = Laid::from(vec![format!("@ {name}❯")]);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
@@ -1488,7 +1489,8 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
         level: theme::Level::None,
     };
     let prose = max_prose.unwrap_or(column);
-    let (rows, _, soft) = markdown::layout(&text, column, prose, false, code);
+    let (rows, _, soft) =
+        markdown::layout(&text, column, prose, false, code, markdown::Tables::Fitted);
     let mut laid = Laid::default();
     // The reply's rows start after its two cells.
     laid.copying.append(soft, 0, 2);
@@ -1519,7 +1521,8 @@ pub(super) fn classic_reply_rows(
         level: colours.level,
     };
     let text = mermaid::shown(text, Some(width));
-    let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
+    let (rows, marks, _) =
+        markdown::layout(&text, column, prose, false, code, markdown::Tables::Fitted);
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
     };
@@ -2469,8 +2472,14 @@ impl Frame<'_> {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, mut row_marks, soft) =
-                        markdown::layout(text, width, prose, self.colours.struck, code);
+                    let (rows, mut row_marks, soft) = markdown::layout(
+                        text,
+                        width,
+                        prose,
+                        self.colours.struck,
+                        code,
+                        markdown::Tables::Fitted,
+                    );
                     // The reply's rows start after its two cells.
                     copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
