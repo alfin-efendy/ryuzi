@@ -36,6 +36,17 @@ impl Mode {
             Mode::BypassPermissions => "bypassPermissions",
         }
     }
+
+    /// Whether the mode allows more than `other` (chunk-4z78tg5j.js `W_`).
+    pub fn widens(self, other: Mode) -> bool {
+        let rank = |mode| match mode {
+            Mode::Plan => 0,
+            Mode::Default | Mode::DontAsk => 1,
+            Mode::AcceptEdits => 2,
+            Mode::BypassPermissions => 3,
+        };
+        rank(self) > rank(other)
+    }
 }
 
 /// Where a rule comes from.
@@ -164,6 +175,9 @@ pub struct Launch {
     pub bypass_confirmed: bool,
     /// `--permission-mode`.
     pub mode: Option<Mode>,
+    /// The mode the agent view carried to a Session it dispatched
+    /// (`--inherit-permission-mode`), used only when nothing else names one.
+    pub inherited: Option<Mode>,
     /// `--allowedTools` and `--disallowedTools`.
     pub allow: Vec<Rule>,
     pub deny: Vec<Rule>,
@@ -224,6 +238,8 @@ pub enum Call<'a> {
         name: &'a str,
         description: &'a str,
         declares_tools: bool,
+        /// A named workflow's command, whose description the dialog draws behind a rule.
+        workflow: bool,
     },
     /// A fetch of the named host.
     WebFetch(&'a str),
@@ -304,6 +320,7 @@ pub enum Ask {
         description: String,
         workspace: PathBuf,
         declares_tools: bool,
+        workflow: bool,
     },
     ToolSearch {
         rule: Rule,

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/58
 type: story
 title: "Expand named workflow commands into prompts"
-status: ready-for-agent
+status: done
 blocked_by: [45, 53]
 covers: [R80]
 areas: [workflow-commands]

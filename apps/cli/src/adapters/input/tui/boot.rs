@@ -309,6 +309,11 @@ pub struct Hosted {
     pub prompt: Option<String>,
     /// Whether it answers the Turn the shell that handed it over left unanswered.
     pub reply: bool,
+    /// Whether the agent view dispatched it with options: the person who gave them is not at
+    /// this shell to be asked about them.
+    pub from_view: bool,
+    /// The effort level the view's `--effort` names.
+    pub effort: Option<String>,
 }
 
 impl Hosted {

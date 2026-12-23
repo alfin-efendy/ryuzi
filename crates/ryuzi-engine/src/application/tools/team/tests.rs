@@ -17,6 +17,8 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use std::sync::{mpsc, Arc, Mutex};
 
+mod shutdown;
+
 /// A team with one teammate `alpha`, in its first Turn, and the handle that stops it.
 fn team() -> (Team, Cancel) {
     let team = Team::default();
@@ -156,7 +158,9 @@ fn a_failed_turn_is_told_as_failed_and_the_teammate_stays() {
     assert_eq!(told[0].get("result"), None);
     assert_eq!(
         mail_rows(&mail).unwrap(),
-        ["\u{25cf} Teammate @alpha failed: the request was refused"]
+        [Told::Row(
+            "\u{25cf} Teammate @alpha failed: the request was refused".into()
+        )]
     );
 }
 
@@ -192,6 +196,7 @@ fn the_lead_gets_a_teammates_messages_before_its_notice() {
             "\u{203a} Message from @alpha (ctrl+o to expand)",
             "\u{25cf} Teammate @alpha finished\nALPHA-ONE"
         ]
+        .map(|row| Told::Row(row.into()))
     );
 }
 
@@ -483,7 +488,9 @@ fn a_failure_is_told_as_one_while_mail_waits() {
     assert_eq!(notices(&mail)[0]["idleReason"], "failed");
     assert_eq!(
         mail_rows(&mail).unwrap(),
-        ["\u{25cf} Teammate @alpha failed: the request was refused"]
+        [Told::Row(
+            "\u{25cf} Teammate @alpha failed: the request was refused".into()
+        )]
     );
 }
 

@@ -32,6 +32,14 @@ impl Composer {
         self.column = listed_column(&self.catalog);
     }
 
+    /// Takes `/workflows` out of this catalog and the ones that replace it, with workflows off
+    /// (fixtures/background/workflow-switches-120x40.json).
+    pub fn withdraw_workflows(&mut self) {
+        self.no_workflows = true;
+        self.catalog = std::mem::take(&mut self.catalog).without("workflows");
+        self.column = listed_column(&self.catalog);
+    }
+
     /// Describes `/terminal-setup` in the menu with `description`, in this catalog and the ones
     /// that replace it.
     pub fn set_terminal_setup(&mut self, description: String) {
@@ -108,6 +116,9 @@ impl Composer {
     pub fn set_catalog(&mut self, mut catalog: Catalog, now: Instant) {
         if self.background_session {
             catalog = catalog.in_background_session();
+        }
+        if self.no_workflows {
+            catalog = catalog.without("workflows");
         }
         catalog.set_terminal(self.classic, super::super::wheel::jetbrains());
         if let Some(description) = &self.terminal_setup {

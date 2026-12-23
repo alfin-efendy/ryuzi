@@ -2,7 +2,9 @@
 //! packaged binary against the mock Provider (seam AS3). Print mode has no team:
 //! RYUZI_EXPERIMENTAL_AGENT_TEAMS, the comparator's CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS (ADR
 //! 0004), changes the Agent tool's offer and nothing a named call does. The teammates themselves
-//! are the interactive shell's (terminal_teams).
+//! are the interactive shell's (terminal_teams). With no team, print mode asks nobody to shut down
+//! and waits for no teammate (fixtures/background/team-shutdown-print.json): teams change what its
+//! SendMessage takes alone.
 
 use super::{state_file, trust_record, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
@@ -48,10 +50,22 @@ struct Ran {
     requests: Vec<Value>,
     log: Vec<Value>,
     code: Option<i32>,
+    stdout: String,
     stderr: String,
 }
 
 fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran {
+    run_with(queue, teams, release, &[], &[])
+}
+
+/// [`run`] with the `options` after the Model and the variables `env`.
+fn run_with(
+    queue: &[String],
+    teams: bool,
+    release: impl Fn(&[Value]) -> bool,
+    options: &[&str],
+    env: &[(&str, &str)],
+) -> Ran {
     let dirs = FreshDirs::new();
     let gate = dirs.harness().join("child.gate");
     let lead_gate = dirs.harness().join("lead.gate");
@@ -70,12 +84,14 @@ fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     fs::write(dirs.workspace.join("note.txt"), "NOTE_CONTENT_27\n").unwrap();
     let argv = ["-p", "Run the team probe.", "--model", MODEL];
+    let argv: Vec<&str> = argv.iter().chain(options).copied().collect();
     let mut command = dirs.command(&argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url())
-        .envs(dirs.git_guard());
+        .envs(dirs.git_guard())
+        .envs(env.iter().copied());
     if teams {
         command.env(VARIABLE, "1");
     }
@@ -121,7 +137,7 @@ fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran
         }
         thread::sleep(Duration::from_millis(20));
     };
-    let _ = out.join();
+    let stdout = out.join().unwrap();
     let log = read_log();
     let requests = log
         .iter()
@@ -136,6 +152,7 @@ fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran
         requests,
         log,
         code: status.code(),
+        stdout,
         stderr: err.join().unwrap(),
     }
 }
@@ -345,5 +362,210 @@ fn a_reserved_or_misshapen_name_is_refused_before_anything_starts() {
                 assert!(message.contains(fact), "{name}: {fact} in {message}");
             }
         }
+    }
+}
+
+/// The case `name` of the shutdown recording.
+fn shutdown_case(name: &str) -> Value {
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/team-shutdown-print.json"
+    ))
+    .unwrap();
+    let cases = recording["cases"].as_array().unwrap();
+    cases.iter().find(|c| c["name"] == name).unwrap().clone()
+}
+
+/// The recorded content of the result of the call `id` of the shutdown case `case`.
+fn recorded_result(case: &str, id: &str) -> String {
+    let results = shutdown_case(case)["expect"]["results"].clone();
+    results[id]["content"].as_str().unwrap().to_owned()
+}
+
+/// p-forms and p-forms-off: with teams on, the lead's request is answered as sent, its approval is
+/// an error and a plain string that reads as a protocol frame is refused; without teams the object
+/// is no input, in the recorded words, and the frame is refused all the same. A refusal's record
+/// says it after `Error: ` and nothing else.
+#[test]
+fn print_mode_takes_the_shutdown_forms_with_teams_on() {
+    let send = |id: &str, to: &str, message: Value| {
+        let input = json!({"to": to, "summary": "next task", "message": message});
+        tool_use_script("msg_69", id, "SendMessage", &input.to_string())
+    };
+    let approval = json!({"type": "shutdown_response", "request_id": "shutdown-1@alpha",
+        "approve": true});
+    let queue = [
+        tool_use_script(
+            "msg_69",
+            "toolu_69_load",
+            "ToolSearch",
+            r#"{"query":"select:SendMessage"}"#,
+        ),
+        send(
+            "toolu_69_ask",
+            "ghost",
+            json!({"type": "shutdown_request", "reason": "DONE_69"}),
+        ),
+        send("toolu_69_approve", "team-lead", approval),
+        send(
+            "toolu_69_frame",
+            "ghost",
+            r#"{"type":"shutdown_request"}"#.into(),
+        ),
+        text_script("msg_69_m", "MAIN-DONE"),
+    ];
+    let options = ["--output-format", "stream-json", "--verbose"];
+    for (teams, recorded) in [(true, "p-forms"), (false, "p-forms-off")] {
+        let ran = run_with(&queue, teams, |_| false, &options, &[]);
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""), "{recorded}");
+        let (loaded, _) = result(&ran.requests, "toolu_69_load");
+        assert_eq!(loaded.contains("shutdown_response"), teams, "{loaded}");
+
+        if teams {
+            // The two shutdown forms are offered as recorded; the plan approval's is not.
+            let tools = ran.requests[1]["tools"].as_array().unwrap();
+            let send = tools.iter().find(|t| t["name"] == "SendMessage").unwrap();
+            let ours = &send["input_schema"]["properties"]["message"]["anyOf"][1]["anyOf"];
+            let case = shutdown_case(recorded);
+            let offered = &case["expect"]["requests"][1]["offered"]["SendMessage"];
+            let theirs = &offered["message"]["anyOf"][1]["anyOf"];
+            assert_eq!(
+                ours.as_array().unwrap()[..],
+                theirs.as_array().unwrap()[..2]
+            );
+        }
+
+        let (frame, error) = result(&ran.requests, "toolu_69_frame");
+        let theirs = recorded_result(recorded, "toolu_f69_frame");
+        let first = theirs.split(" \u{2014} ").next().unwrap();
+        assert!(error && frame.starts_with(first), "{recorded}: {frame}");
+        let record = |id: &str| {
+            let lines = ran.stdout.lines();
+            lines
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .find(|line| line["message"]["content"][0]["tool_use_id"] == id)
+                .expect("the result's record")
+        };
+        let kept = record("toolu_69_frame");
+        let text = frame.strip_prefix("<tool_use_error>").unwrap();
+        let text = text.strip_suffix("</tool_use_error>").unwrap();
+        assert_eq!(kept["tool_use_result"], format!("Error: {text}"));
+        assert_eq!(kept.get("tool_result_meta"), None, "{kept}");
+
+        let (asked, error) = result(&ran.requests, "toolu_69_ask");
+        let (approved, approval_error) = result(&ran.requests, "toolu_69_approve");
+        if !teams {
+            let theirs = recorded_result(recorded, "toolu_f69_ghost");
+            assert!(error && approval_error);
+            assert_eq!([&asked, &approved], [&theirs, &theirs]);
+            continue;
+        }
+        assert!(!error, "{asked}");
+        let ours: Value = serde_json::from_str(&asked).unwrap();
+        let request = ours["request_id"].as_str().unwrap();
+        assert!(request.ends_with("@ghost"), "{request}");
+        let theirs = recorded_result(recorded, "toolu_f69_ghost");
+        let theirs: Value = serde_json::from_str(&theirs).unwrap();
+        let theirs = theirs
+            .to_string()
+            .replace(theirs["request_id"].as_str().unwrap(), request);
+        assert_eq!(asked, theirs);
+
+        let theirs = recorded_result(recorded, "toolu_f69_lead_approve");
+        let first = theirs.split(" To shut down").next().unwrap();
+        assert!(approval_error && approved.starts_with(first), "{approved}");
+        // The records keep the error as one, and the Model got it as a plain string.
+        let kept = record("toolu_69_approve");
+        assert_eq!(kept["tool_use_result"], format!("Error: {approved}"));
+        assert!(kept["message"]["content"][0]["content"].is_string());
+    }
+}
+
+/// The record of a send whose tool a rule takes away says so after one `Error: `, as any tool's
+/// (fixtures/background/workflow-inline-print.json, the disabled Workflow call).
+#[test]
+fn a_send_without_its_tool_is_recorded_as_one_error() {
+    let input = json!({"to": "ghost", "summary": "note", "message": "HELLO_69"});
+    let queue = [
+        tool_use_script("msg_69", "toolu_69_send", "SendMessage", &input.to_string()),
+        text_script("msg_69_m", "MAIN-DONE"),
+    ];
+    let options = [
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--disallowedTools",
+        "SendMessage",
+    ];
+    let ran = run_with(&queue, true, |_| false, &options, &[]);
+    assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+    let kept = ran
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["message"]["content"][0]["tool_use_id"] == "toolu_69_send")
+        .expect("the result's record");
+    let used = kept["tool_use_result"].as_str().unwrap();
+    let first = "Error: No such tool available: SendMessage. SendMessage is ";
+    assert!(used.starts_with(first), "{used}");
+    assert!(!used.contains("tool_use_error"), "{used}");
+}
+
+/// p-held and p-held-1000: print mode has no team, so it sends its lead no shutdown prompt and
+/// bounds no teardown. A named sub-agent that is still held when the Turn ends is waited for, also
+/// past RYUZI_TEAM_TEARDOWN_PARK_TIMEOUT_MS, and the run ends as usual.
+#[test]
+fn a_held_named_sub_agent_is_waited_for_past_the_teardown_park_time() {
+    let input = json!({"description": "Worker Alpha", "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose", "name": "alpha", "run_in_background": true});
+    let queue = [
+        format!(
+            "@unless {CHILD}\n\n{}",
+            tool_use_script("msg_69_a", "toolu_69_a", "Agent", &input.to_string())
+        ),
+        format!(
+            "@match {CHILD}\n@hold {{gate}}\n\n{}",
+            text_script("msg_69_c", "ALPHA-ONE")
+        ),
+        format!(
+            "@unless {CHILD}\n\n{}",
+            text_script("msg_69_m", "MAIN-DONE")
+        ),
+        format!("@unless {CHILD}\n\n{}", text_script("msg_69_n", "NOTED")),
+    ];
+    for name in ["p-held", "p-held-1000"] {
+        let park = shutdown_case(name)["env"]["CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS"].clone();
+        let env: Vec<(&str, &str)> = park
+            .as_str()
+            .map(|ms| ("RYUZI_TEAM_TEARDOWN_PARK_TIMEOUT_MS", ms))
+            .into_iter()
+            .collect();
+        // Released well past the shortest park time once the lead's Turn had its last reply.
+        let answered = std::cell::Cell::new(None::<Instant>);
+        let held = |log: &[Value]| {
+            let done = log.iter().filter(|r| r["type"] == "response").count();
+            if done >= 2 && answered.get().is_none() {
+                answered.set(Some(Instant::now()));
+            }
+            answered
+                .get()
+                .is_some_and(|at| at.elapsed() > Duration::from_millis(2_500))
+        };
+        let ran = run_with(&queue, true, held, &[], &env);
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""), "{name}");
+        let child = child_held(&ran.log).expect("the held sub-agent");
+        let released = ran
+            .log
+            .iter()
+            .any(|r| r["type"] == "released" && r["seq"] == child["seq"]);
+        assert!(released, "{name}: the run ended before the sub-agent did");
+        // The lead's two requests, the sub-agent's and the notification's Turn.
+        assert_eq!(ran.requests.len(), 4, "{name}");
+        for request in &ran.requests {
+            let messages = request["messages"].to_string();
+            assert!(!messages.contains("shutdown"), "{name}: {messages}");
+        }
+        assert!(ran.requests[3]["messages"]
+            .to_string()
+            .contains("ALPHA-ONE"));
     }
 }

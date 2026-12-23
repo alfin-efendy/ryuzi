@@ -9,6 +9,7 @@ use super::*;
 use crate::adapters::output::workflow::QuickJs;
 use crate::application::tools::workflow::{Launched, Seen, State, Watch, NOT_LAUNCHED};
 use crate::application::workflow::validation::{self, Origin};
+use crate::domain::orchestration::Switches;
 
 #[cfg(test)]
 mod tests;
@@ -18,8 +19,16 @@ const KEPT: Duration = Duration::from_secs(30);
 /// What a call's row says of a run that left the list, or that an earlier process launched
 /// (chunk-cjkrppb5.js).
 const VIEW_RUNS: &str = "/workflows to view dynamic workflow runs";
-const RUNNING: &str =
-    "Running in background · /workflows to monitor and save · medium size (/config)";
+const RUNNING: &str = "Running in background · /workflows to monitor and save";
+/// What that row adds while no size guideline is configured (workflow-size-warning-120x40.json).
+const DEFAULT_SIZE: &str = " · medium size (/config)";
+/// What a large run's row under the composer ends with, and its shorter form (chunk-7efwbsvy.js
+/// `Dat`, `Nat`, `Lat`), after the warning glyph.
+const LARGE: [&str; 3] = [
+    " Large workflow · /workflows to stop",
+    " Large workflow",
+    "",
+];
 const CANCELLED: &str = "Dynamic workflow cancelled";
 /// The widest and the narrowest the column of the runs' names is (`qs`).
 const NAMES: (usize, usize) = (4, 28);
@@ -37,6 +46,8 @@ pub(super) struct Workflows {
     pub(super) dismissed_until: Option<Instant>,
     /// The rows under the composer when the shell last looked.
     drawn: Vec<String>,
+    /// The workflow switches of the Session.
+    switches: Switches,
 }
 
 struct Shown {
@@ -63,8 +74,9 @@ impl Shown {
 
 impl Workflows {
     /// Follows the runs the engine lists in `launched`.
-    pub(super) fn follow(&mut self, launched: Launched) {
+    pub(super) fn follow(&mut self, launched: Launched, switches: Switches) {
         self.launched = launched;
+        self.switches = switches;
     }
 
     /// Another Session is taken up: the runs that are over leave, and one that goes on stays,
@@ -123,8 +135,9 @@ impl Workflows {
     }
 
     /// A row for each run on a screen `width` columns wide: its name, padded so that the bars
-    /// align, then what [`progress`] shows of it.
-    pub(super) fn rows(&self, width: usize) -> Vec<String> {
+    /// align, then what [`progress`] shows of it, with a warning while a running run is large for
+    /// a Session of `model`.
+    pub(super) fn rows(&self, width: usize, model: &str) -> Vec<String> {
         let names: Vec<String> = self
             .runs
             .iter()
@@ -141,7 +154,9 @@ impl Workflows {
                 let pad = " ".repeat(column.saturating_sub(wrap::cells(&name)));
                 // The pointer and circle before the name, the gap after it and the margin.
                 let room = width.saturating_sub(4 + column + 2 + 4);
-                let status = progress((done, total, tokens), run.watch.took(), room);
+                let large = run.watch.state() == State::Running
+                    && (self.switches).large(model, (total, run.watch.started(), tokens));
+                let status = progress((done, total, tokens), run.watch.took(), room, large);
                 let row = format!("  {} {name}{pad}  {status}", glyphs().circle);
                 row.trim_end().to_owned()
             })
@@ -168,13 +183,16 @@ impl Workflows {
                 continue;
             };
             let run = self.runs.iter().find(|run| run.watch.task == *task);
-            let row = run.map_or_else(|| VIEW_RUNS.to_owned(), |run| status(&run.watch));
+            let row = run.map_or_else(
+                || VIEW_RUNS.to_owned(),
+                |run| status(&run.watch, self.switches.size.is_none()),
+            );
             if result.first() != Some(&row) {
                 *result = vec![row];
                 changed = true;
             }
         }
-        let rows = self.rows(usize::MAX);
+        let rows = self.rows(usize::MAX, "");
         changed |= rows != self.drawn;
         self.drawn = rows;
         changed
@@ -188,13 +206,19 @@ impl Workflows {
 
 /// What a run's row shows after its name, in `room` cells: a bar of its agents that completed,
 /// then their count, its time and their tokens. What does not fit is left out, the count first,
-/// then the bar narrows (chunk-7efwbsvy.js `Jat`).
-fn progress((done, total, tokens): (usize, usize, u64), time: Duration, room: usize) -> String {
+/// then the bar narrows (chunk-7efwbsvy.js `Jat`). The warning of a `large` run shortens before
+/// the tokens do, and leaves last.
+fn progress(
+    (done, total, tokens): (usize, usize, u64),
+    time: Duration,
+    room: usize,
+    large: bool,
+) -> String {
     let of = (total > 0).then(|| format!("{done}/{total}"));
     let time = Some(elapsed(time));
     let long = (tokens > 0).then(|| format!("↓ {} tokens", thousands(tokens)));
     let short = (tokens > 0).then(|| format!("↓ {}", thousands(tokens)));
-    let choices = [
+    let plain = [
         (20, [&of, &time, &long]),
         (20, [&None, &time, &long]),
         (20, [&None, &time, &short]),
@@ -203,8 +227,30 @@ fn progress((done, total, tokens): (usize, usize, u64), time: Duration, room: us
         (8, [&None, &None, &short]),
         (8, [&None, &None, &None]),
     ];
-    let fitted = |(bar, parts): &(usize, [&Option<String>; 3])| {
-        let parts: Vec<&str> = parts.iter().filter_map(|part| part.as_deref()).collect();
+    let warning = |form: usize| Some(format!("{}{}", glyphs().warning, LARGE[form]));
+    let [full, named, bare] = [warning(0), warning(1), warning(2)];
+    let warned = [
+        (20, [&of, &time, &long], &full),
+        (20, [&of, &time, &long], &named),
+        (20, [&None, &time, &long], &named),
+        (20, [&None, &time, &long], &bare),
+        (20, [&None, &time, &short], &bare),
+        (20, [&None, &None, &short], &bare),
+        (12, [&None, &None, &short], &bare),
+        (8, [&None, &None, &short], &bare),
+        (8, [&None, &None, &None], &bare),
+    ];
+    let none = None;
+    let choices: Vec<_> = match large {
+        true => warned.into_iter().chain([(8, [&None; 3], &none)]).collect(),
+        false => (plain.into_iter())
+            .map(|(bar, parts)| (bar, parts, &none))
+            .collect(),
+    };
+    let fitted = |(bar, parts, warning): &(usize, [&Option<String>; 3], &Option<String>)| {
+        let parts: Vec<&str> = (parts.iter().copied().chain([*warning]))
+            .filter_map(|part| part.as_deref())
+            .collect();
         let text = parts.join(" · ");
         let gap = if text.is_empty() { 0 } else { 2 };
         (*bar + gap + wrap::cells(&text) <= room).then_some((*bar, text))
@@ -248,9 +294,12 @@ pub(super) fn thousands(count: u64) -> String {
 }
 
 /// What a call's row says of its run (chunk-cjkrppb5.js `renderToolResultMessage`).
-fn status(watch: &Watch) -> String {
+fn status(watch: &Watch, default_size: bool) -> String {
     let (glyph, word) = match watch.state() {
-        State::Running => return RUNNING.to_owned(),
+        State::Running => {
+            let size = if default_size { DEFAULT_SIZE } else { "" };
+            return format!("{RUNNING}{size}");
+        }
         State::Completed => (glyphs().tick, "Completed"),
         State::Failed => (glyphs().cross, "Failed"),
         State::Stopped => (glyphs().cross, "Stopped"),

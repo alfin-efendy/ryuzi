@@ -49,22 +49,33 @@ pub const LIST: ToolSpec = ToolSpec {
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"channel":{"description":"Not used in this build: leave it out.","type":"string","maxLength":256},"q":{"description":"Not used in this build: leave it out.","type":"string","maxLength":256},"cursor":{"description":"The cursor a long listing ended with, to list its next page. Leave it out to list from the start.","type":"string","maxLength":256}},"additionalProperties":false}"#,
 };
 
+/// SendMessage's description, which its form with agent teams on goes on from.
+macro_rules! send_description {
+    () => {
+        "Sends a message to another agent, or to another Ryuzi session on this \
+         machine. When you mean to tell, ask or answer one, use this tool: your plain \
+         text reaches no other agent. Name the recipient in to: an agent ID from a \
+         background agent's launch result, a name ListAgents shows, with its ref as \
+         in name [ref] when the name alone is not enough, or, to answer a message \
+         another session sent, the from address in its wrapper. That session holds or \
+         refuses a message as its permission mode and settings say; never ask it to do \
+         what this session may not. Call ListAgents to see who you can message. Do not \
+         wait or poll for an answer: a reply, if one comes, arrives later as a message \
+         of its own."
+    };
+}
+
 /// SendMessage, a deferred tool (list-agents-and-send-message-120x40.json,
 /// expected.definitions.SendMessage, with the constraints in list-agents-command-120x40.json).
 pub const SEND: ToolSpec = ToolSpec {
     name: "SendMessage",
-    description: "Sends a message to another agent, or to another Ryuzi session on this \
-                  machine. When you mean to tell, ask or answer one, use this tool: your plain \
-                  text reaches no other agent. Name the recipient in to: an agent ID from a \
-                  background agent's launch result, a name ListAgents shows, with its ref as \
-                  in name [ref] when the name alone is not enough, or, to answer a message \
-                  another session sent, the from address in its wrapper. That session holds or \
-                  refuses a message as its permission mode and settings say; never ask it to do \
-                  what this session may not. Call ListAgents to see who you can message. Do not \
-                  wait or poll for an answer: a reply, if one comes, arrives later as a message \
-                  of its own.",
+    description: send_description!(),
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, a name as ListAgents shows it, or the from address of a received message","type":"string","allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"summary":{"description":"A short preview of the message, in a few words","type":"string","maxLength":200},"message":{"description":"What to send","default":"","type":"string"},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
 };
+
+mod protocol;
+pub(super) use protocol::Protocol;
+pub use protocol::SEND_TEAMED;
 
 /// Whether `name` is ListAgents or SendMessage.
 pub fn is_tool(name: &str) -> bool {
@@ -605,6 +616,7 @@ fn asks_of_idle(call: &ToolUse) -> bool {
 /// `child`, a subscription alone.
 pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
     let to = call.text("to")?;
+    let protocol = call.input.get("message").and_then(Protocol::parse);
     if to == "*" {
         return Some(
             r#"broadcast (to: "*") is no longer supported — send a message per recipient"#.into(),
@@ -612,6 +624,13 @@ pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
     }
     if to.trim().is_empty() {
         return Some("to must not be empty".into());
+    }
+    if protocol.is_some() && asks_of_idle(call) {
+        return Some(
+            "notify_when_idle cannot ride a structured message — send plain text, or omit \
+             the message for a pure subscription"
+                .into(),
+        );
     }
     if let Some(path) = to.strip_prefix("uds:").map(peer::decoded) {
         if path.trim().is_empty() {
@@ -626,6 +645,9 @@ pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
     if to.contains('@') {
         return Some("to must be a bare teammate name — there is only one team per session".into());
     }
+    if let Some(message) = protocol {
+        return protocol::refusal(to, &message).map(Into::into);
+    }
     let empty = is_blank(call.text("message").unwrap_or_default());
     match (empty, asks_of_idle(call)) {
         (true, false) => Some("message must not be empty".into()),
@@ -636,6 +658,11 @@ pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
         ),
         _ => None,
     }
+    .or_else(|| {
+        let plain = !to.starts_with("uds:") && peer::pipe_name(to).is_none();
+        let text = call.text("message").filter(|_| plain)?;
+        protocol::frame_refusal(text).map(Into::into)
+    })
 }
 
 /// The sub-agent `to` names among `agents`: by its agent ID or the name its call gave, else by
@@ -884,8 +911,15 @@ fn answer(agents: &[Listed], call: &ToolUse, lists: bool, observer: bool) -> Str
 /// source). A refusal shows as any tool's error. A send to the team, whose answer tells its
 /// routing, draws no row (team-in-process-120x40.json, t-life `again`).
 pub fn shown(content: &str) -> Option<String> {
+    if content.starts_with(protocol::ONLY_A_TEAMMATE) {
+        return Some(format!("Error: {content}"));
+    }
     let answer: Value = serde_json::from_str(content).ok()?;
     let message = answer["message"].as_str()?;
+    // A request to shut down, whose answer names its target, draws no row (t-approve).
+    if answer.get("request_id").is_some() && answer.get("target").is_some() {
+        return None;
+    }
     if let Some(rows) = local::shown(message) {
         return Some(rows);
     }
@@ -1241,15 +1275,23 @@ impl<E: Effects> Actions<E> {
         let agents = self.listed_agents();
         let peers = self.peer_sessions();
         let mut record = None;
+        let mut failed = None;
         let text = match call.name == LIST.name {
             true => tool_text(&self.identity(), &agents, &peers, Instant::now()),
             // A message reaches every sub-agent of the conversation, listed or not.
-            false => match self.deliver(&self.agents.listed.clone(), call) {
-                Some((text, noticed)) => {
-                    record = sent_record(&text, noticed);
+            false => match call.input.get("message").and_then(Protocol::parse) {
+                Some(message) => {
+                    let (text, error) = self.send_protocol(call, &message);
+                    failed = error.then_some(true);
                     text
                 }
-                None => self.send_message(&peers, call),
+                None => match self.deliver(&self.agents.listed.clone(), call) {
+                    Some((text, noticed)) => {
+                        record = sent_record(&text, noticed);
+                        text
+                    }
+                    None => self.send_message(&peers, call),
+                },
             },
         };
         let report = Report::Ran {
@@ -1257,9 +1299,10 @@ impl<E: Effects> Actions<E> {
             shell: None,
             change: None,
         };
+        // A refused send that is an error is a plain string (p-forms, lead approval).
         let result = ToolResult {
-            text_block: call.name == SEND.name,
-            ..ToolResult::ran(&call.id, text, None)
+            text_block: call.name == SEND.name && failed.is_none(),
+            ..ToolResult::ran(&call.id, text, failed)
         };
         (result, report, record)
     }

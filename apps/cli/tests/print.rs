@@ -73,6 +73,8 @@ mod teams;
 mod wakeup;
 #[path = "print/workflow_model.rs"]
 mod workflow_model;
+#[path = "print/workflow_switches.rs"]
+mod workflow_switches;
 
 #[path = "print/workflow.rs"]
 mod workflow;
@@ -80,6 +82,8 @@ mod workflow;
 mod workflow_agent_types;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[path = "print/workflow_commands.rs"]
+mod workflow_commands;
 #[cfg(windows)]
 #[path = "print/workflow_isolation.rs"]
 mod workflow_isolation;

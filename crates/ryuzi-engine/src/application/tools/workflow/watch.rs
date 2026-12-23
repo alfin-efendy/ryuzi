@@ -74,6 +74,13 @@ impl Watch {
         (counts.done, counts.agents, counts.tokens)
     }
 
+    /// How many of the run's agents started.
+    pub fn started(&self) -> usize {
+        let rows = self.agents.as_ref().map(Agents::rows).unwrap_or_default();
+        let waits = |row: &&super::agents::Row| row.state != super::agents::State::Queued;
+        rows.iter().filter(waits).count()
+    }
+
     /// The run as it stands now.
     pub fn seen(&self) -> Seen {
         let state = self.state();

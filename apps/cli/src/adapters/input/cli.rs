@@ -10,6 +10,7 @@ pub mod plugin;
 mod suggest;
 mod terminal;
 mod tmux;
+pub mod view_options;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -166,11 +167,13 @@ pub enum Invocation {
         reply: bool,
     },
     /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with
-    /// `all`, only those under `cwd` when given.
+    /// `all`, only those under `cwd` when given. `options` are those of the view and the Sessions
+    /// it dispatches, each value as the word after its option.
     Agents {
         json: bool,
         all: bool,
         cwd: Option<String>,
+        options: Vec<String>,
     },
     /// `stop` or its alias `kill`, with the words that follow it.
     Stop {

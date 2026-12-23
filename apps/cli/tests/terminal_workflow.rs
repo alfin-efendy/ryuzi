@@ -24,6 +24,8 @@ use std::path::PathBuf;
 
 const MODEL: &str = "claude-opus-5-5";
 const FIXTURE: &str = include_str!("../../../tests/fixtures/background/workflow-shell-120x40.json");
+const COMMANDS: &str =
+    include_str!("../../../tests/fixtures/background/workflow-commands-120x40.json");
 const BROWSER: &str =
     include_str!("../../../tests/fixtures/background/workflow-browser-120x40.json");
 /// What only a workflow agent's request holds: the first sentence of its instructions.
@@ -62,7 +64,37 @@ impl Case {
 
     /// As [`Case::held`], the main reply `turn`, counted from 0, waiting for gate 0.
     fn gated(name: &str, held: &[(usize, &str)], turn: Option<usize>) -> Case {
-        let recorded = recorded(name);
+        Case::of(recorded(name), held, turn)
+    }
+
+    /// The case `name` of the recording of the workflow commands (ticket 58), its set of files
+    /// in place of the set's name.
+    fn command(name: &str) -> Case {
+        Case::with_files(name, &[])
+    }
+
+    /// As [`Case::command`], for screens of the menu: with a command whose 25-cell name holds
+    /// the descriptions in the recorded column. Ryuzi's longest built-in name is shorter than
+    /// the comparator's, so its column would differ, and with it where a description wraps.
+    fn menu(name: &str) -> Case {
+        let anchor = serde_json::json!(
+            {"path": "{ws}/.claude/commands/zzzzzzzzzzzzzzzzzzzzzzzz.md", "text": "Z
+        "}
+        );
+        Case::with_files(name, &[anchor])
+    }
+
+    fn with_files(name: &str, more: &[Value]) -> Case {
+        let fixture: Value = serde_json::from_str(COMMANDS).unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        let case = cases.iter().find(|case| case["case"] == name);
+        let mut case = case.unwrap_or_else(|| panic!("no case {name}")).clone();
+        case["files"] = fixture["files"][case["files"].as_str().unwrap()].clone();
+        case["files"].as_array_mut().unwrap().extend(more.to_vec());
+        Case::of(case, &[], None)
+    }
+
+    fn of(recorded: Value, held: &[(usize, &str)], turn: Option<usize>) -> Case {
         let probe = Probe::new();
         let ws = probe.home.join("ws");
         fs::create_dir_all(ws.join(".ryuzi")).unwrap();
@@ -73,7 +105,13 @@ impl Case {
         }
         for file in recorded["files"].as_array().into_iter().flatten() {
             let path = file["path"].as_str().unwrap().replace(".claude", ".ryuzi");
-            let path = ws.join(path.trim_start_matches("{ws}\\"));
+            let path = match path.strip_prefix("{profile}/") {
+                Some(rest) => probe.profile.join(rest),
+                None => ws.join(
+                    path.trim_start_matches("{ws}\\")
+                        .trim_start_matches("{ws}/"),
+                ),
+            };
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, file["text"].as_str().unwrap()).unwrap();
         }
@@ -253,6 +291,30 @@ impl Case {
             .filter(|(at, ..)| rows.contains(at))
             .collect();
         assert_eq!(drawn, want, "{} {label}: inverse", self.recorded["case"]);
+    }
+
+    /// Compares the text of rows `rows` after step `label`, of a recording of the workflow
+    /// commands, which holds no inverse cells and trims every row, an empty composer's too.
+    fn assert_trimmed(&self, capture: &Capture, label: &str, rows: std::ops::Range<usize>) {
+        let want = self.screen(label);
+        let screen = capture.screen(label);
+        let text = |row: String| settled(&row).trim_end().to_owned();
+        let got: Vec<String> = rows.clone().map(|n| text(row(screen, n))).collect();
+        let want: Vec<String> = rows.map(|n| text(want[n].clone())).collect();
+        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
+    }
+
+    /// Compares the `height` rows of the menu's entry that begins `head`, wherever the list,
+    /// which holds built-in commands of Ryuzi's own too, puts them.
+    fn assert_entry(&self, capture: &Capture, label: &str, head: &str, height: usize) {
+        let want = self.screen(label);
+        let screen = capture.screen(label);
+        let got: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+        let entry = |rows: &[String]| {
+            let at = rows.iter().position(|row| row.starts_with(head));
+            at.map(|at| rows[at..at + height].to_vec())
+        };
+        assert_eq!(entry(&got), entry(&want), "{label}: {got:?}");
     }
 
     /// As [`Case::assert_after`], the text alone: the recordings of /workflows hold no inverse
@@ -999,6 +1061,544 @@ fn a_reopened_session_keeps_its_workflow_rows() {
     );
     let ended = "● Dynamic workflow \"Marker fifty-three\" completed · {t}";
     assert!(rows.iter().any(|row| row == ended), "{rows:?}");
+}
+
+/// Types `typed` into the empty composer, waits for `shown` and erases it again, the screen
+/// that shows it being the recorded screen `label`.
+fn query(label: &str, typed: &str, shown: &str) -> [Step; 3] {
+    let erase = vec!["Backspace"; typed.chars().count()];
+    [
+        text(&format!("type-{label}"), typed),
+        wait_for(label, shown),
+        keys(&format!("erase-{label}"), &erase),
+    ]
+}
+
+/// workflow-commands-120x40.json, t-menu: each saved workflow is a command tagged
+/// `[dynamic workflow]` with the description of the definition its name runs, a command or a
+/// skill of the same name stands for it, and the menu asks the Model nothing. The rows of the
+/// built-in commands are not compared: Ryuzi has its own.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn the_menu_lists_each_workflow_and_asks_the_model_nothing() {
+    let case = Case::menu("t-menu");
+    // The query of each recorded screen, what says the menu is drawn, and its first row.
+    let queries = [
+        ("q58", "/58", "holds it, one line each", 29),
+        ("flow", "/flow58", "holds it, one line each", 32),
+        ("plain", "/plain58", "Plain marker fifty-eight", 33),
+        ("twin", "/twin58", "Project twin fifty-eight", 33),
+        ("dup", "/dup58", "Second duplicate fifty-eight", 33),
+        ("user", "/user58", "User marker fifty-eight", 33),
+        ("noname", "/noname58", "No commands match \"/noname58\"", 33),
+        ("late", "/late58", "No commands match \"/late58\"", 33),
+        ("words", "/two", "No commands match \"/two\"", 33),
+        ("clash", "/clash58", "Command side of a clash", 33),
+        ("skillc", "/skill58", "Skill side of a clash", 0),
+    ];
+    let mut steps = Vec::new();
+    for (label, typed, shown, _) in queries {
+        steps.extend(query(label, typed, shown));
+    }
+    steps.extend([text("type-args", "/flow58 "), sleep("args", 500)]);
+    let capture = case.launch(steps, |_| {});
+    for (label, _, _, from) in queries {
+        // The skill's row is followed by built-in commands, of which Ryuzi has its own.
+        if label == "skillc" {
+            case.assert_entry(&capture, label, "  \u{276f} /skill58 ", 1);
+            case.assert_trimmed(&capture, label, 34..40);
+        } else {
+            case.assert_trimmed(&capture, label, from..40);
+        }
+    }
+    case.assert_trimmed(&capture, "args", 34..40);
+    assert!(case.requests().is_empty(), "the menu asked the Model");
+}
+
+/// t-names: a project workflow of a built-in command's name has no command and is named under
+/// the composer, one of a bundled skill's name takes its place, and a user workflow of a
+/// built-in's name stands before it.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_built_in_name_decides_whether_a_workflow_has_a_command() {
+    let case = Case::menu("t-names");
+    let queries = [
+        ("q", "/q58", "User workflow named status q58"),
+        ("status", "/status", "User workflow named status q58"),
+        ("debug", "/debug", "Project workflow named debug q58"),
+        ("loop", "/loop", "Project workflow named loop q58"),
+        ("quit", "/quit", "(quit)"),
+        ("init", "/init", "\u{276f} /init"),
+        ("help", "/help", "Show help and available commands"),
+    ];
+    let mut steps = Vec::new();
+    for (label, typed, shown) in queries {
+        steps.extend(query(label, typed, shown));
+    }
+    let capture = case.launch(steps, |_| {});
+    case.assert_trimmed(&capture, "q", 30..40);
+    for label in ["status", "debug", "loop"] {
+        case.assert_entry(&capture, label, &format!("  \u{276f} /{label} "), 1);
+        case.assert_trimmed(&capture, label, 34..40);
+    }
+    for label in ["quit", "init", "help"] {
+        case.assert_trimmed(&capture, label, 34..40);
+        let screen = capture.screen(label);
+        let menu: Vec<String> = (0..34).map(|n| row(screen, n)).collect();
+        assert!(
+            !menu.iter().any(|row| row.contains("[dynamic workflow]")),
+            "{label}: {menu:?}"
+        );
+    }
+}
+
+/// The names a workflow cannot have are told of in three launches at most, counted in the global
+/// state file, as the comparator's launch notice is (chunk-7efwbsvy.js `l9t`,
+/// "bundled-skill-namesakes"; its rows are t-menu's).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_kept_workflow_name_is_told_of_in_three_launches() {
+    let case = Case::menu("t-menu");
+    case.probe.edit_global_state(|members| {
+        let seen = Json::parse(r#"{"bundled-skill-namesakes": 2}"#);
+        members.push(("seenNotifications".to_owned(), seen));
+    });
+    for (launch, told) in [(3, true), (4, false)] {
+        let capture = case.launch(vec![sleep("start", 500)], |_| {});
+        let screen = capture.screen("start");
+        let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+        let shown = rows.iter().any(|row| row.contains("No slash command for"));
+        assert_eq!(shown, told, "launch {launch}: {rows:?}");
+        let seen = &case.probe.global_state()["seenNotifications"]["bundled-skill-namesakes"];
+        assert_eq!(seen.to_text(), "3", "launch {launch}");
+    }
+}
+
+/// The latest command the request `body` tells of is `name`, and what follows asks for a run of
+/// the workflow by that name with `args`.
+fn assert_asks_to_run(body: &Value, name: &str, args: Option<&str>) {
+    let messages = body["messages"].as_array().unwrap();
+    let texts: Vec<&str> = messages
+        .iter()
+        .flat_map(|message| match &message["content"] {
+            Value::String(text) => vec![text.as_str()],
+            content => (content.as_array().into_iter().flatten())
+                .filter_map(|block| block["text"].as_str())
+                .collect(),
+        })
+        .collect();
+    let told = texts.join(
+        "
+",
+    );
+    let told = &told[told.rfind("<command-message>").expect("a command")..];
+    let call = match args {
+        Some(args) => format!(
+            "Workflow({{\"name\": {}, \"args\": {}}})",
+            Value::from(name),
+            Value::from(args)
+        ),
+        None => format!("Workflow({{\"name\": {}}})", Value::from(name)),
+    };
+    for fact in [format!("<command-name>/{name}</command-name>"), call] {
+        assert!(told.contains(&fact), "{fact}: {told}");
+    }
+}
+
+/// t-submit: a submitted workflow command is echoed with its trimmed arguments and sends the
+/// Model the request to run the workflow; a reply in text starts no run.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_submitted_command_asks_the_model_to_run_the_workflow() {
+    let case = Case::menu("t-submit");
+    let mut steps = submit("args", "/flow58 alpha \"beta gamma\"").to_vec();
+    steps.push(wait_for("first", "FIRST-DONE"));
+    steps.extend(submit("blank", "/plain58    "));
+    steps.push(wait_for("second", "SECOND-DONE"));
+    steps.extend(submit("user", "/user58   spaced   out   "));
+    steps.push(wait_for("third", "THIRD-DONE"));
+    steps.extend([
+        text("type-menu", "/flo"),
+        wait_for("menu-typed", "holds it, one line each"),
+        press("submit-menu", "Enter"),
+        wait_for("fourth", "FOURTH-DONE"),
+        sleep("menu", 500),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_entry(&capture, "menu-typed", "  \u{276f} /flow58", 2);
+    case.assert_trimmed(&capture, "menu-typed", 34..40);
+    case.assert_trimmed(&capture, "menu", 6..40);
+    let requests = case.main_requests();
+    assert_eq!(requests.len(), 4);
+    assert_asks_to_run(&requests[0], "flow58", Some("alpha \"beta gamma\""));
+    assert_asks_to_run(&requests[1], "plain58", None);
+    assert_asks_to_run(&requests[2], "user58", Some("spaced   out"));
+    assert_asks_to_run(&requests[3], "flow58", None);
+    assert!(case.agent_requests().is_empty());
+}
+
+/// t-call: the Model's Workflow call for a submitted command is reviewed and runs as any call
+/// of a saved workflow.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_commands_workflow_call_is_reviewed_and_completes() {
+    let case = Case::command("t-call");
+    let mut steps = submit("call", "/flow58 alpha").to_vec();
+    steps.extend([
+        wait_for("dialog", "ctrl+g to edit script in $EDITOR"),
+        press("accept", "Enter"),
+        wait_for("done", "NOTIFIED-58"),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_dialog(&capture, "dialog");
+    case.assert_trimmed(&capture, "done", 6..10);
+    let requests = case.main_requests();
+    let (launched, error) = result_of(&requests[1], "toolu_c58");
+    assert!(!error, "{launched}");
+    assert!(last_texts(&requests[2]).contains("<status>completed</status>"));
+}
+
+/// t-skill: the Model's Skill call for a workflow's command asks a person first, and then loads
+/// what a submission sends.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_skill_call_for_a_workflow_asks_and_loads_its_prompt() {
+    let case = Case::command("t-skill");
+    let mut steps = submit("run", "Load it.").to_vec();
+    steps.extend([
+        wait_for("dialog", "Do you want to proceed?"),
+        press("accept", "Enter"),
+        wait_for("done", "SKILL-DONE"),
+        sleep("settled", 500),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_dialog(&capture, "dialog");
+    case.assert_after(&capture, "settled", "done", 6..13);
+    let requests = case.main_requests();
+    let (loaded, error) = result_of(&requests[1], "toolu_tsk58");
+    assert!(!error, "{loaded}");
+    assert_eq!(loaded, "Launching skill: flow58");
+    let told = requests[1].to_string();
+    let call = r#"Workflow({\"name\": \"flow58\", \"args\": \"alpha\"})"#;
+    assert!(told.contains(call), "{told}");
+}
+
+/// t-panels: the custom commands of /help list each workflow as a dynamic workflow.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn help_lists_workflows_among_the_custom_commands() {
+    let case = Case::command("t-panels");
+    let mut steps = submit("help", "/help").to_vec();
+    steps.extend([
+        wait_for("help", "Custom commands"),
+        press("help-right", "Right"),
+        press("help-right2", "Right"),
+        wait_for("help3", "User marker fifty-eight"),
+        press("help-esc", "Escape"),
+        sleep("closed", 500),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    // Row 30 is the one long description, which Ryuzi's /help cuts two cells sooner.
+    case.assert_trimmed(&capture, "help3", 27..30);
+    case.assert_trimmed(&capture, "help3", 31..36);
+    assert!(case.requests().is_empty());
+}
+
+// The workflow switches, the size warning and the ultracode texts in the shell (F12 R67, R68,
+// R70; ticket f12-background-and-delegated-work/31), replaying
+// fixtures/background/workflow-switches-120x40.json, workflow-size-warning-120x40.json and
+// ultracode-120x40.json. CLAUDE_CODE_ variables are set under their RYUZI_ names (ADR 0004).
+//
+// The texts the Model is sent are Ryuzi's own (ADR 0025 as amended by ADR 0079) and compared by
+// these facts alone, each in a system-role message: the keyword's opts the turn into the Workflow
+// tool, and the standing instruction of the setting says that ultracode is on and names the tool.
+// The notice the comparator shows while the word is typed, its ultracode labels and the skill it
+// loads beside these texts are not built (the ledger row of R70).
+
+fn switches_fixture(name: &str) -> Value {
+    let text = match name {
+        "off" => include_str!("../../../tests/fixtures/background/workflow-switches-120x40.json"),
+        "size" => {
+            include_str!("../../../tests/fixtures/background/workflow-size-warning-120x40.json")
+        }
+        _ => include_str!("../../../tests/fixtures/background/ultracode-120x40.json"),
+    };
+    serde_json::from_str(text).unwrap()
+}
+
+/// A shell launch in a trusted Workspace with the recorded settings of a case, against a mock
+/// with the replies of a queue, each a head of matching rules and a script.
+struct Switched {
+    probe: Probe,
+    ws: PathBuf,
+    gates: PathBuf,
+    mock: MockProvider,
+    variables: Vec<(&'static str, String)>,
+}
+
+impl Switched {
+    fn new(case: &Value, queue: &[(String, String)]) -> Switched {
+        let probe = Probe::new();
+        let ws = probe.home.join("ws");
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        probe.seed_profile(&[&ws]);
+        let mut user = serde_json::json!({"theme": "auto"});
+        for (key, value) in case["userSettings"].as_object().into_iter().flatten() {
+            user[key] = value.clone();
+        }
+        probe.write_settings(&format!("{user}\n"));
+        let allow = serde_json::json!({"permissions": {"allow": ["Workflow"]}});
+        fs::write(ws.join(".ryuzi/settings.local.json"), allow.to_string()).unwrap();
+        let variables = (case["env"].as_object().into_iter().flatten())
+            .map(|(name, value)| {
+                let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
+                let name: &'static str = name.leak();
+                (name, value.as_str().unwrap().to_owned())
+            })
+            .collect();
+        let gates = probe.dir("mock");
+        let mut args: Vec<String> = ["--target-model", MODEL, "--reply", "ok"]
+            .map(str::to_owned)
+            .to_vec();
+        for (n, (head, script)) in queue.iter().enumerate() {
+            let path = gates.join(format!("queue-{n}.sse"));
+            let head = head.replace("{gates}", &gates.display().to_string());
+            fs::write(&path, format!("{head}\n{script}")).unwrap();
+            args.push("--queue-events".into());
+            args.push(path.display().to_string());
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&gates, &args);
+        Switched {
+            probe,
+            ws,
+            gates,
+            mock,
+            variables,
+        }
+    }
+
+    /// Runs `steps` once the composer shows, then exits; `observe` hears each step's label.
+    fn launch(&self, steps: Vec<Step>, mut observe: impl FnMut(&str)) -> Capture {
+        let mut extra = vec![
+            ("ANTHROPIC_BASE_URL", self.mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ];
+        extra.extend(self.variables.iter().cloned());
+        let mut all = vec![wait_for("composer", "? for shortcuts")];
+        all.extend(steps);
+        all.extend(exit_by_ctrl_c_twice());
+        let observed = |record: &Json| observe(record["label"].str());
+        self.probe
+            .launch_observed(&[], &self.ws, (120, 40), &all, &extra, observed)
+    }
+
+    /// The last request that offers tools: the main conversation's.
+    fn last_main_request(&self) -> Value {
+        let bodies = self.mock.log().into_iter().filter_map(|record| {
+            if record["type"].str() != "request" || record["path"].str() != "/v1/messages" {
+                return None;
+            }
+            serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok()
+        });
+        let mut main = bodies.filter(|body| body["model"] == MODEL && body["tools"].is_array());
+        main.next_back()
+            .expect("a request of the main conversation")
+    }
+}
+
+/// The rows of the screen after step `label`.
+fn shown(capture: &Capture, label: &str) -> Vec<String> {
+    let screen = capture.screen(label);
+    (0..40)
+        .map(|n| row(screen, n).trim_end().to_owned())
+        .collect()
+}
+
+/// The one recorded row of `rows`, a member holding a row by its number.
+fn recorded_row(rows: &Value) -> &str {
+    let mut rows = rows.as_object().unwrap().values();
+    rows.next().unwrap().as_str().unwrap()
+}
+
+#[test]
+#[ignore = "builds and drives the Windows pseudo console harness"]
+fn workflows_off_by_any_switch_take_the_command_away() {
+    let fixture = switches_fixture("off");
+    for case in fixture["cases"].as_array().unwrap() {
+        let shell = Switched::new(case, &[]);
+        let steps = vec![
+            text("type", "/workflows"),
+            wait_for("menu", "No commands match"),
+            keys("submit", &["Enter"]),
+            wait_for("answer", "Unknown command: /workflows"),
+        ];
+        let capture = shell.launch(steps, |_| {});
+        for label in ["menu", "answer"] {
+            let want = recorded_row(&case["expect"][label]);
+            let rows = shown(&capture, label);
+            let found = rows.iter().any(|row| row == want);
+            assert!(found, "{} {label}: {rows:#?}", case["case"]);
+        }
+    }
+    let shell = Switched::new(&Value::Null, &[]);
+    let listed = recorded_row(&fixture["on"]["menu"]);
+    let steps = vec![
+        text("type", "/workflows"),
+        wait_for("menu", "Browse running and completed workflows"),
+        press("clear", "Escape"),
+    ];
+    let capture = shell.launch(steps, |_| {});
+    let rows = shown(&capture, "menu");
+    // The comparator's longer command names set its description column further right.
+    let words = |row: &str| row.split_whitespace().collect::<Vec<_>>().join(" ");
+    let found = rows.iter().any(|row| words(row) == words(listed));
+    assert!(found, "{rows:#?}");
+}
+
+/// A run's row without what a run decides: its time and its tokens.
+fn timeless(row: &str) -> String {
+    let time = Regex::new(r"· \d+s").unwrap();
+    let tokens = Regex::new(r"↓ \d+ tokens").unwrap();
+    let row = time.replace(row, "· {t}");
+    tokens.replace(&row, "↓ {n} tokens").into_owned()
+}
+
+#[test]
+#[ignore = "builds and drives the Windows pseudo console harness"]
+fn a_large_run_is_warned_about_in_its_row() {
+    for case in switches_fixture("size")["cases"].as_array().unwrap() {
+        let agents = case["agents"].as_u64().unwrap();
+        // The recorded run that answered two requests at once answered the main conversation's
+        // and one agent's.
+        let at_once = case["firstRepliesAtOnce"].as_u64().unwrap().min(1);
+        let calls: Vec<String> = (1..=agents)
+            .map(|n| format!("() => agent('PROBE-{n}')"))
+            .collect();
+        let script = format!(
+            "export const meta = {{ name: 'size-probe', description: 'Size probe' }};\n\
+             await parallel([{}]);\nreturn 'done';",
+            calls.join(", ")
+        );
+        let input = serde_json::json!({ "script": script }).to_string();
+        let main = format!("@unless {AGENT}\n@match \"name\":\"Workflow\"\n");
+        let launch = tool_use_script("msg_31", "toolu_31", "Workflow", &input);
+        let mut queue = vec![
+            (main.clone(), launch),
+            (main.clone(), text_script("msg_31_after", "started")),
+        ];
+        for n in 1..=agents {
+            let hold = match n <= at_once {
+                true => "",
+                false => "@hold {gates}\\gate\n",
+            };
+            queue.push((
+                format!("@match {AGENT}\n@match PROBE-{n}\n{hold}"),
+                text_script(&format!("msg_31_{n}"), "ok"),
+            ));
+        }
+        let shell = Switched::new(case, &queue);
+        let counted = format!("{at_once}/{agents}");
+        let mut steps = submit("run", "Run the workflow.").to_vec();
+        steps.extend([
+            wait_for("counted", &counted),
+            checkpoint(sleep("running", 1_500)),
+            wait_for("completed", "Dynamic workflow \"Size probe\" completed"),
+        ]);
+        let gate = shell.gates.join("gate");
+        let capture = shell.launch(steps, |label| {
+            if label == "running" {
+                fs::write(&gate, "").unwrap();
+            }
+        });
+        let rows = shown(&capture, "running");
+        let find = |start: &str| {
+            let found = rows.iter().find(|row| row.starts_with(start));
+            found.unwrap_or_else(|| panic!("{}: {rows:#?}", case["case"]))
+        };
+        let want = recorded_row(&case["expect"]["row"]);
+        assert_eq!(
+            timeless(find("  ◯ size-probe")),
+            timeless(want),
+            "{}",
+            case["case"]
+        );
+        assert_eq!(
+            find("  ⎿ \u{a0}Running in background"),
+            recorded_row(&case["expect"]["launch"]),
+            "{}",
+            case["case"]
+        );
+    }
+}
+
+/// The orchestration texts of each turn of the request `body`, whose prompts are `turns`'.
+fn added(body: &Value, turns: &[Value]) -> Vec<Value> {
+    let mut found: Vec<(String, Vec<&str>)> = Vec::new();
+    for message in body["messages"].as_array().unwrap() {
+        let texts: Vec<&str> = match message["content"].as_str() {
+            Some(text) => vec![text],
+            None => (message["content"].as_array().unwrap().iter())
+                .filter_map(|block| block["text"].as_str())
+                .collect(),
+        };
+        for text in texts {
+            let next = turns.get(found.len()).map(|turn| &turn["prompt"]);
+            if message["role"] == "user" && next.is_some_and(|prompt| *prompt == text.trim()) {
+                found.push((text.trim().to_owned(), Vec::new()));
+                continue;
+            }
+            if message["role"] != "system" {
+                continue;
+            }
+            for line in text.lines() {
+                let tool = line.contains("Workflow tool");
+                let kind = if line.starts_with("Ultracode is on") && tool {
+                    "full"
+                } else if line.contains("\"ultracode\"") && tool {
+                    "keyword"
+                } else {
+                    continue;
+                };
+                found.last_mut().expect("a prompt before").1.push(kind);
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(prompt, added)| serde_json::json!({"prompt": prompt, "added": added}))
+        .collect()
+}
+
+#[test]
+#[ignore = "builds and drives the Windows pseudo console harness"]
+fn the_keyword_and_the_setting_add_their_texts_to_typed_turns() {
+    for case in switches_fixture("ultracode")["cases"].as_array().unwrap() {
+        let turns = case["turns"].as_array().unwrap();
+        let queue: Vec<(String, String)> = (1..=turns.len())
+            .map(|n| {
+                let main = "@match \"name\":\"Read\"\n".to_owned();
+                let reply = text_script(&format!("msg_31_{n}"), &format!("reply {n}"));
+                (main, reply)
+            })
+            .collect();
+        let shell = Switched::new(case, &queue);
+        let steps: Vec<Step> = turns
+            .iter()
+            .enumerate()
+            .flat_map(|(n, turn)| {
+                let n = n + 1;
+                let [typed, sent] = submit(&n.to_string(), turn["prompt"].as_str().unwrap());
+                let reply = wait_for(&format!("reply-{n}"), &format!("reply {n}"));
+                [typed, sent, reply]
+            })
+            .collect();
+        let capture = shell.launch(steps, |_| {});
+        let last = format!("reply-{}", turns.len());
+        assert!(capture.waited(&last), "{}", case["case"]);
+        let body = shell.last_main_request();
+        assert_eq!(added(&body, turns), *turns, "{}", case["case"]);
+    }
 }
 
 /// The footer without the actions Ryuzi has not built (F02): the panel's stop, pause, save and,

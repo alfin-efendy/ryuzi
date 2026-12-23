@@ -1,0 +1,73 @@
+{
+ "case": "workflow-switches-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/31, case files driver/f12_31_print.py and driver/f12_31_tty.py of the comparator harness, normalized by driver/f12_31_fixture.py",
+ "summary": "With workflows off by any of the four, /workflows is not listed and Enter on it answers as an unknown command; with workflows on the menu lists it.",
+ "cases": [
+  {
+   "case": "off-disable-var",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "expect": {
+    "menu": {
+     "35": "  No commands match \"/workflows\""
+    },
+    "answer": {
+     "10": "∷ Unknown command: /workflows"
+    }
+   }
+  },
+  {
+   "case": "off-var",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "0"
+   },
+   "expect": {
+    "menu": {
+     "35": "  No commands match \"/workflows\""
+    },
+    "answer": {
+     "10": "∷ Unknown command: /workflows"
+    }
+   }
+  },
+  {
+   "case": "off-set-disable",
+   "userSettings": {
+    "disableWorkflows": true
+   },
+   "expect": {
+    "menu": {
+     "35": "  No commands match \"/workflows\""
+    },
+    "answer": {
+     "10": "∷ Unknown command: /workflows"
+    }
+   }
+  },
+  {
+   "case": "off-set-enable",
+   "userSettings": {
+    "enableWorkflows": false
+   },
+   "expect": {
+    "menu": {
+     "35": "  No commands match \"/workflows\""
+    },
+    "answer": {
+     "10": "∷ Unknown command: /workflows"
+    }
+   }
+  }
+ ],
+ "on": {
+  "menu": {
+   "34": "  ❯ /workflows                  Browse running and completed workflows"
+  }
+ },
+ "coverage": "Recorded: the four ways of being off, and the menu with workflows on. Not covered: a named workflow command while off (the getWorkflowCommands gate, source only)."
+}

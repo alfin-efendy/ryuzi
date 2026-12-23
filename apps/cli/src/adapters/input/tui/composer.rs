@@ -82,6 +82,8 @@ pub struct Composer {
     catalog: Catalog,
     /// A background Session's shell, whose catalogs offer `/stop` too.
     background_session: bool,
+    /// Workflows are off: no `/workflows`.
+    no_workflows: bool,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,
     /// The launch configured at least one MCP server.
@@ -1153,6 +1155,7 @@ mod tests {
                 skill,
                 user_invocable: true,
                 model_invocable: true,
+                workflow: None,
             }),
         }
     }

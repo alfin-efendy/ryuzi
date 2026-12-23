@@ -45,6 +45,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::batch;
+use crate::domain::command::Catalog;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
 use crate::domain::looping;
@@ -282,6 +283,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
         let coordinating = self.actions().coordinating();
+        let catalog = self.actions().skill_catalog();
         let loops = {
             let actions = self.actions();
             let offered = (actions.skill_catalog()).is_some_and(|c| looping::offered(&c));
@@ -294,6 +296,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             coordinating,
             loops,
         );
+        let pending = workflow_command(prompt, catalog.as_deref()).unwrap_or(pending);
         if let Some(compaction) = self
             .session
             .chat
@@ -459,6 +462,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             },
             outgoing,
             prompt: user.then(|| typed.to_owned()),
+            // The keyword adds nothing in print mode (ultracode-print.json).
+            typed: false,
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
             recorded: prompt.clone(),
@@ -676,6 +681,23 @@ fn command(
         },
         None => Message::User(prompt.to_owned()),
     }
+}
+
+/// The message a submitted command of a named workflow sends: its tags and the request to run the
+/// workflow, the name ending at the first space of the prompt and the arguments trimmed
+/// (fixtures/background/workflow-commands-print.json, p-flow, p-newline and p-mid). `None` for
+/// any other prompt.
+fn workflow_command(prompt: &str, catalog: Option<&Catalog>) -> Option<Message> {
+    let typed = prompt.strip_prefix('/')?;
+    let (name, args) = typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
+    let command = catalog?.find(name)?;
+    command.file.as_ref()?.workflow.as_ref()?;
+    let (metadata, body) = output_commands::expand(command, args)?;
+    Some(Message::ExpandedPrompt {
+        line: prompt.to_owned(),
+        metadata,
+        body,
+    })
 }
 
 /// Whether `prompt` is the /add-dir command, with or without a path.
