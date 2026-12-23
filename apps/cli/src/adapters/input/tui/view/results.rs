@@ -1,6 +1,6 @@
 //! Result previews in result-kinds-120x40.json. Only the latest shell output is
 //! always verbose. Clicking an older result affects just that entry.
-use super::{result_rows, wrap, Entry, Role};
+use super::{result_rows, wrap, Entry, Laid, Role};
 
 const PREVIEW_ROWS: usize = 10;
 
@@ -99,18 +99,47 @@ pub(super) fn file_rows(
     shown
 }
 
-pub(super) fn error_rows(rows: &[String], path: &str, error: &str, width: usize) -> Vec<String> {
+/// The cells a selection never takes of [`file_rows`]: none of the call's row, and of a Write
+/// preview's rows the line numbers and the space after them
+/// (fixtures/terminal/copy-soft-wraps-120x40.json, write).
+pub(super) fn file_gutters(rows: &[String]) -> Vec<(usize, usize)> {
+    let mut gutters = Vec::new();
+    if rows.first().is_some_and(|row| row.starts_with("● ")) {
+        gutters.push((0, 0));
+    }
+    let wrote = "  ⎿ \u{a0}Wrote ";
+    if !rows.get(1).is_some_and(|row| row.starts_with(wrote)) {
+        return gutters;
+    }
+    // The numbers are right-aligned in one column, so the first tells its width.
+    let numbers = rows[2..].iter().find_map(|row| {
+        let text = row.trim_start();
+        let digits = text.chars().take_while(char::is_ascii_digit).count();
+        (digits > 0).then(|| row.len() - text.len() + digits + 1)
+    });
+    if let Some(numbers) = numbers {
+        let numbered = rows.iter().enumerate().skip(2);
+        gutters.extend(
+            numbered
+                .filter(|(_, row)| !row.starts_with("     … +"))
+                .map(|(index, _)| (index, numbers)),
+        );
+    }
+    gutters
+}
+
+pub(super) fn error_rows(rows: &[String], path: &str, error: &str, width: usize) -> Laid {
     let mut title = rows[0].clone();
     if let Some((verb, _)) = title.split_once('(').filter(|_| !path.is_empty()) {
         title = format!("{verb}({path})");
     }
-    let mut shown = vec![title];
-    shown.extend(result_rows(std::slice::from_ref(&error.to_owned()), width));
-    shown.extend_from_slice(&rows[2..]);
+    let mut shown = Laid::from(vec![title]).selectable_call();
+    shown.append(result_rows(std::slice::from_ref(&error.to_owned()), width));
+    shown.append(rows[2..].to_vec().into());
     shown
 }
 
-pub(super) fn shell_preview(entry: &Entry, width: usize) -> Option<Entry> {
+pub(in super::super) fn shell_preview(entry: &Entry, width: usize) -> Option<Entry> {
     let Entry::Shell { line, result } = entry else {
         return None;
     };

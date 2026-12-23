@@ -867,9 +867,15 @@ impl<E: Effects> Actions<E> {
             let found = self.effects.workflows(&self.cwd(), print);
             let catalog = workflow::catalog(found, runner.as_ref());
             let reader = self.script_reader(&judged);
-            if let Err(text) =
-                workflow::validate(&input, runner.as_ref(), &catalog, reader.as_ref())
-            {
+            let unresumable = (input.resume.as_deref()).and_then(|run| self.resumable(run).err());
+            let valid = workflow::validate(
+                &input,
+                runner.as_ref(),
+                &catalog,
+                reader.as_ref(),
+                unresumable,
+            );
+            if let Err(text) = valid {
                 return refused(text);
             }
             // The decision is made with a scriptPath's file read again, and what it read is
@@ -894,6 +900,7 @@ impl<E: Effects> Actions<E> {
                 script,
                 edited: None,
                 mask: None,
+                resume: None,
             };
             self.reviewed = Some((call.id.clone(), reviewed));
             let call_name = workflow::rule_name(&input);

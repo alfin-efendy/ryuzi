@@ -60,6 +60,7 @@ Each step has exactly one action:
 - `sleepMs`
 - `waitFor` (string or list) and `waitForGone`, matched against the visible text.
 - `waitForInverse` waits for inverse video at the zero-based cell `[row, column]`.
+- `waitForNotInverse` waits until the zero-based cell `[row, column]` is not drawn in inverse video, as when a selection shrinks.
 - `waitExit`
 - `terminate`: an exit code. With `whenRaw`, the harness first waits up to `timeoutMs` for output that arrives after the step starts and contains that text, even across chunks, then terminates at once. The step outcome records the chunk that completed the match, the time and raw offset of the termination, and whether a synchronized update (DECSET 2026) was still open then.
 - `closeConsole`

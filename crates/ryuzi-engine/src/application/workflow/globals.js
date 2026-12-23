@@ -27,6 +27,7 @@
   for (const name of [
     'start', 'turn', 'count', 'agent', 'resolve', 'workflow', 'discard',
     'log', 'phase', 'failed', 'spent', 'timer', 'release', 'key', 'link', 'share', 'unshare',
+    'replaced',
   ]) {
     host[name] = globalThis[`__ryuzi$${name}`];
     delete globalThis[`__ryuzi$${name}`];
@@ -251,8 +252,20 @@
           'characters, 0 or more, such as head.length. Pass that, or leave the option out.',
       );
     }
-    current.prev = host.key(held(current), words, keyed(options));
-    return await host.agent(words, options);
+    const chain = current;
+    const key = host.key(held(chain), words, keyed(options));
+    chain.prev = key;
+    const answer = host.agent(words, options);
+    // A resumed run keys what follows a result that took another's place apart from it: at the
+    // call for a saved result, at the answer for a new one (chunk-dy1shxyf.js `rn`).
+    const goOn = () => {
+      const next = host.replaced(held(chain), key);
+      if (next !== undefined) chain.prev = next;
+    };
+    goOn();
+    const value = await answer;
+    goOn();
+    return value;
   };
 
   globalThis.parallel = async function parallel(thunks) {

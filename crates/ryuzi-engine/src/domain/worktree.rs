@@ -90,6 +90,13 @@ pub fn agent_lock_reason(name: &str, pid: u32) -> String {
     format!("ryuzi agent {name} (pid {pid})")
 }
 
+/// The process whose sub-agent holds the worktree `name` with a lock of the reason `reason`, or
+/// none when the lock is no such lock.
+pub fn agent_lock_owner(name: &str, reason: &str) -> Option<u32> {
+    let pid = reason.strip_prefix(&format!("ryuzi agent {name} (pid "))?;
+    pid.strip_suffix(')')?.parse().ok()
+}
+
 const ADJECTIVES: [&str; 16] = [
     "amber", "bold", "brisk", "calm", "clever", "gentle", "golden", "happy", "lively", "lucky",
     "mellow", "quiet", "rapid", "silver", "sunny", "witty",
