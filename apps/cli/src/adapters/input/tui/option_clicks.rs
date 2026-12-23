@@ -25,6 +25,29 @@ pub(super) enum Clicked {
     Enter,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Whether a command's dialog draws one more row above its options (`.0`) and below its
+    /// footer (`.1`), as a later change of it may: a test sets it to see that no click moves.
+    pub(super) static ADDED_ROWS: std::cell::Cell<(bool, bool)> = Default::default();
+}
+
+/// The test's row above a dialog's options.
+#[cfg(test)]
+pub(super) fn row_above(rows: &mut Vec<String>) {
+    if ADDED_ROWS.get().0 {
+        rows.push("  A row added above".to_owned());
+    }
+}
+
+/// The test's row below a dialog's footer.
+#[cfg(test)]
+pub(super) fn row_below(rows: &mut Vec<String>) {
+    if ADDED_ROWS.get().1 {
+        rows.push("  A row added below".to_owned());
+    }
+}
+
 /// The cells of the options of an open panel, as its rows drew them: for each, rows counted from
 /// the panel's first, columns, and the option they choose.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -48,13 +71,18 @@ impl Options {
         self.add(rows, padding..width.saturating_sub(padding), option);
     }
 
-    /// `count` options of one row each, from the panel's `row`, as a command's dialog lists them.
-    pub fn list(row: usize, count: usize, width: usize, padding: usize) -> Self {
-        let mut options = Self::default();
-        for option in 0..count {
-            options.add_padded(row + option..row + option + 1, width, padding, option);
-        }
-        options
+    /// Draws `row`, the one row of `option` of a command's dialog, after the panel's `rows`, and
+    /// records its cells as [`Self::add_padded`] does.
+    pub fn draw(
+        &mut self,
+        rows: &mut Vec<String>,
+        row: String,
+        width: usize,
+        padding: usize,
+        option: usize,
+    ) {
+        self.add_padded(rows.len()..rows.len() + 1, width, padding, option);
+        rows.push(row);
     }
 
     /// Follows the panel's rows when its first `hidden` rows are cut.

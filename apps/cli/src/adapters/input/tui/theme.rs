@@ -1005,12 +1005,6 @@ impl Picker {
         }
     }
 
-    /// The cells of the list's rows, under the picker's title
-    /// (fixtures/terminal/dialog-option-clicks-120x40.json, the theme cases).
-    pub fn options(&self, width: usize) -> Options {
-        Options::list(4, self.count(), width, 2)
-    }
-
     pub fn focus_on(&mut self, option: usize) {
         self.highlight = option;
         self.moved = true;
@@ -1059,6 +1053,21 @@ impl Picker {
         palette: Option<&Palette>,
         syntax: &Syntax,
     ) -> (Vec<String>, Vec<Span>) {
+        self.rows_in(width, palette, syntax, &mut Options::default())
+    }
+
+    /// [`Self::rows`], and in `options` the cells of the list's rows
+    /// (fixtures/terminal/dialog-option-clicks-120x40.json, the theme cases).
+    pub fn rows_in(
+        &self,
+        width: usize,
+        palette: Option<&Palette>,
+        syntax: &Syntax,
+        options: &mut Options,
+    ) -> (Vec<String>, Vec<Span>) {
+        if self.on_list() {
+            return self.list_rows(width, palette, syntax, options);
+        }
         let (rows, spans, _) = self.drawn(width, palette, syntax);
         (rows, spans)
     }
@@ -1066,7 +1075,8 @@ impl Picker {
     fn drawn(&self, width: usize, palette: Option<&Palette>, syntax: &Syntax) -> editor::Drawn {
         match &self.screen {
             Screen::List => {
-                let (rows, spans) = self.list_rows(width, palette, syntax);
+                let options = &mut Options::default();
+                let (rows, spans) = self.list_rows(width, palette, syntax, options);
                 (rows, spans, None)
             }
             Screen::Name(text) => {
@@ -1089,6 +1099,7 @@ impl Picker {
         width: usize,
         palette: Option<&Palette>,
         syntax: &Syntax,
+        options: &mut Options,
     ) -> (Vec<String>, Vec<Span>) {
         let mut rows = vec![
             "▔".repeat(width),
@@ -1103,15 +1114,18 @@ impl Picker {
         let labels = self
             .labels()
             .chain(std::iter::once(("New custom theme…", false)));
+        #[cfg(test)]
+        super::option_clicks::row_above(&mut rows);
         for (index, (label, custom)) in labels.enumerate() {
             let highlighted = index == self.highlight;
             let checked = self.current == Some(index);
             let note = if custom { "   custom" } else { "" };
-            rows.push(format!(
+            let drawn = format!(
                 "  {} {} {label}{note}",
                 if highlighted { '❯' } else { ' ' },
                 if checked { '✔' } else { ' ' }
-            ));
+            );
+            options.draw(&mut rows, drawn, width, 2, index);
             if let Some(palette) = palette {
                 let row = rows.len() - 1;
                 let end = 6 + label.chars().count();
@@ -1139,10 +1153,12 @@ impl Picker {
         let first = rows.len();
         rows.extend(preview.iter().map(|segments| line(segments)));
         rows.extend([rule, syntax_line, String::new(), hints.to_owned()]);
+        let last = rows.len() - 1;
+        #[cfg(test)]
+        super::option_clicks::row_below(&mut rows);
         let Some(palette) = palette else {
             return (rows, Vec::new());
         };
-        let last = rows.len() - 1;
         let notes = palette.secondary;
         spans.extend([
             text(&rows, 1, 2, Style::new().add_modifier(Modifier::BOLD)),

@@ -68,21 +68,30 @@ impl Conversation {
                 dialog.rows_in(width, judged.plan_path(), Some(height / 2), &mut options);
             }
             Some(Panel::Plan(dialog)) => options = dialog.layout(width, height).1.options,
-            Some(Panel::Theme(picker)) => options = picker.options(width),
+            Some(Panel::Theme(picker)) => {
+                picker.rows_in(width, None, self.theme.syntax(), &mut options);
+            }
             Some(Panel::ModelPicker(picker)) => {
                 picker.rows_in(width, height, false, &mut options);
             }
             Some(Panel::Switch(switch)) => {
-                let first = switch_rows(switch, width).len() - 4;
-                options = Options::list(first, 2, width, 2);
+                switch_rows(switch, width, &mut options);
             }
-            Some(Panel::AddDir { dialog, .. }) => options = dialog.options(width),
+            Some(Panel::AddDir { dialog, .. }) => {
+                dialog.rows_in(width, &mut options);
+            }
             Some(Panel::Permissions { panel, .. }) => {
-                options = panel.destination_cells(width, self.host());
+                panel.rows_in(width, self.host(), &mut options);
             }
-            Some(Panel::BackgroundExit(dialog)) => options = dialog.options(width),
-            Some(Panel::Offer(offer)) => options = offer.options(width),
-            Some(Panel::Rewind(picker)) => options = picker.choice_cells(&self.points, width),
+            Some(Panel::BackgroundExit(dialog)) => {
+                dialog.rows_in(width, &mut options);
+            }
+            Some(Panel::Offer(offer)) => {
+                offer.rows_in(width, &mut options);
+            }
+            Some(Panel::Rewind(picker)) => {
+                picker.rows_in(&self.points, width, &mut options);
+            }
             _ => {}
         }
         options

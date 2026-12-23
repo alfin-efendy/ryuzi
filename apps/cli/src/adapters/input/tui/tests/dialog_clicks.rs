@@ -1,7 +1,8 @@
 //! A click on an option of a dialog that a command opens (f02-terminal-interaction R22;
 //! tests/fixtures/terminal/dialog-option-clicks-120x40.json).
 use super::super::conversation::PromptFrame;
-use super::super::option_clicks::SETTLE;
+use super::super::option_clicks::{ADDED_ROWS, SETTLE};
+use super::super::theme::THEMES;
 use super::option_clicks::row_of;
 use super::*;
 use crate::domain::permission::Launch;
@@ -32,8 +33,11 @@ fn publish(shell: &mut Shell, shown: Instant) {
     shell.conversation.drawn_at(1, shown);
 }
 
-/// What a choice leaves: the dialog still open, the transcript and the effects.
-fn state(shell: &Shell, effects: &[Effect]) -> (Option<Vec<String>>, Vec<String>, String) {
+/// The dialog still open, the transcript and the effects.
+type State = (Option<Vec<String>>, Vec<String>, String);
+
+/// What a choice leaves.
+fn state(shell: &Shell, effects: &[Effect]) -> State {
     (
         shell.conversation.panel(WIDTH),
         (shell.transcript.iter())
@@ -351,11 +355,7 @@ fn every_cell_of_each_dialog_keeps_its_option() {
         let scratch = Scratch::new(&format!("click-cells-{name}"));
         add(name, &rewinding(&mut Boot::default(), &scratch, prompts));
     }
-    let mut boot = Boot::default();
-    let (conversation, _) = talk(chat(&[anthropic().shared()]));
-    let mut offered = shell(&mut boot, conversation);
-    offered.conversation.offer_fullscreen();
-    add("offer", &offered);
+    add("offer", &offered(&mut Boot::default()));
     assert_eq!(got, CELLS, "{}", got.join("\n"));
 }
 
@@ -479,23 +479,30 @@ fn compare<O: PartialEq + std::fmt::Debug>(
     }
 }
 
+const TRUST: [&str; 2] = ["No, leave it out", "Yes, add it"];
+const ADD_DIR: [&str; 3] = ["1. Yes, for this session", "2. Yes, and remember", "3. No"];
+
+/// The /add-dir trust question.
+fn trusting(boot: &mut Boot) -> Shell<'_> {
+    adding(boot, false).0
+}
+
+/// The choices after the trust question.
+fn choosing(boot: &mut Boot) -> Shell<'_> {
+    adding(boot, true).0
+}
+
+/// What an /add-dir choice leaves, with the working directories.
+fn added_dirs(shell: &Shell, effects: &[Effect]) -> (State, Vec<PathBuf>) {
+    let working = shell.conversation.places().unwrap().working.clone();
+    (state(shell, effects), working)
+}
+
 /// dialog-option-clicks-120x40.json, the trust question and the choices of /add-dir.
 #[test]
 fn a_click_on_an_add_dir_choice_answers_as_enter_on_it_does() {
-    let after = |shell: &Shell, effects: &[Effect]| {
-        let working = shell.conversation.places().unwrap().working.clone();
-        (state(shell, effects), working)
-    };
-    compare(
-        &["No, leave it out", "Yes, add it"],
-        |boot| adding(boot, false).0,
-        after,
-    );
-    compare(
-        &["1. Yes, for this session", "2. Yes, and remember", "3. No"],
-        |boot| adding(boot, true).0,
-        after,
-    );
+    compare(&TRUST, trusting, added_dirs);
+    compare(&ADD_DIR, choosing, added_dirs);
     // The trust question keeps three columns free at each edge.
     for (column, chosen) in [(2, false), (3, true), (WIDTH - 4, true), (WIDTH - 3, false)] {
         let mut boot = Boot::default();
@@ -593,48 +600,47 @@ fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell
     shell
 }
 
-/// dialog-option-clicks-120x40.json, the choices of /rewind: an option that is an input takes
-/// the focus, as the arrows give it, and any other is chosen.
-#[test]
-fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
-    fn open<'a>(boot: &'a mut Boot, scratch: &Scratch) -> Shell<'a> {
-        rewinding(boot, scratch, 1)
-    }
+/// Compares a click on each choice of /rewind after `prompts` prompts with its key: `chosen`
+/// are the choices with their digits, and `inputs` those that take the focus, with the Downs
+/// that give it to them. `label` names the workspaces.
+fn rewind_clicks(label: &str, prompts: usize, chosen: &[(&str, char)], inputs: &[(&str, usize)]) {
     let mut run = 0;
     let mut scratch_of = || {
         run += 1;
-        Scratch::new(&format!("click-rewind-{run}"))
+        Scratch::new(&format!("{label}-{run}"))
     };
-    for (option, key) in [
-        ("1. Restore conversation", Key::Char('1')),
-        ("4. Never mind", Key::Char('4')),
-    ] {
-        for downs in [0, 3] {
+    let after = |shell: &Shell, effects: &[Effect], scratch: &Scratch| {
+        let notes = std::fs::read_to_string(scratch.0.join("notes.txt")).ok();
+        (state(shell, effects), notes)
+    };
+    for &(option, digit) in chosen {
+        // With the focus on the first choice, and on the last.
+        for downs in [0, chosen.len() + inputs.len() - 1] {
             let scratch = scratch_of();
             let mut boot = Boot::default();
-            let mut shell = open(&mut boot, &scratch);
+            let mut shell = rewinding(&mut boot, &scratch, prompts);
             shell.conversation.drawn();
-            let effects = shell.key(key);
-            let keyed = state(&shell, &effects);
+            let effects = shell.key(Key::Char(digit));
+            let keyed = after(&shell, &effects, &scratch);
 
             let scratch = scratch_of();
             let mut boot = Boot::default();
-            let mut shell = open(&mut boot, &scratch);
+            let mut shell = rewinding(&mut boot, &scratch, prompts);
             for _ in 0..downs {
                 shell.conversation.drawn();
                 shell.key(Key::Down);
             }
             let shown = Instant::now();
             publish(&mut shell, shown);
-            let row = row_of(&shell, &option[3..]);
+            let row = row_of(&shell, option);
             let effects = click(&mut shell, (row, 8), shown + SETTLE);
-            assert_eq!(state(&shell, &effects), keyed, "{option} {downs}");
+            assert_eq!(after(&shell, &effects, &scratch), keyed, "{option} {downs}");
         }
     }
-    for (option, downs) in [("2. Summarize from here", 1), ("3. Summarize up to", 2)] {
+    for &(option, downs) in inputs {
         let scratch = scratch_of();
         let mut boot = Boot::default();
-        let mut shell = open(&mut boot, &scratch);
+        let mut shell = rewinding(&mut boot, &scratch, prompts);
         for _ in 0..downs {
             shell.conversation.drawn();
             shell.key(Key::Down);
@@ -643,7 +649,7 @@ fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
 
         let scratch = scratch_of();
         let mut boot = Boot::default();
-        let mut shell = open(&mut boot, &scratch);
+        let mut shell = rewinding(&mut boot, &scratch, prompts);
         let shown = Instant::now();
         publish(&mut shell, shown);
         let row = row_of(&shell, option);
@@ -656,16 +662,30 @@ fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
     }
 }
 
+/// dialog-option-clicks-120x40.json, the choices of /rewind: an option that is an input takes
+/// the focus, as the arrows give it, and any other is chosen.
+#[test]
+fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
+    rewind_clicks(
+        "click-rewind",
+        1,
+        &[("1. Restore conversation", '1'), ("4. Never mind", '4')],
+        &[("2. Summarize from here", 1), ("3. Summarize up to", 2)],
+    );
+}
+
+/// The offer of a trial of the fullscreen renderer.
+fn offered(boot: &mut Boot) -> Shell<'_> {
+    let (conversation, _) = talk(chat(&[anthropic().shared()]));
+    let mut shell = shell(boot, conversation);
+    shell.conversation.offer_fullscreen();
+    shell
+}
+
 /// dialog-option-clicks-120x40.json, of-1 and of-2 for the fullscreen renderer, o-1 and o-2 for
 /// the classic one.
 #[test]
 fn a_click_on_the_fullscreen_offer_answers_it_only_in_fullscreen() {
-    fn offered(boot: &mut Boot) -> Shell<'_> {
-        let (conversation, _) = talk(chat(&[anthropic().shared()]));
-        let mut shell = shell(boot, conversation);
-        shell.conversation.offer_fullscreen();
-        shell
-    }
     // `Yes, try it` is the trial's relaunch.
     let mut boot = Boot::default();
     let mut shell = offered(&mut boot);
@@ -693,4 +713,101 @@ fn a_click_on_the_fullscreen_offer_answers_it_only_in_fullscreen() {
         let row = row_of(&shell, choice);
         assert!(!acts(&mut shell, (row, 8), shown), "{choice}");
     }
+}
+
+/// Runs `clicks` on the dialogs `open` shows while each draws one more row below its footer, and
+/// again while each draws one more above its options.
+fn with_a_row_added(open: impl for<'a> Fn(&'a mut Boot) -> Shell<'a>, clicks: impl Fn()) {
+    for (added, words) in [
+        ((false, true), "added below"),
+        ((true, false), "added above"),
+    ] {
+        ADDED_ROWS.set(added);
+        let mut boot = Boot::default();
+        let screen = open(&mut boot).screen();
+        assert!(screen.iter().any(|row| row.contains(words)), "{screen:#?}");
+        clicks();
+    }
+    ADDED_ROWS.set((false, false));
+}
+
+#[test]
+fn a_row_added_to_the_theme_picker_moves_no_click() {
+    // The focus starts on the first theme.
+    fn first(boot: &mut Boot) -> Shell<'_> {
+        let mut shell = themed(boot).0;
+        for _ in 0..THEMES.len() {
+            shell.key(Key::Up);
+        }
+        shell
+    }
+    let labels: Vec<_> = (THEMES.iter().map(|&(_, label)| label))
+        .chain(["New custom theme…"])
+        .collect();
+    with_a_row_added(first, || {
+        compare(&labels, first, state);
+    });
+}
+
+#[test]
+fn a_row_added_to_the_switch_confirmation_moves_no_click() {
+    with_a_row_added(
+        |boot| switching(boot).0,
+        a_click_on_a_switch_confirmation_answers_as_its_number_does,
+    );
+}
+
+#[test]
+fn a_row_added_to_the_trust_question_moves_no_click() {
+    with_a_row_added(trusting, || compare(&TRUST, trusting, added_dirs));
+}
+
+#[test]
+fn a_row_added_to_the_add_dir_choices_moves_no_click() {
+    with_a_row_added(choosing, || compare(&ADD_DIR, choosing, added_dirs));
+}
+
+#[test]
+fn a_row_added_to_the_rule_destinations_moves_no_click() {
+    with_a_row_added(
+        destinations,
+        a_click_on_a_destination_saves_as_enter_on_it_does,
+    );
+}
+
+#[test]
+fn a_row_added_to_the_exit_dialog_moves_no_click() {
+    with_a_row_added(
+        leaving,
+        a_click_on_an_exit_choice_answers_as_enter_on_it_does,
+    );
+}
+
+/// After a prompt that changed a file, /rewind has all six choices and a warning below them.
+#[test]
+fn a_row_added_to_the_rewind_choices_moves_no_click() {
+    fn open(boot: &mut Boot) -> Shell<'_> {
+        rewinding(boot, &Scratch::new("added-rewind-shown"), 2)
+    }
+    with_a_row_added(open, || {
+        rewind_clicks(
+            "added-rewind",
+            2,
+            &[
+                ("1. Restore code and conversation", '1'),
+                ("2. Restore conversation", '2'),
+                ("3. Restore code", '3'),
+                ("6. Never mind", '6'),
+            ],
+            &[("4. Summarize from here", 3), ("5. Summarize up to", 4)],
+        )
+    });
+}
+
+#[test]
+fn a_row_added_to_the_fullscreen_offer_moves_no_click() {
+    with_a_row_added(
+        offered,
+        a_click_on_the_fullscreen_offer_answers_it_only_in_fullscreen,
+    );
 }
