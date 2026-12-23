@@ -32,6 +32,11 @@ const KEPT_UNITS: usize = 250_000;
 /// The longest key and result kept together, in UTF-16 units (`ye`).
 const KEPT_ONE: usize = 50_000;
 
+/// A column, a row or a count of them as the canvas counts it.
+fn signed(cells: usize) -> isize {
+    isize::try_from(cells).unwrap_or(isize::MAX)
+}
+
 /// What a fence draws as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -47,6 +52,18 @@ impl Kind {
             Kind::Sequence => "sequence diagram",
         }
     }
+}
+
+/// Whether `row` is a drawing's label: `mermaid`, alone or with a kind's name after ` · `.
+pub(super) fn is_label(row: &str) -> bool {
+    row.strip_prefix("mermaid").is_some_and(|rest| {
+        rest.is_empty()
+            || rest.strip_prefix(" · ").is_some_and(|name| {
+                [Kind::Flowchart, Kind::Sequence]
+                    .iter()
+                    .any(|kind| kind.name() == name)
+            })
+    })
 }
 
 /// A fence's drawing: its kind and its rows.
@@ -330,7 +347,7 @@ thread_local! {
 }
 
 /// Runs `run` with `draw` in place of [`diagram`] on this thread, nothing kept before or after:
-/// tests supply the drawings the kinds do not make yet.
+/// a test chooses each fence's drawing or refusal, and sees when and with what one is asked for.
 #[cfg(test)]
 pub(super) fn controlled<T>(
     draw: impl Fn(&[String], usize) -> Option<Diagram> + 'static,

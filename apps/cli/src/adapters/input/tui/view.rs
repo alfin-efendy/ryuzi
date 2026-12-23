@@ -1356,10 +1356,7 @@ pub(super) fn classic_reply_rows(
                 && runs
                     .iter()
                     .any(|(_, _, mark)| *mark == markdown::Mark::Language)
-                && matches!(
-                    row.strip_prefix("● ").unwrap_or(&row).trim(),
-                    "mermaid" | "mermaid · flowchart" | "mermaid · sequence diagram"
-                );
+                && mermaid::is_label(row.strip_prefix("● ").unwrap_or(&row).trim());
             theme::paint(
                 &mut buf,
                 area,

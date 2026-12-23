@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use super::super::canvas::{self, Area, Canvas, Point, Stroke};
-use super::super::text;
+use super::super::{signed, text};
 use super::{Chart, Direction};
 
 /// The most ranks all links may span together, a return link counted as two (`ft`).
@@ -181,11 +181,6 @@ impl Layout {
             false => (along, across),
         })
     }
-}
-
-/// `cells` as a coordinate.
-fn signed(cells: usize) -> isize {
-    isize::try_from(cells).unwrap_or(isize::MAX)
 }
 
 /// Marks each link that closes a cycle in a depth-first walk from `node` in insertion order

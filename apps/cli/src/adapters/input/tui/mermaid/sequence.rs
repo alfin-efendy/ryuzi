@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::canvas::{self, Area, Canvas, Point, Stroke};
+use super::signed;
 use super::text::{self, Hidden};
 
 /// The most participants a diagram may have (`Tt`).
@@ -347,11 +348,6 @@ impl Room {
             .fold(0, |sum: usize, gap| sum.saturating_add(*gap));
         self.gaps[last - 1] = self.gaps[last - 1].saturating_add(cells.saturating_sub(spanned));
     }
-}
-
-/// A column or row as the canvas counts it.
-fn signed(value: usize) -> isize {
-    isize::try_from(value).unwrap_or(isize::MAX)
 }
 
 /// The cell at column `x` and row `y`.

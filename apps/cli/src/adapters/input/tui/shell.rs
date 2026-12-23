@@ -892,7 +892,7 @@ impl Shell<'_> {
         // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
         let resolved = match self.conversation.powerup() {
             Some(panel) if self.export.is_none() => {
-                panel.bind(self.composer.list_table());
+                panel.bind(self.composer.key_table());
                 self.composer
                     .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
             }
@@ -1431,7 +1431,7 @@ impl Shell<'_> {
                 Effect::Powerup => {
                     self.conversation.show_powerup();
                     if let Some(panel) = self.conversation.powerup() {
-                        panel.bind(self.composer.list_table());
+                        panel.bind(self.composer.key_table());
                     }
                 }
                 Effect::SkillPanel(entries) => self
@@ -1499,14 +1499,16 @@ impl Shell<'_> {
             .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
-            self.boot,
-            &self.workspace,
-            store
-                .as_ref()
-                .map(|store| (store, self.conversation.credential_mask())),
-            Some(&self.session),
-            keybindings.as_mut(),
-            None,
+            resume::Picker {
+                boot: self.boot,
+                workspace: &self.workspace,
+                project: store
+                    .as_ref()
+                    .map(|store| (store, self.conversation.credential_mask())),
+                current: Some(&self.session),
+                keybindings: keybindings.as_mut(),
+                query: None,
+            },
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
