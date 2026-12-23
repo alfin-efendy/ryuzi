@@ -203,6 +203,7 @@ impl Conversation {
         let hooks = self.turn_hooks();
         self.settle_waiting(transcript);
         self.send_unprompted(vec![prompt], at, hooks, now);
+        self.show_stop_rows(transcript);
         true
     }
 }
@@ -229,12 +230,17 @@ pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
 
 /// The rows of a teammate's view, above the composer: its name, its task and what was said to it
 /// and by it (t-view, `view` and `sent`).
-pub(in super::super) fn view_rows(member: &Teammate, width: usize) -> Vec<String> {
+pub(in super::super) fn view_rows(member: &Teammate, width: usize) -> Laid {
     let pointer = super::super::glyphs::glyphs().pointer;
     let message = |from: &str| format!("\u{203a} Message from @{from} (ctrl+o to expand)");
-    let mut rows = vec![format!("Viewing @{} \u{b7} esc to return", member.name)];
+    let mut rows = Laid::from(vec![format!(
+        "Viewing @{} \u{b7} esc to return",
+        member.name
+    )]);
     let prompt = web_permission_text(&member.prompt, true);
-    rows.extend(wrap::hard(&prompt, width));
+    // A selection takes the task and a typed line from their first cell
+    // (fixtures/terminal/background-wraps-copy-120x40.json, mate).
+    rows.append(Laid::wrapped(&prompt, width, "", "").selectable());
     rows.push(String::new());
     for said in &member.said {
         rows.push(String::new());
@@ -242,11 +248,13 @@ pub(in super::super) fn view_rows(member: &Teammate, width: usize) -> Vec<String
             Said::From(from) => rows.push(message(&web_permission_text(from, false))),
             Said::Typed(line) => {
                 let line = web_permission_text(line, true);
-                rows.extend(wrap::hard(&format!("{pointer} {line}"), width));
+                let first = format!("{pointer} ");
+                let column = width.saturating_sub(2);
+                rows.append(Laid::wrapped(&line, column, &first, "  ").selectable());
             }
             Said::Reply(text) => {
                 let text = web_permission_text(text, true).into_owned();
-                rows.extend(Entry::reply(text).rows(width));
+                rows.append(Entry::reply(text).laid(width, false, false));
             }
         }
     }

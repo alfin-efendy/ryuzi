@@ -524,6 +524,7 @@ impl Conversation {
         let hooks = self.turn_hooks();
         self.settle_waiting(transcript);
         self.send_unprompted(texts, at, hooks, now);
+        self.show_stop_rows(transcript);
         true
     }
 

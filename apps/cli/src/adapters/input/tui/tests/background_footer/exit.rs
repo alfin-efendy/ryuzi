@@ -123,7 +123,9 @@ fn stay_keeps_shells_and_draft() {
         assert_eq!(screen[34], steps[8]["rows"]["33"]);
         assert_eq!(screen[36], "    1. Exit and stop tasks");
         assert_eq!(screen[37], "  ❯ 2. Stay");
-        for key in [Key::Char('1'), Key::Char('2'), Key::Char('x'), Key::CtrlD] {
+        // 0 and a number above the last option do nothing; 1 and 2 choose with the focus
+        // anywhere (dialog_digits.rs).
+        for key in [Key::Char('0'), Key::Char('3'), Key::Char('x'), Key::CtrlD] {
             assert!(shell.key(key).is_empty());
         }
         shell.input(

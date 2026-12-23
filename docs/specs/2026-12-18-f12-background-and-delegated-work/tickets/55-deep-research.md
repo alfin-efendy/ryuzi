@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/55
 type: story
 title: "Run the bundled deep-research workflow by name"
-status: ready-for-agent
+status: done
 blocked_by: [51, 58]
 covers: [R79, R80]
 areas: [deep-research]

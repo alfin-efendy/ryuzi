@@ -1,6 +1,8 @@
-//! The list and detail in fixtures/background. Shell commands and agents share a list.
+//! The list and detail in fixtures/background. Shell commands, agents and the MCP calls moved
+//! to the background share a list.
 
 use super::{conversation::duration, keys::Key, view, wrap};
+use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::{Background, RunningShell};
 use std::time::{Duration, Instant};
 
@@ -19,16 +21,34 @@ pub(super) fn model_name(model: &str) -> String {
     }
 }
 
+/// How the footer and the list count the commands and the moved MCP calls that run: two kinds
+/// at once are background tasks (bg-mcp-task-tty-120x40.json, two and mixed).
+pub(super) fn counted(shells: usize, calls: usize) -> Option<String> {
+    let s = |count| if count == 1 { "" } else { "s" };
+    match (shells, calls) {
+        (0, 0) => None,
+        (shells, 0) => Some(format!("{shells} shell{}", s(shells))),
+        (0, calls) => Some(format!("{calls} MCP task{}", s(calls))),
+        (shells, calls) => Some(format!("{} background tasks", shells + calls)),
+    }
+}
+
 pub(super) enum Action {
     Stay,
     Close,
     Stop(String),
+    /// Stop the moved MCP call with this ID.
+    StopCall(String),
 }
 
 pub(super) struct Panel {
     shells: Vec<RunningShell>,
     agents: Vec<Background>,
+    /// The moved MCP calls, newest first, listed after the commands and the agents.
+    calls: Vec<McpRow>,
     model: String,
+    /// The row the pointer is on: the number of rows for the one of earlier work, which the
+    /// pointer reaches only past a moved call.
     selected: usize,
     detail: bool,
     runtime: Option<Duration>,
@@ -41,6 +61,7 @@ impl Panel {
             detail: shells.len() == 1,
             shells,
             agents: Vec::new(),
+            calls: Vec::new(),
             model: String::new(),
             selected: 0,
             runtime: None,
@@ -54,6 +75,41 @@ impl Panel {
         self.agents = agents;
         self.detail = self.shells.len() == 1 && !self.completed(0);
         self
+    }
+
+    /// Lists `calls` too; one task alone opens its detail.
+    pub fn with_calls(mut self, calls: Vec<McpRow>) -> Self {
+        self.calls = calls;
+        self.detail = self.len() == 1 && !self.completed(0);
+        self
+    }
+
+    fn len(&self) -> usize {
+        self.shells.len() + self.calls.len()
+    }
+
+    fn call(&self, index: usize) -> Option<&McpRow> {
+        self.calls.get(index.checked_sub(self.shells.len())?)
+    }
+
+    /// The moved call `id` was stopped: the list of what is left takes its place.
+    pub fn stopped_call(&mut self, id: &str) {
+        self.calls.retain(|call| call.id != id);
+        self.back_to_list();
+        self.selected = self.selected.min(self.len().saturating_sub(1));
+    }
+
+    fn back_to_list(&mut self) {
+        self.detail = false;
+        self.lines.clear();
+        self.runtime = None;
+    }
+
+    fn stop_selected(&self) -> Action {
+        match self.call(self.selected) {
+            Some(call) => Action::StopCall(call.id.clone()),
+            None => Action::Stop(self.shells[self.selected].id.clone()),
+        }
     }
 
     fn agent(&self, index: usize) -> Option<&crate::application::tools::agent::Launched> {
@@ -70,24 +126,35 @@ impl Panel {
     }
 
     pub fn key(&mut self, key: Key) -> Action {
+        // A moved call's detail goes back to the list, even of one
+        // (bg-mcp-task-tty-120x40.json, detail-keys).
+        let call = self.detail && self.call(self.selected).is_some();
+        let past = usize::from(!self.calls.is_empty());
         match key {
+            Key::Esc if call => self.back_to_list(),
             Key::Esc | Key::CtrlC => return Action::Close,
             Key::Up if !self.detail => self.selected = self.selected.saturating_sub(1),
-            Key::Down if !self.detail && self.selected + 1 < self.shells.len() => {
+            Key::Down if !self.detail && self.selected + 1 < self.len() + past => {
                 self.selected += 1;
             }
-            Key::Enter if !self.detail && !self.shells.is_empty() => self.detail = true,
+            Key::Enter if !self.detail && self.selected < self.len() => self.detail = true,
             Key::Enter | Key::Char(' ') if self.detail => return Action::Close,
             Key::Left if self.detail => {
-                if self.shells.len() == 1 {
+                if self.len() == 1 && !call {
                     return Action::Close;
                 }
-                self.detail = false;
-                self.lines.clear();
-                self.runtime = None;
+                self.back_to_list();
             }
             Key::Char('x') if self.detail && !self.completed(self.selected) => {
-                return Action::Stop(self.shells[self.selected].id.clone());
+                return self.stop_selected();
+            }
+            // The list that holds a moved call stops the task the pointer is on.
+            Key::Char('x')
+                if !self.calls.is_empty()
+                    && self.selected < self.len()
+                    && !self.completed(self.selected) =>
+            {
+                return self.stop_selected();
             }
             _ => {}
         }
@@ -97,6 +164,11 @@ impl Panel {
     /// Refresh the open detail on each new runtime second.
     pub fn refresh(&mut self, now: Instant) -> Option<&str> {
         if !self.detail {
+            return None;
+        }
+        // A moved call has no output to read.
+        if let Some(call) = self.call(self.selected) {
+            self.runtime = Some(now.saturating_duration_since(call.started));
             return None;
         }
         let shell = &self.shells[self.selected];
@@ -113,12 +185,51 @@ impl Panel {
 
     pub fn rows(&self, width: usize) -> Vec<String> {
         let mut rows = vec!["─".repeat(width)];
+        if !self.detail && self.len() == 0 {
+            rows.extend(
+                [
+                    "  Background",
+                    "",
+                    "  No tasks currently running",
+                    "",
+                    "  ❯ Earlier in this session (0)",
+                    "",
+                    "  Esc to close",
+                ]
+                .map(String::from),
+            );
+            return rows;
+        }
         if !self.detail {
             rows.push("  Background".into());
             if self.agents.is_empty() {
-                rows.push(format!("  {} shells", self.shells.len()));
+                let count = self.shells.len();
+                rows.push(match self.calls.len() {
+                    0 => format!("  {count} shells"),
+                    calls => format!("  {}", counted(count, calls).unwrap_or_default()),
+                });
             }
             rows.push(String::new());
+            let cut = 50.min(width.saturating_sub(16));
+            let label = |text: &str| view::cut(&plain(text), cut);
+            // Beside a moved call the statuses stand in one column (mixed).
+            let widest = (self.shells.iter().enumerate())
+                .filter(|(index, _)| self.agent(*index).is_none())
+                .map(|(_, shell)| wrap::cells(&label(&shell.command)))
+                .chain(
+                    self.calls
+                        .iter()
+                        .map(|c| wrap::cells(&label(&c.description))),
+                )
+                .max()
+                .unwrap_or_default();
+            let padded = |text: String| {
+                let to = match self.calls.is_empty() {
+                    true => 0,
+                    false => widest.saturating_sub(wrap::cells(&text)),
+                };
+                format!("{text}{}", " ".repeat(to))
+            };
             for (index, shell) in self.shells.iter().enumerate() {
                 let mark = if index == self.selected { "❯" } else { " " };
                 if self.agent(index).is_some() {
@@ -138,13 +249,52 @@ impl Panel {
                     ));
                     continue;
                 }
-                let label = view::cut(&plain(&shell.command), 50.min(width.saturating_sub(16)));
+                if index == 0 && !self.calls.is_empty() {
+                    rows.push("    Shells".into());
+                }
+                let label = padded(label(&shell.command));
                 rows.push(format!("  {mark} ● {label}   running"));
             }
+            if !self.calls.is_empty() {
+                if !self.shells.is_empty() {
+                    rows.push(String::new());
+                }
+                rows.push("    MCP tasks".into());
+            }
+            for (index, call) in self.calls.iter().enumerate() {
+                let mark = match self.shells.len() + index == self.selected {
+                    true => "❯",
+                    false => " ",
+                };
+                // The server's Task where the call is one, cut as an ID of this client's is.
+                let server = call.server_task.as_ref();
+                let id = server.map_or(&call.id, |(id, _)| id);
+                let id: String = plain(id).chars().take(8).collect();
+                let label = padded(label(&call.description));
+                rows.push(format!("  {mark} ● {label}   working · {id}"));
+            }
             rows.push(String::new());
-            rows.push("      Earlier in this session (0)".into());
+            let earlier = self.selected == self.len() && !self.calls.is_empty();
+            rows.push(if earlier {
+                "  ❯   Earlier in this session (0)".into()
+            } else {
+                "      Earlier in this session (0)".into()
+            });
             rows.push(String::new());
-            rows.push("  ↑/↓ to navigate · Enter to view · Esc to close".into());
+            rows.push(
+                match (earlier, self.calls.is_empty()) {
+                    (true, _) => "  ↑/↓ to navigate · Esc to close",
+                    (false, true) => "  ↑/↓ to navigate · Enter to view · Esc to close",
+                    (false, false) => {
+                        "  ↑/↓ to navigate · x to stop · Enter to view · Esc to close"
+                    }
+                }
+                .into(),
+            );
+            return rows;
+        }
+        if let Some(call) = self.call(self.selected) {
+            rows.extend(call_detail(call, self.runtime.unwrap_or_default()));
             return rows;
         }
         let shell = &self.shells[self.selected];
@@ -206,6 +356,39 @@ impl Panel {
         rows.push("  ← to go back · x to stop · Enter/Space to close · Esc to close".into());
         rows
     }
+}
+
+/// The detail of a moved call that has run for `elapsed`: a server's Task also says how often it
+/// is asked about and that it goes on without the Session (bg-mcp-task-tty-120x40.json, stop and
+/// task-stop).
+fn call_detail(call: &McpRow, elapsed: Duration) -> Vec<String> {
+    let mut rows = vec![
+        format!("  {}", plain(&call.description)),
+        "  MCP task".into(),
+        String::new(),
+    ];
+    let runtime = duration(elapsed);
+    match &call.server_task {
+        None => rows.extend([
+            "  Status:   working".into(),
+            format!("  Runtime:  {runtime}"),
+            format!("  Task:     {}", call.id),
+        ]),
+        Some((server, poll)) => {
+            let every = duration((*poll).max(Duration::from_secs(1)));
+            rows.extend([
+                "  Status:       working".into(),
+                format!("  Runtime:      {runtime} · checks every {every}"),
+                format!("  Task:         {}", call.id),
+                format!("  Server task:  {}", plain(server)),
+                String::new(),
+                "  Runs on the server, and keeps running after you exit this session.".into(),
+            ]);
+        }
+    }
+    rows.push(String::new());
+    rows.push("  x to stop · Enter/Space to close · Esc to go back".into());
+    rows
 }
 
 fn plain(text: &str) -> String {
