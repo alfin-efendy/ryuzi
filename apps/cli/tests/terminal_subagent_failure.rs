@@ -341,7 +341,8 @@ fn a_completed_background_agent_leaves_the_list_and_keeps_the_elapsed_suffix() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
-    use common::shell::{post, terminate};
+    use common::mock::text_script;
+    use common::shell::terminate;
 
     let fixture = common::fixture("background/subagent-history-120x40.json");
     let launch = &fixture["launches"][0];
@@ -355,48 +356,46 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
-    let script = probe.dir("queue").join("agent.sse");
     let input = r#"{"description":"Say SUB_DOWN","prompt":"Say SUB_DOWN.","subagent_type":"general-purpose","run_in_background":true}"#;
-    fs::write(
-        &script,
-        tool_use_script("msg_ag_down", "toolu_ag_down_1", "Agent", input),
-    )
-    .unwrap();
-    let mock = MockProvider::start_with(
-        &probe.dir("mock"),
+    // The sub-agent's first request and the main conversation's next one arrive in either order,
+    // so each reply names the request it answers. The sub-agent's is held until its view is open.
+    let gate = probe.dir("gate").join("open");
+    let hold = format!("@hold {}", gate.display());
+    let mock = queued_mock(
+        &probe,
         &[
-            "--manual-ticks",
-            "--queue-events",
-            script.to_str().unwrap(),
-            "--respond",
-            "reply",
-            "--respond",
-            "reply:DOWN_LAUNCHED",
-            "--respond",
-            "reply:SUB_DOWN done",
-            "--respond",
-            "reply:DOWN_DONE",
+            (
+                "@match Run the sub-agent.\n@unless toolu_ag_down_1".to_owned(),
+                tool_use_script("msg_ag_down", "toolu_ag_down_1", "Agent", input),
+            ),
+            (
+                "@match toolu_ag_down_1\n@unless task-notification".to_owned(),
+                text_script("msg_ag_launched", "DOWN_LAUNCHED"),
+            ),
+            (
+                format!("@unless Run the sub-agent.\n{hold}"),
+                text_script("msg_ag_sub", "SUB_DOWN done"),
+            ),
+            (
+                "@match task-notification".to_owned(),
+                text_script("msg_ag_done", "DOWN_DONE"),
+            ),
         ],
     );
-    let tick = |label, count| post(label, &format!("{}/__mock/tick?n={count}", mock.base_url()));
     let mut steps = vec![
         wait_for("composer", "claude-opus-5-5"),
         text("prompt", "Run the sub-agent."),
         keys("submit", &["Enter"]),
-        // The Agent call and the main reply; the sub-agent's reply stays held.
-        tick("main replies", 12),
         wait_for("launched", "DOWN_LAUNCHED"),
         keys("after-down", &["Down"]),
         keys("after-down-2", &["Down"]),
         keys("after-enter", &["Enter"]),
-        // The sub-agent's reply, and the main conversation's reply to its notification.
-        tick("sub-agent reply", 24),
         wait_for("sub-done", "SUB_DOWN done"),
         keys("key-esc", &["Escape"]),
         wait_for("main-done", "DOWN_DONE"),
     ];
     steps.push(terminate("end"));
-    let capture = probe.launch_with(
+    let capture = probe.launch_observed(
         &["--model", "claude-opus-5-5"],
         &ws,
         (120, 40),
@@ -405,6 +404,11 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
             ("ANTHROPIC_BASE_URL", mock.base_url()),
             ("RYUZI_SUBAGENT_HISTORY", "0".into()),
         ],
+        |record| {
+            if record["label"].str() == "after-enter" {
+                fs::write(&gate, "").unwrap();
+            }
+        },
     );
     let requests = mock.finish();
     assert_eq!(requests.len(), 4);
@@ -485,15 +489,7 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
             text_script("msg_va_5", said(4)),
         ),
     ];
-    let folder = probe.dir("queue");
-    let mut args = Vec::new();
-    for (index, (directives, events)) in scripts.iter().enumerate() {
-        let path = folder.join(format!("{index}.sse"));
-        fs::write(&path, format!("{directives}\n\n{events}")).unwrap();
-        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mock = queued_mock(&probe, &scripts);
 
     let detailed = "Showing detailed transcript";
     let steps = [
@@ -581,6 +577,19 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A mock Provider with `scripts` queued, each its directives and its events.
+fn queued_mock(probe: &Probe, scripts: &[(String, String)]) -> MockProvider {
+    let folder = probe.dir("queue");
+    let mut args = Vec::new();
+    for (index, (directives, events)) in scripts.iter().enumerate() {
+        let path = folder.join(format!("{index}.sse"));
+        fs::write(&path, format!("{directives}\n\n{events}")).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(&probe.dir("mock"), &args)
 }
 
 /// A queued mock script of one reply: the text `said`, then one call of `name` with `input`.
