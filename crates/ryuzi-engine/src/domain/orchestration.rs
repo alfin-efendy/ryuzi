@@ -193,14 +193,15 @@ impl Switches {
     }
 
     /// The standing instruction due after `history`: in full when none stands, in short once
-    /// [`REPEAT_AFTER`] prompts followed the last one, and the note that it ended.
+    /// [`REPEAT_AFTER`] texts of the user followed the last one, and the note that it ended.
     fn standing(
         &self,
         history: &[Message],
         environment: Option<&str>,
         model: &str,
     ) -> Option<&'static str> {
-        let in_environment = environment.is_some_and(|text| text.contains(FULL));
+        let in_environment =
+            environment.is_some_and(|text| text.contains(FULL) || text.contains(SPARSE));
         let first = history.iter().position(is_typed);
         let mut prompts = 0;
         let mut stands = false;
@@ -215,8 +216,7 @@ impl Switches {
                     break;
                 }
                 Message::System(text) if text == OFF => break,
-                message if is_prompt(message) => prompts += 1,
-                _ => {}
+                message => prompts += said(message),
             }
         }
         match (self.ultracode_on(model), stands) {
@@ -239,6 +239,21 @@ pub fn is_prompt(message: &Message) -> bool {
     match message {
         Message::UserBlocks(blocks) => matches!(blocks.first(), Some(Content::Text(_))),
         message => is_typed(message),
+    }
+}
+
+/// How many texts of the user `message` holds, as the comparator counts them (chunk-apeq4vjx.js
+/// `fVi`): each text of a prompt, but not a reminder or the caveat before a local command.
+fn said(message: &Message) -> usize {
+    match message {
+        Message::UserBlocks(blocks) if is_prompt(message) => (blocks.iter())
+            .filter(|block| {
+                matches!(block, Content::Text(text)
+                    if !text.starts_with("<system-reminder>")
+                        && !text.starts_with("<local-command-caveat>"))
+            })
+            .count(),
+        message => usize::from(is_typed(message)),
     }
 }
 
@@ -323,6 +338,7 @@ fn closing(opened: char) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::turn::reminder;
     use super::*;
 
     const MODEL: &str = "claude-opus-5-5";
@@ -359,6 +375,51 @@ mod tests {
         assert_eq!(notes, []);
     }
 
+    /// The comparator counts each text of a prompt as a message of its own, and none it marks as
+    /// its own words: a Stop hook's feedback (fixtures/extensions/stop-hook-stream-json-print.json,
+    /// `isSynthetic`) or the caveat before a local command (chunk-apeq4vjx.js `fVi` and `A6e`).
+    #[test]
+    fn the_short_instruction_waits_for_ten_texts_of_the_user() {
+        let after = |rounds: usize, between: &[Message]| {
+            let mut messages = vec![Message::User("Go.".into()), Message::System(FULL.into())];
+            for _ in 0..rounds {
+                messages.push(Message::Assistant("Done.".into()));
+                messages.extend(between.iter().cloned());
+            }
+            messages.push(Message::User("Next.".into()));
+            ultracode().notes(&messages, None, None, MODEL)
+        };
+        let prompt = Message::User("More.".into());
+        let hook = Message::UserBlocks(vec![text(&reminder("Stop hook feedback:\nGo on."))]);
+        let queued = Message::UserBlocks(vec![text("One.\n"), text("Two.")]);
+        let command = Message::UserBlocks(vec![
+            text("<local-command-caveat>Not a request.</local-command-caveat>"),
+            text("<bash-input>ls</bash-input>"),
+            text("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+        ]);
+        let short = [Message::System(SPARSE.into())];
+        assert_eq!(after(9, std::slice::from_ref(&prompt)), []);
+        assert_eq!(after(10, std::slice::from_ref(&prompt)), short);
+        assert_eq!(after(9, &[prompt, hook]), []);
+        for two in [queued, command] {
+            assert_eq!(after(4, std::slice::from_ref(&two)), []);
+            assert_eq!(after(5, &[two]), short);
+        }
+    }
+
+    /// After a summary of the earlier conversation the first prompt left can hold the short form.
+    #[test]
+    fn the_short_instruction_in_the_environment_message_stands() {
+        let messages = [
+            Message::User("Go.".into()),
+            Message::Assistant("Done.".into()),
+            Message::User("Next.".into()),
+        ];
+        let environment = format!("Tools.\n\n{SPARSE}");
+        let notes = ultracode().notes(&messages, Some(&environment), None, MODEL);
+        assert_eq!(notes, []);
+    }
+
     /// As the comparator reads a whole number (chunk-9684av70.js `U.int`): `2 agents` is 2.
     #[test]
     fn a_size_warning_variable_is_read_up_to_its_first_other_character() {
@@ -367,6 +428,10 @@ mod tests {
             ("2 agents", true),
             ("3", false),
             ("two", false),
+            (" 2", true),
+            ("0", false),
+            ("-2", false),
+            ("", false),
         ] {
             let switches = Switches::new(Settings::default(), |name| {
                 (name == "RYUZI_WORKFLOW_SIZE_WARNING_AGENTS").then(|| value.to_owned())
