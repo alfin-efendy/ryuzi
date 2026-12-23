@@ -156,6 +156,9 @@ fn agents(ran: &Ran) -> BTreeMap<u64, (String, Value)> {
     found.collect()
 }
 
+/// The names a sub-agent's call resolves to a Model of its family.
+const FAMILIES: [&str; 4] = ["sonnet", "opus", "haiku", "fable"];
+
 /// What `--model` with each name sends: the Model, and whether it asks for an effort.
 #[derive(Default)]
 struct Selections(BTreeMap<String, (String, bool)>);
@@ -256,10 +259,19 @@ fn compare(names: &[&str]) {
         for request in &recorded {
             let probe = request["probe"].as_u64().unwrap();
             let model = request["model"].as_str().unwrap();
-            let (model, effortful) = selections.of(&source_of(&case, probe, model));
-            let effort = match effortful {
-                true => request["effort"].clone(),
-                false => Value::Null,
+            let selected = source_of(&case, probe, model);
+            // A family name goes out as the comparator resolves it for a sub-agent (R12,
+            // `ModelRef::family_member`), not as `--model` sends it (ADR 0001 D1).
+            let (model, effort) = match FAMILIES.iter().any(|f| selected.eq_ignore_ascii_case(f)) {
+                true => (model.to_owned(), request["effort"].clone()),
+                false => {
+                    let (model, effortful) = selections.of(&selected);
+                    let effort = match effortful {
+                        true => request["effort"].clone(),
+                        false => Value::Null,
+                    };
+                    (model, effort)
+                }
             };
             // The recorded usage, a Model of another ID in Ryuzi under that ID.
             let counted = usage.get_mut(request["model"].as_str().unwrap()).unwrap();

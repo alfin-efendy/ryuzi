@@ -820,8 +820,8 @@ fn told_models(run: &Finished, left: &Left) -> (Vec<String>, Vec<String>) {
 /// An agent whose call names its Model has that Model in its metadata, as the call gave it and
 /// beside the Session's as the picked one, in its transcript and in the snapshot, and the option
 /// is part of its replay key (the recorded `keys` case's first three calls, the third with model
-/// `haiku`). Ryuzi sends an alias as `--model` does (F04), so the request and the snapshot say
-/// `haiku` where the recording holds the ID it resolved to.
+/// `haiku`). The family name resolves as the comparator's does for a sub-agent (R12,
+/// `ModelRef::family_member`), so the request and the snapshot hold the ID it resolved to.
 #[test]
 fn a_calls_own_model_is_in_its_agents_records_and_its_key() {
     let (case, run) = keys_run(3, None, &[]);
@@ -844,10 +844,10 @@ fn a_calls_own_model_is_in_its_agents_records_and_its_key() {
         [
             [format!("anthropic::{turn}")],
             [format!("anthropic::{turn}")],
-            ["anthropic::haiku".to_owned()]
+            ["anthropic::claude-haiku-5-5".to_owned()]
         ]
     );
-    let expected = [turn, turn, "haiku"].map(str::to_owned).to_vec();
+    let expected = [turn, turn, "claude-haiku-5-5"].map(str::to_owned).to_vec();
     assert_eq!(told_models(&run, &left), (expected.clone(), expected));
 }
 
