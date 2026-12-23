@@ -998,13 +998,21 @@ fn a_sub_agents_family_resolves_on_the_provider_of_the_turns_model() {
         on_listing("haiku"),
         Ok(model("listing", "claude-haiku-4-5"))
     );
-    assert_eq!(on_listing("sonnet"), chat.resolve("sonnet"));
+    // A family the Provider lists no Model of keeps the Turn's Model (ADR 0001, amendment of
+    // 2026-12-24), though as an ID it would resolve elsewhere or not at all.
     assert_eq!(
-        on_listing("sonnet"),
+        chat.resolve("sonnet"),
         Err(Unresolved::Unknown("sonnet".into()))
     );
+    assert_eq!(on_listing("sonnet"), Ok(model("listing", "main")));
+    assert_eq!(on_listing(" Opus "), Ok(model("listing", "main")));
+    // A Model ID, bare or qualified, still resolves to the Provider that lists it.
     assert_eq!(
         on_listing("claude-sonnet-4-6"),
+        Ok(model("other", "claude-sonnet-4-6"))
+    );
+    assert_eq!(
+        on_listing("other::claude-sonnet-4-6"),
         Ok(model("other", "claude-sonnet-4-6"))
     );
     let on_other = chat.subagent_resolver(&model("other", "claude-sonnet-4-6"));

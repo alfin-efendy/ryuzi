@@ -2086,6 +2086,11 @@ impl Frame<'_> {
                 }
             }
         }
+        // A selected workflow run's row has the keys, and the composer draws no cursor cell
+        // (fixtures/background/workflow-shell-120x40.json, t-inline: down).
+        if footer.first().map(String::as_str) == Some(super::background_panel::WORKFLOW_FOCUSED) {
+            return roles;
+        }
         if let Some((prefix, count)) = footer
             .first()
             .and_then(|row| row.strip_suffix(super::background_panel::FOCUSED))

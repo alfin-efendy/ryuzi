@@ -98,7 +98,12 @@ impl Conversation {
             return true;
         }
         if self.modal() || !empty {
+            self.workflows.unselect();
             return false;
+        }
+        let shells = self.background_count().unwrap_or(self.footer_shells.len()) > 0;
+        if self.workflow_input(input, shells || focused) {
+            return true;
         }
         match input {
             Input::Key(Key::Down) => {
@@ -116,6 +121,40 @@ impl Conversation {
             }
             Input::Key(Key::Esc) if focused => true,
             _ => false,
+        }
+    }
+
+    /// A key on the workflow runs' rows under the composer while no background command has the
+    /// footer (`shells`), as fixtures/background/workflow-shell-120x40.json records it: Down
+    /// selects the first row and then the next, Up the one before and none from the first,
+    /// Escape none, and Enter opens the selected run's view in /workflows. Any other key leaves
+    /// the rows to the composer. Whether the key was taken.
+    fn workflow_input(&mut self, input: &Input, shells: bool) -> bool {
+        let selected = self.workflows.selected();
+        match input {
+            Input::Key(Key::Down) if selected.is_some() || !shells => {
+                self.workflows.select_next()
+            }
+            Input::Key(Key::Up) if selected.is_some() => {
+                self.workflows.select_previous();
+                true
+            }
+            Input::Key(Key::Esc) if selected.is_some() => {
+                self.workflows.unselect();
+                true
+            }
+            Input::Key(Key::Enter) => {
+                let Some(id) = selected else {
+                    return false;
+                };
+                self.workflows.unselect();
+                self.show_workflow(&id);
+                true
+            }
+            _ => {
+                self.workflows.unselect();
+                false
+            }
         }
     }
 

@@ -236,3 +236,74 @@ fn ends_told_together_are_each_a_row_in_a_reopened_session() {
         ]
     );
 }
+
+/// fixtures/background/workflow-shell-120x40.json, t-inline and t-two: Down selects the first
+/// run's row and then the next, the mode row says Enter views it, Up goes back and Escape leaves
+/// the rows; Enter opens the selected run's view in /workflows, from which Escape goes back to
+/// the list of two (the owner's smoke test of 2026-12-23 found Down doing nothing).
+#[test]
+fn down_selects_a_runs_row_and_enter_opens_its_view() {
+    let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let launched = conversation.workflows.launched.clone();
+    for (task, name) in [("w1", "first-run"), ("w2", "b")] {
+        let watch = Watch::standing(task, name, State::Running);
+        launched.lock().unwrap().push(watch);
+    }
+    conversation.workflows.take_up();
+    let now = Instant::now();
+    let press = |conversation: &mut Conversation, key: Key| {
+        conversation.background_input(&Input::Key(key), true, now)
+    };
+    let footer = |conversation: &Conversation| {
+        let footer = conversation.shell_footer(Mode::Default, true, 120, false);
+        footer.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let pointed = |rows: &[String]| {
+        let pointer = format!("{} ", glyphs().pointer);
+        (rows.iter().filter(|row| row.starts_with(&pointer)))
+            .map(|row| row.split_whitespace().nth(2).unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(press(&mut conversation, Key::Down));
+    let rows = footer(&conversation);
+    assert_eq!(rows[0], "  enter to view");
+    assert_eq!(pointed(&rows), ["first-run"]);
+    assert!(press(&mut conversation, Key::Down));
+    assert!(press(&mut conversation, Key::Down), "the last row stays selected");
+    assert_eq!(pointed(&footer(&conversation)), ["b"]);
+    assert!(press(&mut conversation, Key::Up));
+    assert!(press(&mut conversation, Key::Up));
+    let rows = footer(&conversation);
+    assert!(pointed(&rows).is_empty(), "{rows:?}");
+    assert_ne!(rows[0], "  enter to view");
+    assert!(!press(&mut conversation, Key::Up), "Up with no row selected is the composer's");
+    assert!(press(&mut conversation, Key::Down));
+    assert!(press(&mut conversation, Key::Esc));
+    assert!(pointed(&footer(&conversation)).is_empty());
+    assert!(press(&mut conversation, Key::Down));
+    assert!(press(&mut conversation, Key::Down));
+    assert!(press(&mut conversation, Key::Enter));
+    assert!(pointed(&footer(&conversation)).is_empty());
+    let Some(Panel::Workflows(panel)) = &conversation.panel else {
+        panic!("Enter opened no /workflows panel");
+    };
+    assert!(panel.goes_back(&conversation.workflows.seen()));
+}
+
+/// A key the rows do not take leaves them to the composer, and a draft keeps Down for the prompt
+/// history.
+#[test]
+fn another_key_or_a_draft_leaves_the_runs_rows_alone() {
+    let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let watch = Watch::standing("w1", "first-run", State::Running);
+    conversation.workflows.launched.lock().unwrap().push(watch);
+    conversation.workflows.take_up();
+    let now = Instant::now();
+    assert!(!conversation.background_input(&Input::Key(Key::Down), false, now));
+    assert_eq!(conversation.workflows.selected(), None);
+    assert!(conversation.background_input(&Input::Key(Key::Down), true, now));
+    assert!(!conversation.background_input(&Input::Key(Key::Char('a')), true, now));
+    assert_eq!(conversation.workflows.selected(), None);
+}
