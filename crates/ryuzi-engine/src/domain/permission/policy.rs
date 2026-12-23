@@ -1187,7 +1187,12 @@ pub(super) fn start_mode(
         .and_then(|(_, settings)| settings.default_mode?);
     let widens = |mode: Mode| (launch.inherited).is_some_and(|inherited| mode.widens(inherited));
     let configured = match merged {
-        Some((Source::Project | Source::Local, Some(Mode::BypassPermissions))) => None,
+        // The user's own file grants it to a Session of the agent view.
+        Some((Source::Project | Source::Local, Some(Mode::BypassPermissions)))
+            if launch.inherited.is_none() || user != Some(Mode::BypassPermissions) =>
+        {
+            None
+        }
         Some((Source::Project | Source::Local, Some(mode)))
             if widens(mode) && user != Some(mode) =>
         {
@@ -3672,9 +3677,15 @@ mod tests {
                 .collect();
             policy(launch, &sources, true).mode
         };
-        use Mode::{AcceptEdits, Default, DontAsk, Plan};
+        use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
         for source in [Source::Project, Source::Local] {
             assert_eq!(start(Plan, &[(source, AcceptEdits)]), Plan);
+            assert_eq!(start(Plan, &[(source, BypassPermissions)]), Plan);
+            let bypass = [
+                (Source::User, BypassPermissions),
+                (source, BypassPermissions),
+            ];
+            assert_eq!(start(Plan, &bypass), BypassPermissions);
             assert_eq!(start(AcceptEdits, &[(source, Plan)]), Plan);
             assert_eq!(start(Default, &[(source, DontAsk)]), DontAsk);
             let both = [(Source::User, AcceptEdits), (source, AcceptEdits)];
