@@ -3,8 +3,8 @@ id: f12-background-and-delegated-work/00
 type: epic
 title: "F12 background and delegated work"
 status: in-progress
-approved: "2026-12-23 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:9e6d37c161e7a3454090a1aa79daf0cf3e646294fafd510c4a1b6fb2c4559233"
+approved: "2026-12-24 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:82b4f69488ae7be917ae29de30049a47c0384b2963870c2cf146bc8c2844ae88"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
 spec_digest: "sha256:00dabd29861ef0c4022653ad2b054161ae457eadc01873c9acec6fccf3745cc7"
 method: flow
@@ -111,6 +111,8 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 7 | 31 The workflow switches, the size guideline and the ultracode keyword | story | 43, 44, 53 | M | low | review |
 | 7 | 32 /workflows browses the running and completed workflows | story | 43, 53 | M | low | review |
 | 7 | 58 Expand named workflow commands into prompts | story | 45, 53 | M | medium | review |
+| 7 | 73 Stop a workflow run from its row with x | story | 53, 59 | S | medium | review |
+| 7 | 74 Show a running sub-agent's spinner and progress summary in the shell | story | 06, 72 | M | high | review |
 | 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 
 8 waves; at most 18 tickets to build at the same time.
@@ -126,7 +128,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R5 | 07, 38 |
 | R6 | 02 |
 | R7 | 07 |
-| R8 | 08, 72 |
+| R8 | 08, 72, 74 |
 | R9 | 08 |
 | R10 | 03 |
 | R11 | 03 |
@@ -140,7 +142,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R19 | 09, 56, 57 |
 | R20 | 10, 71 |
 | R21 | 37 |
-| R22 | 06 |
+| R22 | 06, 74 |
 | R23 | 02 |
 | R24 | 04 |
 | R25 | 11 |
@@ -183,7 +185,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R63 | 70 |
 | R64 | 28 |
 | R65 | 29 |
-| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59 |
+| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73 |
 | R67 | 31 |
 | R68 | 31 |
 | R69 | 37 |
