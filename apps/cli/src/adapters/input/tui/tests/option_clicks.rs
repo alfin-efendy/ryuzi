@@ -585,6 +585,126 @@ fn a_click_that_answers_a_scrolled_prompt_leaves_the_next_at_its_end() {
     );
 }
 
+/// Dispatches `reports` at `now` as one read of the console at `read`, with no frame drawn
+/// between them.
+fn read_at_once(shell: &mut Shell, reports: &str, read: Instant, now: Instant) {
+    let mut console = terminal::scripted(reports);
+    while let Ok(Some(terminal::Event::Input(input))) = console.next(None) {
+        console.last_read = read;
+        shell.console_input(&console, input, now, WIDTH, HEIGHT);
+    }
+    shell.expanded.batch = None;
+}
+
+/// A press and its release can come in one read: they are on the prompt as the screen shows it,
+/// whatever the scroll of the transcript under it and a wheel turned in the same read.
+#[test]
+fn a_click_read_at_once_takes_the_choice_on_the_screen() {
+    for (transcript, up, turned, choice, ran) in [
+        (2, false, false, "3. No", 0),
+        (0, true, false, "1. Yes", 1),
+        (0, false, true, "3. No", 0),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, record, shown) = long_command(&mut boot, 60);
+        shell.scroll = transcript;
+        while up && shell.screen().iter().any(|row| row.contains("3. No")) {
+            shell.key(Key::WheelUp);
+        }
+        let row = row_of(&shell, choice) + 1;
+        let wheel = if turned { "[<64;7;5M" } else { "" };
+        let reports = format!("{wheel}[<0;7;{row}M[<0;7;{row}m");
+        let at = shown + SETTLE;
+        read_at_once(&mut shell, &reports, at, at);
+        let case = format!("{choice}, transcript {transcript}, turned {turned}");
+        assert!(!shell.conversation.modal(), "{case}: not taken");
+        finish_turn(&mut shell);
+        assert_eq!(record.ran().len(), ran, "{case}");
+    }
+}
+
+/// Scrolled up, a question shows a choice that its end does not: the click takes the one drawn.
+#[test]
+fn a_click_chooses_the_choice_drawn_on_a_scrolled_question() {
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = questioned(&mut boot, &[colour()]);
+    let size = (WIDTH, 8);
+    let shows = |shell: &Shell| {
+        let screen = shell.screen_at(size.0, size.1);
+        screen.iter().any(|row| row.contains("1. Red"))
+    };
+    assert!(!shows(&shell));
+    for _ in 0..20 {
+        if !shows(&shell) {
+            shell.key_at(Key::WheelUp, size.0, size.1);
+        }
+    }
+    click_on(&mut shell, "1. Red", 6, size, shown + SETTLE);
+    assert!(!shell.conversation.modal(), "the choice was not taken");
+    finish_turn(&mut shell);
+    let result = format!("{:?}", record.provider.requests()[1].messages);
+    assert!(result.contains(r#"\"Which color?\"=\"Red\""#), "{result}");
+}
+
+/// A plan prompt on a screen too short for a line of its plan takes no click, as it takes no key.
+#[test]
+fn a_click_approves_no_plan_that_shows_no_line() {
+    for height in [12, 6] {
+        let mut boot = Boot::default();
+        let mut shell = plan_dialog_shell(&mut boot);
+        publish_plan(&mut shell, height);
+        for (step, choice) in ["1. Yes", "2. Yes", "3. Tell"].into_iter().enumerate() {
+            let at = Instant::now() + SETTLE + Duration::from_secs(step as u64);
+            click_on(&mut shell, choice, 8, (WIDTH, height), at);
+            assert!(shell.conversation.modal(), "{choice} at {height} rows");
+            assert_eq!(shell.conversation.mode(), Mode::Plan);
+            let screen = shell.screen_at(WIDTH, height);
+            assert!(
+                screen.iter().any(|row| row.contains("❯ 1. ")),
+                "{choice} at {height} rows: {screen:#?}"
+            );
+        }
+    }
+    // Eight rows more hold the first lines of the plan, and the click approves it.
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    publish_plan(&mut shell, 20);
+    let at = Instant::now() + SETTLE;
+    click_on(&mut shell, "1. Yes", 8, (WIDTH, 20), at);
+    assert!(!shell.conversation.modal());
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+}
+
+/// A panel that a command typed before the plan prompt opened covers the prompt: once it closes,
+/// the prompt appears anew and drops a click for 300 ms again.
+#[test]
+fn a_click_waits_for_a_plan_prompt_that_was_covered() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    publish_plan(&mut shell, HEIGHT);
+    let command = "/permissions".chars().map(Key::Char);
+    for key in command.chain([Key::Enter]) {
+        shell.read_input(Some(0), Input::Key(key), Instant::now(), WIDTH, HEIGHT);
+    }
+    shell.conversation.show_waiting_prompt();
+    assert!(shell.conversation.plan_dialog().is_none());
+    shell.key(Key::Esc);
+    shell.conversation.show_waiting_prompt();
+    assert!(shell.conversation.undrawn_prompt());
+    shell.screen();
+    // As if the panel had been open for a minute.
+    let shown = Instant::now() + Duration::from_secs(60);
+    shell.conversation.drawn_at(2, shown);
+    let row = row_of(&shell, "2. Yes, manually");
+    click(&mut shell, (row, 8), shown + Duration::from_millis(299));
+    assert!(
+        shell.conversation.modal(),
+        "taken 299 ms after it came back"
+    );
+    click(&mut shell, (row, 12), shown + SETTLE);
+    assert!(!shell.conversation.modal());
+}
+
 /// prompt-option-clicks-120x40.json, bash2-double and bash2-double-late: the second click of a
 /// pair does not answer the prompt that took the first one's place.
 #[test]
@@ -615,6 +735,22 @@ fn a_second_click_does_not_answer_the_next_prompt() {
     assert!(!shell.conversation.modal());
     finish_turn(&mut shell);
     assert_eq!(record.ran().len(), 2);
+}
+
+/// A busy shell can handle a click later than it was read: its age is that of the read.
+#[test]
+fn a_click_read_early_is_dropped_however_late_it_is_handled() {
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = asked(&mut boot, false);
+    let row = row_of(&shell, "1. Yes") + 1;
+    for (column, read, open) in [(7, 299, true), (12, 300, false)] {
+        let click = format!("[<0;{column};{row}M[<0;{column};{row}m");
+        let read = shown + Duration::from_millis(read);
+        read_at_once(&mut shell, &click, read, read + Duration::from_secs(1));
+        assert_eq!(shell.conversation.modal(), open, "column {column}");
+    }
+    finish_turn(&mut shell);
+    assert_eq!(record.ran().len(), 1);
 }
 
 #[test]

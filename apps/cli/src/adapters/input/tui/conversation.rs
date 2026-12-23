@@ -2729,7 +2729,10 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
-            Some(Panel::Plan(dialog)) => dialog.invalidate(),
+            Some(Panel::Plan(dialog)) => {
+                dialog.invalidate();
+                dialog.covered = true;
+            }
             Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
         }
@@ -2781,7 +2784,7 @@ impl Conversation {
         let appears = match &self.panel {
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
-            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none(),
+            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none() || dialog.covered,
             _ => false,
         };
         if appears {
@@ -2794,6 +2797,7 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
+                dialog.covered = false;
                 dialog.drawn = true;
             }
             Some(Panel::Status { first_frame, .. }) => {

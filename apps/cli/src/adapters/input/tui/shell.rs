@@ -380,7 +380,8 @@ impl Shell<'_> {
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
-            match self.mouse(mouse, before_prompt.is_none(), now, width, height) {
+            let after_prompt = before_prompt.is_none().then_some(read);
+            match self.mouse(mouse, after_prompt, now, width, height) {
                 Some(paste) => {
                     self.composer.cancel_chord();
                     input = paste;
@@ -1127,12 +1128,13 @@ impl Shell<'_> {
     }
 
     /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
-    /// prompt, which takes none read before its frame (`after_prompt`).
+    /// prompt, which takes none read before its frame (`after_prompt` is when a later one was
+    /// read).
     /// Text selection spans the entire fullscreen frame, even under a dialog.
     fn mouse(
         &mut self,
         mouse: Mouse,
-        after_prompt: bool,
+        after_prompt: Option<Instant>,
         now: Instant,
         width: usize,
         height: usize,
@@ -1174,9 +1176,9 @@ impl Shell<'_> {
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
-        let option = (self.export.is_none() && after_prompt)
-            .then(|| frame.panel_row(mouse.row, height))
-            .flatten();
+        let option = after_prompt
+            .filter(|_| self.export.is_none())
+            .and_then(|read| Some((read, frame.panel_row(mouse.row, height)?)));
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1230,12 +1232,13 @@ impl Shell<'_> {
                         }
                         return None;
                     }
-                    if let Some(row) = option {
+                    if let Some((read, row)) = option {
                         let cell = (row, mouse.column);
                         let screen = (width, height);
                         let transcript = &mut self.transcript;
                         let composer = &mut self.composer;
-                        if (self.conversation).click_option(cell, screen, now, composer, transcript)
+                        if (self.conversation)
+                            .click_option(cell, screen, read, composer, transcript)
                         {
                             // As a key does.
                             self.panel_scroll = 0;
@@ -2158,11 +2161,12 @@ impl Shell<'_> {
         } else {
             now
         };
-        if console.queued()
-            && matches!(input, Input::Key(Key::Mouse(_)))
-            && self.expanded.batch.is_none()
-        {
-            self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
+        // A wheel turned over a panel moves its rows before a click of the same read.
+        let reports = matches!(input, Input::Key(Key::Mouse(_)))
+            || input.paging() && self.conversation.panel_open();
+        if console.queued() && reports && self.expanded.batch.is_none() {
+            let opened = self.expanded.opened().to_vec();
+            self.expanded.batch = Some((opened, self.scroll, self.panel_scroll));
         }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {

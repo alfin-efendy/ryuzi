@@ -739,12 +739,7 @@ impl Dialog {
     /// A click on the page's option at `option`, counted as the focus counts them (R65): Other's
     /// input takes the focus, and any other is chosen as Enter on it chooses it. Whether the
     /// dialog ends.
-    pub fn click(
-        &mut self,
-        option: usize,
-        size: (usize, usize),
-        transcript: &mut Vec<Entry>,
-    ) -> bool {
+    pub fn click(&mut self, option: usize, width: usize, transcript: &mut Vec<Entry>) -> bool {
         if self.on_review() {
             self.review_focus = option;
         } else {
@@ -762,7 +757,10 @@ impl Dialog {
                 return false;
             }
         }
-        self.key(Key::Enter, size, transcript)
+        // The option was drawn under the click, also when a dialog scrolled up shows it and its
+        // end, which `focus_visible` looks at, does not.
+        let whole = (width, usize::from(u16::MAX));
+        self.key(Key::Enter, whole, transcript)
     }
 
     pub fn key(
@@ -1473,8 +1471,7 @@ impl Dialog {
     }
 
     /// The rows as [`Dialog::rows`] draws them, in a pane of `pane` rows when the frame is the
-    /// fullscreen one, and the cells of each option in `options`: a description is none of its
-    /// option's cells.
+    /// fullscreen one, and the cells of each option in `options`.
     pub fn rows_in(
         &self,
         width: usize,
@@ -1546,7 +1543,8 @@ impl Dialog {
                     } else {
                         ' '
                     };
-                    // Unlike one of one choice, its description is a cell of it.
+                    // Unlike an option of a one-choice question, it takes clicks on its
+                    // description too.
                     options.add(rows.len()..rows.len() + 2, 0..width, i);
                     rows.push(format!("{pointer} {}. [{mark}] {}", i + 1, shown(label)));
                     rows.push(format!("         {}", shown(description)));

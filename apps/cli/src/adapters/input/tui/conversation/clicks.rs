@@ -23,13 +23,14 @@ impl Conversation {
         options
     }
 
-    /// Takes a click at `now` on the open prompt's `cell`, its row counted from the panel's first.
-    /// A click on a prompt newer than [`SETTLE`] chooses nothing. Whether an option took it.
+    /// Takes a click read at `read` on the open prompt's `cell`, its row counted from the panel's
+    /// first. A click on a prompt newer than [`SETTLE`] chooses nothing, nor does one on a plan
+    /// prompt that shows no line of its plan, which takes no key either. Whether an option took it.
     pub(in super::super) fn click_option(
         &mut self,
         cell: (usize, usize),
         (width, height): (usize, usize),
-        now: Instant,
+        read: Instant,
         composer: &mut super::super::Composer,
         transcript: &mut Vec<Entry>,
     ) -> bool {
@@ -37,8 +38,9 @@ impl Conversation {
             return false;
         };
         let settled = (self.prompt_appeared)
-            .is_some_and(|appeared| now.saturating_duration_since(appeared) >= SETTLE);
-        if self.undrawn_prompt() || !settled {
+            .is_some_and(|appeared| read.saturating_duration_since(appeared) >= SETTLE);
+        let unread = matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get());
+        if self.undrawn_prompt() || !settled || unread {
             return false;
         }
         match &mut self.panel {
@@ -60,7 +62,7 @@ impl Conversation {
             }
             Some(Panel::Permission(_)) => self.answer(option),
             Some(Panel::Collect(dialog)) => {
-                if dialog.click(option, (width, height), transcript) {
+                if dialog.click(option, width, transcript) {
                     composer.pasted_up_to(dialog.numbered());
                     self.panel = None;
                 }
