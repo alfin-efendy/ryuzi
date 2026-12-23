@@ -303,6 +303,85 @@ fn a_click_in_a_paged_model_list_reaches_the_row_it_shows() {
     assert_eq!(saved(&saves), ["anthropic::four"], "{screen:#?}");
 }
 
+/// One line for each row of a `width` by `height` screen with cells that choose an option of the
+/// open dialog, as a click reads them: each run of columns and its option.
+fn cells(shell: &Shell, width: usize, height: usize) -> String {
+    assert!(shell.conversation.takes_clicks());
+    let frame = shell.mouse_frame(width, height);
+    let options = shell.conversation.options(width, height);
+    let rows = (0..height).filter_map(|row| {
+        let panel_row = frame.panel_row(row, height)?;
+        let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+        for column in 0..width {
+            let Some(option) = options.at((panel_row, column)) else {
+                continue;
+            };
+            match runs.last_mut() {
+                Some((_, to, last)) if *to == column && *last == option => *to += 1,
+                _ => runs.push((column, column + 1, option)),
+            }
+        }
+        let runs: Vec<_> = (runs.into_iter())
+            .map(|(from, to, option)| format!(" {from}..{to}={option}"))
+            .collect();
+        (!runs.is_empty()).then(|| format!("{row}:{}", runs.concat()))
+    });
+    rows.collect::<Vec<_>>().join(", ")
+}
+
+/// The option under every cell of each command's dialog, at both recorded sizes.
+#[test]
+fn every_cell_of_each_dialog_keeps_its_option() {
+    let mut got = Vec::new();
+    let mut add = |name: &str, shell: &Shell| {
+        for (width, height) in [(120, 40), (80, 24)] {
+            got.push(cells(shell, width, height));
+            got.last_mut()
+                .unwrap()
+                .insert_str(0, &format!("{name} {width}x{height} | "));
+        }
+    };
+    add("theme", &themed(&mut Boot::default()).0);
+    add("switch", &switching(&mut Boot::default()).0);
+    add("trust", &adding(&mut Boot::default(), false).0);
+    add("add-dir", &adding(&mut Boot::default(), true).0);
+    add("destinations", &destinations(&mut Boot::default()));
+    add("exit", &leaving(&mut Boot::default()));
+    for (name, prompts) in [("rewind", 1), ("rewind-files", 2)] {
+        let scratch = Scratch::new(&format!("click-cells-{name}"));
+        add(name, &rewinding(&mut Boot::default(), &scratch, prompts));
+    }
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic().shared()]));
+    let mut offered = shell(&mut boot, conversation);
+    offered.conversation.offer_fullscreen();
+    add("offer", &offered);
+    assert_eq!(got, CELLS, "{}", got.join("\n"));
+}
+
+/// Row `r` of the screen, then each run of columns and the option its cells choose.
+#[rustfmt::skip]
+const CELLS: [&str; 18] = [
+    "theme 120x40 | 22: 2..118=0, 23: 2..118=1, 24: 2..118=2, 25: 2..118=3, 26: 2..118=4, 27: 2..118=5, 28: 2..118=6, 29: 2..118=7",
+    "theme 80x24 | 6: 2..78=0, 7: 2..78=1, 8: 2..78=2, 9: 2..78=3, 10: 2..78=4, 11: 2..78=5, 12: 2..78=6, 13: 2..78=7",
+    "switch 120x40 | 36: 2..118=0, 37: 2..118=1",
+    "switch 80x24 | 20: 2..78=0, 21: 2..78=1",
+    "trust 120x40 | 36: 3..117=0, 37: 3..117=1",
+    "trust 80x24 | 20: 3..77=0, 21: 3..77=1",
+    "add-dir 120x40 | 35: 2..118=0, 36: 2..118=1, 37: 2..118=2",
+    "add-dir 80x24 | 19: 2..78=0, 20: 2..78=1, 21: 2..78=2",
+    "destinations 120x40 | 35: 2..118=0, 36: 2..118=1, 37: 2..118=2",
+    "destinations 80x24 | 19: 2..78=0, 20: 2..78=1, 21: 2..78=2",
+    "exit 120x40 | 36: 2..118=0, 37: 2..118=1",
+    "exit 80x24 | 20: 2..78=0, 21: 2..78=1",
+    "rewind 120x40 | 36: 2..118=0, 37: 2..118=1, 38: 2..118=2, 39: 2..118=3",
+    "rewind 80x24 | 20: 2..78=0, 21: 2..78=1, 22: 2..78=2, 23: 2..78=3",
+    "rewind-files 120x40 | 31: 2..118=0, 32: 2..118=1, 33: 2..118=2, 34: 2..118=3, 35: 2..118=4, 36: 2..118=5",
+    "rewind-files 80x24 | 15: 2..78=0, 16: 2..78=1, 17: 2..78=2, 18: 2..78=3, 19: 2..78=4, 20: 2..78=5",
+    "offer 120x40 | 36: 2..118=0, 37: 2..118=1",
+    "offer 80x24 | 20: 2..78=0, 21: 2..78=1",
+];
+
 /// A published 'Switch model?' after one reply.
 fn switching(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
     let (mut shell, _, saves) = model_picker::picker_with_output(boot, 5);
@@ -439,29 +518,31 @@ fn a_click_on_an_add_dir_choice_answers_as_enter_on_it_does() {
     assert!(!shell.conversation.modal());
 }
 
+/// The destinations of a new rule.
+fn destinations(boot: &mut Boot) -> Shell<'_> {
+    let none = (Launch::default(), Vec::new());
+    let (mut shell, _, _) = panel::panel_shell(boot, Vec::new(), none, Vec::new(), None);
+    shell.enter("/permissions");
+    for key in [Key::Right, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    for c in "Bash(echo c09-ask)".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Enter);
+    shell
+}
+
 /// dialog-option-clicks-120x40.json, the destinations of a new rule.
 #[test]
 fn a_click_on_a_destination_saves_as_enter_on_it_does() {
-    fn open(boot: &mut Boot) -> Shell<'_> {
-        let none = (Launch::default(), Vec::new());
-        let (mut shell, _, _) = panel::panel_shell(boot, Vec::new(), none, Vec::new(), None);
-        shell.enter("/permissions");
-        for key in [Key::Right, Key::Down, Key::Enter] {
-            shell.key(key);
-        }
-        for c in "Bash(echo c09-ask)".chars() {
-            shell.key(Key::Char(c));
-        }
-        shell.key(Key::Enter);
-        shell
-    }
     compare(
         &[
             "1. Project settings (local)",
             "2. Project settings",
             "3. User settings",
         ],
-        open,
+        destinations,
         |shell, effects| {
             let rules = shell.conversation.panel(WIDTH);
             (state(shell, effects), rules)
@@ -469,32 +550,47 @@ fn a_click_on_a_destination_saves_as_enter_on_it_does() {
     );
 }
 
+/// The exit dialog over one background command.
+fn leaving(boot: &mut Boot) -> Shell<'_> {
+    let call = tool_call(
+        "bg",
+        "Bash",
+        serde_json::json!({"command": "sleep 90", "description": "Wait in the background",
+            "run_in_background": true}),
+    );
+    let turns = vec![vec![call], text("Started.")];
+    let (mut shell, _) = tool_shell(boot, turns, allow_bash(), None);
+    shell.prompt("Go.");
+    shell.key(Key::CtrlC);
+    shell.key(Key::CtrlC);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Background work is running")));
+    shell
+}
+
 /// dialog-option-clicks-120x40.json, the exit with background work.
 #[test]
 fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
-    fn open(boot: &mut Boot) -> Shell<'_> {
-        let call = tool_call(
-            "bg",
-            "Bash",
-            serde_json::json!({"command": "sleep 90", "description": "Wait in the background",
-                "run_in_background": true}),
-        );
-        let turns = vec![vec![call], text("Started.")];
-        let (mut shell, _) = tool_shell(boot, turns, allow_bash(), None);
-        shell.prompt("Go.");
-        shell.key(Key::CtrlC);
-        shell.key(Key::CtrlC);
-        assert!(shell
-            .screen()
-            .iter()
-            .any(|row| row.contains("Background work is running")));
-        shell
-    }
     compare(
         &["1. Exit and stop tasks", "2. Stay"],
-        open,
+        leaving,
         |shell, effects| (state(shell, effects), effects.contains(&Effect::Exit)),
     );
+}
+
+/// The choices of /rewind for the last of `prompts` prompts; the second one changed a file.
+fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
+    let (mut shell, _) = panel::rewind_shell(boot, scratch, prompts);
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Enter] {
+        shell.screen();
+        shell.conversation.drawn();
+        shell.key(key);
+    }
+    shell.screen();
+    shell
 }
 
 /// dialog-option-clicks-120x40.json, the choices of /rewind: an option that is an input takes
@@ -502,15 +598,7 @@ fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
 #[test]
 fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
     fn open<'a>(boot: &'a mut Boot, scratch: &Scratch) -> Shell<'a> {
-        let (mut shell, _) = panel::rewind_shell(boot, scratch, 1);
-        shell.enter("/rewind");
-        for key in [Key::Up, Key::Enter] {
-            shell.screen();
-            shell.conversation.drawn();
-            shell.key(key);
-        }
-        shell.screen();
-        shell
+        rewinding(boot, scratch, 1)
     }
     let mut run = 0;
     let mut scratch_of = || {

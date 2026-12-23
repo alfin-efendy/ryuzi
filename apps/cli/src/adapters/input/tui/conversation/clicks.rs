@@ -57,7 +57,7 @@ impl Conversation {
 
     /// The cells of the options of the open panel, as its rows draw them on a screen `width`
     /// columns wide and `height` rows high.
-    fn options(&self, width: usize, height: usize) -> Options {
+    pub(in super::super) fn options(&self, width: usize, height: usize) -> Options {
         let mut options = Options::default();
         match &self.panel {
             Some(Panel::Permission(prompt)) => {
