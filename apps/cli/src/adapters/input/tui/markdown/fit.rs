@@ -49,7 +49,7 @@ pub(super) fn table(
     // reply's width.
     let room = width.saturating_sub(2);
     let columns = table.iter().map(Vec::len).max().unwrap_or(0);
-    let natural = widest(&table, columns, |cell| cells_of(cell));
+    let natural = widest(&table, columns, cells_of);
     // A border before each column and one after the last, and a space on each side of a cell.
     let widths = narrowed(&table, natural, room.saturating_sub(1 + columns * 3));
     let drawn = boxed(&table, &widths, &cells(lines[at + 1]))
@@ -306,7 +306,7 @@ fn more(hidden: usize) -> String {
     let digits = hidden.to_string();
     let mut count = String::new();
     for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at) % 3 == 0 {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
             count.push(',');
         }
         count.push(digit);
