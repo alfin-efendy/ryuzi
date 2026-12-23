@@ -1,0 +1,2335 @@
+{
+ "case": "copy-soft-wraps-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "6bf6ad69-0a40-4740-aac8-4977e796de7a",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-101 (driver/f02_101_cases.py with the drags of driver/f02_101_gestures.py and driver/f02_101_edges.py, label f02-101). Fresh trusted workspace with the file the read case reads, seeded profile with settings {\"theme\":\"auto\"}, so the default renderer is fullscreen, NO_COLOR, copyOnSelect unset (on). The workspace's .claude/settings.local.json allows Bash, Write, Edit and Read. Loopback scripted Provider; a title request gets 'ok'.",
+  "A prompt's lines are typed with Ctrl+J between them and submitted with Enter; a case's turns follow script in order, a toolUse being the first reply of its turn and reply the last. {workspace} is the workspace folder.",
+  "A drag is one raw SGR 1006 write: a press (button 0) at from, a motion with the button held (32) at to and the release there, rows and columns one based on the wire. Every row and column in this file is zero based. open lists the clicks made before the drags, which open the grouped row.",
+  "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) logged the text of every clipboard write; no real clipboard was written. writes is the write each drag made on release.",
+  "rows lists the rows above the notice row that are not blank, trailing spaces removed, as every drag of the case left them. <run> is the run folder, runCells characters long (the workspace is <run>\\ws); {completion} is the completion row. inverse lists the cells above the notice row drawn in inverse video as row, first column and the column after the last."
+ ],
+ "cases": [
+  {
+   "name": "prompt",
+   "run": "f02-101/prompt/run-3",
+   "runCells": 63,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ alpha01 alpha02 alpha03 alpha04 alpha05 alpha06 alpha07 alpha08 alpha09 alpha10 alpha11 alpha12 alpha13 alpha14",
+    "7": "  alpha15 alpha16 alpha17 alpha18 alpha19 alpha20 alpha21 alpha22",
+    "8": "  second line of the prompt",
+    "10": "● PROMPT-DONE",
+    "12": "{completion}",
+    "14": "❯ see wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+    "15": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww end",
+    "17": "● WORD-DONE",
+    "19": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "prompt-wrap",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      7,
+      12
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;13;8M\u001b[<0;13;8m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ],
+      [
+       7,
+       0,
+       13
+      ]
+     ],
+     "writes": [
+      "pha13 alpha14 alpha15 alp"
+     ]
+    },
+    {
+     "label": "prompt-cross",
+     "from": [
+      6,
+      0
+     ],
+     "to": [
+      8,
+      119
+     ],
+     "raw": "\u001b[<0;1;7M\u001b[<32;120;9M\u001b[<0;120;9m",
+     "inverse": [
+      [
+       6,
+       0,
+       120
+      ],
+      [
+       7,
+       0,
+       120
+      ],
+      [
+       8,
+       0,
+       120
+      ]
+     ],
+     "writes": [
+      "❯ alpha01 alpha02 alpha03 alpha04 alpha05 alpha06 alpha07 alpha08 alpha09 alpha10 alpha11 alpha12 alpha13 alpha14 alpha15 alpha16 alpha17 alpha18 alpha19 alpha20 alpha21 alpha22\n  second line of the prompt"
+     ]
+    },
+    {
+     "label": "prompt-into-indent",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      7,
+      1
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;2;8M\u001b[<0;2;8m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ],
+      [
+       7,
+       0,
+       2
+      ]
+     ],
+     "writes": [
+      "pha13 alpha14 "
+     ]
+    },
+    {
+     "label": "prompt-indent-end",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      7,
+      2
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;3;8M\u001b[<0;3;8m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ],
+      [
+       7,
+       0,
+       3
+      ]
+     ],
+     "writes": [
+      "pha13 alpha14 a"
+     ]
+    },
+    {
+     "label": "prompt-from-continuation",
+     "from": [
+      7,
+      0
+     ],
+     "to": [
+      8,
+      119
+     ],
+     "raw": "\u001b[<0;1;8M\u001b[<32;120;9M\u001b[<0;120;9m",
+     "inverse": [
+      [
+       7,
+       0,
+       120
+      ],
+      [
+       8,
+       0,
+       120
+      ]
+     ],
+     "writes": [
+      "alpha15 alpha16 alpha17 alpha18 alpha19 alpha20 alpha21 alpha22\n  second line of the prompt"
+     ]
+    },
+    {
+     "label": "word-wrap",
+     "from": [
+      14,
+      100
+     ],
+     "to": [
+      15,
+      10
+     ],
+     "raw": "\u001b[<0;101;15M\u001b[<32;11;16M\u001b[<0;11;16m",
+     "inverse": [
+      [
+       14,
+       100,
+       120
+      ],
+      [
+       15,
+       0,
+       11
+      ]
+     ],
+     "writes": [
+      "wwwwwwwwwwwwwwwwwwwwwwwwwwww"
+     ]
+    },
+    {
+     "label": "word-cross",
+     "from": [
+      14,
+      0
+     ],
+     "to": [
+      17,
+      119
+     ],
+     "raw": "\u001b[<0;1;15M\u001b[<32;120;18M\u001b[<0;120;18m",
+     "inverse": [
+      [
+       14,
+       0,
+       120
+      ],
+      [
+       15,
+       0,
+       120
+      ],
+      [
+       16,
+       0,
+       120
+      ],
+      [
+       17,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "❯ see wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww end\n\nWORD-DONE"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "alpha01 alpha02 alpha03 alpha04 alpha05 alpha06 alpha07 alpha08 alpha09 alpha10 alpha11 alpha12 alpha13 alpha14 alpha15 alpha16 alpha17 alpha18 alpha19 alpha20 alpha21 alpha22",
+      "second line of the prompt"
+     ],
+     "reply": "PROMPT-DONE"
+    },
+    {
+     "prompt": [
+      "see wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww end"
+     ],
+     "reply": "WORD-DONE"
+    }
+   ]
+  },
+  {
+   "name": "spaces",
+   "run": "f02-101/spaces/run-3",
+   "runCells": 63,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "7": "  eee01 eee02 eee03",
+    "9": "● SPACES-DONE",
+    "11": "{completion}",
+    "13": "❯ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "14": "  zzz01 zzz02 zzz03",
+    "16": "● FULL-DONE",
+    "18": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "spaces-wrap",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      7,
+      12
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;13;8M\u001b[<0;13;8m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ],
+      [
+       7,
+       0,
+       13
+      ]
+     ],
+     "writes": [
+      "dddddddddddd    eee01 eee02"
+     ]
+    },
+    {
+     "label": "spaces-cross",
+     "from": [
+      6,
+      0
+     ],
+     "to": [
+      9,
+      119
+     ],
+     "raw": "\u001b[<0;1;7M\u001b[<32;120;10M\u001b[<0;120;10m",
+     "inverse": [
+      [
+       6,
+       0,
+       120
+      ],
+      [
+       7,
+       0,
+       120
+      ],
+      [
+       8,
+       0,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "❯ dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd    eee01 eee02 eee03\n\nSPACES-DONE"
+     ]
+    },
+    {
+     "label": "full-wrap",
+     "from": [
+      13,
+      100
+     ],
+     "to": [
+      14,
+      12
+     ],
+     "raw": "\u001b[<0;101;14M\u001b[<32;13;15M\u001b[<0;13;15m",
+     "inverse": [
+      [
+       13,
+       100,
+       120
+      ],
+      [
+       14,
+       0,
+       13
+      ]
+     ],
+     "writes": [
+      "yyyyyyyyyyyyyyyyyyy zzz01 zzz02"
+     ]
+    },
+    {
+     "label": "full-cross",
+     "from": [
+      13,
+      0
+     ],
+     "to": [
+      16,
+      119
+     ],
+     "raw": "\u001b[<0;1;14M\u001b[<32;120;17M\u001b[<0;120;17m",
+     "inverse": [
+      [
+       13,
+       0,
+       120
+      ],
+      [
+       14,
+       0,
+       120
+      ],
+      [
+       15,
+       0,
+       120
+      ],
+      [
+       16,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "❯ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzz01 zzz02 zzz03\n\nFULL-DONE"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd    eee01 eee02 eee03"
+     ],
+     "reply": "SPACES-DONE"
+    },
+    {
+     "prompt": [
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzz01 zzz02 zzz03"
+     ],
+     "reply": "FULL-DONE"
+    }
+   ]
+  },
+  {
+   "name": "shell",
+   "run": "f02-101/shell/run-3",
+   "runCells": 62,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "! printf '%s\\n' 'out01 out02 out03 out04 out05 out06 out07 out08 out09 out10 out11 out12 out13 out14 out15 out16 out17",
+    "7": "  out18 out19 out20 out21 out22 out23 out24' 'short output line'",
+    "8": "  ⎿  out01 out02 out03 out04 out05 out06 out07 out08 out09 out10 out11 out12 out13 out14 out15 out16 out17 out18 out19",
+    "9": "     out20 out21 out22 out23 out24",
+    "10": "     short output line",
+    "12": "● SHELL-REPLY",
+    "14": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "command-wrap",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      7,
+      20
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;21;8M\u001b[<0;21;8m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ],
+      [
+       7,
+       0,
+       21
+      ]
+     ],
+     "writes": [
+      " out15 out16 out17 out18 out19 out20 o"
+     ]
+    },
+    {
+     "label": "output-wrap",
+     "from": [
+      8,
+      100
+     ],
+     "to": [
+      9,
+      12
+     ],
+     "raw": "\u001b[<0;101;9M\u001b[<32;13;10M\u001b[<0;13;10m",
+     "inverse": [
+      [
+       8,
+       100,
+       120
+      ],
+      [
+       9,
+       5,
+       13
+      ]
+     ],
+     "writes": [
+      " out17 out18 out19 out20 ou"
+     ]
+    },
+    {
+     "label": "shell-cross",
+     "from": [
+      6,
+      0
+     ],
+     "to": [
+      10,
+      119
+     ],
+     "raw": "\u001b[<0;1;7M\u001b[<32;120;11M\u001b[<0;120;11m",
+     "inverse": [
+      [
+       6,
+       0,
+       120
+      ],
+      [
+       7,
+       0,
+       120
+      ],
+      [
+       8,
+       5,
+       120
+      ],
+      [
+       9,
+       5,
+       120
+      ],
+      [
+       10,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "! printf '%s\\n' 'out01 out02 out03 out04 out05 out06 out07 out08 out09 out10 out11 out12 out13 out14 out15 out16 out17 out18 out19 out20 out21 out22 out23 out24' 'short output line'\nout01 out02 out03 out04 out05 out06 out07 out08 out09 out10 out11 out12 out13 out14 out15 out16 out17 out18 out19 out20 out21 out22 out23 out24\nshort output line"
+     ]
+    },
+    {
+     "label": "output-cross",
+     "from": [
+      8,
+      0
+     ],
+     "to": [
+      10,
+      119
+     ],
+     "raw": "\u001b[<0;1;9M\u001b[<32;120;11M\u001b[<0;120;11m",
+     "inverse": [
+      [
+       8,
+       5,
+       120
+      ],
+      [
+       9,
+       5,
+       120
+      ],
+      [
+       10,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "out01 out02 out03 out04 out05 out06 out07 out08 out09 out10 out11 out12 out13 out14 out15 out16 out17 out18 out19 out20 out21 out22 out23 out24\nshort output line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "!printf '%s\\n' 'out01 out02 out03 out04 out05 out06 out07 out08 out09 out10 out11 out12 out13 out14 out15 out16 out17 out18 out19 out20 out21 out22 out23 out24' 'short output line'"
+     ],
+     "reply": "SHELL-REPLY"
+    }
+   ]
+  },
+  {
+   "name": "bash",
+   "run": "f02-101/bash/run-4",
+   "runCells": 61,
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run the command.",
+    "8": "● Bash(printf '%s\\n' 'bsh01 bsh02 bsh03 bsh04 bsh05 bsh06 bsh07 bsh08 bsh09 bsh10 bsh11 bsh12 bsh13 bsh14 bsh15 bsh16",
+    "9": "  bsh17 bsh18 bsh19 bsh20 bsh21 bsh22 bsh23 bsh24' 'short bash line')",
+    "10": "  ⎿  bsh01 bsh02 bsh03 bsh04 bsh05 bsh06 bsh07 bsh08 bsh09 bsh10 bsh11 bsh12 bsh13 bsh14 bsh15 bsh16 bsh17 bsh18 bsh19",
+    "11": "     bsh20 bsh21 bsh22 bsh23 bsh24",
+    "12": "     short bash line",
+    "15": "● BASH-DONE",
+    "17": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "call-wrap",
+     "from": [
+      8,
+      100
+     ],
+     "to": [
+      9,
+      20
+     ],
+     "raw": "\u001b[<0;101;9M\u001b[<32;21;10M\u001b[<0;21;10m",
+     "inverse": [
+      [
+       8,
+       100,
+       120
+      ],
+      [
+       9,
+       0,
+       21
+      ]
+     ],
+     "writes": [
+      "bsh14 bsh15 bsh16 bsh17 bsh18 bsh19 b"
+     ]
+    },
+    {
+     "label": "result-wrap",
+     "from": [
+      10,
+      100
+     ],
+     "to": [
+      11,
+      12
+     ],
+     "raw": "\u001b[<0;101;11M\u001b[<32;13;12M\u001b[<0;13;12m",
+     "inverse": [
+      [
+       10,
+       100,
+       120
+      ],
+      [
+       11,
+       5,
+       13
+      ]
+     ],
+     "writes": [
+      " bsh17 bsh18 bsh19 bsh20 bs"
+     ]
+    },
+    {
+     "label": "call-result-cross",
+     "from": [
+      8,
+      0
+     ],
+     "to": [
+      12,
+      119
+     ],
+     "raw": "\u001b[<0;1;9M\u001b[<32;120;13M\u001b[<0;120;13m",
+     "inverse": [
+      [
+       8,
+       0,
+       120
+      ],
+      [
+       9,
+       0,
+       120
+      ],
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ],
+      [
+       12,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "● Bash(printf '%s\\n' 'bsh01 bsh02 bsh03 bsh04 bsh05 bsh06 bsh07 bsh08 bsh09 bsh10 bsh11 bsh12 bsh13 bsh14 bsh15 bsh16 bsh17 bsh18 bsh19 bsh20 bsh21 bsh22 bsh23 bsh24' 'short bash line')\nbsh01 bsh02 bsh03 bsh04 bsh05 bsh06 bsh07 bsh08 bsh09 bsh10 bsh11 bsh12 bsh13 bsh14 bsh15 bsh16 bsh17 bsh18 bsh19 bsh20 bsh21 bsh22 bsh23 bsh24\nshort bash line"
+     ]
+    },
+    {
+     "label": "result-cross",
+     "from": [
+      10,
+      0
+     ],
+     "to": [
+      12,
+      119
+     ],
+     "raw": "\u001b[<0;1;11M\u001b[<32;120;13M\u001b[<0;120;13m",
+     "inverse": [
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ],
+      [
+       12,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "bsh01 bsh02 bsh03 bsh04 bsh05 bsh06 bsh07 bsh08 bsh09 bsh10 bsh11 bsh12 bsh13 bsh14 bsh15 bsh16 bsh17 bsh18 bsh19 bsh20 bsh21 bsh22 bsh23 bsh24\nshort bash line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Run the command."
+     ],
+     "toolUse": {
+      "name": "Bash",
+      "input": {
+       "command": "printf '%s\\n' 'bsh01 bsh02 bsh03 bsh04 bsh05 bsh06 bsh07 bsh08 bsh09 bsh10 bsh11 bsh12 bsh13 bsh14 bsh15 bsh16 bsh17 bsh18 bsh19 bsh20 bsh21 bsh22 bsh23 bsh24' 'short bash line'",
+       "description": "Print long lines"
+      }
+     },
+     "reply": "BASH-DONE"
+    }
+   ]
+  },
+  {
+   "name": "read",
+   "run": "f02-101/read/run-4",
+   "runCells": 61,
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Read the file.",
+    "8": "● Read(<run>\\ws\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+    "9": "  nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)",
+    "10": "  ⎿  Read 2 lines",
+    "13": "● READ-DONE",
+    "15": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "call-wrap",
+     "from": [
+      8,
+      80
+     ],
+     "to": [
+      9,
+      20
+     ],
+     "raw": "\u001b[<0;81;9M\u001b[<32;21;10M\u001b[<0;21;10m",
+     "inverse": [
+      [
+       8,
+       80,
+       120
+      ],
+      [
+       9,
+       0,
+       21
+      ]
+     ],
+     "writes": [
+      "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+     ]
+    },
+    {
+     "label": "call-cross",
+     "from": [
+      8,
+      0
+     ],
+     "to": [
+      10,
+      119
+     ],
+     "raw": "\u001b[<0;1;9M\u001b[<32;120;11M\u001b[<0;120;11m",
+     "inverse": [
+      [
+       8,
+       0,
+       120
+      ],
+      [
+       9,
+       0,
+       120
+      ],
+      [
+       10,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "● Read(<run>\\ws\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)\nRead 2 lines"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Read the file."
+     ],
+     "toolUse": {
+      "name": "Read",
+      "input": {
+       "file_path": "{workspace}\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt"
+      }
+     },
+     "reply": "READ-DONE"
+    }
+   ],
+   "files": {
+    "read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt": "file01 file02 file03 file04 file05 file06 file07 file08 file09 file10 file11 file12 file13 file14 file15 file16 file17 file18 file19 file20 file21 file22 file23 file24\nshort file line\n"
+   }
+  },
+  {
+   "name": "write",
+   "run": "f02-101/write/run-3",
+   "runCells": 62,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Write the file.",
+    "8": "● Write(written.txt)",
+    "9": "  ⎿  Wrote 4 lines to written.txt",
+    "10": "      1 wrt01 wrt02 wrt03 wrt04 wrt05 wrt06 wrt07 wrt08 wrt09 wrt10 wrt11 wrt12 wrt13 wrt14 wrt15 wrt16 wrt17 wrt",
+    "11": "        18 wrt19 wrt20 wrt21 wrt22 wrt23 wrt24 wrt25 wrt26 wrt27 wrt28 wrt29 wrt30",
+    "12": "      2 short write line",
+    "13": "      3",
+    "14": "      4 last write line",
+    "16": "● WRITE-DONE",
+    "18": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "line-wrap",
+     "from": [
+      10,
+      100
+     ],
+     "to": [
+      11,
+      15
+     ],
+     "raw": "\u001b[<0;101;11M\u001b[<32;16;12M\u001b[<0;16;12m",
+     "inverse": [
+      [
+       10,
+       100,
+       120
+      ],
+      [
+       11,
+       8,
+       16
+      ]
+     ],
+     "writes": [
+      "t16 wrt17 wrt\n18 wrt19"
+     ]
+    },
+    {
+     "label": "line-cross",
+     "from": [
+      10,
+      100
+     ],
+     "to": [
+      12,
+      119
+     ],
+     "raw": "\u001b[<0;101;11M\u001b[<32;120;13M\u001b[<0;120;13m",
+     "inverse": [
+      [
+       10,
+       100,
+       120
+      ],
+      [
+       11,
+       8,
+       120
+      ],
+      [
+       12,
+       8,
+       120
+      ]
+     ],
+     "writes": [
+      "t16 wrt17 wrt\n18 wrt19 wrt20 wrt21 wrt22 wrt23 wrt24 wrt25 wrt26 wrt27 wrt28 wrt29 wrt30\nshort write line"
+     ]
+    },
+    {
+     "label": "number-column",
+     "from": [
+      11,
+      0
+     ],
+     "to": [
+      12,
+      20
+     ],
+     "raw": "\u001b[<0;1;12M\u001b[<32;21;13M\u001b[<0;21;13m",
+     "inverse": [
+      [
+       11,
+       8,
+       120
+      ],
+      [
+       12,
+       8,
+       21
+      ]
+     ],
+     "writes": [
+      "18 wrt19 wrt20 wrt21 wrt22 wrt23 wrt24 wrt25 wrt26 wrt27 wrt28 wrt29 wrt30\nshort write l"
+     ]
+    },
+    {
+     "label": "write-cross",
+     "from": [
+      8,
+      0
+     ],
+     "to": [
+      14,
+      119
+     ],
+     "raw": "\u001b[<0;1;9M\u001b[<32;120;15M\u001b[<0;120;15m",
+     "inverse": [
+      [
+       8,
+       0,
+       120
+      ],
+      [
+       9,
+       5,
+       120
+      ],
+      [
+       10,
+       8,
+       120
+      ],
+      [
+       11,
+       8,
+       120
+      ],
+      [
+       12,
+       8,
+       120
+      ],
+      [
+       13,
+       8,
+       120
+      ],
+      [
+       14,
+       8,
+       120
+      ]
+     ],
+     "writes": [
+      "● Write(written.txt)\nWrote 4 lines to written.txt\nwrt01 wrt02 wrt03 wrt04 wrt05 wrt06 wrt07 wrt08 wrt09 wrt10 wrt11 wrt12 wrt13 wrt14 wrt15 wrt16 wrt17 wrt\n18 wrt19 wrt20 wrt21 wrt22 wrt23 wrt24 wrt25 wrt26 wrt27 wrt28 wrt29 wrt30\nshort write line\n\nlast write line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Write the file."
+     ],
+     "toolUse": {
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\written.txt",
+       "content": "wrt01 wrt02 wrt03 wrt04 wrt05 wrt06 wrt07 wrt08 wrt09 wrt10 wrt11 wrt12 wrt13 wrt14 wrt15 wrt16 wrt17 wrt18 wrt19 wrt20 wrt21 wrt22 wrt23 wrt24 wrt25 wrt26 wrt27 wrt28 wrt29 wrt30\nshort write line\n\nlast write line\n"
+      }
+     },
+     "reply": "WRITE-DONE"
+    }
+   ]
+  },
+  {
+   "name": "error",
+   "run": "f02-101/error/run-4",
+   "runCells": 62,
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run the failing command.",
+    "8": "● Bash(printf '%s\\n' 'err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16",
+    "9": "  err17 err18 err19 err20 err21 err22 err23 err24' 'short error line'; exit 3)",
+    "10": "  ⎿  Error: Exit code 3",
+    "11": "     err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18 err19",
+    "12": "     err20 err21 err22 err23 err24",
+    "13": "     short error line",
+    "16": "● ERROR-DONE",
+    "18": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "call-wrap",
+     "from": [
+      8,
+      100
+     ],
+     "to": [
+      9,
+      20
+     ],
+     "raw": "\u001b[<0;101;9M\u001b[<32;21;10M\u001b[<0;21;10m",
+     "inverse": [
+      [
+       8,
+       100,
+       120
+      ],
+      [
+       9,
+       0,
+       21
+      ]
+     ],
+     "writes": [
+      "err14 err15 err16 err17 err18 err19 e"
+     ]
+    },
+    {
+     "label": "error-wrap",
+     "from": [
+      11,
+      100
+     ],
+     "to": [
+      12,
+      12
+     ],
+     "raw": "\u001b[<0;101;12M\u001b[<32;13;13M\u001b[<0;13;13m",
+     "inverse": [
+      [
+       11,
+       100,
+       120
+      ],
+      [
+       12,
+       5,
+       13
+      ]
+     ],
+     "writes": [
+      " err17 err18 err19 err20 er"
+     ]
+    },
+    {
+     "label": "error-cross",
+     "from": [
+      10,
+      0
+     ],
+     "to": [
+      13,
+      119
+     ],
+     "raw": "\u001b[<0;1;11M\u001b[<32;120;14M\u001b[<0;120;14m",
+     "inverse": [
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ],
+      [
+       12,
+       5,
+       120
+      ],
+      [
+       13,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "Error: Exit code 3\nerr01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18 err19 err20 err21 err22 err23 err24\nshort error line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Run the failing command."
+     ],
+     "toolUse": {
+      "name": "Bash",
+      "input": {
+       "command": "printf '%s\\n' 'err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18 err19 err20 err21 err22 err23 err24' 'short error line'; exit 3",
+       "description": "Fail loudly"
+      }
+     },
+     "reply": "ERROR-DONE"
+    }
+   ]
+  },
+  {
+   "name": "missing",
+   "run": "f02-101/missing/run-4",
+   "runCells": 64,
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Read the missing file.",
+    "8": "● Read(<run>\\ws\\missing-mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+    "9": "  mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.txt)",
+    "10": "  ⎿  Error: File does not exist. Note: your current working directory is",
+    "11": "     <run>\\ws.",
+    "14": "● MISS-DONE",
+    "16": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "call-wrap",
+     "from": [
+      8,
+      80
+     ],
+     "to": [
+      9,
+      20
+     ],
+     "raw": "\u001b[<0;81;9M\u001b[<32;21;10M\u001b[<0;21;10m",
+     "inverse": [
+      [
+       8,
+       80,
+       120
+      ],
+      [
+       9,
+       0,
+       21
+      ]
+     ],
+     "writes": [
+      "ng-mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+     ]
+    },
+    {
+     "label": "error-wrap",
+     "from": [
+      10,
+      40
+     ],
+     "to": [
+      11,
+      119
+     ],
+     "raw": "\u001b[<0;41;11M\u001b[<32;120;12M\u001b[<0;120;12m",
+     "inverse": [
+      [
+       10,
+       40,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "our current working directory is <run>\\ws."
+     ]
+    },
+    {
+     "label": "call-error-cross",
+     "from": [
+      8,
+      0
+     ],
+     "to": [
+      11,
+      119
+     ],
+     "raw": "\u001b[<0;1;9M\u001b[<32;120;12M\u001b[<0;120;12m",
+     "inverse": [
+      [
+       8,
+       0,
+       120
+      ],
+      [
+       9,
+       0,
+       120
+      ],
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "● Read(<run>\\ws\\missing-mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.txt)\nError: File does not exist. Note: your current working directory is <run>\\ws."
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Read the missing file."
+     ],
+     "toolUse": {
+      "name": "Read",
+      "input": {
+       "file_path": "{workspace}\\missing-mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.txt"
+      }
+     },
+     "reply": "MISS-DONE"
+    }
+   ]
+  },
+  {
+   "name": "command",
+   "run": "f02-101/command/run-4",
+   "runCells": 64,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+    "7": "arg12 arg13 arg14 arg15 arg16",
+    "8": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+    "9": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+    "11": "∷ Unknown command: /nope. Did you mean /copy?",
+    "13": "∷ Args from unknown skill: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07",
+    "14": "  arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16"
+   },
+   "steps": [
+    {
+     "label": "echo-wrap",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      7,
+      10
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;11;8M\u001b[<0;11;8m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ],
+      [
+       7,
+       0,
+       11
+      ]
+     ],
+     "writes": [
+      "rg09 arg10 arg11 arg12 arg13"
+     ]
+    },
+    {
+     "label": "result-wrap",
+     "from": [
+      8,
+      100
+     ],
+     "to": [
+      9,
+      12
+     ],
+     "raw": "\u001b[<0;101;9M\u001b[<32;13;10M\u001b[<0;13;10m",
+     "inverse": [
+      [
+       8,
+       100,
+       120
+      ],
+      [
+       9,
+       5,
+       13
+      ]
+     ],
+     "writes": [
+      "g07 arg08 arg09 arg10 ar"
+     ]
+    },
+    {
+     "label": "command-cross",
+     "from": [
+      6,
+      0
+     ],
+     "to": [
+      9,
+      119
+     ],
+     "raw": "\u001b[<0;1;7M\u001b[<32;120;10M\u001b[<0;120;10m",
+     "inverse": [
+      [
+       6,
+       0,
+       120
+      ],
+      [
+       7,
+       0,
+       120
+      ],
+      [
+       8,
+       5,
+       120
+      ],
+      [
+       9,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16\nUnknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]"
+     ]
+    },
+    {
+     "label": "notice-wrap",
+     "from": [
+      13,
+      80
+     ],
+     "to": [
+      14,
+      12
+     ],
+     "raw": "\u001b[<0;81;14M\u001b[<32;13;15M\u001b[<0;13;15m",
+     "inverse": [
+      [
+       13,
+       80,
+       120
+      ],
+      [
+       14,
+       0,
+       13
+      ]
+     ],
+     "writes": [
+      "arg03 arg04 arg05 arg06 arg07 arg08 arg09"
+     ]
+    },
+    {
+     "label": "notice-cross",
+     "from": [
+      11,
+      0
+     ],
+     "to": [
+      14,
+      119
+     ],
+     "raw": "\u001b[<0;1;12M\u001b[<32;120;15M\u001b[<0;120;15m",
+     "inverse": [
+      [
+       11,
+       0,
+       120
+      ],
+      [
+       12,
+       0,
+       120
+      ],
+      [
+       13,
+       0,
+       120
+      ],
+      [
+       14,
+       0,
+       120
+      ]
+     ],
+     "writes": [
+      "∷ Unknown command: /nope. Did you mean /copy?\n\n∷ Args from unknown skill: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "/effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16"
+     ]
+    },
+    {
+     "prompt": [
+      "/nope zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "md",
+   "run": "f02-101/md/run-3",
+   "runCells": 59,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Show lists.",
+    "8": "● - item01 item02 item03 item04 item05 item06 item07 item08 item09 item10 item11 item12 item13 item14 item15 item16",
+    "9": "    item17 item18 item19 item20 item21 item22 item23 item24 item25 item26",
+    "10": "  - second item",
+    "12": "  1. num01 num02 num03 num04 num05 num06 num07 num08 num09 num10 num11 num12 num13 num14 num15 num16 num17 num18 num19",
+    "13": "     num20 num21 num22 num23 num24 num25 num26",
+    "14": "  2. numbered two",
+    "16": "  ▎ quo01 quo02 quo03 quo04 quo05 quo06 quo07 quo08 quo09 quo10 quo11 quo12 quo13 quo14 quo15 quo16 quo17 quo18 quo19",
+    "17": "  ▎ quo20 quo21 quo22 quo23 quo24 quo25 quo26",
+    "18": "  ▎ second quote line",
+    "20": "  After the quote.",
+    "22": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "bullet-wrap",
+     "from": [
+      8,
+      100
+     ],
+     "to": [
+      9,
+      12
+     ],
+     "raw": "\u001b[<0;101;9M\u001b[<32;13;10M\u001b[<0;13;10m",
+     "inverse": [
+      [
+       8,
+       100,
+       120
+      ],
+      [
+       9,
+       2,
+       13
+      ]
+     ],
+     "writes": [
+      "4 item15 item16 item17 it"
+     ]
+    },
+    {
+     "label": "bullet-cross",
+     "from": [
+      8,
+      0
+     ],
+     "to": [
+      10,
+      119
+     ],
+     "raw": "\u001b[<0;1;9M\u001b[<32;120;11M\u001b[<0;120;11m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "- item01 item02 item03 item04 item05 item06 item07 item08 item09 item10 item11 item12 item13 item14 item15 item16 item17 item18 item19 item20 item21 item22 item23 item24 item25 item26\n- second item"
+     ]
+    },
+    {
+     "label": "number-wrap",
+     "from": [
+      12,
+      100
+     ],
+     "to": [
+      13,
+      12
+     ],
+     "raw": "\u001b[<0;101;13M\u001b[<32;13;14M\u001b[<0;13;14m",
+     "inverse": [
+      [
+       12,
+       100,
+       120
+      ],
+      [
+       13,
+       2,
+       13
+      ]
+     ],
+     "writes": [
+      " num17 num18 num19 num20 nu"
+     ]
+    },
+    {
+     "label": "number-cross",
+     "from": [
+      12,
+      0
+     ],
+     "to": [
+      14,
+      119
+     ],
+     "raw": "\u001b[<0;1;13M\u001b[<32;120;15M\u001b[<0;120;15m",
+     "inverse": [
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "1. num01 num02 num03 num04 num05 num06 num07 num08 num09 num10 num11 num12 num13 num14 num15 num16 num17 num18 num19 num20 num21 num22 num23 num24 num25 num26\n2. numbered two"
+     ]
+    },
+    {
+     "label": "quote-wrap",
+     "from": [
+      16,
+      100
+     ],
+     "to": [
+      17,
+      12
+     ],
+     "raw": "\u001b[<0;101;17M\u001b[<32;13;18M\u001b[<0;13;18m",
+     "inverse": [
+      [
+       16,
+       100,
+       120
+      ],
+      [
+       17,
+       4,
+       13
+      ]
+     ],
+     "writes": [
+      "quo17 quo18 quo19 quo20 quo"
+     ]
+    },
+    {
+     "label": "quote-cross",
+     "from": [
+      16,
+      0
+     ],
+     "to": [
+      18,
+      119
+     ],
+     "raw": "\u001b[<0;1;17M\u001b[<32;120;19M\u001b[<0;120;19m",
+     "inverse": [
+      [
+       16,
+       4,
+       120
+      ],
+      [
+       17,
+       4,
+       120
+      ],
+      [
+       18,
+       4,
+       120
+      ]
+     ],
+     "writes": [
+      "quo01 quo02 quo03 quo04 quo05 quo06 quo07 quo08 quo09 quo10 quo11 quo12 quo13 quo14 quo15 quo16 quo17 quo18 quo19 quo20 quo21 quo22 quo23 quo24 quo25 quo26\nsecond quote line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Show lists."
+     ],
+     "reply": "- item01 item02 item03 item04 item05 item06 item07 item08 item09 item10 item11 item12 item13 item14 item15 item16 item17 item18 item19 item20 item21 item22 item23 item24 item25 item26\n- second item\n\n1. num01 num02 num03 num04 num05 num06 num07 num08 num09 num10 num11 num12 num13 num14 num15 num16 num17 num18 num19 num20 num21 num22 num23 num24 num25 num26\n2. numbered two\n\n> quo01 quo02 quo03 quo04 quo05 quo06 quo07 quo08 quo09 quo10 quo11 quo12 quo13 quo14 quo15 quo16 quo17 quo18 quo19 quo20 quo21 quo22 quo23 quo24 quo25 quo26\n> second quote line\n\nAfter the quote."
+    }
+   ]
+  },
+  {
+   "name": "table",
+   "run": "f02-101/table/run-3",
+   "runCells": 62,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Show a table.",
+    "8": "● ┌──────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "9": "  │ Name │                                                Description                                                │",
+    "10": "  ├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "11": "  │ one  │ cel01 cel02 cel03 cel04 cel05 cel06 cel07 cel08 cel09 cel10 cel11 cel12 cel13 cel14 cel15 cel16 cel17     │",
+    "12": "  │      │ cel18 cel19 cel20 cel21 cel22 cel23 cel24 cel25 cel26 cel27 cel28 cel29 cel30                             │",
+    "13": "  ├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "14": "  │ two  │ short                                                                                                     │",
+    "15": "  └──────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────┘",
+    "17": "  cod01 cod02 cod03 cod04 cod05 cod06 cod07 cod08 cod09 cod10 cod11 cod12 cod13 cod14 cod15 cod16 cod17 cod18 cod19",
+    "18": "  cod20 cod21 cod22 cod23 cod24 cod25 cod26 cod27 cod28 cod29 cod30",
+    "19": "  second code line",
+    "21": "  see uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+    "22": "  uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end",
+    "23": "  last reply line",
+    "25": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "cell-wrap",
+     "from": [
+      11,
+      90
+     ],
+     "to": [
+      12,
+      30
+     ],
+     "raw": "\u001b[<0;91;12M\u001b[<32;31;13M\u001b[<0;31;13m",
+     "inverse": [
+      [
+       11,
+       90,
+       120
+      ],
+      [
+       12,
+       2,
+       31
+      ]
+     ],
+     "writes": [
+      "el14 cel15 cel16 cel17     │\n│      │ cel18 cel19 cel20 ce"
+     ]
+    },
+    {
+     "label": "cell-only",
+     "from": [
+      11,
+      11
+     ],
+     "to": [
+      12,
+      40
+     ],
+     "raw": "\u001b[<0;12;12M\u001b[<32;41;13M\u001b[<0;41;13m",
+     "inverse": [
+      [
+       11,
+       11,
+       120
+      ],
+      [
+       12,
+       2,
+       41
+      ]
+     ],
+     "writes": [
+      "cel01 cel02 cel03 cel04 cel05 cel06 cel07 cel08 cel09 cel10 cel11 cel12 cel13 cel14 cel15 cel16 cel17     │\n│      │ cel18 cel19 cel20 cel21 cel22"
+     ]
+    },
+    {
+     "label": "table-cross",
+     "from": [
+      9,
+      0
+     ],
+     "to": [
+      14,
+      119
+     ],
+     "raw": "\u001b[<0;1;10M\u001b[<32;120;15M\u001b[<0;120;15m",
+     "inverse": [
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       120
+      ],
+      [
+       11,
+       2,
+       120
+      ],
+      [
+       12,
+       2,
+       120
+      ],
+      [
+       13,
+       2,
+       120
+      ],
+      [
+       14,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "│ Name │                                                Description                                                │\n├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤\n│ one  │ cel01 cel02 cel03 cel04 cel05 cel06 cel07 cel08 cel09 cel10 cel11 cel12 cel13 cel14 cel15 cel16 cel17     │\n│      │ cel18 cel19 cel20 cel21 cel22 cel23 cel24 cel25 cel26 cel27 cel28 cel29 cel30                             │\n├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤\n│ two  │ short                                                                                                     │"
+     ]
+    },
+    {
+     "label": "code-wrap",
+     "from": [
+      17,
+      100
+     ],
+     "to": [
+      18,
+      12
+     ],
+     "raw": "\u001b[<0;101;18M\u001b[<32;13;19M\u001b[<0;13;19m",
+     "inverse": [
+      [
+       17,
+       100,
+       120
+      ],
+      [
+       18,
+       2,
+       13
+      ]
+     ],
+     "writes": [
+      "d17 cod18 cod19 cod20 cod21"
+     ]
+    },
+    {
+     "label": "code-cross",
+     "from": [
+      17,
+      0
+     ],
+     "to": [
+      19,
+      119
+     ],
+     "raw": "\u001b[<0;1;18M\u001b[<32;120;20M\u001b[<0;120;20m",
+     "inverse": [
+      [
+       17,
+       2,
+       120
+      ],
+      [
+       18,
+       2,
+       120
+      ],
+      [
+       19,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "cod01 cod02 cod03 cod04 cod05 cod06 cod07 cod08 cod09 cod10 cod11 cod12 cod13 cod14 cod15 cod16 cod17 cod18 cod19 cod20 cod21 cod22 cod23 cod24 cod25 cod26 cod27 cod28 cod29 cod30\nsecond code line"
+     ]
+    },
+    {
+     "label": "word-wrap",
+     "from": [
+      21,
+      100
+     ],
+     "to": [
+      22,
+      10
+     ],
+     "raw": "\u001b[<0;101;22M\u001b[<32;11;23M\u001b[<0;11;23m",
+     "inverse": [
+      [
+       21,
+       100,
+       120
+      ],
+      [
+       22,
+       2,
+       11
+      ]
+     ],
+     "writes": [
+      "uuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+     ]
+    },
+    {
+     "label": "word-cross",
+     "from": [
+      21,
+      0
+     ],
+     "to": [
+      23,
+      119
+     ],
+     "raw": "\u001b[<0;1;22M\u001b[<32;120;24M\u001b[<0;120;24m",
+     "inverse": [
+      [
+       21,
+       2,
+       120
+      ],
+      [
+       22,
+       2,
+       120
+      ],
+      [
+       23,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "see uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\nlast reply line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "Show a table."
+     ],
+     "reply": "| Name | Description |\n|---|---|\n| one | cel01 cel02 cel03 cel04 cel05 cel06 cel07 cel08 cel09 cel10 cel11 cel12 cel13 cel14 cel15 cel16 cel17 cel18 cel19 cel20 cel21 cel22 cel23 cel24 cel25 cel26 cel27 cel28 cel29 cel30 |\n| two | short |\n\n```\ncod01 cod02 cod03 cod04 cod05 cod06 cod07 cod08 cod09 cod10 cod11 cod12 cod13 cod14 cod15 cod16 cod17 cod18 cod19 cod20 cod21 cod22 cod23 cod24 cod25 cod26 cod27 cod28 cod29 cod30\nsecond code line\n```\n\nsee uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\nlast reply line"
+    }
+   ]
+  },
+  {
+   "name": "edges",
+   "run": "f02-101/edges/run-2",
+   "runCells": 62,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ alpha01 alpha02 alpha03 alpha04 alpha05 alpha06 alpha07 alpha08 alpha09 alpha10 alpha11 alpha12 alpha13 alpha14",
+    "7": "  alpha15 alpha16 alpha17 alpha18 alpha19 alpha20 alpha21 alpha22",
+    "9": "● PROMPT-DONE",
+    "11": "{completion}",
+    "13": "❯ dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "14": "  eee01 eee02 eee03",
+    "16": "● SPACES-DONE",
+    "18": "{completion}",
+    "20": "❯ Edges.",
+    "22": "● par01 par02 par03 par04 par05 par06 par07 par08 par09 par10 par11 par12 par13 par14 par15 par16 par17 par18 par19",
+    "23": "  par20 par21 par22   tail01 tail02 tail03 tail04 tail05 tail06 tail07 tail08 tail09 tail10 tail11 tail12 tail13 tail14",
+    "24": "  tail15 tail16 tail17 tail18 tail19 tail20",
+    "26": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "27": "  zzz01 zzz02 zzz03",
+    "29": "  ▎ ▎ deep01 deep02 deep03 deep04 deep05 deep06 deep07 deep08 deep09 deep10 deep11 deep12 deep13 deep14 deep15 deep16",
+    "30": "  ▎ deep17 deep18 deep19 deep20 deep21 deep22 deep23 deep24 deep25 deep26 deep27 deep28 deep29 deep30",
+    "32": "  EDGE-END",
+    "34": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "prompt-row-end",
+     "from": [
+      6,
+      100
+     ],
+     "to": [
+      6,
+      119
+     ],
+     "raw": "\u001b[<0;101;7M\u001b[<32;120;7M\u001b[<0;120;7m",
+     "inverse": [
+      [
+       6,
+       100,
+       120
+      ]
+     ],
+     "writes": [
+      "pha13 alpha14 "
+     ]
+    },
+    {
+     "label": "spaces-row-end",
+     "from": [
+      13,
+      100
+     ],
+     "to": [
+      13,
+      119
+     ],
+     "raw": "\u001b[<0;101;14M\u001b[<32;120;14M\u001b[<0;120;14m",
+     "inverse": [
+      [
+       13,
+       100,
+       120
+      ]
+     ],
+     "writes": [
+      "dddddddddddd    "
+     ]
+    },
+    {
+     "label": "prose-wrap",
+     "from": [
+      22,
+      100
+     ],
+     "to": [
+      23,
+      12
+     ],
+     "raw": "\u001b[<0;101;23M\u001b[<32;13;24M\u001b[<0;13;24m",
+     "inverse": [
+      [
+       22,
+       100,
+       120
+      ],
+      [
+       23,
+       2,
+       13
+      ]
+     ],
+     "writes": [
+      "r17 par18 par19 par20 par21"
+     ]
+    },
+    {
+     "label": "prose-row-end",
+     "from": [
+      22,
+      100
+     ],
+     "to": [
+      22,
+      119
+     ],
+     "raw": "\u001b[<0;101;23M\u001b[<32;120;23M\u001b[<0;120;23m",
+     "inverse": [
+      [
+       22,
+       100,
+       120
+      ]
+     ],
+     "writes": [
+      "r17 par18 par19 "
+     ]
+    },
+    {
+     "label": "prose-full-wrap",
+     "from": [
+      26,
+      100
+     ],
+     "to": [
+      27,
+      12
+     ],
+     "raw": "\u001b[<0;101;27M\u001b[<32;13;28M\u001b[<0;13;28m",
+     "inverse": [
+      [
+       26,
+       100,
+       120
+      ],
+      [
+       27,
+       2,
+       13
+      ]
+     ],
+     "writes": [
+      "yyyyyyyyyyyyyyyyyyyy zzz01 zzz02"
+     ]
+    },
+    {
+     "label": "prose-full-row-end",
+     "from": [
+      26,
+      100
+     ],
+     "to": [
+      26,
+      119
+     ],
+     "raw": "\u001b[<0;101;27M\u001b[<32;120;27M\u001b[<0;120;27m",
+     "inverse": [
+      [
+       26,
+       100,
+       120
+      ]
+     ],
+     "writes": [
+      "yyyyyyyyyyyyyyyyyyyy"
+     ]
+    },
+    {
+     "label": "prose-full-into-indent",
+     "from": [
+      26,
+      100
+     ],
+     "to": [
+      27,
+      1
+     ],
+     "raw": "\u001b[<0;101;27M\u001b[<32;2;28M\u001b[<0;2;28m",
+     "inverse": [
+      [
+       26,
+       100,
+       120
+      ]
+     ],
+     "writes": [
+      "yyyyyyyyyyyyyyyyyyyy"
+     ]
+    },
+    {
+     "label": "prose-full-indent-end",
+     "from": [
+      26,
+      100
+     ],
+     "to": [
+      27,
+      2
+     ],
+     "raw": "\u001b[<0;101;27M\u001b[<32;3;28M\u001b[<0;3;28m",
+     "inverse": [
+      [
+       26,
+       100,
+       120
+      ],
+      [
+       27,
+       2,
+       3
+      ]
+     ],
+     "writes": [
+      "yyyyyyyyyyyyyyyyyyyy z"
+     ]
+    },
+    {
+     "label": "nested-quote-cross",
+     "from": [
+      29,
+      0
+     ],
+     "to": [
+      30,
+      119
+     ],
+     "raw": "\u001b[<0;1;30M\u001b[<32;120;31M\u001b[<0;120;31m",
+     "inverse": [
+      [
+       29,
+       4,
+       120
+      ],
+      [
+       30,
+       4,
+       120
+      ]
+     ],
+     "writes": [
+      "▎ deep01 deep02 deep03 deep04 deep05 deep06 deep07 deep08 deep09 deep10 deep11 deep12 deep13 deep14 deep15 deep16 deep17 deep18 deep19 deep20 deep21 deep22 deep23 deep24 deep25 deep26 deep27 deep28 deep29 deep30"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "alpha01 alpha02 alpha03 alpha04 alpha05 alpha06 alpha07 alpha08 alpha09 alpha10 alpha11 alpha12 alpha13 alpha14 alpha15 alpha16 alpha17 alpha18 alpha19 alpha20 alpha21 alpha22"
+     ],
+     "reply": "PROMPT-DONE"
+    },
+    {
+     "prompt": [
+      "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd    eee01 eee02 eee03"
+     ],
+     "reply": "SPACES-DONE"
+    },
+    {
+     "prompt": [
+      "Edges."
+     ],
+     "reply": "par01 par02 par03 par04 par05 par06 par07 par08 par09 par10 par11 par12 par13 par14 par15 par16 par17 par18 par19 par20 par21 par22   tail01 tail02 tail03 tail04 tail05 tail06 tail07 tail08 tail09 tail10 tail11 tail12 tail13 tail14 tail15 tail16 tail17 tail18 tail19 tail20\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzz01 zzz02 zzz03\n\n> > deep01 deep02 deep03 deep04 deep05 deep06 deep07 deep08 deep09 deep10 deep11 deep12 deep13 deep14 deep15 deep16 deep17 deep18 deep19 deep20 deep21 deep22 deep23 deep24 deep25 deep26 deep27 deep28 deep29 deep30\n\nEDGE-END"
+    }
+   ]
+  },
+  {
+   "name": "multi",
+   "run": "f02-101/multi/run-2",
+   "runCells": 62,
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "! printf '%s\\n' 'two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17",
+    "7": "  two18 two19 two20 two21 two22 two23 two24'",
+    "8": "  echo second-command",
+    "9": "  ⎿  two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18 two19",
+    "10": "     two20 two21 two22 two23 two24",
+    "11": "     second-command",
+    "13": "● MULTI-REPLY",
+    "15": "{completion}",
+    "17": "∷ Unknown command: /nope. Did you mean /copy?",
+    "19": "∷ Args from unknown skill: one01 one02 one03 one04 one05 one06 one07 one08 one09 one10 one11 one12 one13 one14",
+    "20": "  one15 one16 one17 one18 one19 one20 one21 one22 one23 one24",
+    "21": "  second args line"
+   },
+   "steps": [
+    {
+     "label": "shell-lines-cross",
+     "from": [
+      6,
+      0
+     ],
+     "to": [
+      11,
+      119
+     ],
+     "raw": "\u001b[<0;1;7M\u001b[<32;120;12M\u001b[<0;120;12m",
+     "inverse": [
+      [
+       6,
+       0,
+       120
+      ],
+      [
+       7,
+       0,
+       120
+      ],
+      [
+       8,
+       0,
+       120
+      ],
+      [
+       9,
+       5,
+       120
+      ],
+      [
+       10,
+       5,
+       120
+      ],
+      [
+       11,
+       5,
+       120
+      ]
+     ],
+     "writes": [
+      "! printf '%s\\n' 'two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18 two19 two20 two21 two22 two23 two24'\n  echo second-command\ntwo01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18 two19 two20 two21 two22 two23 two24\nsecond-command"
+     ]
+    },
+    {
+     "label": "notice-lines-cross",
+     "from": [
+      19,
+      0
+     ],
+     "to": [
+      21,
+      119
+     ],
+     "raw": "\u001b[<0;1;20M\u001b[<32;120;22M\u001b[<0;120;22m",
+     "inverse": [
+      [
+       19,
+       0,
+       120
+      ],
+      [
+       20,
+       0,
+       120
+      ],
+      [
+       21,
+       0,
+       120
+      ]
+     ],
+     "writes": [
+      "∷ Args from unknown skill: one01 one02 one03 one04 one05 one06 one07 one08 one09 one10 one11 one12 one13 one14 one15 one16 one17 one18 one19 one20 one21 one22 one23 one24\n  second args line"
+     ]
+    }
+   ],
+   "script": [
+    {
+     "prompt": [
+      "!printf '%s\\n' 'two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18 two19 two20 two21 two22 two23 two24'",
+      "echo second-command"
+     ],
+     "reply": "MULTI-REPLY"
+    },
+    {
+     "prompt": [
+      "/nope one01 one02 one03 one04 one05 one06 one07 one08 one09 one10 one11 one12 one13 one14 one15 one16 one17 one18 one19 one20 one21 one22 one23 one24",
+      "second args line"
+     ]
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 in the fullscreen renderer (the only one with a mouse selection), one launch per case. Each case leaves wrapped rows on screen and drags over them: one drag over a wrap alone and one that also crosses a real line end.",
+  "Joined, a wrap adding nothing or the spaces it left out: a submitted prompt, a '!' line and its output, a Bash call row, a Read call row with its path, a Bash result, a tool error (Bash's 'Error: Exit code 3' and Read's 'File does not exist'), a command's result (/effort), a notice, a reply's paragraph, its code line and a word longer than the row.",
+  "List items: a bulleted and a numbered item are joined; the indent under the marker is highlighted on the wrapped row and not copied.",
+  "Quotations: joined; the '▎ ' of the quote is neither highlighted nor copied. In a quote inside a quote the inner '▎ ' is text of the first row: highlighted and copied, and not drawn again on the wrapped row.",
+  "Tables: not joined. A cell wrapped over two rows is copied as two lines with the borders between them.",
+  "A Write result is not joined: its preview's wrapped line keeps a line feed at the wrap, unlike every other surface. Its line numbers, up to the space after them, are neither highlighted nor copied.",
+  "Trailing spaces: a wrapped row keeps the spaces it ends with, also when the drag ends on that row. A wrap after an exactly full row leaves one space out, which is copied only when the drag reaches the wrapped row's first text column.",
+  "Selected and copied although they lead a row: '❯ ', '! ', a call row's '● ', a notice's '∷ ' and the indent of a prompt's, a '!' line's or a notice's second line. Never: a reply's two cells and a result's five.",
+  "Every run left no process of its own and made no connection beyond 127.0.0.1.",
+  "Not recorded: an Edit diff's rows, an older '!' output folded to a preview, a row of a running Turn, the grouped row, the completion row, the header, a queued prompt, a plan, an agent's rows, a list or a table inside a quote, a fenced block inside a list item, a notice wider than the terminal at other sizes, and the classic renderer (no mouse there)."
+ ]
+}

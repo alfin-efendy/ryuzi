@@ -144,7 +144,7 @@ fn read_rows(
 
 /// The cells a file change's lines are drawn in under its row in the transcript
 /// (fixtures/authorization/write-over-and-edit-failures-120x40.json: '      1 -old line').
-pub(super) const DIFF_INDENT: usize = 5;
+pub(in super::super) const DIFF_INDENT: usize = 5;
 
 /// How many lines a change added and removed, as its row under the call says it: 'Added 1 line,
 /// removed 1 line' (fixtures/authorization/write-over-and-edit-failures-120x40.json), or one of
