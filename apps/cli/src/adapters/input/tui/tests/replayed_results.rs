@@ -365,8 +365,7 @@ fn an_opened_summary_of_two_results_closes_from_either() {
         let ws = &scratch.0;
         let (one, two) = (ws.join("one.txt"), ws.join("two.txt"));
         let files = [&one, &two]
-            .map(|path| (path.clone(), b"a
-".to_vec()))
+            .map(|path| (path.clone(), b"a\n".to_vec()))
             .to_vec();
         let mut boot = Boot::default();
         let turns = vec![
@@ -387,7 +386,7 @@ fn an_opened_summary_of_two_results_closes_from_either() {
                 .iter()
                 .position(|shown| shown.contains(row))
                 .unwrap_or_else(|| panic!("no {row}: {:#?}", shell.screen()));
-            let report = format!("[<0;10;{0}M[<0;10;{0}m", row + 1);
+            let report = format!("\x1b[<0;10;{0}M\x1b[<0;10;{0}m", row + 1);
             for input in keys::Parser::default().push(&report) {
                 shell.input(input, at, WIDTH, HEIGHT);
             }
