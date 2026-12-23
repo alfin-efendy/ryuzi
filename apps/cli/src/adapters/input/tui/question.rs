@@ -826,7 +826,6 @@ impl Dialog {
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
         let max_focus = if multi { count + 2 } else { count + 1 };
-        // Numbered choices act like Enter. Other just takes focus, then digits are text.
         let key = match key {
             // chunk-w66j2zem.js `Ve`: on a choice of several, a digit takes or leaves the box of
             // its number, Other's too, and the focus stays. Its list is off on 'Chat about this',
@@ -849,6 +848,7 @@ impl Dialog {
                     return false;
                 }
             }
+            // Of one choice, a number acts like Enter. Other just takes focus, then digits are text.
             Key::Char(c @ '1'..='9') if !multi && !self.on_other() => {
                 let index = c as usize - '1' as usize;
                 if index > max_focus {
