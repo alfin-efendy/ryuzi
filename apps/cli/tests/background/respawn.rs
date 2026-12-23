@@ -185,6 +185,10 @@ fn respawn_restarts_one_session_under_its_id_and_leaves_the_other() {
     );
     assert!(number(&entry["startedAt"]) > number(&entry_of(&before, &a)["startedAt"]));
     assert_eq!([job_state(&probe, &a), job_state(&probe, &b)], jobs);
+    // The end of its process is its first terminal time (`expected.jobTimes`).
+    let first = probe.job(&a)["firstTerminalAt"].clone();
+    assert!(number(&first) > number(&entry_of(&before, &a)["startedAt"]));
+    assert!(probe.job(&b).get("firstTerminalAt").is_none());
 
     answers_as(
         &probe,
@@ -195,6 +199,7 @@ fn respawn_restarts_one_session_under_its_id_and_leaves_the_other() {
     );
     owned.record();
     idle_session(&probe, &a, &[old, number(&record["pid"])]);
+    assert_eq!(probe.job(&a)["firstTerminalAt"], first);
     assert_eq!(requests(&mock), sent, "a respawn sent a request");
     assert_eq!(
         [conversation(&probe, A), conversation(&probe, B)],
@@ -624,5 +629,241 @@ fn respawn_says_when_it_cannot_confirm_the_running_process_ended() {
         );
     }
     assert_eq!(pid(&probe, &short), old);
+    owned.end();
+}
+
+/// A Session that a stop ended before its first Turn has no conversation, so `respawn` starts it
+/// with the prompt it never sent, and its job is busy with it (chunk-jf5bp8cv.js `Aqi`, `intent`;
+/// not measured).
+#[test]
+fn respawn_sends_the_prompt_a_stop_kept_back() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let first = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    owned.record();
+    let id = "0c19c19c-1111-4222-8333-c19c19c00001";
+    let (short, unsent) = (&id[..8], "Say hello.");
+    let hold = probe.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    let answer = probe.control(json!({"op": "dispatch", "d": {
+        "proto": 1, "short": short, "sessionId": id, "cwd": probe.workspace, "prompt": unsent,
+        "options": [], "createdAt": 1, "source": "shell",
+    }}));
+    owned.record();
+    assert_eq!(answer["ok"], true, "{answer}");
+    probe.answers(&["stop", short], &mock, &format!("stopped {short}\n"));
+    fs::remove_file(hold).unwrap();
+    assert!(probe.journal(id).is_none());
+    assert!(main_requests(&mock).is_empty());
+
+    let run = probe.client(&["respawn", short], &mock);
+    owned.record();
+    assert_eq!(run.stdout, format!("restarted {short}\n"), "{}", run.stderr);
+    let job = probe.job(short);
+    assert_eq!(
+        job_state(&probe, short),
+        json!({"state": "running", "detail": unsent, "tempo": "active"})
+    );
+    assert!(job.get("lastTerminalAt").is_none(), "{job}");
+    wait_for(Duration::from_secs(60), "the first Turn", || {
+        let journal = probe.journal(id)?;
+        journal.contains(r#""type":"assistant""#).then_some(())
+    });
+    owned.record();
+    let turns = main_requests(&mock);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert!(last_user_text(&turns[0]).contains(unsent), "{turns:?}");
+
+    // Its conversation goes on from here: nothing is sent again.
+    let old = pid(&probe, short);
+    let run = probe.client(&["respawn", short], &mock);
+    owned.record();
+    assert_eq!(run.stdout, format!("restarted {short}\n"), "{}", run.stderr);
+    idle_session(&probe, short, &[old]);
+    assert_eq!(main_requests(&mock).len(), 1, "a respawn sent a Turn");
+    stop_each(&probe, &mock, &[&first, short]);
+    owned.end();
+}
+
+/// One writer per Session (ADR 0010): a stopped Session whose conversation another process has
+/// open is refused in the reference's words and nothing starts (chunk-jf5bp8cv.js `Aqi`,
+/// `resume_session_live_elsewhere`; chunk-brsxhrk4.js `GHo`; not measured).
+#[test]
+fn respawn_refuses_a_conversation_another_process_has_open() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let ws = probe.workspace.clone();
+    seeded(&probe, &mock, &ws, A);
+    let a = taken(&probe, &mock, &mut owned, &ws, A, None);
+    let kept = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    owned.record();
+    probe.answers(&["stop", &a], &mock, &format!("stopped {a}\n"));
+    let refused = |line: &str| {
+        let job = probe.job(&a);
+        let run = probe.client(&["respawn", &a], &mock);
+        assert_eq!(
+            (run.status.code(), run.stdout.as_str(), run.stderr.as_str()),
+            (Some(1), "", line)
+        );
+        assert_eq!(probe.job(&a), job);
+        assert!(probe.read("daemon/roster.json")["workers"][&a].is_null());
+    };
+
+    // An interactive Session's registration, for which the mock's live process stands.
+    let sessions = probe.profile.join("sessions");
+    let held = sessions.join(format!("{}.json", mock.pid()));
+    let mut record =
+        json!({"sessionId": A, "kind": "interactive", "cwd": probe.workspace, "startedAt": 1});
+    fs::write(&held, record.to_string()).unwrap();
+    refused("Can't open — this session is running in another terminal\n");
+    // A shell that left its conversation to the job does not hold it.
+    record["parkedJobId"] = json!(a);
+    fs::write(&held, record.to_string()).unwrap();
+    probe.answers(&["respawn", &a], &mock, &format!("restarted {a}\n"));
+    owned.record();
+    idle_session(&probe, &a, &[]);
+    owned.record();
+    fs::remove_file(held).unwrap();
+    probe.answers(&["stop", &a], &mock, &format!("stopped {a}\n"));
+
+    // A writer's lock alone, as a print run holds it.
+    let projects = fs::read_dir(probe.profile.join("projects")).unwrap();
+    let journal = (projects.flatten())
+        .map(|project| project.path().join(format!("{A}.jsonl")))
+        .find(|path| path.is_file())
+        .unwrap();
+    let own = std::process::id();
+    let owner = json!({"pid": own, "started": processes::started(own), "nonce": "another"});
+    let lock = journal.with_extension("lock");
+    fs::write(&lock, owner.to_string()).unwrap();
+    refused(
+        "This conversation is already open in another running Ryuzi session — use that one, or \
+         close it and try again\n",
+    );
+    fs::remove_file(lock).unwrap();
+    stop_each(&probe, &mock, &[&kept]);
+    owned.end();
+}
+
+/// A saved job must still name the Session its worker runs (ADR 0089): the process is left alone.
+#[test]
+fn respawn_refuses_a_job_of_another_session() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    owned.record();
+    let old = pid(&probe, &short);
+    let worker = worker_of(&probe, &short);
+    let mut job = probe.job(&short);
+    job["sessionId"] = json!(format!("{short}-1111-4222-8333-000000000009"));
+    job["resumeSessionId"] = job["sessionId"].clone();
+    let path = probe.profile.join(format!("jobs/{short}/state.json"));
+    fs::write(&path, job.to_string()).unwrap();
+    let run = probe.client(&["respawn", &short], &mock);
+    owned.record();
+    assert_eq!(
+        (run.status.code(), run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(1),
+            "",
+            "the job and its conversation name different Sessions\n"
+        )
+    );
+    assert_eq!(
+        (pid(&probe, &short), worker_of(&probe, &short)),
+        (old, worker)
+    );
+    assert_eq!(probe.job(&short), job);
+    owned.end();
+}
+
+/// A `respawn` that lands while a crashed worker is being replaced takes the Session over from
+/// the replacement: one try restarts it, and one worker runs.
+#[test]
+fn respawn_takes_over_from_a_replacement_that_starts() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = after_a_turn(&probe, &mock, &mut owned, "Say hello.", "unused");
+    let old = pid(&probe, &short);
+    let sent = requests(&mock);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    // The service holds the replacement once its worker runs, while the file is there.
+    let hold = probe.profile.join(format!("hold-again-{short}"));
+    fs::write(&hold, "").unwrap();
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, 222));
+    wait_for(Duration::from_secs(40), "the held replacement", || {
+        probe.exists(&format!("held-again-{short}")).then_some(())
+    });
+    owned.record();
+    let mut client = probe
+        .command(&probe.workspace, &["respawn", &short], &mock)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while client.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    fs::remove_file(&hold).unwrap();
+    let run = client.wait_with_output().unwrap();
+    owned.record();
+    assert_eq!(
+        (
+            run.status.code(),
+            String::from_utf8_lossy(&run.stdout).into_owned(),
+            String::from_utf8_lossy(&run.stderr).into_owned()
+        ),
+        (Some(0), format!("restarted {short}\n"), String::new())
+    );
+    let record = idle_session(&probe, &short, &[old]);
+    owned.record();
+    let worker = worker_of(&probe, &short);
+    assert_eq!(probe.job(&short)["state"], "running");
+    thread::sleep(Duration::from_secs(12));
+    assert_eq!(worker_of(&probe, &short), worker, "restarted again");
+    assert_eq!(pid(&probe, &short), number(&record["pid"]));
+    assert_eq!(requests(&mock), sent, "a respawn sent a request");
+    stop_each(&probe, &mock, &[&short]);
+    owned.end();
+}
+
+/// A stop waits for no other Session's start.
+#[test]
+fn a_stop_does_not_wait_for_another_session_that_starts() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let ws = probe.workspace.clone();
+    seeded(&probe, &mock, &ws, A);
+    let other = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    owned.record();
+    idle_session(&probe, &other, &[]);
+    let a = &A[..8];
+    let hold = probe.profile.join(format!("hold-start-{a}"));
+    fs::write(&hold, "").unwrap();
+    let mut client = probe
+        .command(&ws, &["--bg", "--resume", A], &mock)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for(Duration::from_secs(40), "the held start", || {
+        probe.exists(&format!("jobs/{a}")).then_some(())
+    });
+    let run = probe.client(&["stop", &other], &mock);
+    fs::remove_file(&hold).unwrap();
+    client.wait().unwrap();
+    owned.record();
+    assert_eq!(
+        (run.status.code(), run.stdout.as_str(), run.stderr.as_str()),
+        (Some(0), format!("stopped {other}\n").as_str(), "")
+    );
     owned.end();
 }

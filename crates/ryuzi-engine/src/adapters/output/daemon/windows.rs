@@ -25,7 +25,7 @@ use super::{
 };
 use crate::adapters::output::{journal, process};
 use crate::application::session::is_uuid;
-use crate::domain::background::{self, After, Ending, Launch, Restarting};
+use crate::domain::background::{self, After, Ended, Ending, Launch, Respawn, Restarting};
 use crate::identity::VERSION;
 
 /// A worker has no console of its own and so no window: the pseudo-console it makes is the only
@@ -37,6 +37,8 @@ const ERROR_SHARING_VIOLATION: i32 = 32;
 const LINE_WAIT: Duration = Duration::from_secs(5);
 /// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
+/// A job whose record names another Session than its conversation or its worker (ADR 0089).
+const OTHER_SESSION: &str = "the job and its conversation name different Sessions";
 /// How long the service stays without a Session once it has had one (chunk-ff125bag.js `Gt`).
 const IDLE_GRACE: Duration = Duration::from_secs(5);
 /// How long it stays without a Session when it never had one (chunk-ff125bag.js `Hr`).
@@ -471,6 +473,34 @@ fn own<'a>(
     (workers.get_mut(short)).filter(|worker| Arc::ptr_eq(&worker.terminal, terminal))
 }
 
+/// The Sessions, by their short ids, for which one thing is in progress.
+#[derive(Default)]
+struct Marks(Mutex<BTreeSet<String>>);
+
+/// One Session's mark, taken off when it leaves its scope.
+struct Mark<'a>(&'a Marks, String);
+
+impl Marks {
+    fn shorts(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn mark(&self, short: &str) -> Mark<'_> {
+        self.shorts().insert(short.to_owned());
+        Mark(self, short.to_owned())
+    }
+
+    fn has(&self, short: &str) -> bool {
+        self.shorts().contains(short)
+    }
+}
+
+impl Drop for Mark<'_> {
+    fn drop(&mut self) {
+        self.0.shorts().remove(&self.1);
+    }
+}
+
 struct Service {
     profile: Profile,
     keys: Keys,
@@ -493,6 +523,10 @@ struct Service {
     /// Held while a stopped Session is woken or a Session is restarted, so that each has one
     /// process.
     waking: Mutex<()>,
+    /// The Sessions being woken or restarted, whose stop waits for their new worker.
+    restarting: Marks,
+    /// The crashed Sessions whose replacement worker is being started.
+    replacing: Marks,
 }
 
 /// The service's launches and Sessions, which keep it running.
@@ -545,6 +579,8 @@ impl Service {
             began: Instant::now(),
             clients: AtomicU64::new(1),
             waking: Mutex::new(()),
+            restarting: Marks::default(),
+            replacing: Marks::default(),
         }
     }
 
@@ -945,6 +981,7 @@ impl Service {
         if own(&mut workers, short, terminal).is_none() {
             return Ok(None);
         }
+        let replacing = self.replacing.mark(short);
         drop(workers);
         let replacement = self.replacement(launch, terminal);
         let mut workers = self.workers();
@@ -956,6 +993,7 @@ impl Service {
             return Ok(None);
         };
         let mut hosted = replacement?;
+        drop(replacing);
         let pid = hosted.child.id();
         worker.session_pid = hosted.session_pid;
         worker.input = hosted.child.stdin.take();
@@ -1020,6 +1058,16 @@ impl Service {
                 }
                 failed(error)
             })?;
+        // A test holds the replacement, its worker running, while `hold-again-<short>` exists.
+        #[cfg(feature = "testing")]
+        {
+            let hold = self.profile.root.join(format!("hold-again-{short}"));
+            if hold.exists() {
+                let held = self.profile.root.join(format!("held-again-{short}"));
+                let _ = fs::write(held, "");
+                held_while(|| hold.exists());
+            }
+        }
         let pid = hosted.child.id();
         if let Err(error) = terminal.reconnect(&hosted.pipe, pid, &self.keys.control, size) {
             end(&mut hosted.child);
@@ -1231,6 +1279,7 @@ impl Service {
             );
         };
         let waking = self.waking.lock().unwrap_or_else(PoisonError::into_inner);
+        let waking = (waking, self.restarting.mark(&short));
         let running = (self.workers().get(&short)).map(|worker| worker.entry["pid"].clone());
         if let Some(pid) = running {
             drop(waking);
@@ -1321,6 +1370,7 @@ impl Service {
             return refuse(&mut connection, "EKILL", unconfirmed);
         }
         let restarting = self.waking.lock().unwrap_or_else(PoisonError::into_inner);
+        let restarting = (restarting, self.restarting.mark(&short));
         let Some(job) = self.profile.job_record(&short) else {
             let why = "Can't restart this session — its saved state is missing";
             return refuse(&mut connection, "ENOSTATE", why);
@@ -1332,6 +1382,10 @@ impl Service {
         });
         let (launch, size) = match running {
             Some((_, _, true)) => return refuse(&mut connection, "EKILL", unconfirmed),
+            // The job must still name the Session its worker runs (ADR 0089).
+            Some((launch, ..)) if job["sessionId"] != launch.session_id.as_str() => {
+                return refuse(&mut connection, "EPROTO", OTHER_SESSION);
+            }
             Some((launch, size, false)) => (launch, size),
             None => match saved_launch(&short, &job) {
                 Ok(mut launch) => {
@@ -1357,7 +1411,10 @@ impl Service {
         if let Err(why) = self.started_again(&launch, &job) {
             return refuse(&mut connection, "EPROTO", &why);
         }
-        let Ok(interrupted) = self.end_to_restart(&short) else {
+        if let Some(why) = self.open_elsewhere(&short, &launch.session_id) {
+            return refuse(&mut connection, "ETAKEN", why);
+        }
+        let Ok(ended) = self.end_to_restart(&short) else {
             return refuse(&mut connection, "EKILL", unconfirmed);
         };
         // What it starts with is read once its process is gone: it may have journaled meanwhile.
@@ -1365,9 +1422,10 @@ impl Service {
             Ok(again) => again,
             Err(why) => return refuse(&mut connection, "EPROTO", &why),
         };
-        let mode = match journal::find(&self.profile.root, &launch.session_id) {
-            Some(_) => resume_mode(&launch.session_id, false),
-            None => json!({"mode": "prompt", "args": arguments}),
+        let journaled = journal::find(&self.profile.root, &launch.session_id).is_some();
+        let mode = match journaled {
+            true => resume_mode(&launch.session_id, false),
+            false => json!({"mode": "prompt", "args": arguments}),
         };
         let started = self.start_worker(&launch, &folder, &arguments, size, mode);
         let (worker, mut child) = match started {
@@ -1381,7 +1439,11 @@ impl Service {
         };
         let worker_pid = child.id();
         let job = self.profile.job_record(&short).unwrap_or(job);
-        let record = background::respawned(&job, interrupted, process::now_ms());
+        let restart = match journaled {
+            true => Respawn::Resumed(ended),
+            false => Respawn::Anew(launch.prompt.as_deref()),
+        };
+        let record = background::respawned(&job, restart, process::now_ms());
         let path = self.profile.job(&short).join("state.json");
         // Its job is written before its process may run, which writes it too.
         let registered = write_text(&self.profile.pid_file(&short), &worker_pid.to_string())
@@ -1408,13 +1470,18 @@ impl Service {
     }
 
     /// Ends the process that runs for the Session `short`, if any, for a restart, so that its job
-    /// is left as it is, and waits until it is gone. Says whether that ended a Turn, or fails
-    /// when its end could not be confirmed.
-    fn end_to_restart(&self, short: &str) -> Result<bool, ()> {
+    /// is left as it is, and waits until it is gone, with the replacement a crashed one may be
+    /// getting. Says what that ended, or fails when its end could not be confirmed.
+    fn end_to_restart(&self, short: &str) -> Result<Ended, ()> {
         let mut workers = self.workers();
         let Some(worker) = workers.get_mut(short) else {
-            return Ok(false);
+            drop(workers);
+            return self.replaced(short).then_some(Ended::Nothing).ok_or(());
         };
+        // A stop that came meanwhile goes first.
+        if worker.killed.is_some() {
+            return Err(());
+        }
         let session_pid = worker.session_pid;
         let registration = self.profile.sessions().join(format!("{session_pid}.json"));
         // A Session in a Turn, or asking during one, is not idle.
@@ -1450,7 +1517,53 @@ impl Service {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        Ok(interrupted)
+        if !self.replaced(short) {
+            return Err(());
+        }
+        Ok(match interrupted {
+            true => Ended::Turn,
+            false => Ended::Idle,
+        })
+    }
+
+    /// Waits until no replacement worker of the Session `short` is being started: one whose
+    /// Session has left the roster is ended by the thread that started it, and until then it
+    /// holds the terminal pipe the next worker serves.
+    fn replaced(&self, short: &str) -> bool {
+        let deadline = Instant::now() + REGISTRATION_WAIT + KILL_WAIT * 2;
+        while self.replacing.has(short) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// Why the conversation `session_id` cannot go on in the job `short`: another process has it
+    /// open (chunk-jf5bp8cv.js `Aqi`, `resume_session_live_elsewhere`). A shell that left it to a
+    /// job does not hold it (chunk-brsxhrk4.js `m$t`).
+    fn open_elsewhere(&self, short: &str, session_id: &str) -> Option<&'static str> {
+        let journal = journal::find(&self.profile.root, session_id)?;
+        let kinds: Vec<Value> = (self.profile.live_registrations().into_iter())
+            .filter(|held| held["sessionId"] == session_id && held["jobId"] != short)
+            .filter(|held| held["kind"] != "interactive" || held.get("parkedJobId").is_none())
+            .map(|held| held["kind"].clone())
+            .filter(Value::is_string)
+            .collect();
+        if kinds.iter().any(|kind| kind == "interactive") {
+            return Some("Can't open — this session is running in another terminal");
+        }
+        // The Session's own process holds the journal while it runs, and for a moment after.
+        let deadline = Instant::now() + KILL_WAIT;
+        let mut held = !kinds.is_empty();
+        while !held && !self.workers().contains_key(short) && journal::held(&journal) {
+            held = Instant::now() >= deadline;
+            thread::sleep(Duration::from_millis(20));
+        }
+        held.then_some(
+            "This conversation is already open in another running Ryuzi session — use that one, or close it and try again",
+        )
     }
 
     /// Waits for the worker of `short` to end, and ends it once it was asked to stop and has
@@ -1531,9 +1644,16 @@ impl Service {
         if fault("kill") {
             return refuse(connection, "EKILL", "its worker did not confirm the stop");
         }
-        // A restart in progress ends first, so that the stop reaches its new worker.
-        let restarting = self.waking.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut workers = self.workers();
+        // A restart of this Session in progress ends first, so that the stop reaches its new
+        // worker.
+        let mut workers = loop {
+            let workers = self.workers();
+            if !self.restarting.has(short) {
+                break workers;
+            }
+            drop(workers);
+            thread::sleep(Duration::from_millis(20));
+        };
         let Some(worker) = workers.get_mut(short) else {
             drop(workers);
             return refuse(connection, "ENOJOB", ENDED);
@@ -1542,7 +1662,6 @@ impl Service {
         worker.killed.get_or_insert_with(Instant::now);
         worker.stopped_itself |= request["from"] == "session";
         drop(worker.input.take());
-        drop(restarting);
         // Between a crash and its replacement no process is left to confirm the stop.
         if worker.pending && self.remove(&mut workers, short, true) {
             self.log.line(&format!("bg settled {short} (killed)"));
@@ -1915,7 +2034,7 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 fn saved_launch(short: &str, job: &Value) -> Result<Launch, String> {
     // A saved job must still name this Session (ADR 0089).
     if (job.get("resumeSessionId")).is_some_and(|id| id != &job["sessionId"]) {
-        return Err("the job and its conversation name different Sessions".into());
+        return Err(OTHER_SESSION.into());
     }
     Launch::from_json(&json!({
         "proto": 1, "short": short, "sessionId": job["sessionId"],

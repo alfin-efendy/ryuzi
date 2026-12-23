@@ -222,6 +222,12 @@
       },
       "note": "The Session is idle again 1.0 s after the command, not after the 10 s. No second restart within 12 s. No request."
     },
+    "jobTimes": {
+      "running": "In cases one, all and held the time the process was ended becomes the job's firstTerminalAt, null before. A later respawn or stop keeps it. lastTerminalAt stays absent.",
+      "crashed": "As running: firstTerminalAt is the time of the respawn.",
+      "stopped": "firstTerminalAt is kept, lastTerminalAt removed.",
+      "fresh": "firstTerminalAt stays null. needs, 'send a prompt to start' before, is absent after, as in case all for a1900000, taken without a prompt."
+    },
     "agentsJson": {
       "argv": ["agents", "--json"],
       "case one": "After respawn {a} has a new pid and startedAt, so it is listed after {b}. Both idle, working. {b}'s entry does not change.",

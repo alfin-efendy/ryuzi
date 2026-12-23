@@ -1223,27 +1223,70 @@ pub fn restarting(job: &Value, stage: Restarting<'_>, now: u64) -> Value {
     job
 }
 
-/// The job `job` once `respawn` started its Session again at `now` (respawn-piped.json). One that
-/// had ended runs again, and one that waited for its crash restart runs with what it says of the
-/// crash. A Turn the restart `interrupted` is not run again, so its job waits for a prompt. Any
-/// other job keeps its state.
-pub fn respawned(job: &Value, interrupted: bool, now: u64) -> Value {
+/// What `respawn` ended of a Session before it started it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// No worker held it.
+    Nothing,
+    /// A process that waited at its prompt, or a worker that had crashed.
+    Idle,
+    /// A process in a Turn.
+    Turn,
+}
+
+/// How `respawn` started a Session again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Respawn<'a> {
+    /// With its conversation and without a prompt, once what ran for it had ended.
+    Resumed(Ended),
+    /// Anew, for it has no conversation, with the prompt it had not sent, if any.
+    Anew(Option<&'a str>),
+}
+
+/// The job `job` once `respawn` started its Session again at `now` (respawn-piped.json
+/// `expected.jobTimes` and the `job` of its cases). One that had ended runs again, and one that
+/// waited for its crash restart runs with what it says of the crash. A Turn the restart ended is
+/// not run again, so its job waits for a prompt, as does one whose replacement was still
+/// resuming. Any other job keeps its state. The end of a process of a conversation is its first
+/// terminal time, and a Session started anew has none; with a prompt its job is busy with it
+/// (chunk-jf5bp8cv.js `Aqi`, `YEn`; not measured).
+pub fn respawned(job: &Value, restart: Respawn<'_>, now: u64) -> Value {
     let mut job = job.clone();
-    if settled(&job) {
-        if let Some(record) = job.as_object_mut() {
-            for key in ["needs", "block", "inFlight", "lastTerminalAt"] {
-                record.remove(key);
-            }
+    let (was_settled, state) = (settled(&job), job["state"].clone());
+    if let Some(record) = job.as_object_mut() {
+        for key in ["needs", "block", "inFlight", "lastTerminalAt"] {
+            record.remove(key);
         }
+        match restart {
+            Respawn::Anew(_) => {
+                record.remove("firstTerminalAt");
+            }
+            Respawn::Resumed(Ended::Idle | Ended::Turn)
+                if record.get("firstTerminalAt").is_none_or(Value::is_null) =>
+            {
+                record.insert("firstTerminalAt".into(), now.into());
+            }
+            Respawn::Resumed(_) => {}
+        }
+    }
+    if was_settled {
         job["state"] = "running".into();
         job["detail"] = "".into();
         job["tempo"] = "idle".into();
-    } else if matches!(job["state"].as_str(), Some("crashed" | "resuming")) {
+    } else if state == "crashed" {
         job["state"] = "running".into();
         job["tempo"] = "idle".into();
-    } else if interrupted {
+    } else if state == "resuming" || restart == Respawn::Resumed(Ended::Turn) {
+        job["state"] = "working".into();
         job["tempo"] = "blocked".into();
         job["needs"] = "send a prompt to start".into();
+    }
+    if let Respawn::Anew(Some(prompt)) = restart {
+        job["detail"] = shown(prompt).into();
+        job["tempo"] = "active".into();
+        if let Some(record) = job.as_object_mut() {
+            record.remove("needs");
+        }
     }
     job["updatedAt"] = now.into();
     job
@@ -1644,13 +1687,20 @@ mod tests {
             json!({"state": state, "detail": "exit 1; respawning", "tempo": tempo,
                 "updatedAt": 1, "firstTerminalAt": 3})
         };
+        let resumed = Respawn::Resumed;
         let mut idle = job("working", "idle");
-        let after = respawned(&idle, false, 9);
+        let after = respawned(&idle, resumed(Ended::Idle), 9);
         idle["updatedAt"] = 9.into();
         assert_eq!(after, idle);
+        // The first terminal time is the first end of a process of its conversation.
+        for (ended, first) in [(Ended::Idle, json!(9)), (Ended::Nothing, Value::Null)] {
+            idle["firstTerminalAt"] = Value::Null;
+            let after = respawned(&idle, resumed(ended), 9);
+            assert_eq!(after["firstTerminalAt"], first, "{ended:?}");
+        }
 
         let mut turn = job("working", "active");
-        let after = respawned(&turn, true, 9);
+        let after = respawned(&turn, resumed(Ended::Turn), 9);
         turn["updatedAt"] = 9.into();
         turn["tempo"] = "blocked".into();
         turn["needs"] = "send a prompt to start".into();
@@ -1659,18 +1709,44 @@ mod tests {
         let mut stopped = job("stopped", "idle");
         stopped["lastTerminalAt"] = 4.into();
         assert_eq!(
-            respawned(&stopped, false, 9),
+            respawned(&stopped, resumed(Ended::Nothing), 9),
             json!({"state": "running", "detail": "", "tempo": "idle", "updatedAt": 9,
                 "firstTerminalAt": 3})
         );
 
-        for crashed in [job("crashed", "idle"), job("resuming", "active")] {
-            let mut running = crashed.clone();
-            running["state"] = "running".into();
-            running["tempo"] = "idle".into();
-            running["updatedAt"] = 9.into();
-            assert_eq!(respawned(&crashed, false, 9), running);
-        }
+        let crashed = job("crashed", "idle");
+        let mut running = crashed.clone();
+        running["state"] = "running".into();
+        running["updatedAt"] = 9.into();
+        assert_eq!(respawned(&crashed, resumed(Ended::Idle), 9), running);
+        // chunk-jf5bp8cv.js `Aqi`, `Qzt`: an active job of a passing state waits for a prompt.
+        let resuming = job("resuming", "active");
+        assert_eq!(respawned(&resuming, resumed(Ended::Idle), 9), turn);
+    }
+
+    /// chunk-jf5bp8cv.js `Aqi` with `YEn`, and respawn-piped.json `expected.jobTimes.fresh`: a
+    /// Session started anew has no terminal time, and with a prompt its job is busy with it.
+    #[test]
+    fn a_job_started_anew_is_busy_with_the_prompt_it_sends() {
+        let mut stopped = json!({"state": "stopped", "detail": "stopped", "tempo": "idle",
+            "updatedAt": 1, "firstTerminalAt": 3, "lastTerminalAt": 4});
+        let busy = json!({"state": "running", "detail": "Say hello.", "tempo": "active",
+            "updatedAt": 9});
+        let sent = Respawn::Anew(Some("Say hello."));
+        assert_eq!(respawned(&stopped, sent, 9), busy);
+        let idle = respawned(&stopped, Respawn::Anew(None), 9);
+        assert_eq!(
+            (&idle["tempo"], idle.get("firstTerminalAt")),
+            (&json!("idle"), None)
+        );
+        // Also when a process ran for it: it had not sent the prompt.
+        stopped["state"] = "working".into();
+        stopped["needs"] = "send a prompt to start".into();
+        let again = respawned(&stopped, sent, 9);
+        assert_eq!(
+            (&again["state"], &again["tempo"], again.get("needs")),
+            (&json!("working"), &json!("active"), None)
+        );
     }
 
     #[test]

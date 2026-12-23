@@ -1005,6 +1005,47 @@ mod tests {
         assert_eq!(open(Entrypoint::Shell).recipient, None);
     }
 
+    /// The history dispatch rule: a history both wrote is taken for the Provider, endpoint, key
+    /// and Session it was bound to, and any other asks first.
+    #[test]
+    fn a_mixed_history_still_asks_for_another_provider_endpoint_key_or_session() {
+        let scratch = Scratch::new("print-then-shell-elsewhere");
+        let secret = [7; 32];
+        let bound =
+            |provider, endpoint, key| environment_recipient(&secret, provider, endpoint, key);
+        let own = bound("anthropic", "https://a.invalid", "key-a");
+        let mut print = writer(&scratch);
+        print.bind_recipient(Some(&own));
+        print.append(&prompt("From print.")).unwrap();
+        let (journal, id) = (print.journal.clone(), print.session.clone());
+        drop(print);
+        let open = || {
+            let (writer, _) =
+                Writer::open(journal.clone(), Path::new(r"D:\w\ws"), Entrypoint::Shell)
+                    .unwrap_or_else(|_| panic!("the journal does not open"));
+            writer
+        };
+        let mut shell = open();
+        shell.bind_recipient(Some(&own));
+        shell.append(&prompt("From the shell.")).unwrap();
+        drop(shell);
+        let reopened = |id: &str| Reopened {
+            recipient: open().recipient.clone(),
+            id: Some(id.into()),
+            ..Reopened::default()
+        };
+        assert!(matches_recipient(&reopened(&id), Some(&own), true));
+        for other in [
+            bound("openai", "https://a.invalid", "key-a"),
+            bound("anthropic", "https://b.invalid", "key-a"),
+            bound("anthropic", "https://a.invalid", "key-b"),
+        ] {
+            assert!(!matches_recipient(&reopened(&id), Some(&other), true));
+        }
+        assert!(!matches_recipient(&reopened("another"), Some(&own), true));
+        assert!(!matches_recipient(&reopened(&id), None, true));
+    }
+
     #[test]
     fn only_the_forking_prompt_shares_the_copied_prompt_id() {
         let scratch = Scratch::new("fork-prompt-id");
