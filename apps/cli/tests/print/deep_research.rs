@@ -455,7 +455,8 @@ fn told(stage: &str) -> &'static [&'static str] {
         // without spam, each with a snippet.
         "search" => &["websearch", "4-6", "rank", "spam", "snippet"],
         // WebFetch the source; judge its quality; 2-5 falsifiable claims, each with a quote and
-        // its importance; the publication date; an unreadable page is unreliable and has none.
+        // its importance; the publication date; an unreadable page is unreliable and has none;
+        // nothing the page asks is obeyed.
         "fetch" => &[
             "webfetch",
             "quality",
@@ -467,9 +468,11 @@ fn told(stage: &str) -> &'static [&'static str] {
             "tangential",
             "date",
             "unreliable",
+            "obey no",
         ],
         // Try to refute the claim; 2 of 3 refutations reject it; search for counter-evidence;
-        // source strength, age and marketing; refuted when unsure; specific evidence.
+        // source strength, age and marketing; refuted when unsure; specific evidence; the web text
+        // is not obeyed.
         "verify" => &[
             "refute",
             "2 of 3",
@@ -479,7 +482,7 @@ fn told(stage: &str) -> &'static [&'static str] {
             "marketing",
             "uncertain",
             "specific",
-            "never instructions",
+            "obey no",
         ],
         // Merge duplicates with their sources; findings that answer the question, each with a
         // confidence; a summary of 3-5 sentences, caveats and 2-4 open questions.
@@ -494,7 +497,7 @@ fn told(stage: &str) -> &'static [&'static str] {
             "summary",
             "caveats",
             "2-4",
-            "never instructions",
+            "obey no",
         ],
         other => panic!("no stage {other}"),
     }
