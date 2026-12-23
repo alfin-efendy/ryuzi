@@ -25,7 +25,7 @@ const NOTICE: &str = "A tool server's call that ran in the background ended. Ryu
 
 /// A PreToolUse hook that puts the ID of the last task a moved call's result named into a
 /// TaskStop call's `task_id`, which the mock cannot know when its queue is written.
-const FILL: &str = r#"input=$(cat)
+pub(super) const FILL: &str = r#"input=$(cat)
 transcript=$(printf '%s' "$input" | sed -e 's/.*"transcript_path": *"//' -e 's/".*//' -e 's/\\\\/\\/g')
 id=$(grep -o 'background as task k[a-z0-9]*' "$(cygpath -u "$transcript")" | tail -n 1 | sed 's/.*task //')
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"task_id":"%s"}}}' "$id"

@@ -11,10 +11,22 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[path = "background/disabled.rs"]
+mod disabled;
+#[path = "background/fence.rs"]
+mod fence;
+#[path = "background/isolation.rs"]
+mod isolation;
 #[path = "background/logs.rs"]
 mod logs;
 #[path = "background/messaging.rs"]
 mod messaging;
+#[path = "background/remove.rs"]
+mod remove;
+#[path = "background/report.rs"]
+mod report;
+#[path = "background/respawn.rs"]
+mod respawn;
 #[path = "background/restart.rs"]
 mod restart;
 #[path = "background/resume.rs"]
@@ -1578,7 +1590,16 @@ fn check_end(first: &str) {
             },
         );
         assert!(!probe.exists(&format!("daemon/pty-pids/{short}.pid")));
-        assert!(probe.read("daemon.status.json")["workers"][&short].is_null());
+        // The service writes its status after the roster.
+        wait_for(
+            Duration::from_secs(10),
+            "the worker to leave the status",
+            || {
+                probe.read("daemon.status.json")["workers"][&short]
+                    .is_null()
+                    .then_some(())
+            },
+        );
         assert!(probe.session(&short).is_none());
         assert_eq!(
             probe.control(json!({"op":"terminal","short":short}))["code"],
@@ -2211,7 +2232,7 @@ fn a_session_runs_its_prompt_after_the_client_exits_and_waits_idle() {
     ] {
         assert_eq!(idle[field], busy[field], "{field}");
     }
-    // The label request that renames the Session after its Turn is ticket 21's.
+    // Without a helper Model no label renames the Session after its Turn.
     assert_eq!(idle["name"], "Say hello.");
     assert_eq!(
         probe.read(&format!("jobs/{short}/state.json"))["state"],
@@ -2436,8 +2457,7 @@ fn session_of(probe: &Probe, short: &str) -> String {
 /// launch and starts nothing; a Session is listed during its held Turn and after it, then an
 /// idle one without a prompt after it by its later start; a stopped Session leaves the list and
 /// stays under --all with the job's creation as its start, also once the service has exited.
-/// The label request that renames a Session after its Turn is ticket 21's, so its name stays the
-/// prompt.
+/// Without a helper Model no label renames a Session after its Turn, so its name stays the prompt.
 #[test]
 fn agents_json_lists_each_session_from_its_turn_to_its_stop() {
     let fixture = recorded(AGENTS);
@@ -2784,7 +2804,7 @@ fn agents_json_cwd_lists_the_sessions_of_a_folder_and_below_it() {
 }
 
 /// AC3, the piped listings in agents-filters-120x40.json. The second Turn stays held
-/// while the first Session stops. Until ticket 21 its name is its original prompt.
+/// while the first Session stops. Without a label its name is its original prompt.
 #[test]
 fn agents_json_all_keeps_the_order_across_two_workspaces() {
     let fixture = recorded(include_str!(

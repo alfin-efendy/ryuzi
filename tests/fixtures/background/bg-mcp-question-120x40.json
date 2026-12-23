@@ -1,0 +1,300 @@
+{
+ "case": "bg-mcp-question-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/f12-61/driver/f12_61_mcp.py",
+  "peerFile": "stock/f12-61/driver/f12_61_peer.py",
+  "fixtureFile": "stock/f12-61/driver/f12_61_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-61 -File driver/f12_61_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "date": "2026-12-23"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-opus-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+  "Profile .claude.json trusts {ws}. The peer is a scripted stdio MCP server (f12_61_peer.py, copied into the run folder), named 'peer' in {ws}\\mcp.json, passed with --mcp-config mcp.json, started as the absolute py314 python.exe with -I and the script, without a shell. Protocol modern: server/discover answers revision 2026-07-28 with capabilities tools and the extension io.modelcontextprotocol/tasks. Its tool ask answers resultType input_required with one form elicitation 'Which color should the peer use?' (a tools/call that declares the tasks extension gets a Task instead, whose tasks/get answers input_required until tasks/update); its retry with inputResponses answers 'asked done: ' and the answer. Its tool slow answers 'slow done: <text>' after workMs.",
+  "The case's env is set under the reference's names; Ryuzi reads them under their RYUZI_ names (ADR 0004)."
+ ],
+ "summary": "The interactive shell offers neither tool: the same ToolSearch miss and disabled errors, drawn under the prompt without tool rows (tty-offer). Its own default for a Task that asks (tty-question): the shell declares the tasks extension, the call returns a Task at once and is moved to the background, the server's elicitation form dialog opens, Escape leaves it unanswered ('needs your input' in the footer), no tasks/update is sent and tasks/get goes on every second.",
+ "coverage": "Recorded: terminal, 120x40 on conhost, one run per case. tty-question is evidence only: its dialog is the server's elicitation form of the shell's Task path (not built: tickets 62 and f11-peer-and-control-protocols/13), not McpTaskShowQuestion; its tasks/get run is collapsed in methodsReceived. Its exit opened the reference's dialog for running background work, which the steps left unanswered, so the harness ended the process.",
+ "normalizations": [
+  "{root} stands for the run's folder, {taskId} and {runId} for the run's identifiers, {py314} for the harness's Python folder, {productDescription} and {productUrl} for the comparator's clientInfo texts.",
+  "Times are milliseconds after the first Provider request, and the peer's after the peer started, as recorded.",
+  "Error texts a tool result carries are kept verbatim; prose the reference sends the Model (tool descriptions, the moved call's result, the notification preamble, a sub-agent's refusal after its second sentence, a hand-back) is kept as its length and facts (ADR 0025 as amended by ADR 0079). The <task-notification> element is kept whole."
+ ],
+ "cases": [
+  {
+   "name": "tty-offer",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_to_1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:McpTaskShowQuestion,McpTaskResumePolling"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_to_2",
+      "name": "McpTaskShowQuestion",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_to_3",
+      "name": "McpTaskResumePolling",
+      "input": {
+       "task_id": "kmissing00"
+      }
+     }
+    },
+    {
+     "text": "Looked."
+    }
+   ],
+   "expect": {
+    "run": {
+     "processesLeft": [],
+     "nonLoopback": [],
+     "exitCode": 0,
+     "timedOut": false,
+     "terminatedByHarness": false,
+     "stepFailures": []
+    },
+    "requests": [
+     {
+      "request": 1,
+      "tools": 0,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 2,
+      "tools": 15,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 3,
+      "tools": 15,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 4,
+      "tools": 15,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 5,
+      "tools": 15,
+      "mcpTaskTools": []
+     }
+    ],
+    "toolResults": [
+     {
+      "request": 3,
+      "tool_use_id": "toolu_to_1",
+      "is_error": false,
+      "content": "No matching deferred tools found"
+     },
+     {
+      "request": 4,
+      "tool_use_id": "toolu_to_2",
+      "is_error": true,
+      "content": "<tool_use_error>Error: No such tool available: McpTaskShowQuestion. McpTaskShowQuestion is disabled for this session, in subagents as well as here.</tool_use_error>"
+     },
+     {
+      "request": 5,
+      "tool_use_id": "toolu_to_3",
+      "is_error": true,
+      "content": "<tool_use_error>Error: No such tool available: McpTaskResumePolling. McpTaskResumePolling is disabled for this session, in subagents as well as here.</tool_use_error>"
+     }
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "tools/list"
+     ],
+     "declaresTasksExtension": true,
+     "tasksUpdateSent": false
+    },
+    "screensFromThePrompt": {
+     "look": [
+      "❯ Look for the tools.",
+      "  ⎿  Error: No such tool available: McpTaskShowQuestion. McpTaskShowQuestion is disabled for this session, in subagents",
+      "     as well as here.",
+      "  ⎿  Error: No such tool available: McpTaskResumePolling. McpTaskResumePolling is disabled for this session, in",
+      "     subagents as well as here.",
+      "",
+      "● Looked.",
+      "",
+      "✻ Worked for 0s · done 7:31 PM",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "                                                                                                    ◐ medium · /effort",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     ]
+    }
+   }
+  },
+  {
+   "name": "tty-question",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_tq_1",
+      "name": "mcp__peer__ask",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Asked."
+    },
+    {
+     "text": "Noted."
+    }
+   ],
+   "expect": {
+    "run": {
+     "processesLeft": [],
+     "nonLoopback": [],
+     "exitCode": 49374,
+     "timedOut": false,
+     "terminatedByHarness": true,
+     "stepFailures": []
+    },
+    "requests": [
+     {
+      "request": 1,
+      "tools": 0,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 2,
+      "tools": 15,
+      "mcpTaskTools": []
+     },
+     {
+      "request": 3,
+      "tools": 15,
+      "mcpTaskTools": []
+     }
+    ],
+    "toolResults": [
+     {
+      "request": 3,
+      "tool_use_id": "toolu_tq_1",
+      "is_error": false,
+      "prose": "moved Task's result",
+      "characters": 340
+     }
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "tools/list",
+      "tools/call",
+      "tasks/get"
+     ],
+     "declaresTasksExtension": true,
+     "tasksUpdateSent": false
+    },
+    "screensFromThePrompt": {
+     "ask": [
+      "❯ Run the ask tool.",
+      "",
+      "  Called peer",
+      "",
+      "● Asked.",
+      "",
+      "✻ Worked for 0s · done 7:31 PM · 1 MCP task still running",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  MCP server “peer” requests your input",
+      "  Which color should the peer use?",
+      "",
+      "  ❯ color*:  Type something…",
+      "             A color name",
+      "",
+      "    Accept    Decline",
+      "",
+      "  Esc to answer later · ↑/↓ to navigate · Backspace to unset"
+     ],
+     "dismiss": [
+      "❯ Run the ask tool.",
+      "",
+      "  Called peer",
+      "",
+      "● Asked.",
+      "",
+      "✻ Worked for 0s · done 7:31 PM · 1 MCP task still running",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏵⏵ auto mode on · 1 MCP task · needs your input · ↓ to manage"
+     ]
+    }
+   }
+  }
+ ],
+ "host": "conpty-capture on the Windows pseudo console (conhost)",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ }
+}
