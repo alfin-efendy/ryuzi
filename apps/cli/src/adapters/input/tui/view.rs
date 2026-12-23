@@ -793,12 +793,15 @@ pub enum Entry {
         rows: Vec<String>,
         path: String,
         error: String,
+        /// The lines a failed Edit's input adds and removes, which the focus view counts.
+        lines: Option<(usize, usize)>,
     },
     FileChange {
         rows: Vec<String>,
         path: String,
         /// All numbered lines or diff rows when the preview was cut short.
         full: Option<Vec<String>>,
+        /// The lines the call's input adds and removes, which the focus view counts.
         added: usize,
         removed: usize,
     },
@@ -960,9 +963,9 @@ impl Entry {
                 laid.copying.gutters = gutters;
                 laid
             }
-            Entry::FileError { rows, path, error } if verbose => {
-                results::error_rows(rows, path, error, width)
-            }
+            Entry::FileError {
+                rows, path, error, ..
+            } if verbose => results::error_rows(rows, path, error, width),
             Entry::Group(members) => grouped::laid(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
                 let mut laid = Laid::default();
@@ -1085,6 +1088,16 @@ fn result_rows(result: &[String], width: usize) -> Laid {
         laid.append(Laid::wrapped(row, column, first, "     "));
     }
     laid
+}
+
+/// The lines a file result adds and removes in the focus view's summary; None for an entry the
+/// summary does not stand for.
+fn changed_lines(entry: &Entry) -> Option<(usize, usize)> {
+    match entry {
+        Entry::FileChange { added, removed, .. } => Some((*added, *removed)),
+        Entry::FileError { lines, .. } => *lines,
+        _ => None,
+    }
 }
 
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
@@ -1601,10 +1614,11 @@ impl Frame<'_> {
                     continue;
                 };
                 *role = Role::Calls;
+                let opened = self.opened_by_click(self.clicked_entry(entry));
                 if last != Some(entry) {
                     let rows = self.transcript[entry].transcript_rows(
                         width,
-                        self.detailed || self.verbose || self.opened_by_click(entry),
+                        self.detailed || self.verbose || opened,
                         false,
                     );
                     if let Some(at) = cache[used..].iter().position(|edit| {
@@ -1636,7 +1650,7 @@ impl Frame<'_> {
                 }
                 let runs = &cache[used - 1].marks[offset];
                 if !runs.is_empty() {
-                    *role = if self.opened_by_click(entry) {
+                    *role = if opened {
                         Role::OpenedEdit(marks.len())
                     } else {
                         Role::Edit(marks.len())
@@ -2114,29 +2128,52 @@ impl Frame<'_> {
             .rposition(|e| matches!(e, Entry::Shell { .. }));
         let mut entries = self.transcript.iter().enumerate().peekable();
         let mut hidden = 0;
+        // The entries of a focus summary a click opened: its first and its last.
+        let mut shown_summary: Option<(usize, usize)> = None;
         while let Some((index, entry)) = entries.next() {
             let rendered;
+            let in_summary = shown_summary.filter(|&(_, last)| index <= last);
+            // The entry a summary row, not yet opened, stands for.
+            let mut summarized = None;
             let entry = match entry {
-                Entry::FileChange { added, removed, .. } if self.focus && !self.detailed => {
-                    let (mut plus, mut minus) = (*added, *removed);
-                    let mut files = 1;
-                    while let Some((_, Entry::FileChange { added, removed, .. })) = entries.peek() {
+                _ if in_summary.is_none()
+                    && self.focus
+                    && !self.detailed
+                    && changed_lines(entry).is_some() =>
+                {
+                    let (mut plus, mut minus, mut failed) = (0, 0, 0);
+                    let mut files = 0;
+                    let mut next = Some(entry);
+                    while let Some((added, removed)) = next.and_then(changed_lines) {
                         plus += added;
                         minus += removed;
+                        failed += usize::from(matches!(next, Some(Entry::FileError { .. })));
                         files += 1;
-                        entries.next();
+                        next = self.transcript.get(index + files);
                     }
                     hidden += files * 2 - 1;
-                    let noun = if files == 1 { "file" } else { "files" };
-                    let mut summary = format!("  Edited {files} {noun}");
-                    if plus > 0 {
-                        summary.push_str(&format!(" +{plus}"));
+                    if self.opened_by_click(index) {
+                        shown_summary = Some((index, index + files - 1));
+                        entry
+                    } else {
+                        for _ in 1..files {
+                            entries.next();
+                        }
+                        let noun = if files == 1 { "file" } else { "files" };
+                        let mut summary = format!("  Edited {files} {noun}");
+                        if plus > 0 {
+                            summary.push_str(&format!(" +{plus}"));
+                        }
+                        if minus > 0 {
+                            summary.push_str(&format!(" -{minus}"));
+                        }
+                        if failed > 0 {
+                            summary.push_str(&format!(" · {failed} failed"));
+                        }
+                        summarized = Some(index);
+                        rendered = Entry::Row(summary);
+                        &rendered
                     }
-                    if minus > 0 {
-                        summary.push_str(&format!(" -{minus}"));
-                    }
-                    rendered = Entry::Row(summary);
-                    &rendered
                 }
                 Entry::Row(row) if hidden > 0 && row.starts_with("✻ Worked for ") => {
                     let noun = if hidden == 1 { "message" } else { "messages" };
@@ -2243,7 +2280,10 @@ impl Frame<'_> {
                     }
                 }
                 _ => {
-                    let opened = self.opened_by_click(index);
+                    // What a click opens the entry under: itself, or the first of its summary.
+                    let in_summary = shown_summary.filter(|&(_, last)| index <= last);
+                    let clicked = in_summary.map_or(index, |(first, _)| first);
+                    let opened = self.opened_by_click(clicked);
                     let verbose = self.detailed || self.verbose || opened;
                     let preview = if !verbose && latest_shell.is_some_and(|last| index < last) {
                         results::shell_preview(entry, width)
@@ -2254,11 +2294,13 @@ impl Frame<'_> {
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
                         let mut laid = entry.laid(width, verbose, false);
-                        if opened && file {
+                        // A file result opened under a summary keeps its rows together
+                        // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
+                        if opened && file && in_summary.is_none() {
                             laid.insert_blank(1);
                         }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
-                        if opened {
+                        if opened && in_summary.is_none_or(|(_, last)| index == last) {
                             laid.push(String::new());
                         }
                         let entry_roles = entry_roles(entry, laid.rows.len(), width);
@@ -2267,13 +2309,13 @@ impl Frame<'_> {
                     let rows = laid.rows;
                     copying.append(laid.copying, above.len(), 0);
                     roles.resize(above.len(), Role::Plain);
-                    let foldable =
-                        !verbose && (preview.is_some() || results::expandable(entry, width));
+                    let foldable = summarized.is_some()
+                        || !verbose && (preview.is_some() || results::expandable(entry, width));
                     if opened
                         && !matches!(entry, Entry::Shell { .. })
                         && above.last().is_some_and(String::is_empty)
                     {
-                        *roles.last_mut().unwrap() = Role::Opened(index);
+                        *roles.last_mut().unwrap() = Role::Opened(clicked);
                     }
                     let start = roles.len();
                     roles.extend(entry_roles);
@@ -2282,7 +2324,7 @@ impl Frame<'_> {
                         // A shell command stays outside its output. A file title belongs to
                         // the opened box but is inert while the preview is folded.
                         let target = if opened {
-                            Role::Opened(index)
+                            Role::Opened(clicked)
                         } else {
                             Role::FoldedResult(index)
                         };
@@ -2304,7 +2346,7 @@ impl Frame<'_> {
                             &rows,
                             current,
                             entry,
-                            opened.then_some(index),
+                            opened.then_some(clicked),
                             foldable.then_some(index),
                         );
                     }
@@ -2318,8 +2360,14 @@ impl Frame<'_> {
                             .iter()
                             .position(|row| super::highlight::edit::result_header(row))
                         {
-                            let gap = usize::from(opened && file);
-                            for offset in header + 1..rows.len() - gap {
+                            // An opened file result has a blank row after its title, but
+                            // under a summary, and one after its last row, which under a
+                            // summary only the last entry has.
+                            let gap = usize::from(opened && file && in_summary.is_none());
+                            let end = usize::from(
+                                opened && file && in_summary.is_none_or(|(_, last)| index == last),
+                            );
+                            for offset in header + 1..rows.len() - end {
                                 roles[above.len() + offset] = Role::CallResult(index, offset - gap);
                             }
                         }
@@ -2739,6 +2787,17 @@ impl Frame<'_> {
         out
     }
 
+    /// The entry a click opens `index` under: itself, or in the focus view the first of the file
+    /// results its summary stands for.
+    fn clicked_entry(&self, index: usize) -> usize {
+        let summed = |at: usize| changed_lines(&self.transcript[at]).is_some();
+        let mut first = index;
+        while self.focus && !self.detailed && first > 0 && summed(first) && summed(first - 1) {
+            first -= 1;
+        }
+        first
+    }
+
     /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws
     /// its entries collapsed.
     fn opened_by_click(&self, index: usize) -> bool {
@@ -2792,7 +2851,9 @@ impl Frame<'_> {
         let above = &view.0;
         let role = *above.roles.get(row)?;
         let index = match role {
-            Role::CallResult(i, _) if self.opened_by_click(i) => i,
+            Role::CallResult(i, _) if self.opened_by_click(self.clicked_entry(i)) => {
+                self.clicked_entry(i)
+            }
             Role::Failed(Some(i), _) => i,
             Role::Group(i) | Role::Opened(i) | Role::FoldedResult(i) | Role::ShellMore(i) => i,
             _ => return None,

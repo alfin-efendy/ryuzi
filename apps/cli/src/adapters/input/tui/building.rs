@@ -722,6 +722,7 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
+        drawn_message: None,
         draft_press: None,
         right_press: None,
         clipboard_text: clipboard::text,

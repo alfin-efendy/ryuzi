@@ -287,7 +287,9 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             lines.extend(errors.filter_map(|row| flat(row)));
             lines
         }
-        Entry::FileError { rows, path, error } => {
+        Entry::FileError {
+            rows, path, error, ..
+        } => {
             let mut title = rows.first().cloned().unwrap_or_default();
             // The detailed transcript names the whole path, and its error stands for the row
             // that says what failed.
@@ -1473,6 +1475,7 @@ mod tests {
             path: r"C:\ws\note.txt".to_owned(),
             error: "Error: String to replace not found in file.\nString: absent 00\nabsent 01"
                 .to_owned(),
+            lines: None,
         };
         assert_eq!(
             entry(&failed, false),

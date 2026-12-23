@@ -4433,3 +4433,50 @@ fn ctrl_q_interrupts_the_resume_pickers() {
         assert_eq!(cap.exit_code(), 0);
     }
 }
+
+// fixtures/terminal/replayed-results-120x40.json: the Session of a file call picked with /resume,
+// also under /focus.
+#[path = "common/replayed.rs"]
+mod replayed;
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_short_write() {
+    replayed::replay("short", &["slash", "focus"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_long_write() {
+    replayed::replay("sixty", &["slash", "focus"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_overwrite() {
+    replayed::replay("over", &["slash", "focus"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_short_edit() {
+    replayed::replay("edit", &["slash", "focus"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_large_edit() {
+    replayed::replay("huge", &["slash", "focus"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_failed_edit() {
+    replayed::replay("error", &["slash", "focus"]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_wrapped_write() {
+    replayed::replay("wide", &["slash", "focus"]);
+}

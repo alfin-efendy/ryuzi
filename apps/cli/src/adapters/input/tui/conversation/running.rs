@@ -575,33 +575,17 @@ impl Running {
         let header = call.header();
         match (report, header) {
             (Report::Ran { change, grant, .. }, Some(header)) => {
-                let mut rows = vec![format!("● {header}")];
-                let (added, removed) = (usage.added, usage.removed);
-                if let Some(change) = change {
-                    if *grant == permission::Grant::PlanFile {
-                        rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
-                    } else {
-                        let (preview, full) = call.done(change, Some(usage));
-                        rows.extend(preview);
-                        if let Some(path) = call.tool_path.take().filter(|_| !failed) {
-                            // A new file counts its final empty line in the focus summary.
-                            let trailing = change.before.is_none() && change.after.ends_with(b"\n");
-                            transcript.push(Entry::FileChange {
-                                rows,
-                                full,
-                                path,
-                                added: usage.added - added + usize::from(trailing),
-                                removed: usage.removed - removed,
-                            });
-                            self.call = None;
-                            return;
+                transcript.push(match change {
+                    Some(_) if *grant == permission::Grant::PlanFile => {
+                        let rows =
+                            vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
+                        match failed {
+                            false => Entry::SuccessfulCall(rows),
+                            true => Entry::Rows(rows),
                         }
                     }
-                }
-                transcript.push(if !failed && change.is_some() {
-                    Entry::SuccessfulCall(rows)
-                } else {
-                    Entry::Rows(rows)
+                    Some(change) => call.changed(header, change, usage),
+                    None => Entry::Rows(vec![format!("● {header}")]),
                 });
                 self.call = None;
                 return;
@@ -625,25 +609,7 @@ impl Running {
             // applies shows its error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case
             // stale-write).
             (Report::Refused, Some(header)) => {
-                let row = format!("● {header}");
-                let failed = match call.tool.as_str() {
-                    "Write" => "Couldn't write file",
-                    "NotebookEdit" => "Couldn't edit notebook",
-                    _ if content.contains(tools::MISSING_FILE) => "File not found",
-                    _ if content.contains(tools::NOT_READ) => "File must be read first",
-                    _ => "Couldn't edit file",
-                };
-                transcript.push(match content.starts_with("<tool_use_error>") {
-                    true => Entry::FileError {
-                        rows: vec![row, format!("  ⎿ \u{a0}{failed}")],
-                        path: call.tool_path.clone().unwrap_or_default(),
-                        error: tool_error(content),
-                    },
-                    false => Entry::Answered {
-                        row,
-                        result: vec![format!("Error: {content}")],
-                    },
-                });
+                transcript.push(call.not_changed(header, content));
                 self.call = None;
                 return;
             }
@@ -848,6 +814,8 @@ pub(super) struct Call {
     file: Option<String>,
     detail_target: Option<String>,
     tool_path: Option<String>,
+    /// The lines a Write's or an Edit's input adds and removes, which the focus view counts.
+    named_lines: (usize, usize),
     cell_id: Option<String>,
     web_target: Option<String>,
     /// A Monitor call's timeout in force in the shell, as its start row shows it.
@@ -970,6 +938,7 @@ impl Call {
             file: None,
             detail_target: None,
             tool_path: None,
+            named_lines: (0, 0),
             cell_id: None,
             web_target: None,
             timeout: None,
@@ -1014,6 +983,18 @@ impl Call {
                 .file_path()
                 .map(|path| web_permission_text(path, false).into_owned());
         }
+        // The focus view counts the lines the input names, not those the file's diff comes to: a
+        // Write's content, none removed, and an Edit's two strings
+        // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
+        let lines = |key| match call.text(key) {
+            Some(text) if !text.is_empty() => text.split('\n').count(),
+            _ => 0,
+        };
+        self.named_lines = match call.name.as_str() {
+            "Write" => (lines("content"), 0),
+            "Edit" => (lines("new_string"), lines("old_string")),
+            _ => (0, 0),
+        };
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
         self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
@@ -1361,10 +1342,10 @@ impl Call {
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
     /// made differs from it, as for a file that changed while its prompt was open. A line past
     /// 2,000 UTF-16 units is cut as the Edit renderer cuts it ([`cut_hunks`]).
-    pub(super) fn done(
+    fn done(
         &self,
         change: &tools::Change,
-        usage: Option<&mut SessionUsage>,
+        usage: &mut SessionUsage,
     ) -> (Vec<String>, Option<Vec<String>>) {
         // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
         // and every line of the call's new_source follows, for a deletion too
@@ -1390,11 +1371,6 @@ impl Call {
                 let (added, removed) = patch::counts(hunks);
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
                 let diff = diff_rows(&cut_hunks(hunks), DIFF_INDENT, None);
-                // Reopened entries keep their original static rows, including the whole diff.
-                let Some(usage) = usage else {
-                    rows.extend(diff);
-                    return (rows, None);
-                };
                 usage.added += added;
                 usage.removed += removed;
                 // chunk-2b7sfn90.js q counts the sign and caps each line at 2000 UTF-16 units.
@@ -1418,9 +1394,7 @@ impl Call {
             }
             None => {
                 let count = after.split_inclusive('\n').count();
-                if let Some(usage) = usage {
-                    usage.added += count;
-                }
+                usage.added += count;
                 let lines = if count == 1 { "line" } else { "lines" };
                 let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
                 rows.extend(written_rows(&after));
@@ -1428,6 +1402,61 @@ impl Call {
                     .then(|| content_rows(&after, DIFF_INDENT));
                 (rows, full)
             }
+        }
+    }
+
+    /// The entry of a file change that ran, under its call's row `header`, live and in a reopened
+    /// Session: its rows ([`Call::done`]) and, for a Write or an Edit that did not fail, what a
+    /// click and Ctrl+O open. Its lines are counted in `usage`.
+    pub(super) fn changed(
+        &mut self,
+        header: String,
+        change: &tools::Change,
+        usage: &mut SessionUsage,
+    ) -> Entry {
+        let mut rows = vec![format!("● {header}")];
+        let (preview, full) = self.done(change, usage);
+        rows.extend(preview);
+        if self.failed {
+            return Entry::Rows(rows);
+        }
+        let Some(path) = self.tool_path.take() else {
+            return Entry::SuccessfulCall(rows);
+        };
+        let (added, removed) = self.named_lines;
+        Entry::FileChange {
+            rows,
+            full,
+            path,
+            added,
+            removed,
+        }
+    }
+
+    /// The entry of a file change refused with `content`, under its call's row `header`, live and
+    /// in a reopened Session: what it could not do, which a click and Ctrl+O replace with the
+    /// error, or for a change that no longer applies the error as it is.
+    pub(super) fn not_changed(&self, header: String, content: &str) -> Entry {
+        let row = format!("● {header}");
+        let failed = match self.tool.as_str() {
+            "Write" => "Couldn't write file",
+            "NotebookEdit" => "Couldn't edit notebook",
+            _ if content.contains(tools::MISSING_FILE) => "File not found",
+            _ if content.contains(tools::NOT_READ) => "File must be read first",
+            _ => "Couldn't edit file",
+        };
+        match content.starts_with("<tool_use_error>") {
+            true => Entry::FileError {
+                rows: vec![row, format!("  ⎿ \u{a0}{failed}")],
+                path: self.tool_path.clone().unwrap_or_default(),
+                error: tool_error(content),
+                // No recording shows a failed Write under /focus, which keeps its rows there.
+                lines: (self.tool == "Edit").then_some(self.named_lines),
+            },
+            false => Entry::Answered {
+                row,
+                result: vec![format!("Error: {content}")],
+            },
         }
     }
 
