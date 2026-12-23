@@ -3030,6 +3030,11 @@ impl Shell<'_> {
                     .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
             }
         }
+        // The cells a selection leaves out of these rows are those their glyphs and indents say,
+        // in a waiting prompt too. A teammate's view, set below, names its own.
+        if let Some(rows) = &mut group {
+            rows.copying.gutters.clear();
+        }
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
@@ -3045,7 +3050,7 @@ impl Shell<'_> {
                 let elapsed = conversation::duration(task.shell.started.elapsed());
                 format!("✽ Working… ({elapsed})")
             });
-            group = Some(conversation::teammate_view(member, width).into());
+            group = Some(conversation::teammate_view(member, width));
         } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);

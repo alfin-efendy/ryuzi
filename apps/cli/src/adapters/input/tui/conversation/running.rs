@@ -1144,7 +1144,7 @@ impl Call {
         // Its row alone, while it is reviewed and until it is answered
         // (workflow-shell-120x40.json, r-rich).
         if let Some((title, _)) = &self.workflow {
-            return view::call_rows(blink, title, width).into();
+            return view::call_rows(blink, title, width);
         }
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
