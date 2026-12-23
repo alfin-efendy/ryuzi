@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/111
 type: story
 title: "A click that brings the window to the front chooses nothing"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R22, R65]
 areas: [screen/window-activation-clicks]
