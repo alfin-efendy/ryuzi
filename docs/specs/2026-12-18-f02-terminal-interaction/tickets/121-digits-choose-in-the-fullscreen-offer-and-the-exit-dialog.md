@@ -23,7 +23,7 @@ A digit chooses the option with that number in the offer to use fullscreen and i
 
 ## Why
 
-Both dialogs number their options, but in Ryuzi the digits do not choose. The reference builds both on the same list as its other dialogs, where a digit chooses at once. Evidence: finding 10 of the third final review. Spec: f02-terminal-interaction R8 and R60.
+Both dialogs number their options, but in Ryuzi the digits do not choose. The reference builds both on the same list as its other dialogs, where a digit chooses at once. Evidence: the orchestrator's ruling 8 after the third final review, on what ticket 108 left open. Spec: f02-terminal-interaction R8 and R60.
 
 ## Interfaces
 

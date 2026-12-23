@@ -23,7 +23,7 @@ Five terminal tests of scrolling, selection and tool rows pass on a loaded compu
 
 ## Why
 
-Some of these tests read the screen before the shell drew the frame they compare. The wheel test measures time on the test's side, and one test's row depends on the length of the test folder's path. Evidence: finding 11 of the third final review. Spec: f02-terminal-interaction Testing decisions.
+Some of these tests read the screen before the shell drew the frame they compare. The wheel test measures time on the test's side, and one test's row depends on the length of the test folder's path. Evidence: the test weaknesses in answer 8 of the spec verdict, and the orchestrator's ruling 10 on them. Spec: f02-terminal-interaction Testing decisions.
 
 ## Interfaces
 

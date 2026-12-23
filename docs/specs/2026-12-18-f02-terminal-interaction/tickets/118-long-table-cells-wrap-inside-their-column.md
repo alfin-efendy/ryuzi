@@ -23,7 +23,7 @@ A reply's table fits the terminal: a long cell wraps inside its column and the b
 
 ## Why
 
-`table` in `markdown.rs` gives each column its natural width, so a long cell pushes the table past the edge of the screen. The reference wraps the cell, and its source turns a table that still does not fit into a list of `header: value` lines. Evidence: finding 7 of the third final review. Spec: f02-terminal-interaction R13 and R22.
+`table` in `markdown.rs` gives each column its natural width, so a long cell pushes the table past the edge of the screen. The reference wraps the cell, and its source turns a table that still does not fit into a list of `header: value` lines. Evidence: answer 8 of the spec verdict in the third final review. Spec: f02-terminal-interaction R13 and R22.
 
 ## Interfaces
 

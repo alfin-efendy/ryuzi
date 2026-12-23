@@ -23,7 +23,7 @@ Eight terminal tests of the composer and the default renderer pass on a loaded c
 
 ## Why
 
-These tests read the screen after 150 ms without output. On a loaded computer the shell can draw later than that, and the test then compares an older frame. Evidence: finding 11 of the third final review. Spec: f02-terminal-interaction Testing decisions.
+These tests read the screen after 150 ms without output. On a loaded computer the shell can draw later than that, and the test then compares an older frame. Evidence: the test weaknesses in answer 8 of the spec verdict, and the orchestrator's ruling 10 on them. Spec: f02-terminal-interaction Testing decisions.
 
 ## Interfaces
 

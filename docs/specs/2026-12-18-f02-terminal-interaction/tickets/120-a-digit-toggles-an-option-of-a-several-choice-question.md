@@ -23,7 +23,7 @@ In a question that takes several answers, a digit checks or unchecks the option 
 
 ## Why
 
-Ryuzi ignores digits in these questions, although the options are numbered and a digit answers a question with one choice. The reference toggles the option. The ledger already names this difference in R65. Evidence: finding 9 of the third final review. Spec: f02-terminal-interaction R65.
+Ryuzi ignores digits in these questions, although the options are numbered and a digit answers a question with one choice. The reference toggles the option. The ledger already names this difference in R65. Evidence: answer 8 of the spec verdict in the third final review. Spec: f02-terminal-interaction R65.
 
 ## Interfaces
 

@@ -23,7 +23,7 @@ Text from a file, a command or the model can no longer control the terminal. Dem
 
 ## Why
 
-The classic renderer and screen-reader mode print change rows and `!` output as they are. A file with an OSC 52 sequence can then replace the clipboard when its change is shown, and other sequences can move the cursor or hide text. The reference removes these characters. Evidence: finding 2 of the third final review. Spec: f02-terminal-interaction R6 and R40.
+The classic renderer and screen-reader mode print change rows and `!` output as they are. A file with an OSC 52 sequence can then replace the clipboard when its change is shown, and other sequences can move the cursor or hide text. The reference removes these characters. Evidence: finding 2 of the spec verdict in the third final review. Spec: f02-terminal-interaction R6 and R40.
 
 ## Interfaces
 

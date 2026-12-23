@@ -23,7 +23,7 @@ A click on a prompt's option chooses it even where the label shows a URL. Ctrl o
 
 ## Why
 
-`Shell::mouse` looks for a link before it looks for an option. A plain click on a URL in a label therefore chooses nothing, and Ctrl+click opens the browser instead of answering. The reference gives the click to the option first. Evidence: finding 3 of the third final review. Spec: f02-terminal-interaction R22 and R65.
+`Shell::mouse` looks for a link before it looks for an option. A plain click on a URL in a label therefore chooses nothing, and Ctrl+click opens the browser instead of answering. The reference gives the click to the option first. Evidence: finding 3 of the spec verdict in the third final review. Spec: f02-terminal-interaction R22 and R65.
 
 ## Interfaces
 

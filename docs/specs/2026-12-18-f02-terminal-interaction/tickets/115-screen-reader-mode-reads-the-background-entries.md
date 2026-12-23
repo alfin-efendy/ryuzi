@@ -23,7 +23,7 @@ With `--ax-screen-reader`, Ctrl+O reads the text behind a teammate's message, a 
 
 ## Why
 
-Family F12 added three kinds of entry: `PeerMessage`, `Workflow` and `Waiting`. `entry_lines` in `reader.rs` reads them in its last arm, which ignores whether the transcript is detailed. The row offers Ctrl+O, and Ctrl+O changes nothing. Evidence: finding 5 of the third final review. Spec: f02-terminal-interaction R40.
+Family F12 added three kinds of entry: `PeerMessage`, `Workflow` and `Waiting`. `entry_lines` in `reader.rs` reads them in its last arm, which ignores whether the transcript is detailed. The row offers Ctrl+O, and Ctrl+O changes nothing. Evidence: finding 5 of the spec verdict in the third final review. Spec: f02-terminal-interaction R40.
 
 ## Interfaces
 

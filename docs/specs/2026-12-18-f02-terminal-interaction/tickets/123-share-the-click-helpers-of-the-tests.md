@@ -23,7 +23,7 @@ The tests build a mouse report, a click and a queue of replies in one place each
 
 ## Why
 
-Tickets 106 to 108 each brought their own click helpers. A raw escape byte in a source file is invisible in a review and can be lost in an editor. `reply_links.rs` contains a panic that only a test build compiles, so the tests run other code than the product does. Evidence: polish 2 to 5 of the third final review. Spec: f02-terminal-interaction Testing decisions.
+Tickets 106 to 108 each brought their own click helpers. A raw escape byte in a source file is invisible in a review and can be lost in an editor. `reply_links.rs` contains a panic that only a test build compiles, so the tests run other code than the product does. Evidence: polish 2 to 5 of the standards verdict in the third final review. Spec: f02-terminal-interaction Testing decisions.
 
 ## Interfaces
 

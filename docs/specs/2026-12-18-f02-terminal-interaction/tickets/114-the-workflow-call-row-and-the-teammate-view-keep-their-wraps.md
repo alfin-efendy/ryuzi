@@ -23,7 +23,7 @@ A copy over a wrapped Workflow call row or a wrapped prompt in a teammate's view
 
 ## Why
 
-Family F12 added these rows while tickets 101 and 106 were built, so they cut their text without recording where it wraps. A copy gets a line break that the text does not have, and a click on a URL that wraps does not open the whole URL. Evidence: finding 4 of the third final review. Spec: f02-terminal-interaction R22.
+Family F12 added these rows while tickets 101 and 106 were built, so they cut their text without recording where it wraps. A copy gets a line break that the text does not have, and a click on a URL that wraps does not open the whole URL. Evidence: finding 4 of the spec verdict in the third final review. Spec: f02-terminal-interaction R22.
 
 ## Interfaces
 

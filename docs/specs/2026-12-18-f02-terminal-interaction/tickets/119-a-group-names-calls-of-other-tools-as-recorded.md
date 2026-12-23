@@ -23,7 +23,7 @@ The folded row of a group says what the reference says about calls of tools that
 
 ## Why
 
-Ryuzi writes `Ran 1 call` for such a call. The reference's source writes `called` with a number of tools, and it has other words for a call that did not run. Evidence: finding 8 of the third final review. Spec: f02-terminal-interaction R79.
+Ryuzi writes `Ran 1 call` for such a call. The reference's source writes `called` with a number of tools, and it has other words for a call that did not run. Evidence: answer 8 of the spec verdict in the third final review, and the orchestrator's ruling 7 on it. Spec: f02-terminal-interaction R79.
 
 ## Interfaces
 

@@ -23,7 +23,7 @@ The click that brings the terminal window to the front no longer answers a promp
 
 ## Why
 
-A person who returns to the window by clicking can approve a tool call without meaning to. The reference ignores such a press; Ryuzi treats it as an ordinary click. In the same path, a click that a prompt ignores because it came too early must not count as the first half of a double-click. Evidence: finding 1 and polish 7 of the third final review. Spec: f02-terminal-interaction R22 and R65.
+A person who returns to the window by clicking can approve a tool call without meaning to. The reference ignores such a press; Ryuzi treats it as an ordinary click. In the same path, a click that a prompt ignores because it came too early must not count as the first half of a double-click. Evidence: findings 1 and 7 of the spec verdict in the third final review. Spec: f02-terminal-interaction R22 and R65.
 
 ## Interfaces
 
@@ -42,7 +42,7 @@ Produces:
 - [ ] AC3 The shell learns of a focus change from both input paths: the sequences `\x1b[I` and `\x1b[O`, and the focus record of the Windows console if the shell receives one. A focus report still types nothing and draws nothing. Verify: unit tests of the parser in `keys.rs` and of the Windows reader in `terminal/reader.rs`. The fixture of AC1 states which path the console host used.
 - [ ] AC4 Given a press that brought the window to the front, then it chooses no option in a prompt or a question, opens no link and does not count towards a double-click. A drag that starts with it still selects text. Verify: adapter tests replay AC1 for a Permission prompt, a question, a link and a drag.
 - [ ] AC5 Such a press on an openable result still opens it, and one in the draft still moves the cursor. The trace has no check at either place (`Xx` in `chunk-95501bc6.js`, `O1` in `chunk-7efwbsvy.js`). Verify: adapter tests replay these two cases of AC1.
-- [ ] AC6 Given a click that a prompt ignored as stray or as a repeat, when a second click comes within 500 ms, then it is a first click and selects no word. The release branch of `handleMouseEvent` resets the click count after `dispatchMouseClick` returns `"stray"` or `"repeat"`. Verify: an adapter test clicks an option before its 300 ms have passed, clicks again and compares the screen with AC1.
+- [ ] AC6 Given a click that a prompt ignored as stray or as a repeat, when a second click comes within 500 ms, then it is a first click: it chooses the option and selects no word. The release branch of `handleMouseEvent` resets the click count after `dispatchMouseClick` returns `"stray"` or `"repeat"`. Verify: an adapter test clicks an option before its 300 ms have passed, clicks again and compares the screen with AC1.
 - [ ] AC7 This ticket changes the terminal test target `terminal_selection`, where one launch replays the Permission prompt case. `terminal_questions`, `terminal_screen_reader`, `terminal_default_renderer`, `terminal_composer`, `terminal_scrolling`, `terminal_tool_rows` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
 - [ ] AC8 R22 and R65 in the ledger name the new tests and lose the gaps about the activating click and the stray click. They keep as unmeasured whether Windows Terminal passes on the click that activates its window. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 

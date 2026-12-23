@@ -23,7 +23,7 @@ The second row of a long call and of a long slash command starts in the recorded
 
 ## Why
 
-`copy-soft-wraps-120x40.json` records both rows, and Ryuzi draws them in other columns. The recording was made for the copied text, so `terminal_selection` lists these rows as drawn differently and compares only the copy. Evidence: finding 7 of the third final review. Spec: f02-terminal-interaction R15 and R22.
+`copy-soft-wraps-120x40.json` records both rows, and Ryuzi draws them in other columns. The recording was made for the copied text, so `terminal_selection` lists these rows as drawn differently and compares only the copy. Evidence: answer 8 of the spec verdict in the third final review. Spec: f02-terminal-interaction R15 and R22.
 
 ## Interfaces
 

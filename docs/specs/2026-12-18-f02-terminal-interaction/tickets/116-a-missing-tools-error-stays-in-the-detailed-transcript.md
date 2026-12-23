@@ -23,7 +23,7 @@ Ctrl+O shows the error of a call to a tool that does not exist, also when the ca
 
 ## Why
 
-The error of a missing tool joins the entry of the change before it. In the detailed transcript `file_rows` builds the entry again from its first two rows and the whole change, and drops the error. The person then sees no sign that the call failed. Ticket 103 fixed this for screen-reader mode only. Evidence: finding 6 of the third final review. Spec: f02-terminal-interaction R17.
+The error of a missing tool joins the entry of the change before it. In the detailed transcript `file_rows` builds the entry again from its first two rows and the whole change, and drops the error. The person then sees no sign that the call failed. Ticket 103 fixed this for screen-reader mode only. Evidence: finding 6 of the spec verdict in the third final review. Spec: f02-terminal-interaction R17.
 
 ## Interfaces
 
