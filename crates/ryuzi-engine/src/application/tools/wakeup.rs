@@ -62,7 +62,12 @@ pub(super) fn refusal(input: &Map<String, Value>) -> Option<String> {
         ("stop", "boolean"),
         ("noop", "boolean"),
     ];
-    let mut issues = Vec::new();
+    // An unknown member is told before a wrong type (chunk-q7msxwwc.js `TW`).
+    let mut issues: Vec<String> = input
+        .keys()
+        .filter(|key| members.iter().all(|(name, _)| name != key))
+        .map(|key| format!("An unexpected parameter `{key}` was provided"))
+        .collect();
     for (key, expected) in members {
         let Some(value) = input.get(key) else {
             continue;
@@ -86,10 +91,6 @@ pub(super) fn refusal(input: &Map<String, Value>) -> Option<String> {
             ));
         }
     }
-    let unnamed = input
-        .keys()
-        .filter(|key| members.iter().all(|(name, _)| name != key));
-    issues.extend(unnamed.map(|key| format!("An unexpected parameter `{key}` was provided")));
     if issues.is_empty() {
         return None;
     }
@@ -222,10 +223,7 @@ impl<E: Effects> Actions<E> {
 
     /// When the pending wake-up is due, in milliseconds since the Unix epoch.
     pub fn next_wakeup(&self) -> Option<f64> {
-        let store = self.judged().cron.clone();
-        let jobs = store.jobs();
-        let wake_ups = jobs.iter().filter(|job| job.wake_up.is_some());
-        wake_ups.filter_map(|job| job.next).reduce(f64::min)
+        self.next_due(|job| job.wake_up.is_some())
     }
 
     /// The pending wake-up, taken up, when it is due at `now`.
@@ -465,6 +463,15 @@ mod tests {
             let refused = ran(&mut actions, &wake("a", input)).unwrap_err();
             assert_eq!(refused, format!("{issue}{said}</tool_use_error>"));
         }
+        // chunk-q7msxwwc.js `TW`: a member the schema does not name is told before a wrong type.
+        let both = json!({"delaySeconds": "soon", "reason": "r", "prompt": "p", "extra": "x"});
+        let refused = ran(&mut actions, &wake("a", both)).unwrap_err();
+        assert_eq!(
+            refused,
+            "<tool_use_error>InputValidationError: ScheduleWakeup failed due to the following \
+             issues:\nAn unexpected parameter `extra` was provided\nThe parameter \
+             `delaySeconds` type is expected as `number` but provided as `string`</tool_use_error>"
+        );
         let strings = json!({"delaySeconds": "60", "reason": "r", "prompt": "p", "noop": "false"});
         let (outcome, ..) = ran(&mut actions, &wake("a", strings)).unwrap();
         assert_eq!(outcome, Outcome::Ran(None));
@@ -510,6 +517,23 @@ mod tests {
             fired,
             [("check".into(), Some(true)), ("minutely".into(), None)]
         );
+    }
+
+    /// wakeup-print.json, cron-off: with RYUZI_DISABLE_CRON a call answers as without it, but
+    /// nothing runs its wake-up (chunk-5dyagwaj.js `FO`, which every scheduler asks first).
+    #[test]
+    fn a_wake_up_does_not_run_with_the_cron_tools_off() {
+        let mut memory = Memory::default();
+        let off = |name: &str| (name == "RYUZI_DISABLE_CRON").then(|| "1".to_owned());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).with_cron(off);
+        let (outcome, text, _) = ran(&mut actions, &pace("a", json!(60))).unwrap();
+        assert_eq!(outcome, Outcome::Ran(None), "{text}");
+        assert_eq!(actions.next_wakeup(), None);
+        assert_eq!(actions.next_scheduled(), None);
+        assert_eq!(actions.due_wakeup(i64::MAX), None);
+        assert_eq!(actions.due_scheduled(i64::MAX), None);
+        let (_, text, _) = ran(&mut actions, &stop()).unwrap();
+        assert!(text.starts_with(ONE_PENDING), "{text}");
     }
 
     /// chunk-3cxhyny5.js `s7l`: the keepalive sets one fallback wake-up 1200 s ahead for a tick

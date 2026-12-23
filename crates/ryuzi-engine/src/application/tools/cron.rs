@@ -663,9 +663,19 @@ impl<E: Effects> Actions<E> {
 
     /// When this Session's next job is due, in milliseconds since the Unix epoch.
     pub fn next_scheduled(&self) -> Option<f64> {
+        self.next_due(|_| true)
+    }
+
+    /// [`Actions::next_scheduled`] among the jobs `among` keeps: none with RYUZI_DISABLE_CRON,
+    /// which stops the clock that runs jobs and wake-ups alike (chunk-5dyagwaj.js `FO`).
+    pub(super) fn next_due(&self, among: impl Fn(&Job) -> bool) -> Option<f64> {
+        if self.judged().no_cron {
+            return None;
+        }
         let store = self.judged().cron.clone();
         let jobs = store.jobs();
-        jobs.iter().filter_map(|job| job.next).reduce(f64::min)
+        let among = jobs.iter().filter(|job| among(job));
+        among.filter_map(|job| job.next).reduce(f64::min)
     }
 
     /// The job whose time came first of those due at `now` (milliseconds since the Unix epoch),
@@ -679,6 +689,9 @@ impl<E: Effects> Actions<E> {
 
     /// [`Actions::due_scheduled`] among the jobs `among` keeps.
     pub(super) fn take_due(&mut self, now: i64, among: impl Fn(&Job) -> bool) -> Option<Fired> {
+        if self.judged().no_cron {
+            return None;
+        }
         let store = self.judged().cron.clone();
         let mut due = {
             let jobs = store.jobs();

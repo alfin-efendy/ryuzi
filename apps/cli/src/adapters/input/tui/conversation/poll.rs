@@ -428,8 +428,10 @@ impl Conversation {
         let waiting = queue
             .iter()
             .any(|effect| matches!(effect, super::super::Effect::Submit(_)));
-        // A wake-up's Turn that ended on its own may keep its loop alive.
-        let woken = (running.wake.take()).filter(|_| matches!(ended, Ok(Some(_))) && !stopped);
+        // A wake-up's Turn that ended on its own, or with a failed request, may keep its loop
+        // alive.
+        let woken = (running.wake.take())
+            .filter(|_| request_failed || matches!(ended, Ok(Some(_))) && !stopped);
         if stopped {
             if let Some(call) = running
                 .call
@@ -461,7 +463,7 @@ impl Conversation {
         let generated_title = running.generated_title.take();
         self.running = None;
         if let Some(prompt) = woken {
-            self.keep_loop(&prompt);
+            self.keep_loop(&prompt, request_failed);
         }
         if let Some(title) = generated_title {
             self.record(|journal| journal.append(Record::AiTitle(title)));

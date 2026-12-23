@@ -315,6 +315,33 @@ fn the_keepalive_gives_a_tick_that_scheduled_nothing_one_fallback() {
     }
 }
 
+/// A tick whose request failed keeps its loop with the same fallback, also without
+/// RYUZI_LOOP_KEEPALIVE (the source's `useScheduledTasks`: `isApiErrorMessage` beside the
+/// switch, before chunk-3cxhyny5.js `s7l`; not measured).
+#[test]
+fn a_tick_whose_request_failed_is_given_one_fallback() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic()
+        .turns(vec![pace("a", TICK, None), text("Scheduled.")])
+        .scripted(vec![], Some(answered(400, "failed")));
+    drop(release);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.prompt("Watch the build.");
+    fire(&mut shell, &record, 3);
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("API Error: 400"), "{screen}");
+    let judgement = crate::application::tools::judged(&record.judgement);
+    assert_eq!(judgement.cancel_wake_ups(), 1);
+}
+
 /// loop-120x40.json, tty-noop (the submitted prompt): a typed /loop is sent as the command's
 /// tags and its instruction, and the transcript shows what was typed.
 #[test]

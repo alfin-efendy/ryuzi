@@ -147,13 +147,14 @@ impl Conversation {
     }
 
     /// Gives a tick of a dynamic /loop that ended on its own the keepalive's fallback wake-up,
-    /// when RYUZI_LOOP_KEEPALIVE asks for it and the tick scheduled nothing; `prompt` is the one
-    /// its wake-up ran.
-    pub(super) fn keep_loop(&mut self, prompt: &str) {
+    /// when the tick scheduled nothing and RYUZI_LOOP_KEEPALIVE asks for it or the tick's request
+    /// `failed` (the source's `useScheduledTasks`: the switch or `isApiErrorMessage`); `prompt` is
+    /// the one its wake-up ran.
+    pub(super) fn keep_loop(&mut self, prompt: &str, failed: bool) {
         let Some((actions, _)) = &self.actions else {
             return;
         };
-        if tools::judged(&self.judgement).keep_loops {
+        if failed || tools::judged(&self.judgement).keep_loops {
             let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
             actions.keep_loop(prompt, process::now_ms() as i64);
         }

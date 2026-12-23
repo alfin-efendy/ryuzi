@@ -37,8 +37,15 @@ struct Run {
 
 impl Run {
     /// Runs the recorded case `case` with its prompt, the arguments `args` after it, its
-    /// environment, its local settings and its workspace files.
+    /// environment, its local settings and its workspace files; stderr stays empty.
     fn of(case: &Value, args: &[&str]) -> Run {
+        let (run, stderr) = Run::launch(case, args);
+        assert_eq!(stderr, "");
+        run
+    }
+
+    /// [`Run::of`] with what the run wrote to stderr.
+    fn launch(case: &Value, args: &[&str]) -> (Run, String) {
         let dirs = FreshDirs::new();
         fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
         if let Some(settings) = case.get("localSettings") {
@@ -88,7 +95,6 @@ impl Run {
             command.env(key, value.as_str().unwrap());
         }
         let output = feed(&mut command, "");
-        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
         assert_eq!(output.status.code(), Some(0));
         let bodies = mock
             .finish()
@@ -96,10 +102,11 @@ impl Run {
             .map(|request| serde_json::from_str::<Value>(request["bodyUtf8"].str()).unwrap())
             .filter(|body| body["model"] == MODEL && body.get("tools").is_some())
             .collect();
-        Run {
+        let run = Run {
             stdout: String::from_utf8(output.stdout).unwrap(),
             bodies,
-        }
+        };
+        (run, String::from_utf8(output.stderr).unwrap())
     }
 
     fn stream(case: &Value) -> Run {
@@ -453,6 +460,65 @@ fn a_print_run_waits_for_its_wake_up() {
     assert_eq!(text.stdout, "FIRED-IN-PRINT\n");
 }
 
+/// The wait ceiling stops a loop's monitor, says so at once, and leaves the pending wake-up to
+/// wait for (chunk-jweyq8hm.js `Hv.park`: `hasPendingSessionWakeup` holds the run whether or not
+/// the ceiling passed; not recorded).
+#[test]
+#[cfg(windows)]
+fn a_pending_wake_up_outlives_the_wait_ceiling() {
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    let watched = json!({
+        "argv": ["-p", "Watch the build."],
+        "environment": {"RYUZI_PRINT_BG_WAIT_CEILING_MS": "500"},
+        "localSettings": {"permissions": {"allow": ["Bash(sleep:*)"]}},
+        "scriptedReplies": [
+            call("toolu_m_select", "ToolSearch", json!({"query": "select:Monitor"})),
+            call("toolu_m_watch", "Monitor", json!({
+                "command": "sleep 300", "description": "watch", "timeout_ms": 300000
+            })),
+            call("toolu_m_pace", "ScheduleWakeup", json!({
+                "delaySeconds": 60, "reason": "Fallback.", "prompt": "check the build"
+            })),
+            {"text": "WATCHING"},
+            {"text": "WOKEN"},
+        ],
+    });
+    let (run, stderr) = Run::launch(&watched, &STREAM);
+    assert!(
+        stderr.starts_with("Background tasks still running ")
+            && stderr.contains("(monitor \"watch\"); stopping them."),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert_eq!(run.bodies.len(), 5, "{}", run.stdout);
+    assert_eq!(run.last_texts(5), ["check the build"]);
+    let records = run.records();
+    let place = |kind: &str, value: &str| {
+        let at = records.iter().rposition(|record| record[kind] == value);
+        at.unwrap_or_else(|| panic!("no {value}: {}", run.stdout))
+    };
+    assert!(
+        place("subtype", "task_notification") < place("subtype", "init"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(records[place("type", "result")]["result"], "WOKEN");
+}
+
+/// With RYUZI_DISABLE_CRON a call answers as recorded (wakeup-print.json, cron-off), but the run
+/// does not wait for its wake-up, which nothing runs (chunk-jweyq8hm.js `wn`, which asks
+/// `isCronSchedulingEnabled`; not recorded).
+#[test]
+fn a_print_run_without_cron_does_not_wait_for_a_wake_up() {
+    let mut off = case("wakeup", "print-fire");
+    off["environment"] = json!({"CLAUDE_CODE_DISABLE_CRON": "1"});
+    let run = Run::stream(&off);
+    assert_eq!(run.bodies.len(), 2, "{}", run.stdout);
+    let results = run.records().into_iter();
+    let results = results.filter(|record| record["type"] == "result");
+    assert_eq!(results.count(), 1);
+}
+
 /// The `/loop` request of `run`: the command's tags, then its instruction.
 fn loop_prompt(run: &Run) -> (String, String) {
     let texts = run.last_texts(1);
@@ -528,14 +594,26 @@ fn loop_with_an_interval_schedules_a_recurring_job() {
     let run = Run::stream(&recorded);
     let (tags, instruction) = loop_prompt(&run);
     assert_eq!(tags, recorded_tags(&recorded));
-    assert!(instruction.contains("recurring: true"), "{instruction}");
-    assert!(instruction.contains("CronDelete"), "{instruction}");
+    assert!(
+        instruction.ends_with("## Input\n\n5m check the build"),
+        "{instruction}"
+    );
+    carries(
+        &instruction,
+        &[
+            ("the recurring job", &["CronCreate"]),
+            ("that it recurs", &["recurring: true"]),
+            ("how to stop it", &["CronDelete"]),
+        ],
+    );
     let created = result_of(&run, "toolu_i_create")["content"]
         .as_str()
         .unwrap()
         .to_owned();
     assert!(
-        created.starts_with("Scheduled recurring job ") && created.contains("(Every 5 minutes)"),
+        created.starts_with("Scheduled recurring job ")
+            && created.contains("(Every 5 minutes)")
+            && created.contains("CronDelete"),
         "{created}"
     );
 }

@@ -1019,19 +1019,16 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
-        let mut stopped = Vec::new();
         let outcome = notification_turns(
             (&mut run, &mut session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
             running_or_waiting,
-            &mut stopped,
-            &mut |running, further, _| stream_turn(running, &mut records, further, &options),
+            &mut |running, further, previous| {
+                stream_turn(running, &mut records, further, previous, &options)
+            },
         );
-        for task in &stopped {
-            records.stopped(task);
-        }
         // A result still held when the wait ends, whatever ended it, is written now; then the
         // Session is idle.
         records.release(&run.session.turns, &run.actions().agents.stats);
@@ -1074,9 +1071,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
         running_or_waiting,
-        &mut Vec::new(),
         &mut |(run, session), further, previous| {
             let (pending, from) = match further {
+                Further::Stopped(_) => return Ok(previous),
                 Further::Told(outgoing, told) => {
                     let prompt = (&told_prompt(&told), false);
                     let ready = &mut |_: &Actions<E>, _| {};
@@ -1245,8 +1242,10 @@ fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
 /// What a notification Turn runs with: the configured Model and the Session.
 type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 
-/// What starts another Turn of print mode's wait.
+/// What print mode's wait goes on with.
 enum Further {
+    /// The background work the wait's ceiling stopped, to be told; no Turn follows it.
+    Stopped(Vec<Background>),
     /// Ends to tell, the last of which names the Turn's origin, with the request the dispatch
     /// check passed for them.
     Told(Box<Outgoing>, Vec<Notification>),
@@ -1256,7 +1255,8 @@ enum Further {
 }
 
 /// Runs such a Turn with what it runs with, what started it and the last Turn's outcome, and
-/// gives its own, or the exit code of a prompt not recorded.
+/// gives its own (the last one's where no Turn follows), or the exit code of a prompt not
+/// recorded.
 type NotificationTurn<'a, P, E, T> =
     dyn FnMut(Running<'_, '_, P, E>, Further, T) -> Result<T, ExitCode> + 'a;
 
@@ -1327,14 +1327,14 @@ fn listed(kind: &str, description: &str) -> String {
 /// the wait goes on: while anything runs ([`Actions::running`]) or a wake-up is pending, or,
 /// between the Turns of stream-json input, only while a background sub-agent's end is still to
 /// be told ([`Actions::awaits_agent_turn`]) or a wake-up is due. A wake-up that comes due starts
-/// a Turn as an end does.
+/// a Turn as an end does, and is waited for also once the ceiling stopped what ran beside it
+/// (chunk-jweyq8hm.js `Hv.park`, `hasPendingSessionWakeup`).
 fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     (run, session): Running<'_, '_, P, E>,
     output: OutputFormat,
     mut outcome: T,
     completed: impl Fn(&T) -> bool,
     awaited: fn(&Actions<E>) -> bool,
-    stopped: &mut Vec<Background>,
     turn: &mut NotificationTurn<'_, P, E, T>,
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
@@ -1344,19 +1344,23 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
-        // The ends to tell, or the prompt of a wake-up that came due.
-        let due = loop {
+        let further = loop {
             if interrupt.is_set() {
                 return Ok(outcome);
             }
             let mut actions = run.actions();
             let told = actions.notification_batch();
             if !told.is_empty() {
-                break Ok(told);
+                drop(actions);
+                let outgoing = run
+                    .submit_told(&told)
+                    .map_err(|denied| refused(&denied, output))?;
+                break Further::Told(Box::new(outgoing), told);
             }
             if let Some(fired) = actions.due_wakeup(process::now_ms() as i64) {
                 let persistent = tools::judged(&actions.judgement()).persistent_loops;
-                break Err(looping::tick(&fired.prompt, persistent).unwrap_or(fired.prompt));
+                let prompt = looping::tick(&fired.prompt, persistent).unwrap_or(fired.prompt);
+                break Further::Woken(prompt);
             }
             if !awaited(&actions) {
                 return Ok(outcome);
@@ -1376,7 +1380,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 && (alone.is_none() || late)
             {
                 let observers = actions.stop_observers();
-                stopped.extend(actions.stop_monitors());
+                let mut stopped = actions.stop_monitors();
                 stopped.extend(actions.stop_agents());
                 // A workflow's task records are F01's shapes, not written yet: it is only listed.
                 let workflows = actions.stop_workflows();
@@ -1425,7 +1429,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                     let time = monitor::shown(ceiling.as_millis() as f64);
                     cli::report(format_args!("Background tasks still running {time} after the last turn ({tasks}); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."));
                 }
-                return Ok(outcome);
+                break Further::Stopped(stopped);
             }
             if late {
                 actions.stop_observers();
@@ -1438,16 +1442,11 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             }
             std::thread::sleep(WAIT_STEP);
         };
-        let further = match due {
-            Ok(told) => {
-                let outgoing = run
-                    .submit_told(&told)
-                    .map_err(|denied| refused(&denied, output))?;
-                Further::Told(Box::new(outgoing), told)
-            }
-            Err(prompt) => Further::Woken(prompt),
-        };
+        let stopped = matches!(further, Further::Stopped(_));
         outcome = turn((&mut *run, &mut *session), further, outcome)?;
+        if stopped && run.actions().next_wakeup().is_none() {
+            return Ok(outcome);
+        }
     }
     Ok(outcome)
 }
@@ -1767,15 +1766,23 @@ fn running_or_waiting<E: Effects>(actions: &Actions<E>) -> bool {
 }
 
 /// The Turn of stream-json output that `further` starts, written as the first Turn is: its
-/// outcome, or the exit code of a prompt not recorded.
+/// outcome, or the exit code of a prompt not recorded. Stopped work is told by its records alone,
+/// and the `previous` Turn's outcome stands.
 fn stream_turn<P: FnOnce(), E: Effects + Send + 'static>(
     (run, session): Running<'_, '_, P, E>,
     records: &mut Records,
     further: Further,
+    previous: Result<End, ExitCode>,
     options: &PrintOptions,
 ) -> Result<Result<End, ExitCode>, ExitCode> {
     let started = Instant::now();
     match further {
+        Further::Stopped(tasks) => {
+            for task in &tasks {
+                records.stopped(task);
+            }
+            Ok(previous)
+        }
         Further::Told(outgoing, told) => {
             let prompt = told_prompt(&told);
             let mut init = |actions: &Actions<E>, key_source: &str| {
@@ -1825,19 +1832,14 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
             actions.awaits_agent_turn() || actions.next_wakeup().is_some_and(|at| at <= now)
         },
     };
-    let mut stopped = Vec::new();
     let outcome = notification_turns(
         (&mut *run, session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(End::Completed(_))),
         awaited,
-        &mut stopped,
-        &mut |running, further, _| stream_turn(running, records, further, options),
+        &mut |running, further, previous| stream_turn(running, records, further, previous, options),
     );
-    for task in &stopped {
-        records.stopped(task);
-    }
     // A result still held when the wait ends, whatever ended it, is written now.
     records.release(&run.session.turns, &run.actions().agents.stats);
     match outcome {
