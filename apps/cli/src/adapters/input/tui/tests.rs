@@ -60,6 +60,7 @@ mod connect_tests;
 mod default_footer;
 mod description_recordings;
 mod dialog_clicks;
+mod dialog_digits;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;

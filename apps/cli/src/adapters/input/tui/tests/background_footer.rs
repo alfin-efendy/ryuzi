@@ -11,7 +11,7 @@ const CONTROL: &str = include_str!(
     "../../../../../../../tests/fixtures/authorization/bash-process-control-120x40.json"
 );
 
-fn started(boot: &mut Boot, count: usize) -> (Shell<'_>, ToolRecord, Sender<()>) {
+pub(super) fn started(boot: &mut Boot, count: usize) -> (Shell<'_>, ToolRecord, Sender<()>) {
     let replies = vec![background_calls(count), text("Started.")];
     let (provider, release) = anthropic().turns(replies).gated(&["Done."]);
     let (mut shell, record) = tool_shell_with(
