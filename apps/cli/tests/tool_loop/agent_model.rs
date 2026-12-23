@@ -254,7 +254,9 @@ fn openai_agent_call(input: &Value) -> String {
 /// `--agents` with `definition`, and `variable` as RYUZI_SUBAGENT_MODEL.
 fn on_openai(model: Option<&str>, definition: Option<&str>, variable: Option<&str>) -> ToolRun {
     let mut setup = Setup::default();
-    setup.env.push(("OPENAI_API_KEY", "dummy-openai-key".into()));
+    setup
+        .env
+        .push(("OPENAI_API_KEY", "dummy-openai-key".into()));
     if let Some(variable) = variable {
         setup.env.push(("RYUZI_SUBAGENT_MODEL", variable.into()));
     }
@@ -267,7 +269,11 @@ fn on_openai(model: Option<&str>, definition: Option<&str>, variable: Option<&st
     if let Some(agents) = &agents {
         argv.extend(["--agents", agents.as_str()]);
     }
-    let kind = if agents.is_some() { "worker" } else { "general-purpose" };
+    let kind = if agents.is_some() {
+        "worker"
+    } else {
+        "general-purpose"
+    };
     let mut input = serde_json::json!({"description": "Do it", "prompt": TASK,
         "subagent_type": kind, "run_in_background": false});
     if let Some(model) = model {

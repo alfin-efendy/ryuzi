@@ -270,14 +270,20 @@ fn down_selects_a_runs_row_and_enter_opens_its_view() {
     assert_eq!(rows[0], "  enter to view");
     assert_eq!(pointed(&rows), ["first-run"]);
     assert!(press(&mut conversation, Key::Down));
-    assert!(press(&mut conversation, Key::Down), "the last row stays selected");
+    assert!(
+        press(&mut conversation, Key::Down),
+        "the last row stays selected"
+    );
     assert_eq!(pointed(&footer(&conversation)), ["b"]);
     assert!(press(&mut conversation, Key::Up));
     assert!(press(&mut conversation, Key::Up));
     let rows = footer(&conversation);
     assert!(pointed(&rows).is_empty(), "{rows:?}");
     assert_ne!(rows[0], "  enter to view");
-    assert!(!press(&mut conversation, Key::Up), "Up with no row selected is the composer's");
+    assert!(
+        !press(&mut conversation, Key::Up),
+        "Up with no row selected is the composer's"
+    );
     assert!(press(&mut conversation, Key::Down));
     assert!(press(&mut conversation, Key::Esc));
     assert!(pointed(&footer(&conversation)).is_empty());

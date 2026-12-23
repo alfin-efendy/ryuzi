@@ -132,9 +132,7 @@ impl Conversation {
     fn workflow_input(&mut self, input: &Input, shells: bool) -> bool {
         let selected = self.workflows.selected();
         match input {
-            Input::Key(Key::Down) if selected.is_some() || !shells => {
-                self.workflows.select_next()
-            }
+            Input::Key(Key::Down) if selected.is_some() || !shells => self.workflows.select_next(),
             Input::Key(Key::Up) if selected.is_some() => {
                 self.workflows.select_previous();
                 true
