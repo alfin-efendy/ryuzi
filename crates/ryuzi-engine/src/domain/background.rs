@@ -148,16 +148,26 @@ impl Launch {
         arguments
     }
 
+    /// Whether its options are the agent view's.
+    pub fn dispatched(&self) -> bool {
+        self.options
+            .first()
+            .is_some_and(|first| first == DISPATCHED)
+    }
+
     /// Whether its options are those of a shell's or the agent view's launch, which its job keeps.
     fn has_launch_options(&self) -> bool {
-        self.source == Source::Slash || (self.source == Source::View && !self.options.is_empty())
+        self.source == Source::Slash || self.dispatched()
     }
 
     /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
-    /// with: without a prompt of its own, with the one the job was started with and never sent
-    /// (chunk-jf5bp8cv.js `Aqi`, `intent`).
+    /// with: with the agent view's options that the job keeps, and without a prompt of its own,
+    /// with the one the job was started with and never sent (chunk-jf5bp8cv.js `Aqi`, `intent`).
     pub fn start_anew(&mut self, job: &Value) {
         self.resumed = None;
+        if job["respawnFlags"][0] == DISPATCHED {
+            self.options = kept_options(job);
+        }
         if self.prompt.is_none() {
             self.prompt = (job["intent"].as_str())
                 .filter(|intent| !intent.is_empty())
@@ -205,9 +215,9 @@ impl Launch {
         if !in_worktree {
             return self.arguments();
         }
-        let options = match self.source {
-            Source::View => self.options.clone(),
-            _ => mode,
+        let options = match self.dispatched() {
+            true => self.options.clone(),
+            false => mode,
         };
         let launched = Launch {
             options,
@@ -724,12 +734,15 @@ pub fn with_kept_options(mut arguments: Vec<String>, job: &Value) -> Vec<String>
     if arguments.first().map(String::as_str) != Some("--resume") || arguments.len() < 2 {
         return arguments;
     }
-    let kept = job["respawnFlags"].as_array().into_iter().flatten();
-    let kept: Vec<String> = kept
-        .filter_map(|option| option.as_str().map(str::to_owned))
-        .collect();
-    arguments.splice(2..2, kept);
+    arguments.splice(2..2, kept_options(job));
     arguments
+}
+
+/// The launch options the job `job` keeps.
+fn kept_options(job: &Value) -> Vec<String> {
+    let kept = job["respawnFlags"].as_array().into_iter().flatten();
+    kept.filter_map(|option| option.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The job `job` once it is stopped at `now` (chunk-06334fgv.js, the stop handler's write, and
@@ -1529,6 +1542,18 @@ mod tests {
             with_kept_options(woken, &job)[2..],
             options.map(str::to_owned)
         );
+        // `--bg --resume` of one that has no conversation starts it anew, with them too
+        // (chunk-jf5bp8cv.js `Aqi`).
+        let mut anew = Launch {
+            resumed: Some(Resumed {
+                from: session.clone(),
+                copy: false,
+            }),
+            ..launch(None)
+        };
+        anew.start_anew(&job);
+        assert_eq!(anew.arguments(), arguments);
+        assert_eq!(anew.restart_arguments(false, true), arguments);
         // Without options the view's launch is as before.
         let plain = Launch {
             source: Source::View,

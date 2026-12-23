@@ -1091,3 +1091,37 @@ fn declining_the_bypass_warning_ends_the_launch_without_a_view() {
     assert!(!case.probe.profile.join("daemon.lock").exists());
     assert!(case.main_requests().is_empty());
 }
+
+/// chunk-6g6dmv9p.js `applyBypassPolicyGate`: where a setting disables bypass, the launch says so
+/// on stderr, asks for no consent and opens a view that names no bypass.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn bypass_disabled_by_a_setting_is_dropped_without_a_warning() {
+    let case = Case::new("unused");
+    case.probe.write_settings(
+        r#"{"theme":"auto","permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+    );
+    let steps = [
+        wait_for("view", "describe a task for a new session"),
+        keys("leave", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let args = [
+        "agents",
+        "--dangerously-skip-permissions",
+        "--allow-dangerously-skip-permissions",
+    ];
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_with(&args, &case.ws, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(row(capture.screen("view"), 39), "  ? for shortcuts");
+    let left = capture.transcript();
+    let said = "Bypass permissions mode was disabled by settings";
+    assert_eq!(
+        left.iter().filter(|line| line.contains(said)).count(),
+        1,
+        "{left:?}"
+    );
+}

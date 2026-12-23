@@ -1167,9 +1167,12 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
 /// `--permission-mode`, the merged settings' `defaultMode`, a later source winning, and the mode
-/// the launch inherited; else the default mode. bypassPermissions is not acceptable when any source disables it, nor as a
-/// project or local default (fixtures/settings/permission-default-mode-print.json and
-/// disable-bypass-permissions-mode-print.json).
+/// the launch inherited; else the default mode. bypassPermissions is not acceptable when any
+/// source disables it, nor as a project or local default
+/// (fixtures/settings/permission-default-mode-print.json and
+/// disable-bypass-permissions-mode-print.json). Nor is a project or local default that allows more
+/// than an inherited mode and that the user's own file does not name; a user default that allows
+/// less then comes before the inherited one (chunk-7n4mfxe1.js `Kbo` and `yEi`).
 pub(super) fn start_mode(
     launch: &Launch,
     sources: &[(Source, &SourceSettings)],
@@ -1179,8 +1182,17 @@ pub(super) fn start_mode(
         .iter()
         .rev()
         .find_map(|(source, settings)| Some((*source, settings.default_mode?)));
+    let user = (sources.iter())
+        .find(|(source, _)| *source == Source::User)
+        .and_then(|(_, settings)| settings.default_mode?);
+    let widens = |mode: Mode| (launch.inherited).is_some_and(|inherited| mode.widens(inherited));
     let configured = match merged {
         Some((Source::Project | Source::Local, Some(Mode::BypassPermissions))) => None,
+        Some((Source::Project | Source::Local, Some(mode)))
+            if widens(mode) && user != Some(mode) =>
+        {
+            None
+        }
         Some((_, mode)) => mode,
         None => None,
     };
@@ -1188,6 +1200,7 @@ pub(super) fn start_mode(
         launch.skip.then_some(Mode::BypassPermissions),
         launch.mode,
         configured,
+        user.filter(|user| (launch.inherited).is_some_and(|inherited| inherited.widens(*user))),
         launch.inherited,
     ];
     candidates
@@ -3637,6 +3650,39 @@ mod tests {
             ..SourceSettings::default()
         };
         assert_eq!(start(inherit, &[(Source::User, setting)]), Mode::Default);
+    }
+
+    /// chunk-7n4mfxe1.js `Kbo` and `yEi`: a shared settings file never gives a Session more than
+    /// the mode it inherited; the user's own file may, and a narrower mode always counts.
+    #[test]
+    fn a_shared_settings_file_does_not_widen_an_inherited_mode() {
+        let start = |inherited, sources: &[(Source, Mode)]| {
+            let launch = Launch {
+                inherited: Some(inherited),
+                ..Launch::default()
+            };
+            let sources: Vec<_> = (sources.iter())
+                .map(|(source, mode)| {
+                    let settings = SourceSettings {
+                        default_mode: Some(Some(*mode)),
+                        ..SourceSettings::default()
+                    };
+                    (*source, settings)
+                })
+                .collect();
+            policy(launch, &sources, true).mode
+        };
+        use Mode::{AcceptEdits, Default, DontAsk, Plan};
+        for source in [Source::Project, Source::Local] {
+            assert_eq!(start(Plan, &[(source, AcceptEdits)]), Plan);
+            assert_eq!(start(AcceptEdits, &[(source, Plan)]), Plan);
+            assert_eq!(start(Default, &[(source, DontAsk)]), DontAsk);
+            let both = [(Source::User, AcceptEdits), (source, AcceptEdits)];
+            assert_eq!(start(Plan, &both), AcceptEdits);
+            let narrower = [(Source::User, Plan), (source, AcceptEdits)];
+            assert_eq!(start(Default, &narrower), Plan);
+        }
+        assert_eq!(start(Plan, &[(Source::User, AcceptEdits)]), AcceptEdits);
     }
 
     /// fixtures/settings/permission-default-mode-print.json and

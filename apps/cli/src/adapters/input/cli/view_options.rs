@@ -7,7 +7,7 @@ use std::path::Path;
 use super::{Invocation, Reopen};
 use crate::adapters::output::{instructions, mcp, settings};
 use crate::domain::background::DISPATCHED;
-use crate::domain::permission::Mode;
+use crate::domain::permission::{Mode, Source, SourceSettings};
 
 /// The options of `agents` that take no value.
 const FLAGS: [&str; 4] = [
@@ -31,9 +31,39 @@ pub struct ViewOptions {
     pub effort: Option<String>,
     /// A settings argument disables bypass.
     pub disable_bypass: bool,
+    /// Whether `mode` is an inherited one, which a settings mode can replace.
+    pub inherited: bool,
 }
 
 impl ViewOptions {
+    /// Names, in place of an inherited mode, the default mode of the user's own settings among
+    /// `sources` when that allows more, for the Sessions start in it (chunk-d49htyb6.js `Hs`);
+    /// bypass that has no consent is the default mode.
+    pub fn settle_inherited(
+        &mut self,
+        sources: &[(Source, &SourceSettings)],
+        bypass_consented: bool,
+    ) {
+        let Some(inherited) = self.mode.filter(|_| self.inherited) else {
+            return;
+        };
+        let merged = (sources.iter().rev())
+            .find_map(|(_, settings)| settings.default_mode)
+            .flatten();
+        let user = (sources.iter())
+            .find(|(source, _)| *source == Source::User)
+            .and_then(|(_, settings)| settings.default_mode?);
+        let disabled = self.disable_bypass || sources.iter().any(|(_, s)| s.disable_bypass);
+        let settled = match user.filter(|_| user == merged) {
+            Some(Mode::BypassPermissions) if disabled => None,
+            Some(Mode::BypassPermissions) if !bypass_consented => Some(Mode::Default),
+            mode => mode,
+        };
+        if let Some(mode) = settled.filter(|mode| mode.widens(inherited)) {
+            self.mode = Some(mode);
+        }
+    }
+
     /// Takes bypass, which a setting disables, out of what the view names and its Sessions get.
     pub fn without_bypass(&mut self) {
         self.allow_bypass = false;
@@ -186,6 +216,7 @@ pub fn view(
         model,
         effort,
         disable_bypass,
+        inherited: inherited.is_some(),
     })
 }
 
@@ -498,6 +529,99 @@ pub(crate) mod tests {
         assert!(!got.disable_bypass);
         got.without_bypass();
         assert_eq!(got, ViewOptions::default());
+    }
+
+    /// chunk-d49htyb6.js `Hs`: beside an inherited mode the view names the mode of the user's own
+    /// settings when that allows more, for its Sessions start in it; a shared file's does not
+    /// count, and bypass only once it is consented to.
+    #[test]
+    fn a_wider_user_mode_replaces_the_inherited_one_in_the_view() {
+        use Mode::{AcceptEdits, BypassPermissions, Default, Plan};
+        let run = Run::new("settled");
+        let named = |given: &[&str], settings: &[(Source, Mode)], consented| {
+            let settings: Vec<_> = (settings.iter())
+                .map(|(source, mode)| {
+                    let settings = SourceSettings {
+                        default_mode: Some(Some(*mode)),
+                        ..SourceSettings::default()
+                    };
+                    (*source, settings)
+                })
+                .collect();
+            let sources: Vec<_> = settings.iter().map(|(at, rules)| (*at, rules)).collect();
+            let mut view = run.view(given, None).unwrap();
+            let words = view.words.clone();
+            view.settle_inherited(&sources, consented);
+            assert_eq!(view.words, words);
+            view.mode
+        };
+        let inherit = ["--inherit-permission-mode", "plan"];
+        for (settings, consented, want) in [
+            (&[][..], false, Plan),
+            (&[(Source::User, AcceptEdits)], false, AcceptEdits),
+            (&[(Source::Project, AcceptEdits)], false, Plan),
+            (
+                &[(Source::User, BypassPermissions)],
+                true,
+                BypassPermissions,
+            ),
+            (&[(Source::User, BypassPermissions)], false, Default),
+            (
+                &[(Source::User, AcceptEdits), (Source::Local, Plan)],
+                false,
+                Plan,
+            ),
+        ] {
+            assert_eq!(
+                named(&inherit, settings, consented),
+                Some(want),
+                "{settings:?}"
+            );
+        }
+        let accept = ["--inherit-permission-mode", "acceptEdits"];
+        assert_eq!(
+            named(&accept, &[(Source::User, Plan)], false),
+            Some(AcceptEdits)
+        );
+        let given = ["--permission-mode", "plan"];
+        assert_eq!(
+            named(&given, &[(Source::User, AcceptEdits)], false),
+            Some(Plan)
+        );
+    }
+
+    /// Every pair of options that the shell takes reaches a dispatched Session.
+    #[test]
+    fn options_the_shell_takes_are_taken_together() {
+        let run = Run::new("pairs");
+        let disable = r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#;
+        let options: [&[&str]; 12] = [
+            &["--settings", disable],
+            &["--plugin-dir", "{run}"],
+            &["--add-dir", r"{run}\extra"],
+            &["--mcp-config", r"{run}\mcp.json"],
+            &["--strict-mcp-config"],
+            &["--agent", "avo-reviewer"],
+            &["--model", "m"],
+            &["--effort", "low"],
+            &["--permission-mode", "plan"],
+            &["--inherit-permission-mode", "plan"],
+            &["--dangerously-skip-permissions"],
+            &["--allow-dangerously-skip-permissions"],
+        ];
+        for one in options {
+            for other in options {
+                if one == other {
+                    continue;
+                }
+                let given: Vec<&str> = [one, other].concat();
+                assert_eq!(run.view(&given, None).map(|_| ()), Ok(()), "{given:?}");
+            }
+        }
+        let twice: Vec<&str> = [options[1], options[1], options[2], options[2]].concat();
+        assert_eq!(run.view(&twice, None).map(|_| ()), Ok(()));
+        let all: Vec<&str> = [options[1..9].concat(), options[11].to_vec()].concat();
+        assert_eq!(run.view(&all, None).map(|_| ()), Ok(()));
     }
 
     /// The Session's process takes back the view's words, those its shell does not read apart, and

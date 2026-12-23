@@ -36,6 +36,17 @@ impl Mode {
             Mode::BypassPermissions => "bypassPermissions",
         }
     }
+
+    /// Whether the mode allows more than `other` (chunk-4z78tg5j.js `W_`).
+    pub fn widens(self, other: Mode) -> bool {
+        let rank = |mode| match mode {
+            Mode::Plan => 0,
+            Mode::Default | Mode::DontAsk => 1,
+            Mode::AcceptEdits => 2,
+            Mode::BypassPermissions => 3,
+        };
+        rank(self) > rank(other)
+    }
 }
 
 /// Where a rule comes from.

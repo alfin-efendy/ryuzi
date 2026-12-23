@@ -541,8 +541,19 @@ fn shown(
         return Err(cli::unsupported());
     };
     let filter = cwd.map(|cwd| workspace.join(cwd));
+    let user_file = settings::user_settings_file();
+    let (settings, stored) = settings::tool_settings(&workspace, user_file.as_deref());
+    let sources: Vec<_> = (settings.sources.iter())
+        .map(|(source, rules)| (*source, rules))
+        .collect();
+    // chunk-6g6dmv9p.js `applyBypassPolicyGate`: said before the view opens, with no warning.
+    let bypass = options.allow_bypass || options.mode == Some(Mode::BypassPermissions);
+    if bypass && launch_of(&options).bypass_disabled(&sources) {
+        cli::report("Bypass permissions mode was disabled by settings");
+        options.without_bypass();
+    }
     let ended = Console::open().and_then(|mut console| {
-        let consented = consent(&mut console, &workspace, &mut options);
+        let consented = consent(&mut console, &sources, stored, &mut options);
         let ran = consented.and_then(|ending| match ending {
             Some(ending) => Ok(Err(ending.code)),
             None => {
@@ -566,36 +577,35 @@ fn shown(
     }
 }
 
-/// Before the view opens with a bypass option, asks for the consent a launch needs for it, as the
-/// shell does (agent-view-options-120x40.json, `bypass` and `allow-bypass`), and takes bypass out
-/// of `options` where a setting disables it. How the launch ends when consent is declined.
-fn consent(
-    console: &mut Console,
-    workspace: &Path,
-    options: &mut ViewOptions,
-) -> io::Result<Option<Ending>> {
-    let bypass = options.mode == Some(Mode::BypassPermissions);
-    if !bypass && !options.allow_bypass {
-        return Ok(None);
-    }
-    let mut launch = permission::Launch {
+/// The bypass options of `options` as a launch's.
+fn launch_of(options: &ViewOptions) -> permission::Launch {
+    permission::Launch {
         mode: options.mode,
         allow_skip: options.allow_bypass,
         disable_bypass: options.disable_bypass,
         ..Default::default()
-    };
-    let user_file = settings::user_settings_file();
-    let (settings, consent) = settings::tool_settings(workspace, user_file.as_deref());
-    let sources: Vec<_> = (settings.sources.iter())
-        .map(|(source, rules)| (*source, rules))
-        .collect();
-    let ask = || dialogs::ask(console, &Dialog::Bypass);
-    if let Err(ending) = confirm_bypass(&mut launch, &sources, consent, ask)? {
-        return Ok(Some(ending));
     }
-    if launch.bypass_disabled(&sources) {
-        options.without_bypass();
+}
+
+/// Before the view opens with a bypass option, asks for the consent a launch needs for it, as the
+/// shell does (agent-view-options-120x40.json, `bypass` and `allow-bypass`), unless `stored` has
+/// it, and then names the mode the settings `sources` give in place of an inherited one. How the
+/// launch ends when consent is declined.
+fn consent(
+    console: &mut Console,
+    sources: &[(permission::Source, &permission::SourceSettings)],
+    stored: settings::BypassConsent<'_>,
+    options: &mut ViewOptions,
+) -> io::Result<Option<Ending>> {
+    let consented =
+        matches!(&stored, settings::BypassConsent::File(file) if settings::bypass_consent(file));
+    if options.allow_bypass || options.mode == Some(Mode::BypassPermissions) {
+        let ask = || dialogs::ask(console, &Dialog::Bypass);
+        if let Err(ending) = confirm_bypass(&mut launch_of(options), sources, stored, ask)? {
+            return Ok(Some(ending));
+        }
     }
+    options.settle_inherited(sources, consented || options.allow_bypass);
     Ok(None)
 }
 

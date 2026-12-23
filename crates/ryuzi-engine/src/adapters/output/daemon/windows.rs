@@ -1713,9 +1713,7 @@ fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
     // A shell that hands its Session over sends its own launch options, and the agent view its
     // own, marked as the view's.
-    let views = launch.source == background::Source::View
-        && (launch.options.first()).is_some_and(|first| first == background::DISPATCHED);
-    if launch.source != background::Source::Slash && !views {
+    if launch.source != background::Source::Slash && !launch.dispatched() {
         background::session_options(&launch.options)?;
     }
     let workspace = Path::new(&launch.workspace);
@@ -1973,6 +1971,11 @@ mod tests {
             .into();
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason == background::UNTRUSTED));
+        // A `--bg --resume` that starts such a Session anew brings them too.
+        launch.source = background::Source::Shell;
+        let result = requested_launch(&launch.to_json());
+        assert!(result.is_err_and(|reason| reason == background::UNTRUSTED));
+        launch.source = background::Source::View;
         launch.options.remove(0);
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason.contains("options")));
