@@ -160,6 +160,35 @@ fn a_teammates_wrapped_reply_is_copied_as_recorded() {
     assert_copies(&mut recorded_view(&mut boot), &case("mate"), "reply");
 }
 
+/// The reference draws a launched sub-agent's view with the rows of a teammate's (the source only:
+/// chunk-7efwbsvy.js `bke` gives the messages of either), so its reply is copied as one there.
+#[test]
+fn a_launched_sub_agents_wrapped_reply_is_copied_as_a_teammates() {
+    let mut provider = anthropic().turns(vec![text("DONE"); 20]);
+    let start = provider.hold_prompt("Go.");
+    let answer = provider.hold_prompt("Say SUB_DOWN.");
+    let mut boot = Boot::default();
+    let (mut shell, _record) = background_shell(&mut boot, provider);
+    let launch = serde_json::json!({"description": "Say SUB_DOWN", "prompt": "Say SUB_DOWN.",
+        "subagent_type": "general-purpose", "run_in_background": true});
+    let launch = tool_call("toolu_down", "Agent", launch);
+    start.send(vec![launch]).unwrap();
+    shell.enter("Go.");
+    shell.wait(|s| {
+        !s.conversation.busy()
+            && s.screen()
+                .iter()
+                .any(|row| row.contains("◯ general-purpose"))
+    });
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.wait(|s| s.screen().iter().any(|row| row == "› From main"));
+    answer.send(text(&input("reply"))).unwrap();
+    shell.wait(|s| s.screen().iter().any(|row| row == "  last reply line"));
+    assert_copies(&mut shell, &case("mate"), "reply");
+}
+
 /// Ctrl+clicks a cell of the URL on each of its two rows and checks that the stand-in browser got
 /// it whole each time.
 fn assert_both_rows_open(shell: &mut Shell, url: &str) {
