@@ -14,7 +14,11 @@ pub(super) const SETTLE: Duration = Duration::from_millis(300);
 /// What a click on an option of the open prompt or dialog did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Clicked {
+    /// No option was there.
     Nothing,
+    /// The option ignored it: it came too soon after the panel or brought the window to the
+    /// front.
+    Stray,
     /// The panel took it.
     Taken,
     /// The clicked option of a command's dialog has the focus: Enter is to choose it.

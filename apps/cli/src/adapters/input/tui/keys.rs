@@ -194,6 +194,8 @@ impl Key {
 pub struct Mouse {
     pub action: MouseAction,
     pub ctrl_or_alt: bool,
+    /// A press of the left button that brought the window to the front.
+    pub activation: bool,
     pub row: usize,
     pub column: usize,
 }
@@ -233,6 +235,79 @@ impl Input {
 const PASTE_START: &str = "\x1b[200~";
 const PASTE_END: &str = "\x1b[201~";
 
+/// How soon after the window got the focus a press brought it to the front (chunk-jejvrp4j.js
+/// `Tx`, fixtures/terminal/window-activation-clicks-120x40.json).
+const ACTIVATION: Duration = Duration::from_millis(400);
+
+/// What the terminal's focus reports and the input since say about the next press
+/// (chunk-jejvrp4j.js `noteFocusReport` and `consumeWindowActivationLatch`).
+#[derive(Debug, Default, Clone, Copy)]
+struct Window {
+    /// No key or press has used up the last focus change.
+    armed: bool,
+    /// When the window was last given the focus.
+    focused: Option<Instant>,
+    /// The window lost the focus and is not known to have it again.
+    away: bool,
+    /// When the last key, paste or press was read.
+    input: Option<Instant>,
+}
+
+impl Window {
+    fn focus(&mut self, gained: bool, at: Instant) {
+        // Without a loss before it, a report right after a key or a press is not the window
+        // coming to the front.
+        let quiet = |input: Instant| at.saturating_duration_since(input) >= ACTIVATION;
+        if !gained || self.input.is_none_or(quiet) {
+            self.armed = true;
+        }
+        if gained {
+            self.focused = Some(at);
+        }
+        self.away = !gained;
+    }
+
+    fn input(&mut self, at: Instant) {
+        self.armed = false;
+        self.away = false;
+        self.input = Some(at);
+    }
+
+    /// A press of any button; gives whether it brought the window to the front.
+    fn press(&mut self, at: Instant) -> bool {
+        // The window that takes a press has the focus, whether or not its report came.
+        if self.away {
+            self.focus(true, at);
+        }
+        let armed = self.armed;
+        self.input(at);
+        armed
+            && self
+                .focused
+                .is_some_and(|focused| at.saturating_duration_since(focused) < ACTIVATION)
+    }
+
+    /// Follows what a token says about the window; gives whether it is a press of the left
+    /// button that brought the window to the front.
+    fn note(&mut self, token: &Token, at: Instant) -> bool {
+        match token {
+            // The wheel is no key here, and neither is the pointer's motion or a release.
+            Token::Key(decoded, _) if matches!(decoded.name, Name::WheelUp | Name::WheelDown) => {}
+            Token::Key(..) | Token::PasteStart => self.input(at),
+            Token::Mouse(mouse) if mouse.action == MouseAction::Press => return self.press(at),
+            Token::Mouse(mouse) if mouse.action == MouseAction::RightPress => {
+                self.press(at);
+            }
+            Token::Mouse(_) => {}
+            Token::OtherPress => {
+                self.press(at);
+            }
+            Token::Focus(gained) => self.focus(*gained, at),
+        }
+        false
+    }
+}
+
 /// Parses console input text as it arrives. Text that may be the start of a longer sequence is
 /// kept until more text arrives or the hold ends.
 #[derive(Debug, Default)]
@@ -241,6 +316,7 @@ pub struct Parser {
     paste: Option<String>,
     discarding: bool,
     expired_sequence: bool,
+    window: Window,
 }
 
 impl Parser {
@@ -250,6 +326,67 @@ impl Parser {
                 next(text),
                 Parsed::Done(_, Some(Token::Key(_, Some(Key::Esc))))
             )
+    }
+
+    /// Forgets the text being read; what is known of the window stays.
+    pub fn reset(&mut self) {
+        *self = Self {
+            window: self.window,
+            ..Self::default()
+        };
+    }
+
+    /// The window got or lost the focus, as a record of the console says.
+    pub fn focus(&mut self, gained: bool, at: Instant) {
+        self.window.focus(gained, at);
+    }
+
+    /// A key that never went through the parser: a held Escape.
+    pub fn key_read(&mut self, at: Instant) {
+        self.window.input(at);
+    }
+
+    /// Reads `text` when it is nothing but focus reports. They are no keys: a consent question
+    /// neither answers them nor starts its quiet period again.
+    pub fn focus_only(&mut self, text: &str, at: Instant) -> bool {
+        if self.paste.is_some() || self.discarding || self.expired_sequence {
+            return false;
+        }
+        let joined = format!("{}{text}", self.pending);
+        let mut rest = joined.as_str();
+        let mut reports = Vec::new();
+        while let Parsed::Done(length, Some(Token::Focus(gained))) = next(rest) {
+            reports.push(gained);
+            rest = &rest[length..];
+        }
+        if reports.is_empty() || !rest.is_empty() {
+            return false;
+        }
+        self.pending.clear();
+        for gained in reports {
+            self.window.focus(gained, at);
+        }
+        true
+    }
+
+    /// Follows what a read says about the window when its text is not read as input: a consent
+    /// question takes one key from a read, or throws the read away. Call it before that.
+    pub fn note_history(&mut self, text: &str, at: Instant) {
+        if self.paste.is_some() || self.expired_sequence {
+            return;
+        }
+        let joined = format!("{}{text}", self.pending);
+        let mut rest = joined.as_str();
+        while let Parsed::Done(length, token) = next(rest) {
+            rest = &rest[length..];
+            if let Some(token) = token {
+                self.window.note(&token, at);
+                // What follows is the paste's text.
+                if matches!(token, Token::PasteStart) {
+                    return;
+                }
+            }
+        }
     }
 
     /// Finish parsing the old screen's last sequence, including a possible
@@ -301,9 +438,9 @@ impl Parser {
 
     /// Consent needs the entire read, including bytes the normal parser ignores.
     /// A discarded prefix can only continue a paste (checked by the caller).
-    pub fn history_key(&mut self, text: &str, partial: bool) -> Option<Key> {
+    pub fn history_key(&mut self, text: &str, partial: bool, at: Instant) -> Option<Key> {
         if self.discarding || self.expired_sequence {
-            *self = Self::default();
+            self.reset();
         }
         self.pending.push_str(text);
         // The general CSI parser tolerates stray controls in its parameters.
@@ -313,7 +450,10 @@ impl Parser {
             .is_some_and(|body| !body.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
         if !partial && !malformed {
             match next(&self.pending) {
-                Parsed::Done(n, Some(Token::Key(_, Some(key)))) if n == self.pending.len() => {
+                Parsed::Done(n, Some(token @ Token::Key(_, Some(key))))
+                    if n == self.pending.len() =>
+                {
+                    self.window.note(&token, at);
                     self.pending.clear();
                     return Some(key);
                 }
@@ -321,21 +461,25 @@ impl Parser {
                 _ => {}
             }
         }
+        self.note_history("", at);
         self.discard_history("");
         None
     }
 
-    /// The mouse events of the reports that `text` completes, when it holds mouse reports and
-    /// at most the start of one more, which is kept; a consent read takes no other bytes.
-    pub fn history_mouse(&mut self, text: &str) -> Option<Vec<Input>> {
+    /// The mouse events of the reports that `text` completes, when it holds mouse and focus
+    /// reports and at most the start of one more mouse report, which is kept; a consent read
+    /// takes no other bytes.
+    pub fn history_mouse(&mut self, text: &str, at: Instant) -> Option<Vec<Input>> {
         if self.discarding || self.expired_sequence || self.paste.is_some() {
             return None;
         }
         let joined = format!("{}{text}", self.pending);
         let mut rest = joined.as_str();
         let mut reports = Vec::new();
-        while let Parsed::Done(length, Some(Token::Mouse(mouse))) = next(rest) {
-            reports.push(Input::Key(Key::Mouse(mouse)));
+        while let Parsed::Done(length, Some(token @ (Token::Mouse(_) | Token::Focus(_)))) =
+            next(rest)
+        {
+            reports.push(token);
             rest = &rest[length..];
         }
         // An SGR report begins ESC [ <.
@@ -345,7 +489,17 @@ impl Parser {
             return None;
         }
         self.pending = rest.to_owned();
-        Some(reports)
+        let inputs = reports.into_iter().filter_map(|report| {
+            let activation = self.window.note(&report, at);
+            match report {
+                Token::Mouse(mouse) => Some(Input::Key(Key::Mouse(Mouse {
+                    activation,
+                    ..mouse
+                }))),
+                _ => None,
+            }
+        });
+        Some(inputs.collect())
     }
 
     /// Adds `text` and returns every input it completes.
@@ -361,7 +515,7 @@ impl Parser {
     pub fn push_decoded(
         &mut self,
         text: &str,
-        _at: Instant,
+        at: Instant,
         mut report: impl FnMut(Decoded),
     ) -> Vec<Input> {
         self.pending.push_str(text);
@@ -396,6 +550,10 @@ impl Parser {
                 Parsed::Incomplete | Parsed::Empty => return inputs,
                 Parsed::Done(length, parsed) => {
                     self.pending.drain(..length);
+                    // Discarded input counts too: the window's focus belongs to no screen.
+                    let activation = parsed
+                        .as_ref()
+                        .is_some_and(|token| self.window.note(token, at));
                     match parsed {
                         Some(Token::Key(decoded, action)) if !self.discarding => {
                             report(decoded);
@@ -408,7 +566,10 @@ impl Parser {
                             inputs.push(Input::Key(key));
                         }
                         Some(Token::Mouse(mouse)) if !self.discarding => {
-                            inputs.push(Input::Key(Key::Mouse(mouse)));
+                            inputs.push(Input::Key(Key::Mouse(Mouse {
+                                activation,
+                                ..mouse
+                            })));
                         }
                         Some(Token::PasteStart) => self.paste = Some(String::new()),
                         _ => {}
@@ -435,7 +596,7 @@ impl Parser {
 
     /// Finish only the old key. In particular, never let the ordinary malformed
     /// CSI fallback replay its parameters, or let SS3 eat a new Escape.
-    pub fn finish_prefix(&mut self, text: &str) -> usize {
+    pub fn finish_prefix(&mut self, text: &str, at: Instant) -> usize {
         let mut used = 0;
         for byte in text.bytes() {
             let complete = match (self.pending.as_str(), byte) {
@@ -444,13 +605,15 @@ impl Parser {
                 ("\x1bO", 0x40..=0x7e) => true,
                 (csi, 0x20..=0x7e) if csi.starts_with("\x1b[") => byte >= 0x40,
                 _ => {
-                    *self = Self::default();
+                    self.reset();
                     break;
                 }
             };
             self.pending.push(char::from(byte));
             used += 1;
             if complete {
+                // The old screen gets no input of it, but the window does.
+                self.note_history("", at);
                 if self.pending == PASTE_START {
                     self.paste = Some(String::new());
                 } else {
@@ -483,7 +646,8 @@ impl Parser {
             if self.paste.is_some() {
                 self.push_at(&text[start..start + length], at);
             } else {
-                *self = Self::default();
+                self.reset();
+                self.window.input(at);
                 inputs.push(Input::Key(Key::CtrlC));
             }
             text = &text[start + length..];
@@ -498,6 +662,7 @@ impl Parser {
             return Vec::new();
         }
         self.discarding = false;
+        self.window.input(Instant::now());
         let rest = self.pending.split_off(1);
         self.pending.clear();
         let mut inputs = vec![Input::Key(Key::Esc)];
@@ -516,6 +681,10 @@ enum Parsed {
 enum Token {
     Key(Decoded, Option<Key>),
     Mouse(Mouse),
+    /// A press of a button the shell ignores.
+    OtherPress,
+    /// A focus report: whether the window got the focus or lost it.
+    Focus(bool),
     PasteStart,
 }
 
@@ -618,6 +787,9 @@ fn csi(text: &str) -> Parsed {
     if format!("\x1b[{params}{final_char}") == PASTE_START {
         return Parsed::Done(length, Some(Token::PasteStart));
     }
+    if params.is_empty() && matches!(final_char, 'I' | 'O') {
+        return Parsed::Done(length, Some(Token::Focus(final_char == 'I')));
+    }
     if let Some(report) = params.strip_prefix('<') {
         let mut fields = report.split(';').map(str::parse::<u32>);
         if let (Some(Ok(button)), Some(Ok(column)), Some(Ok(row)), None) =
@@ -629,6 +801,7 @@ fn csi(text: &str) -> Parsed {
                 let mouse = Mouse {
                     action,
                     ctrl_or_alt: button & 24 != 0,
+                    activation: false,
                     row: row.saturating_sub(1) as usize,
                     column: column.saturating_sub(1) as usize,
                 };
@@ -644,6 +817,10 @@ fn csi(text: &str) -> Parsed {
                 // A right click (fixtures/terminal/right-click-120x40.json).
                 ('M', 2) => return cell(MouseAction::RightPress),
                 ('m', 2) => return cell(MouseAction::RightRelease),
+                // The middle button and the further ones; bits 32 and 64 are motion and wheel.
+                ('M', other) if other & 96 == 0 => {
+                    return Parsed::Done(length, Some(Token::OtherPress));
+                }
                 _ => return ignored(length),
             };
             return key(
@@ -1165,6 +1342,116 @@ mod tests {
         Parser::default().push(text)
     }
 
+    /// Reads each text at its time, in milliseconds after the first, and gives for each press of
+    /// the left button whether it brought the window to the front.
+    fn activations(parser: &mut Parser, reads: &[(u64, &str)]) -> Vec<bool> {
+        let start = Instant::now();
+        let read =
+            |&(ms, text): &(u64, &str)| parser.push_at(text, start + Duration::from_millis(ms));
+        reads
+            .iter()
+            .flat_map(read)
+            .filter_map(|input| match input {
+                Input::Key(Key::Mouse(mouse)) if mouse.action == MouseAction::Press => {
+                    Some(mouse.activation)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    const AWAY: &str = "\x1b[O";
+    const BACK: &str = "\x1b[I";
+    /// A press of the left button and its release.
+    const CLICK: &str = "\x1b[<0;8;34M\x1b[<0;8;34m";
+
+    /// chunk-jejvrp4j.js `Tx`, fixtures/terminal/window-activation-clicks-120x40.json, perm_early
+    /// and perm_late: the press within 400 ms of the focus brought the window to the front.
+    #[test]
+    fn a_press_within_400_ms_of_the_focus_brought_the_window_to_the_front() {
+        for (after, activation) in [(0, true), (399, true), (400, false)] {
+            let reads = [(0, AWAY), (1000, BACK), (1000 + after, CLICK)];
+            let got = activations(&mut Parser::default(), &reads);
+            assert_eq!(got, [activation], "{after} ms");
+        }
+        // The reports and the press of one read.
+        let read = format!("{AWAY}{BACK}{CLICK}");
+        assert_eq!(activations(&mut Parser::default(), &[(0, &read)]), [true]);
+        // No focus report: no press brings the window to the front.
+        assert_eq!(activations(&mut Parser::default(), &[(0, CLICK)]), [false]);
+    }
+
+    /// window-activation-clicks-120x40.json, perm_second and key_between: a press, a key or a
+    /// paste uses the activation up, while the wheel and the pointer's motion leave it.
+    #[test]
+    fn a_key_or_an_earlier_press_uses_the_activation_up() {
+        let back = [(0, AWAY), (1000, BACK)];
+        for (between, activation) in [
+            (CLICK, false),
+            // The right and the middle buttons.
+            ("\x1b[<2;8;34M\x1b[<2;8;34m", false),
+            ("\x1b[<1;8;34M\x1b[<1;8;34m", false),
+            ("x", false),
+            ("\x1b[B", false),
+            // Ctrl+S, which no handler reads.
+            ("\x13", false),
+            ("\x1b[200~x\x1b[201~", false),
+            // The wheel, the pointer's motion and a report that is no key.
+            ("\x1b[<64;1;1M", true),
+            ("\x1b[<35;8;34M", true),
+            ("\x1b[?64;1c", true),
+        ] {
+            let reads = [back[0], back[1], (1050, between), (1100, CLICK)];
+            let got = activations(&mut Parser::default(), &reads);
+            assert_eq!(got.last(), Some(&activation), "{between:?}");
+        }
+        // A second press is never one.
+        let reads = [back[0], back[1], (1050, CLICK), (1100, CLICK)];
+        assert_eq!(activations(&mut Parser::default(), &reads), [true, false]);
+        // Focus lost and given back arms it again, whatever was pressed just before.
+        let reads = [(0, CLICK), (10, AWAY), (20, BACK), (30, CLICK)];
+        assert_eq!(activations(&mut Parser::default(), &reads), [false, true]);
+    }
+
+    /// chunk-jejvrp4j.js `noteFocusReport`, window-activation-clicks-120x40.json, focus_only and
+    /// focus_after_key: a focus report with no loss before it counts only when no key or press
+    /// came in the last 400 ms.
+    #[test]
+    fn a_focus_without_a_loss_counts_only_after_400_ms_of_no_input() {
+        for (after, activation) in [(399, false), (400, true)] {
+            let reads = [(0, "x"), (after, BACK), (after + 50, CLICK)];
+            let got = activations(&mut Parser::default(), &reads);
+            assert_eq!(got, [activation], "{after} ms after a key");
+            let reads = [(0, CLICK), (after, BACK), (after + 50, CLICK)];
+            let got = activations(&mut Parser::default(), &reads);
+            assert_eq!(got, [false, activation], "{after} ms after a press");
+        }
+    }
+
+    /// window-activation-clicks-120x40.json, blurred_press: a press while the window is reported
+    /// to be without the focus gives it the focus (chunk-jejvrp4j.js, the `mouse` branch of the
+    /// input loop), so it brought the window to the front however long it was away.
+    #[test]
+    fn a_press_while_the_window_is_away_brought_it_to_the_front() {
+        let reads = [(0, AWAY), (5000, CLICK), (6000, CLICK)];
+        assert_eq!(activations(&mut Parser::default(), &reads), [true, false]);
+        // A key came first: the focus came back without its report.
+        let reads = [(0, AWAY), (5000, "x"), (5010, CLICK)];
+        assert_eq!(activations(&mut Parser::default(), &reads), [false]);
+    }
+
+    /// A focus report types nothing, and one read before a frame still counts.
+    #[test]
+    fn a_focus_report_in_discarded_input_still_counts() {
+        let mut parser = Parser::default();
+        assert!(parser.push("\x1b[O\x1b[I").is_empty());
+        let mut parser = Parser::default();
+        parser.push("\x1b[O\x1b[");
+        // The frame drops the sequence begun before it; its end still comes.
+        parser.discard();
+        assert_eq!(activations(&mut parser, &[(0, "I"), (10, CLICK)]), [true]);
+    }
+
     #[test]
     fn ctrl_g_reaches_the_editor() {
         assert_eq!(keys("\x07"), [Input::Key(Key::CtrlG)]);
@@ -1222,6 +1509,7 @@ mod tests {
             Input::Key(Key::Mouse(Mouse {
                 action,
                 ctrl_or_alt,
+                activation: false,
                 row: 4,
                 column: 9,
             }))
@@ -1237,6 +1525,7 @@ mod tests {
             Input::Key(Key::Mouse(Mouse {
                 action,
                 ctrl_or_alt: false,
+                activation: false,
                 row,
                 column,
             }))

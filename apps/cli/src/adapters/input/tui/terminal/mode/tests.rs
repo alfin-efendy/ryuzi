@@ -2,7 +2,7 @@ use super::super::reader::decode_utf8;
 use super::super::reading::{console, Read, Received};
 use super::super::*;
 use crate::adapters::input::tui::dialogs::{ask_on, ask_with, Answer, Dialog};
-use crate::adapters::input::tui::keys::{Input, Key, ESCAPE_HOLD};
+use crate::adapters::input::tui::keys::{Input, Key, MouseAction, ESCAPE_HOLD};
 use crate::adapters::input::tui::shell::{Drawing, Screen, Shell};
 use crate::adapters::input::tui::{
     conversation::PromptFrame,
@@ -416,6 +416,47 @@ fn send_at(console: &Console, frame: u64, text: &str, at: Instant) {
         .wake
         .send(Received::Text(frame, text.into(), read))
         .unwrap();
+}
+
+/// A focus change, as its report or as the Windows console's record, types nothing and marks the
+/// press that brought the window to the front, also while a consent question reads.
+#[test]
+fn a_focus_change_marks_the_press_that_follows_it() {
+    const CLICK: &str = "\x1b[<0;9;37M\x1b[<0;9;37m";
+    for (consent, record) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut console = console();
+        let frame = Instant::now();
+        if consent {
+            console.history_frame_time = Some(frame);
+            console.history_frame().unwrap();
+            console.history_clicks = true;
+        }
+        let at = frame + Duration::from_secs(1);
+        for (gained, after) in [(false, 0), (true, 700)] {
+            let time = at + Duration::from_millis(after);
+            let report = if gained { "\x1b[I" } else { "\x1b[O" };
+            match record {
+                true => console.wake.send(Received::Focus(gained, time)).unwrap(),
+                false => send_at(&console, 1, report, time),
+            }
+        }
+        send_at(&console, 1, CLICK, at + Duration::from_millis(1099));
+        send_at(&console, 1, CLICK, at + Duration::from_millis(1200));
+        console.wake.send(Received::Closed).unwrap();
+        let mut presses = Vec::new();
+        while let Ok(event) = console.next(None) {
+            match event {
+                Some(Event::Input(Input::Key(Key::Mouse(mouse))))
+                    if mouse.action == MouseAction::Press =>
+                {
+                    presses.push(mouse.activation);
+                }
+                Some(Event::Input(Input::Key(Key::Mouse(_)))) => {}
+                other => panic!("{consent} {record}: {other:?}"),
+            }
+        }
+        assert_eq!(presses, [true, false], "{consent} {record}");
+    }
 }
 
 /// A dialog with options to click is read as a consent question is, and its mouse reports come

@@ -89,13 +89,14 @@ impl Conversation {
     }
 
     /// Takes a click read at `read` on the open panel's `cell`, its row counted from the panel's
-    /// first. A click on a prompt or dialog newer than [`SETTLE`] chooses nothing, nor does one
-    /// on a plan prompt that shows no line of its plan, which takes no key either.
+    /// first; `read` is `None` for a click that brought the window to the front. Such a click
+    /// chooses nothing, nor does one on a prompt or dialog newer than [`SETTLE`], nor one on a
+    /// plan prompt that shows no line of its plan, which takes no key either.
     pub(in super::super) fn click_option(
         &mut self,
         cell: (usize, usize),
         (width, height): (usize, usize),
-        read: Instant,
+        read: Option<Instant>,
         composer: &mut super::super::Composer,
         transcript: &mut Vec<Entry>,
     ) -> Clicked {
@@ -117,11 +118,12 @@ impl Conversation {
         let Some(option) = self.options(width, height).at(cell) else {
             return Clicked::Nothing;
         };
-        let settled =
-            appeared.is_some_and(|appeared| read.saturating_duration_since(appeared) >= SETTLE);
+        let settled = read
+            .zip(appeared)
+            .is_some_and(|(read, appeared)| read.saturating_duration_since(appeared) >= SETTLE);
         let unread = matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get());
         if self.undrawn_prompt() || !settled || unread {
-            return Clicked::Nothing;
+            return Clicked::Stray;
         }
         match &mut self.panel {
             // A choice that is an input, as Tab makes one or as the rule that can be edited is,

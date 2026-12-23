@@ -1251,6 +1251,7 @@ impl Shell<'_> {
             MouseAction::Press => {
                 self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
+                self.selection.activating = mouse.activation;
                 let inset = self.conversation.selection_inset(
                     mouse.row.saturating_sub(*shown),
                     mouse.column,
@@ -1274,8 +1275,11 @@ impl Shell<'_> {
                     // A click on a link passes through an openable result, which it neither
                     // opens nor closes, and only Ctrl or Alt open the link
                     // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
+                    // A click whose press brought the window to the front chooses no option
+                    // and opens no link (window-activation-clicks-120x40.json).
+                    let activating = self.selection.activating;
                     if let Some(url) = link {
-                        if mouse.ctrl_or_alt {
+                        if mouse.ctrl_or_alt && !activating {
                             self.links.click(url, now);
                         }
                         return None;
@@ -1283,12 +1287,15 @@ impl Shell<'_> {
                     if let Some((read, row, height)) = option {
                         let cell = (row, mouse.column);
                         let screen = (width, height);
+                        let read = (!activating).then_some(read);
                         let transcript = &mut self.transcript;
                         let composer = &mut self.composer;
                         match (self.conversation)
                             .click_option(cell, screen, read, composer, transcript)
                         {
                             Clicked::Nothing => {}
+                            // The next press there is a first click.
+                            Clicked::Stray => self.selection.other_press(),
                             // As a key does.
                             Clicked::Taken => {
                                 self.panel_scroll = 0;

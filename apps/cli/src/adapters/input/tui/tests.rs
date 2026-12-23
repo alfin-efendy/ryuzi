@@ -96,6 +96,7 @@ mod slash_recordings;
 mod status;
 mod subagent_recordings;
 mod vim_turn_keys;
+mod window_activation;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
