@@ -15245,3 +15245,169 @@ fn classic_prints_a_group_too_tall_for_the_screen_once() {
     let last = fixed.iter().filter(|row| *row == "     60").count();
     assert_eq!(last, 1, "{fixed:?}");
 }
+
+/// The lines of the recording's ctl.txt, one for each control character
+/// (fixtures/terminal/control-characters-120x40.json).
+const CONTROLS: &str =
+    include_str!("../../../../../../tests/fixtures/terminal/control-characters-120x40.json");
+
+/// Whether a row of the recording's lines is one of `ctl.txt`'s, or one a permission prompt
+/// breaks off.
+fn control_row(row: &str) -> bool {
+    row.contains(" k0") || row.contains(" k1") || row.contains("[line break]")
+}
+
+/// The recording's rows of `ctl.txt`'s lines in `case` at `step`.
+fn recorded_controls(case: &str, step: &str) -> Vec<String> {
+    let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
+    let steps = fixture["cases"][case]["steps"].as_array().unwrap();
+    let step = steps.iter().find(|s| s["label"] == step).unwrap();
+    let mut rows: Vec<(usize, String)> = step["rows"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(row, text)| (row.parse().unwrap(), text.as_str().unwrap().to_owned()))
+        .collect();
+    rows.sort_unstable();
+    rows.into_iter()
+        .map(|(_, row)| row)
+        .filter(|row| control_row(row))
+        .collect()
+}
+
+/// Asserts that `drawn` holds the recording's rows of `case` at `step` one after the other, and
+/// no control character or direction mark in any row, past the styles the shell adds itself.
+fn assert_controls_drawn(drawn: &[String], case: &str, step: &str) {
+    let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+    let drawn: Vec<String> = (drawn.iter())
+        .map(|row| {
+            assert!(!row.contains("\x1b[31m"), "{case} {step}: {row:?}");
+            style.replace_all(row, "").into_owned()
+        })
+        .collect();
+    for row in &drawn {
+        let found = row.chars().find(|c| {
+            c.is_control()
+                || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}'
+                | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        });
+        assert_eq!(found, None, "{case} {step}: {row:?}");
+    }
+    let drawn: Vec<String> = drawn
+        .iter()
+        .map(|row| row.trim_end().replace('\u{a0}', " "))
+        .filter(|row| control_row(row))
+        .collect();
+    let recorded = recorded_controls(case, step);
+    assert!(!recorded.is_empty(), "{case} {step}");
+    assert!(
+        drawn.windows(recorded.len()).any(|rows| rows == recorded),
+        "{case} {step}: drawn {drawn:#?}\nrecorded {recorded:#?}"
+    );
+}
+
+/// Every row the classic renderer prints and keeps in its frame now.
+fn classic_rows_now(shell: &mut Shell) -> Vec<String> {
+    shell.composer.classic = true;
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut drawn = Vec::new();
+    shell
+        .draw_with(
+            &mut drawing,
+            || Ok((WIDTH, HEIGHT)),
+            |_, printed, rows| {
+                drawn.extend(printed.iter().chain(rows).cloned());
+                Ok(())
+            },
+        )
+        .unwrap();
+    shell.composer.classic = false;
+    drawn
+}
+
+/// Control characters in what the tools read and write reach neither renderer, and a copy of the
+/// fullscreen screen holds none (fixtures/terminal/control-characters-120x40.json).
+#[test]
+#[cfg(windows)]
+fn tool_and_file_text_is_drawn_without_control_characters() {
+    let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
+    let text_of_file = fixture["inputs"]["ctl.txt"].as_str().unwrap().to_owned();
+    let osc = "\x1b]52;c;cnl1emktb3NjNTItcHJvYmU=\x07";
+    let path = r"D:\p\ws\new.txt";
+    let added = format!("k16 end {osc}\x1b[31mRED\x1b[0m \u{202e}abc EDITED");
+    let gone = format!("gone {osc} \x1b \x07 \u{9b} \u{202e} here");
+    let turns = vec![
+        vec![write_call("toolu_113_f1", path, &text_of_file)],
+        text("WRITE-DONE"),
+        vec![edit_call("toolu_113_f2", path, "k16 end", &added, None)],
+        text("EDIT-DONE"),
+        vec![edit_call("toolu_113_f3", path, &gone, "other", None)],
+        text("ERROR-DONE"),
+        text(&format!("REPLY-TOP\n\n{text_of_file}\nREPLY-BOTTOM")),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+
+    shell.enter("Write it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_controls_drawn(&classic_rows_now(&mut shell), "files-classic", "write");
+    assert_controls_drawn(&shell.screen(), "files-full", "write");
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.prompt("Break it.");
+    shell.prompt("Reply.");
+    // The file itself keeps its characters.
+    let file = record.file(path).unwrap();
+    assert!(
+        file.contains(&added) && file.contains("k07 cr[left\rRIGHT]cr"),
+        "{file:?}"
+    );
+    let result = text_of_file.trim_end().split('\n');
+    shell.transcript.push(view::Entry::Shell {
+        line: "cat ctl.txt".into(),
+        result: result
+            .map(|line| line.trim_end_matches('\r').to_owned())
+            .collect(),
+    });
+
+    let classic = classic_rows_now(&mut shell);
+    assert_controls_drawn(&classic, "files-classic", "written");
+    assert_controls_drawn(&classic, "files-classic", "edited");
+    assert_controls_drawn(&classic, "reply-classic", "reply");
+    assert_controls_drawn(&classic, "bang-classic", "exit0");
+    let error = "     String: gone   ere";
+    let detailed: Vec<String> = (shell.transcript.iter())
+        .flat_map(|entry| entry.transcript_rows(WIDTH, true, true))
+        .collect();
+    assert!(detailed.iter().any(|row| row == error), "{detailed:#?}");
+
+    let full = shell.screen_at(WIDTH, 200);
+    assert_controls_drawn(&full, "files-full", "written");
+    assert_controls_drawn(&full, "files-full", "edited");
+    assert_controls_drawn(&full, "reply-full", "reply");
+    assert_controls_drawn(&full, "bang-full", "exit0");
+
+    // A drag over the whole screen copies the same text (AC6).
+    for input in keys::Parser::default().push("\x1b[<0;1;1M") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    shell.selection.copy_on_select = Some(false);
+    for input in keys::Parser::default().push("\x1b[<32;120;40M\x1b[<0;120;40m") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    let copied = shell.selected_text();
+    assert!(copied.contains("k01 osc[]"), "{copied:?}");
+    let found = copied
+        .chars()
+        .find(|c| (c.is_control() && *c != '\n') || *c == '\u{202e}');
+    assert_eq!(found, None, "{copied:?}");
+}

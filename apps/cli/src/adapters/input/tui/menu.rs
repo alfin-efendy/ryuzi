@@ -10,6 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft;
 use super::mentions;
+use super::printable;
 use super::wrap;
 use crate::domain::command::{Catalog, Command, Origin};
 use crate::domain::mention::Suggestion;
@@ -177,12 +178,14 @@ impl Menu {
                         let row = mentions::row(suggestion, longest, width);
                         format!("{}{row}", marker(Some(index) == *selected))
                     })
+                    .map(printable::line)
                     .collect()
             }
             Menu::Choices { choices, selected } => choices
                 .iter()
                 .enumerate()
                 .map(|(index, choice)| format!("{}{choice}", marker(Some(index) == *selected)))
+                .map(printable::line)
                 .collect(),
             Menu::Commands { .. } | Menu::NoMatch(_) => Vec::new(),
         }
@@ -268,14 +271,16 @@ fn marker(selected: bool) -> String {
 /// label too long for the column
 /// keeps its end after '…', as the comparator cuts a name that holds '/'.
 fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) -> Vec<String> {
+    // A skill's or command's name and description are file text ([`printable`]).
+    let name = printable::line(item.label.clone());
     let label = format!(
         "{}{}",
         marker(selected),
-        cut_start(&item.label, column.saturating_sub(6))
+        cut_start(&name, column.saturating_sub(6))
     );
     let pad = column.saturating_sub(wrap::cells(&label)).max(1);
     let room = width.saturating_sub(2 + column).max(1);
-    let text = &item.description;
+    let text = &printable::line(item.description.clone());
     let hang = match text.starts_with(WORKFLOW_TAG) {
         true => WORKFLOW_TAG.len(),
         false => 0,

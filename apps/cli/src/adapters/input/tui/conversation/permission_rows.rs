@@ -1,3 +1,4 @@
+use super::super::printable;
 use super::*;
 
 /// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
@@ -213,17 +214,24 @@ pub(super) fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> 
                 Kind::Added => '+',
                 Kind::Context => ' ',
             };
-            let pieces = match width {
-                Some(width) => wrap::hard(&line.text, width.saturating_sub(digits + 4).max(1)),
-                None => vec![line.text.clone()],
+            // Only a permission prompt has a width: it wraps and shows control characters.
+            let parts = match width {
+                Some(_) => printable::consent(&line.text),
+                None => vec![printable::tabbed(&line.text).into_owned()],
             };
-            for (at, piece) in pieces.iter().enumerate() {
-                let number = (at == 0).then_some(number);
-                rows.push(format!(
-                    "{}{}{sign}{piece}",
-                    " ".repeat(indent),
-                    gutter(number, digits)
-                ));
+            for part in parts {
+                let pieces = match width {
+                    Some(width) => wrap::hard(&part, width.saturating_sub(digits + 4).max(1)),
+                    None => vec![part],
+                };
+                for (at, piece) in pieces.iter().enumerate() {
+                    let number = (at == 0).then_some(number);
+                    rows.push(format!(
+                        "{}{}{sign}{piece}",
+                        " ".repeat(indent),
+                        gutter(number, digits)
+                    ));
+                }
             }
         }
     }
@@ -251,23 +259,33 @@ pub(super) fn written_rows(text: &str) -> Vec<String> {
 }
 
 /// The rows of a file's `text`, `indent` cells in, each line numbered with the diff's gutter and
-/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'). A
-/// Create prompt's preview shows every line.
+/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'), its
+/// tabs counted from its own start.
 pub(super) fn content_rows(text: &str, indent: usize) -> Vec<String> {
+    numbered_rows(text, indent, |line| {
+        vec![printable::tabbed(line.trim_end_matches('\r')).into_owned()]
+    })
+}
+
+/// [`content_rows`] for a permission prompt, which shows every line and its control characters,
+/// a broken line's further rows under the same number.
+fn prompt_rows(text: &str, indent: usize) -> Vec<String> {
+    numbered_rows(text, indent, printable::consent)
+}
+
+fn numbered_rows(text: &str, indent: usize, parts: impl Fn(&str) -> Vec<String>) -> Vec<String> {
     let lines: Vec<&str> = text
         .split_inclusive('\n')
-        .map(|line| line.trim_end_matches('\n').trim_end_matches('\r'))
+        .map(|line| line.trim_end_matches('\n'))
         .collect();
     let digits = lines.len().max(1).to_string().len();
     lines
         .iter()
         .enumerate()
-        .map(|(at, line)| {
-            format!(
-                "{}{}{line}",
-                " ".repeat(indent),
-                gutter(Some(at + 1), digits)
-            )
+        .flat_map(|(at, line)| {
+            let gutter = gutter(Some(at + 1), digits);
+            (parts(line).into_iter())
+                .map(move |part| format!("{}{gutter}{part}", " ".repeat(indent)))
         })
         .collect()
 }
@@ -345,7 +363,7 @@ fn change_rows(
         ),
         ("Write", None) => (
             " Create file".to_owned(),
-            content_rows(&String::from_utf8_lossy(&change.after), 1),
+            prompt_rows(&String::from_utf8_lossy(&change.after), 1),
             format!("Do you want to create {name}?"),
         ),
         _ => (
@@ -366,14 +384,31 @@ pub(super) fn search_summary(call: &ToolUse, pattern: &str) -> String {
     summary
 }
 
+static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
+});
+
+/// A Bash call's result and a tool's error: the control characters and direction marks stay for
+/// the entry's filter ([`printable`]), and every other format character, which no recording
+/// shows, stays visible as in a consent panel.
+pub(super) fn result_text(text: &str) -> std::borrow::Cow<'_, str> {
+    CONTROLS.replace_all(text, |capture: &regex::Captures<'_>| {
+        let found = &capture[0];
+        match found
+            .chars()
+            .all(|c| c.is_control() || printable::direction(c))
+        {
+            true => found.to_owned(),
+            false => found.chars().flat_map(char::escape_default).collect(),
+        }
+    })
+}
+
 /// Keep controls and Unicode format characters visible in consent panels.
 pub(in super::super) fn web_permission_text(
     text: &str,
     multiline: bool,
 ) -> std::borrow::Cow<'_, str> {
-    static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
-    });
     CONTROLS.replace_all(text, |capture: &regex::Captures<'_>| {
         let control = &capture[0];
         if multiline && matches!(control, "\r\n" | "\n") {
@@ -630,7 +665,8 @@ pub(super) fn permission_rows_from(
             );
             rows.push(String::new());
             rows.push("╌".repeat(width));
-            rows.extend(command_rows(text("command"), width));
+            let command = printable::consent_lines(text("command"));
+            rows.extend(command_rows(&command, width));
             rows.push("╌".repeat(width));
             let reason = match &prompt.question.ask {
                 Ask::UnclearArithmetic => Some(format!(
@@ -663,12 +699,12 @@ pub(super) fn permission_rows_from(
             let (operation, preview, question) = match text("edit_mode") {
                 "insert" => (
                     "Insert new cell",
-                    content_rows(text("new_source"), 1),
+                    prompt_rows(text("new_source"), 1),
                     format!("Do you want to insert this cell into {file}?"),
                 ),
                 "delete" => (
                     "Delete cell",
-                    content_rows(cell.map_or("", |cell| &cell.old_source), 1),
+                    prompt_rows(cell.map_or("", |cell| &cell.old_source), 1),
                     format!("Do you want to delete this cell from {file}?"),
                 ),
                 _ => (

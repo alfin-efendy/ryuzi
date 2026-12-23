@@ -22,6 +22,7 @@ use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
+use super::printable;
 use super::result_clicks::{blank, Hover, Target};
 use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
@@ -921,6 +922,12 @@ impl Entry {
 
     /// [`Entry::transcript_rows`] with what a selection copies of them.
     pub(super) fn laid(&self, width: usize, verbose: bool, classic: bool) -> Laid {
+        printable::entry(self, printable::Place::Drawn { reveal: false })
+            .laid_held(width, verbose, classic)
+    }
+
+    /// [`Entry::laid`] of the text the entry holds, which has passed [`printable`] already.
+    pub(super) fn laid_held(&self, width: usize, verbose: bool, classic: bool) -> Laid {
         match self {
             Entry::Agent {
                 managed: true, row, ..
@@ -1337,7 +1344,10 @@ pub fn export(
         };
         // File and clipboard exports keep the redacted Markdown source of a diagram.
         let rendered = match &entry {
-            Entry::Reply { text, .. } => markdown_rows(text, WIDTH, MAX_PROSE_WIDTH.get()),
+            Entry::Reply { text, .. } => {
+                let text = printable::text(text, printable::Rule::Reply);
+                markdown_rows(&text, WIDTH, MAX_PROSE_WIDTH.get())
+            }
             _ => entry.rows(WIDTH),
         };
         rows.push(String::new());
@@ -1449,7 +1459,8 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// `Math.min(n-we, r.maxProseWidth??Infinity)`), '● ' before its first row and two spaces before
 /// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]).
 fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
-    let text = mermaid::shown(text, Some(width));
+    let text = printable::text(text, printable::Rule::Reply);
+    let text = mermaid::shown(&text, Some(width));
     markdown_rows(&text, width, max_prose)
 }
 
@@ -1475,7 +1486,8 @@ pub(super) fn classic_reply_rows(
         theme: (!plain_code).then(|| colours.theme_name()),
         level: colours.level,
     };
-    let text = mermaid::shown(text, Some(width));
+    let text = printable::text(text, printable::Rule::Reply);
+    let text = mermaid::shown(&text, Some(width));
     let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
@@ -2359,6 +2371,8 @@ impl Frame<'_> {
                 Entry::Folded(folded) if self.detailed => folded,
                 _ => entry,
             };
+            let filtered = printable::entry(entry, printable::Place::Drawn { reveal });
+            let entry = filtered.as_ref();
             roles.resize(above.len(), Role::Plain);
             if matches!(
                 entry,
