@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/110
 type: task
 title: "Wait for the compared change in the selection, exit and menu replays"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [tests/terminal-change-waits]

@@ -93,11 +93,12 @@ impl Conversation {
             }
         }
         took |= self.follow_workflows();
+        took |= self.follow_job();
         // A Combo's title request waits for a target to answer the Turn.
         self.titles.send_awaited();
         if let Some(title) = self.titles.take_title() {
-            // A name given first wins: the title is neither shown nor recorded.
-            if !self.named() {
+            // A name or a job's label given first wins: the title is neither shown nor recorded.
+            if !self.named() && self.session_title.is_none() {
                 self.session_title = Some(title.clone());
                 self.unrecorded_title = Some(title);
                 took = true;
@@ -122,6 +123,7 @@ impl Conversation {
                     let received = running.events.try_recv();
                     // The prompt's hooks let it through and the journal has it.
                     if matches!(received, Ok(driver::Event::Requesting)) {
+                        self.job_reports.turn_sent(self.job.as_deref(), running);
                         if let Some((route, prompt)) = running.unasked_title.take() {
                             self.titles.ask_on(route, &prompt);
                         }
@@ -483,7 +485,12 @@ impl Conversation {
         }
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
+        let report = running.report.take();
         self.running = None;
+        let done = ended.as_ref().ok().and_then(Option::as_ref);
+        if let Some(turn) = done.filter(|_| !stopped) {
+            self.report_turn(report, turn);
+        }
         if let Some(prompt) = woken {
             self.keep_loop(&prompt, request_failed);
         }

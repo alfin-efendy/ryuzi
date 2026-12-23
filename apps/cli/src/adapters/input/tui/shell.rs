@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::option_clicks::Clicked;
 use super::question::Route;
 use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
@@ -244,6 +245,8 @@ impl<B: Backend> Drawing<B> {
 pub(super) struct Shown {
     size: (usize, usize),
     transcript: usize,
+    /// How often the viewed sub-agent's conversation was laid out again.
+    agent_view: u64,
     draft: DraftView,
     menu: Option<Menu>,
     notice: Option<String>,
@@ -344,10 +347,13 @@ impl Shell<'_> {
         let dialog = self.dismissal();
         let testing = self.conversation.scroll_test().is_some();
         let detailed = self.conversation.detailed();
+        let viewed = self.conversation.viewed_agent().map(str::to_owned);
         let effects = self.dispatch(before_prompt, input, now, width, height);
+        self.follow_agent_view(viewed.as_deref());
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
         }
+        self.conversation.forget_dialog();
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {
@@ -360,6 +366,18 @@ impl Shell<'_> {
             self.anchor = None;
         }
         effects
+    }
+
+    /// Lays the viewed sub-agent's conversation out again if it changed, and, when another view
+    /// than `before` is open or none, starts at its bottom with nothing a click opened. Whether
+    /// the screen changes.
+    fn follow_agent_view(&mut self, before: Option<&str>) -> bool {
+        if before != self.conversation.viewed_agent() {
+            self.expanded.clear();
+            self.scroll = 0;
+            self.anchor = None;
+        }
+        self.conversation.refresh_agent_view()
     }
 
     fn dispatch(
@@ -386,10 +404,11 @@ impl Shell<'_> {
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
-            match self.mouse(mouse, now, width, height) {
-                Some(paste) => {
+            let after_prompt = before_prompt.is_none().then_some(read);
+            match self.mouse(mouse, after_prompt, now, width, height) {
+                Some(entered) => {
                     self.composer.cancel_chord();
-                    input = paste;
+                    input = entered;
                 }
                 None => return Vec::new(),
             }
@@ -1160,9 +1179,19 @@ impl Shell<'_> {
         })
     }
 
-    /// A plain click still belongs to the draft, a result or the jump pill.
-    /// Text selection spans the entire fullscreen frame, even under a dialog.
-    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) -> Option<Input> {
+    /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
+    /// prompt or dialog, which takes none read before its frame (`after_prompt` is when a later
+    /// one was read).
+    /// Text selection spans the entire fullscreen frame, even under a dialog. Returns the input
+    /// the event stands for: a paste, or the Enter that chooses a clicked option.
+    fn mouse(
+        &mut self,
+        mouse: Mouse,
+        after_prompt: Option<Instant>,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Option<Input> {
         // The right button acts in both renderers and under both mouse variables, which only
         // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
         // mouse-off and clicks-off).
@@ -1200,6 +1229,20 @@ impl Shell<'_> {
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
+        // A list paged by the wheel or PageDown shows the whole list's rows from `list_start`.
+        let paged = self.list_start.and_then(|start| {
+            let rows = self.conversation.list_rows(width, self.composer.classic)?;
+            Some(start.min(rows.len().saturating_sub(height)))
+        });
+        let option = after_prompt
+            .filter(|_| self.export.is_none())
+            .and_then(|read| {
+                let row = frame.panel_row(mouse.row, height)?;
+                Some(match paged {
+                    Some(start) => (read, row + start, usize::MAX),
+                    None => (read, row, height),
+                })
+            });
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1252,6 +1295,23 @@ impl Shell<'_> {
                             self.links.click(url, now);
                         }
                         return None;
+                    }
+                    if let Some((read, row, height)) = option {
+                        let cell = (row, mouse.column);
+                        let screen = (width, height);
+                        let transcript = &mut self.transcript;
+                        let composer = &mut self.composer;
+                        match (self.conversation)
+                            .click_option(cell, screen, read, composer, transcript)
+                        {
+                            Clicked::Nothing => {}
+                            // As a key does.
+                            Clicked::Taken => {
+                                self.panel_scroll = 0;
+                                self.list_start = None;
+                            }
+                            Clicked::Enter => return Some(Input::Key(Key::Enter)),
+                        }
                     }
                     match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {
@@ -1936,12 +1996,20 @@ impl Shell<'_> {
         let entries = self
             .anchor
             .filter(|_| self.scroll > 0)
-            .map_or(self.transcript.len(), |anchor| anchor.entries);
+            .map_or_else(|| self.entry_count(), |anchor| anchor.entries);
         self.scroll = offset;
         self.anchor = (offset > 0 && !self.conversation.detailed()).then_some(view::ScrollAnchor {
             first: limit - offset,
             entries,
         });
+    }
+
+    /// How many entries the transcript has, or the viewed sub-agent's conversation in its place.
+    fn entry_count(&self) -> usize {
+        match self.conversation.viewed_agent() {
+            Some(_) => self.conversation.agent_entries(false).len(),
+            None => self.transcript.len(),
+        }
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -2032,10 +2100,13 @@ impl Shell<'_> {
             self.composer.cancel_chord();
             return done;
         }
+        let viewed = self.conversation.viewed_agent().map(str::to_owned);
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
+        // What the viewed sub-agent did since the last frame, or that its view closed.
+        let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
@@ -2186,11 +2257,12 @@ impl Shell<'_> {
         } else {
             now
         };
-        if console.queued()
-            && matches!(input, Input::Key(Key::Mouse(_)))
-            && self.expanded.batch.is_none()
-        {
-            self.expanded.batch = Some((self.expanded.opened().to_vec(), self.scroll));
+        // A wheel turned over a panel moves its rows before a click of the same read.
+        let reports = matches!(input, Input::Key(Key::Mouse(_)))
+            || input.paging() && self.conversation.panel_open();
+        if console.queued() && reports && self.expanded.batch.is_none() {
+            let opened = self.expanded.opened().to_vec();
+            self.expanded.batch = Some((opened, self.scroll, self.panel_scroll));
         }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
@@ -2229,7 +2301,7 @@ impl Shell<'_> {
             {
                 return Ok(());
             }
-            self.conversation.drawn_at(frame);
+            self.conversation.drawn_at(frame, Instant::now());
         }
         Ok(())
     }
@@ -2263,6 +2335,8 @@ impl Shell<'_> {
                 console.history_frame()?;
                 self.conversation.prompt_frame(frame);
             }
+            console.history_clicks = self.conversation.takes_clicks();
+            self.conversation.dialog_drawn(Instant::now());
         } else {
             self.publish_prompt(|shell| {
                 console
@@ -2323,6 +2397,7 @@ impl Shell<'_> {
                 if self.draw(drawing)? {
                     console.progress_drawn()?;
                 }
+                self.conversation.dialog_drawn(Instant::now());
                 if *first {
                     console.first_frame()?;
                     *first = false;
@@ -2330,8 +2405,15 @@ impl Shell<'_> {
             }
         }
         if let Some(registration) = &mut self.registration {
+            if let Some(name) = self.conversation.take_job_name() {
+                registration.rename(&name);
+            }
             let asking = self.conversation.asking();
             registration.update(self.conversation.busy(), asking, &self.session);
+            if let Some(folder) = self.conversation.moved_folder() {
+                registration.moved_to(&folder);
+            }
+            self.conversation.note_restarted();
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2926,7 +3008,14 @@ impl Shell<'_> {
                     panel_styles.push((index, 2, hint.len(), palette.secondary));
                 }
             }
+            if let Some(name) = self.conversation.name_under_question() {
+                if width > 4 && rows.len() < height {
+                    rows.push(view::named_rule(width, &name));
+                }
+            }
         }
+        // A viewed sub-agent's conversation stands in the transcript's place.
+        let mut viewed_entries: &[Entry] = &[];
         let mut group = if self.composer.classic {
             self.conversation
                 .classic_group(Instant::now(), width, self.transcript.last())
@@ -3002,34 +3091,37 @@ impl Shell<'_> {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
-                let prompt = conversation::web_permission_text(&child.prompt, true);
-                // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
-                // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
-                // subagent-history-120x40.json; ADR 0004).
-                let mut rows = view::Laid::from(match subagent_history() {
-                    true => vec!["› From main".into()],
-                    false => Vec::new(),
-                });
-                let pointer = super::glyphs::glyphs().pointer;
-                let prompt = format!("{pointer} {prompt}");
-                rows.append(view::Laid::wrapped(&prompt, width, "", ""));
                 tip = None;
-                if let Some(end) = &child.end {
-                    spinner = None;
-                    rows.push(String::new());
-                    let text = match end {
-                        Ok(report) => &report.text,
-                        Err(why) => why,
-                    };
-                    rows.append(
-                        Entry::reply(conversation::web_permission_text(text, true).into_owned())
-                            .laid(width, false, false),
-                    );
-                } else {
+                spinner = child.end.is_none().then(|| {
                     let elapsed = conversation::duration(task.shell.started.elapsed());
-                    spinner = Some(format!("✽ Working… ({elapsed})"));
+                    format!("✽ Working… ({elapsed})")
+                });
+                let detailed = self.conversation.detailed();
+                let verbose = detailed || self.verbose();
+                let running = self
+                    .conversation
+                    .agent_running(Instant::now(), width, verbose);
+                let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
+                let entries = self.conversation.agent_entries(counted);
+                // The classic renderer prints its own transcript above the frame, so the view
+                // is drawn under it, but for the detailed one, which replaces all of it.
+                if self.composer.classic && !detailed {
+                    let mut rows = view::Laid::default();
+                    for (index, entry) in entries.iter().enumerate() {
+                        if index > 0 {
+                            rows.push(String::new());
+                        }
+                        rows.append(entry.laid(width, verbose, true));
+                    }
+                    if let Some(running) = running {
+                        rows.push(String::new());
+                        rows.append(running);
+                    }
+                    group = Some(rows);
+                } else {
+                    viewed_entries = entries;
+                    group = running;
                 }
-                group = Some(rows);
             }
         }
         let colours = self.conversation.colours();
@@ -3060,12 +3152,13 @@ impl Shell<'_> {
             status_rows,
             size: (width, height),
             transcript: self.transcript.len(),
+            agent_view: self.conversation.agent_view_revision(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_shell(self.composer.shell_mode(), self.composer.shell_suggestion())
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_name(self.conversation.session_name.clone())
+                .with_name(self.conversation.shown_name())
                 .with_placeholder(agent_hint.as_deref().or(placeholder))
                 .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),
@@ -3133,7 +3226,7 @@ impl Shell<'_> {
             workspace: &self.shown,
             message,
             transcript: if agent.is_some() {
-                &[]
+                viewed_entries
             } else {
                 &self.transcript[..self.drawn_entries()]
             },
@@ -3157,8 +3250,7 @@ impl Shell<'_> {
             detailed: shown.detailed,
             show_all: shown.show_all,
             focus: !self.composer.classic && self.conversation.preferences.focus,
-            verbose: self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
-                && !self.conversation.preferences.focus,
+            verbose: self.verbose(),
             scroll: shown.scroll,
             anchor: self
                 .anchor
@@ -3175,6 +3267,12 @@ impl Shell<'_> {
             layout: Some(&self.expanded.layout),
         };
         (shown, frame)
+    }
+
+    /// Whether the view mode shows each call's result: verbose, unless focus view is on.
+    fn verbose(&self) -> bool {
+        self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
+            && !self.conversation.preferences.focus
     }
 
     /// How many transcript entries are drawn: all but a group that the running call joins, which
@@ -3509,7 +3607,7 @@ impl Shell<'_> {
 
 /// Whether a sub-agent's view opens with the row that names where its task came from:
 /// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
-fn subagent_history() -> bool {
+pub(super) fn subagent_history() -> bool {
     let value = std::env::var("RYUZI_SUBAGENT_HISTORY").unwrap_or_default();
     !matches!(
         value.trim().to_ascii_lowercase().as_str(),

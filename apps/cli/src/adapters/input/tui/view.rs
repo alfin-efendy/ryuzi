@@ -700,11 +700,7 @@ impl DraftView {
         let label = self.history.as_deref().or(above);
         if label.is_none() && width > 4 {
             if let Some(name) = &self.name {
-                let name = cut(name, width - 4);
-                return format!(
-                    "{} {name} ─",
-                    rule(width.saturating_sub(wrap::cells(&name) + 3))
-                );
+                return named_rule(width, name);
             }
         }
         labelled_rule(width, label)
@@ -800,6 +796,12 @@ pub enum Entry {
     PeerMessage {
         name: String,
         body: String,
+    },
+    /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
+    /// and its prompt (fixtures/background/subagent-view-activity-120x40.json).
+    AgentPrompt {
+        from_main: bool,
+        prompt: String,
     },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
@@ -1064,6 +1066,15 @@ impl Entry {
             Entry::FileError {
                 rows, path, error, ..
             } if verbose => results::error_rows(rows, path, error, width),
+            Entry::AgentPrompt { from_main, prompt } => {
+                let mut laid = Laid::from(match from_main {
+                    true => vec!["› From main".into()],
+                    false => Vec::new(),
+                });
+                let prompt = format!("{} {prompt}", super::glyphs::glyphs().pointer);
+                laid.append(Laid::wrapped(&prompt, width, "", ""));
+                laid
+            }
             Entry::Group(members) => grouped::laid(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
                 let mut laid = Laid::default();
@@ -1335,6 +1346,10 @@ pub fn export(
                 result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),
+            Entry::AgentPrompt { from_main, prompt } => Entry::AgentPrompt {
+                from_main: *from_main,
+                prompt: redact(prompt),
+            },
         };
         // File and clipboard exports keep the redacted Markdown source of a diagram.
         let rendered = match &entry {
@@ -1369,6 +1384,13 @@ pub fn already_using(command: &str, renderer: &str) -> Entry {
         format!("{} {command}", super::glyphs::glyphs().pointer),
         format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
+}
+
+/// The composer's rule with the Session's `name` near its end, on a screen wider than 4 columns.
+pub(super) fn named_rule(width: usize, name: &str) -> String {
+    let name = cut(name, width.saturating_sub(4));
+    let left = rule(width.saturating_sub(wrap::cells(&name) + 3));
+    format!("{left} {name} ─")
 }
 
 /// A rule around the draft, as '─── {label} ' and the rest of the rule when it has a label: the
@@ -1809,6 +1831,24 @@ impl Frame<'_> {
         });
     }
 
+    /// The rows of `bottom`, which ends the screen, that a screen `height` rows tall shows, and
+    /// how many are above them: a panel scrolled up, or taller than the screen.
+    fn placed(&self, bottom: Vec<String>, height: usize) -> (Vec<String>, usize) {
+        if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
+            let start = bottom.len().saturating_sub(height + self.scroll);
+            (bottom.into_iter().skip(start).take(height).collect(), start)
+        } else {
+            fitted(bottom, height)
+        }
+    }
+
+    /// The panel's row, counted from its first, that a screen `height` rows tall shows on `row`.
+    pub(super) fn panel_row(&self, row: usize, height: usize) -> Option<usize> {
+        let (shown, hidden) = self.placed(self.panel.clone()?, height);
+        let top = height.saturating_sub(shown.len());
+        (top..height).contains(&row).then(|| row - top + hidden)
+    }
+
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
     fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
@@ -1840,13 +1880,7 @@ impl Frame<'_> {
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
-            let (bottom, hidden) =
-                if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
-                    let start = bottom.len().saturating_sub(height + self.scroll);
-                    (bottom.into_iter().skip(start).take(height).collect(), start)
-                } else {
-                    fitted(bottom, height)
-                };
+            let (bottom, hidden) = self.placed(bottom, height);
             if let Some(plan) = &self.plan {
                 plan.rendered(hidden, width, height);
             }
@@ -2070,6 +2104,11 @@ impl Frame<'_> {
                     }
                 }
             }
+        }
+        // A selected workflow run's row has the keys, and the composer draws no cursor cell
+        // (fixtures/background/workflow-shell-120x40.json, t-inline: down).
+        if footer.first().map(String::as_str) == Some(super::background_panel::WORKFLOW_FOCUSED) {
+            return roles;
         }
         if let Some((prefix, count)) = footer
             .first()

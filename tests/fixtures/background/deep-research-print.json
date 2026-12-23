@@ -1,0 +1,7168 @@
+{
+ "case": "deep-research-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/55, case file driver/f12_55_research.py of the comparator harness, normalized by driver/f12_55_fixture.py",
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model, which the main conversation and the agents share: request n got entry n. 'to' names whose request that was: the main conversation's (it offers Workflow), a stage's (by the schema its StructuredOutput takes) or an agent without a schema. The replies of one stage are interchangeable."
+ },
+ "identity": {
+  "undecided": {
+   "product": "Claude Code and claude in names, the header and the warnings (Ryuzi, ADR 0001, ADR 0003).",
+   "paths": ".claude folders and CLAUDE_ variables, read as .ryuzi and RYUZI_ in Ryuzi (ADR 0004, 0005).",
+   "prose": "The prompts, stage instructions, summaries and reminders only the Model reads are the reference's own and are not kept here; Ryuzi's are compared by the facts they carry (ADR 0025, ADR 0079)."
+  }
+ },
+ "normalizations": [
+  "{run} is the case's folder; {ws}, {profile} and {temp} its Workspace, profile and temporary folder.",
+  "{whenToUse}, {hint}, {summary}, {notification}, {launched} and the reminder placeholder stand for prose or records another ticket compares.",
+  "requests are the main conversation's, in order; each lists what it adds to the one before.",
+  "run is read from the run's record: logs and agents are sorted, agents that run together finishing in any order; an agent is its label, phase and state.",
+  "offers are the distinct ways the agents' requests offer the web tools: with ToolSearch, directly, or listed as deferred.",
+  "Screens list the rows that are not blank, by row from 0, without trailing spaces; the header rows 1 to 3 are left out. cursor is [row, column].",
+  "Elapsed seconds, completion verbs, spinner frames, token counts and clock times are observations."
+ ],
+ "host": "print mode with separate stdout and stderr captures",
+ "summary": "The bundled deep-research workflow in print mode: the prompt a submitted command sends; a direct named call under the permission rules; the question's validation; the scope, search, fetch, verify and synthesis stages with every web answer scripted; their failures; the web tools an agent is offered; the switches that remove bundled skills; and a custom workflow of the same name.",
+ "coverage": "Recorded with scripted structured answers: no request left loopback and no web tool was called. Not measured, so read from the source alone: what a real WebSearch or WebFetch call inside a stage returns, a Model's adaptive answers, the organisation's tool allowlist and policy filtering, hosts and titles that need quoting in labels, and runs with more than 25 ranked claims of mixed importance.",
+ "files": {
+  "custom": [
+   {
+    "path": "{ws}/.claude/workflows/deep-research.js",
+    "text": "export const meta = { name: 'deep-research', description: 'CUSTOM-55 research' };\nreturn 'RAN-CUSTOM-55';\n"
+   }
+  ],
+  "custom-invalid": [
+   {
+    "path": "{ws}/.claude/workflows/deep-research.js",
+    "text": "export const meta = { name: 'deep-research', description: 'CUSTOM-55 research' };\nreturn (;\n"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "case": "slash",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "/deep-research   What fills the \"marker\" 55?  ",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "text": "SAID-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "<command-message>deep-research</command-message>\n<command-name>/deep-research</command-name>\n<command-args>What fills the \"marker\" 55?</command-args>\n"
+      },
+      {
+       "text": "Run the \"deep-research\" workflow.\n\nDeep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.\n\n{whenToUse}\n\nPhases:\n- Scope: Decompose question (from args) into 5 search angles\n- Search: 5 parallel WebSearch agents, one per angle\n- Fetch: URL-dedup, fetch top 15 sources, extract falsifiable claims\n- Verify: 3-vote adversarial verification per claim (need 2/3 refutes to kill)\n- Synthesize: Merge semantic dupes, rank by confidence, cite sources\n\nInvoke: Workflow({ name: \"deep-research\", args: \"What fills the \\\"marker\\\" 55?\" })\n\n{hint}"
+      }
+     ]
+    ],
+    "permissionDenials": []
+   }
+  },
+  {
+   "case": "slash-empty",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "/deep-research    ",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "text": "SAID-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "<command-message>deep-research</command-message>\n<command-name>/deep-research</command-name>\n"
+      },
+      {
+       "text": "Run the \"deep-research\" workflow.\n\nDeep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.\n\n{whenToUse}\n\nPhases:\n- Scope: Decompose question (from args) into 5 search angles\n- Search: 5 parallel WebSearch agents, one per angle\n- Fetch: URL-dedup, fetch top 15 sources, extract falsifiable claims\n- Verify: 3-vote adversarial verification per claim (need 2/3 refutes to kill)\n- Synthesize: Merge semantic dupes, rank by confidence, cite sources\n\nInvoke: Workflow({ name: \"deep-research\" })\n\n{hint}"
+      }
+     ]
+    ],
+    "permissionDenials": []
+   }
+  },
+  {
+   "case": "named-no-rule",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": true,
+       "content": "Review dynamic workflow before running"
+      }
+     ]
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Workflow",
+      "tool_use_id": "toolu_wf55",
+      "tool_input": {
+       "name": "deep-research",
+       "args": "  What fills the \"marker\" 55?  "
+      }
+     }
+    ]
+   }
+  },
+  {
+   "case": "named-deny",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "deny": [
+      "Workflow(deep-research)"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": true,
+       "content": "Workflow deep-research blocked by permission rules"
+      }
+     ]
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Workflow",
+      "tool_use_id": "toolu_wf55",
+      "tool_input": {
+       "name": "deep-research",
+       "args": "  What fills the \"marker\" 55?  "
+      }
+     }
+    ]
+   }
+  },
+  {
+   "case": "named-rule-no-question",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow(deep-research)"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "run": {
+     "status": "completed",
+     "agentCount": 0,
+     "logs": [],
+     "agents": [],
+     "result": {
+      "error": "No research question provided. Pass it as args: Workflow({name: 'deep-research', args: '<question>'})."
+     }
+    }
+   }
+  },
+  {
+   "case": "blank-question",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "   "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "run": {
+     "status": "completed",
+     "agentCount": 0,
+     "logs": [],
+     "agents": [],
+     "result": {
+      "error": "No research question provided. Pass it as args: Workflow({name: 'deep-research', args: '<question>'})."
+     }
+    }
+   }
+  },
+  {
+   "case": "object-args",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": {
+       "question": "q55"
+      }
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "run": {
+     "status": "completed",
+     "agentCount": 0,
+     "logs": [],
+     "agents": [],
+     "result": {
+      "error": "No research question provided. Pass it as args: Workflow({name: 'deep-research', args: '<question>'})."
+     }
+    }
+   }
+  },
+  {
+   "case": "empty-five",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_1",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       },
+       {
+        "label": "angle-3",
+        "query": "query 55 3",
+        "rationale": "because 3"
+       },
+       {
+        "label": "angle-4",
+        "query": "query 55 4",
+        "rationale": "because 4"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_2",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_3",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_4",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_5",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_6",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 9,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 6,
+     "logs": [
+      "Decomposed into 5 angles: angle-0, angle-1, angle-2, angle-3, angle-4",
+      "Fetched 0 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "angle-0: 0 results",
+      "angle-1: 0 results",
+      "angle-2: 0 results",
+      "angle-3: 0 results",
+      "angle-4: 0 results"
+     ],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-3",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-4",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [],
+      "stats": {
+       "angles": 5,
+       "sources": 0,
+       "claims": 0,
+       "dupes": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "three",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_7",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_8",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_9",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_10",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 7,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 4,
+     "logs": [
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 0 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "angle-0: 0 results",
+      "angle-1: 0 results",
+      "angle-2: 0 results"
+     ],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [],
+      "stats": {
+       "angles": 3,
+       "sources": 0,
+       "claims": 0,
+       "dupes": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "range",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_11",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       }
+      ]
+     }
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_12",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       },
+       {
+        "label": "angle-3",
+        "query": "query 55 3",
+        "rationale": "because 3"
+       },
+       {
+        "label": "angle-4",
+        "query": "query 55 4",
+        "rationale": "because 4"
+       },
+       {
+        "label": "angle-5",
+        "query": "query 55 5",
+        "rationale": "because 5"
+       },
+       {
+        "label": "angle-6",
+        "query": "query 55 6",
+        "rationale": "because 6"
+       }
+      ]
+     }
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_13",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       },
+       {
+        "label": "angle-3",
+        "query": "query 55 3",
+        "rationale": "because 3"
+       },
+       {
+        "label": "angle-4",
+        "query": "query 55 4",
+        "rationale": "because 4"
+       },
+       {
+        "label": "angle-5",
+        "query": "query 55 5",
+        "rationale": "because 5"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_14",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_15",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_16",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_17",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_18",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_19",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 12,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 7,
+     "logs": [
+      "Decomposed into 6 angles: angle-0, angle-1, angle-2, angle-3, angle-4, angle-5",
+      "Fetched 0 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "angle-0: 0 results",
+      "angle-1: 0 results",
+      "angle-2: 0 results",
+      "angle-3: 0 results",
+      "angle-4: 0 results",
+      "angle-5: 0 results"
+     ],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-3",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-4",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-5",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [],
+      "stats": {
+       "angles": 6,
+       "sources": 0,
+       "claims": 0,
+       "dupes": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "limits",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_20",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       },
+       {
+        "label": "angle-3",
+        "query": "query 55 3",
+        "rationale": "because 3"
+       },
+       {
+        "label": "angle-4",
+        "query": "query 55 4",
+        "rationale": "because 4"
+       },
+       {
+        "label": "angle-5",
+        "query": "query 55 5",
+        "rationale": "because 5"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_21",
+     "input": {
+      "results": [
+       {
+        "url": "https://s0-0.test/p",
+        "title": "Page 0-0",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://s0-1.test/p",
+        "title": "Page 0-1",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s0-2.test/p",
+        "title": "Page 0-2",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s0-3.test/p",
+        "title": "Page 0-3",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s0-4.test/p",
+        "title": "Page 0-4",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s0-5.test/p",
+        "title": "Page 0-5",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       }
+      ]
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_22",
+     "input": {
+      "results": [
+       {
+        "url": "https://s1-0.test/p",
+        "title": "Page 1-0",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://s1-1.test/p",
+        "title": "Page 1-1",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s1-2.test/p",
+        "title": "Page 1-2",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s1-3.test/p",
+        "title": "Page 1-3",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s1-4.test/p",
+        "title": "Page 1-4",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s1-5.test/p",
+        "title": "Page 1-5",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       }
+      ]
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_23",
+     "input": {
+      "results": [
+       {
+        "url": "https://s2-0.test/p",
+        "title": "Page 2-0",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://s2-1.test/p",
+        "title": "Page 2-1",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s2-2.test/p",
+        "title": "Page 2-2",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s2-3.test/p",
+        "title": "Page 2-3",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s2-4.test/p",
+        "title": "Page 2-4",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s2-5.test/p",
+        "title": "Page 2-5",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       }
+      ]
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_24",
+     "input": {
+      "results": [
+       {
+        "url": "https://s3-0.test/p",
+        "title": "Page 3-0",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://s3-1.test/p",
+        "title": "Page 3-1",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s3-2.test/p",
+        "title": "Page 3-2",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s3-3.test/p",
+        "title": "Page 3-3",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s3-4.test/p",
+        "title": "Page 3-4",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s3-5.test/p",
+        "title": "Page 3-5",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       }
+      ]
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_25",
+     "input": {
+      "results": [
+       {
+        "url": "https://s4-0.test/p",
+        "title": "Page 4-0",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://s4-1.test/p",
+        "title": "Page 4-1",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s4-2.test/p",
+        "title": "Page 4-2",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s4-3.test/p",
+        "title": "Page 4-3",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s4-4.test/p",
+        "title": "Page 4-4",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s4-5.test/p",
+        "title": "Page 4-5",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       }
+      ]
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_26",
+     "input": {
+      "results": [
+       {
+        "url": "https://s5-0.test/p",
+        "title": "Page 5-0",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://s5-1.test/p",
+        "title": "Page 5-1",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s5-2.test/p",
+        "title": "Page 5-2",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s5-3.test/p",
+        "title": "Page 5-3",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s5-4.test/p",
+        "title": "Page 5-4",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://s5-5.test/p",
+        "title": "Page 5-5",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       }
+      ]
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_27",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_28",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_29",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_30",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_31",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_32",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_33",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_34",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_35",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_36",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_37",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_38",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_39",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_40",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_41",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_42",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_43",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_44",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_45",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_46",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_47",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_48",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_49",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_50",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_51",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_52",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_53",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_54",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_55",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_56",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_57",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_58",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_59",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_60",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_61",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_62",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_63",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_64",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_65",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_66",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_67",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_68",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_69",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_70",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_71",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_72",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_73",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_74",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_75",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_76",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_77",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_78",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_79",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_80",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_81",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_82",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_83",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_84",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_85",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_86",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_87",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_88",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_89",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_90",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_91",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_92",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_93",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_94",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_95",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_96",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_97",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_98",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_99",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_100",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_101",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_102",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_103",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_104",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_105",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_106",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_107",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_108",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_109",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_110",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_111",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_112",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_113",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_114",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_115",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_116",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_117",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_118",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_119",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "synthesize",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_120",
+     "input": {
+      "summary": "SUMMARY-55",
+      "findings": [
+       {
+        "claim": "FINDING-55",
+        "confidence": "high",
+        "sources": [
+         "https://example.test/a"
+        ],
+        "evidence": "E-55",
+        "vote": "3-0"
+       }
+      ],
+      "caveats": "CAVEATS-55",
+      "openQuestions": [
+       "OPEN-55"
+      ]
+     }
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 104,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 101,
+     "logs": [
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "Decomposed into 6 angles: angle-0, angle-1, angle-2, angle-3, angle-4, angle-5",
+      "Fetched 18 sources → 36 claims → verifying top 25",
+      "Q: What fills the \"marker\" 55?",
+      "Verify done: 25 claims → 25 confirmed, 0 refuted, 0 unverified",
+      "angle-0: 1 novel (5 filtered)",
+      "angle-0: 6 results",
+      "angle-1: 6 results",
+      "angle-2: 3 novel (3 filtered)",
+      "angle-2: 6 results",
+      "angle-3: 6 results",
+      "angle-4: 1 novel (5 filtered)",
+      "angle-4: 6 results",
+      "angle-5: 1 novel (5 filtered)",
+      "angle-5: 6 results"
+     ],
+     "agents": [
+      [
+       "fetch:s0-0.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s1-0.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s2-0.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s2-1.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s2-2.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s2-3.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s2-4.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s2-5.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s3-0.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s3-1.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s3-2.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s3-3.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s3-4.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s3-5.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s4-0.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s4-1.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s4-2.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:s5-0.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-3",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-4",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-5",
+       "Search",
+       "done"
+      ],
+      [
+       "synthesize",
+       "Synthesize",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "SUMMARY-55",
+      "findings": [
+       {
+        "claim": "FINDING-55",
+        "confidence": "high",
+        "sources": [
+         "https://example.test/a"
+        ],
+        "evidence": "E-55",
+        "vote": "3-0"
+       }
+      ],
+      "caveats": "CAVEATS-55",
+      "openQuestions": [
+       "OPEN-55"
+      ],
+      "refuted": [],
+      "unverified": [],
+      "sources": [
+       {
+        "url": "https://s0-0.test/p",
+        "quality": "primary",
+        "angle": "angle-0",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s3-0.test/p",
+        "quality": "primary",
+        "angle": "angle-1",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s3-1.test/p",
+        "quality": "primary",
+        "angle": "angle-1",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s3-2.test/p",
+        "quality": "primary",
+        "angle": "angle-1",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s3-3.test/p",
+        "quality": "primary",
+        "angle": "angle-1",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s3-4.test/p",
+        "quality": "primary",
+        "angle": "angle-1",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s3-5.test/p",
+        "quality": "primary",
+        "angle": "angle-1",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s4-0.test/p",
+        "quality": "primary",
+        "angle": "angle-2",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s4-1.test/p",
+        "quality": "primary",
+        "angle": "angle-2",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s4-2.test/p",
+        "quality": "primary",
+        "angle": "angle-2",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s2-0.test/p",
+        "quality": "primary",
+        "angle": "angle-3",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s2-1.test/p",
+        "quality": "primary",
+        "angle": "angle-3",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s2-2.test/p",
+        "quality": "primary",
+        "angle": "angle-3",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s2-3.test/p",
+        "quality": "primary",
+        "angle": "angle-3",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s2-4.test/p",
+        "quality": "primary",
+        "angle": "angle-3",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s2-5.test/p",
+        "quality": "primary",
+        "angle": "angle-3",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s1-0.test/p",
+        "quality": "primary",
+        "angle": "angle-4",
+        "claimCount": 2
+       },
+       {
+        "url": "https://s5-0.test/p",
+        "quality": "primary",
+        "angle": "angle-5",
+        "claimCount": 2
+       }
+      ],
+      "stats": {
+       "angles": 6,
+       "sourcesFetched": 18,
+       "claimsExtracted": 36,
+       "claimsVerified": 25,
+       "confirmed": 25,
+       "killed": 0,
+       "unverified": 0,
+       "afterSynthesis": 1,
+       "urlDupes": 0,
+       "budgetDropped": 18,
+       "agentCalls": 101
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "scope-text",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "text": "NO-ANGLES"
+    },
+    {
+     "to": "scope",
+     "text": "STILL-NO-ANGLES"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "failed",
+     "agentCount": 1,
+     "error": "Error: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)",
+     "logs": [],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "done"
+      ]
+     ],
+     "result": null
+    }
+   }
+  },
+  {
+   "case": "scope-failed",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "status": 403,
+     "message": "SCOPE-REFUSED-55"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 4,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 1,
+     "logs": [
+      "[scope] failed: Failed to authenticate. API Error: 403 SCOPE-REFUSED-55"
+     ],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "error"
+      ]
+     ],
+     "result": {
+      "error": "Scope agent returned no result — cannot decompose the research question."
+     }
+    }
+   }
+  },
+  {
+   "case": "no-web",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ],
+     "deny": [
+      "WebSearch",
+      "WebFetch"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_121",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_122",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_123",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_124",
+     "input": {
+      "results": []
+     },
+     "delayMs": 700
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 7,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": []
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 4,
+     "logs": [
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 0 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "angle-0: 0 results",
+      "angle-1: 0 results",
+      "angle-2: 0 results"
+     ],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [],
+      "stats": {
+       "angles": 3,
+       "sources": 0,
+       "claims": 0,
+       "dupes": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "full",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_125",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_126",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a?utm_source=x&id=1",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://www.Example.test/a/?id=1&fbclid=z",
+        "title": "Alpha again",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://other.test/b",
+        "title": "Beta page",
+        "snippet": "snippet 55",
+        "relevance": "low"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_127",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a?utm_source=x&id=1",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://www.Example.test/a/?id=1&fbclid=z",
+        "title": "Alpha again",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://other.test/b",
+        "title": "Beta page",
+        "snippet": "snippet 55",
+        "relevance": "low"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_128",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a?utm_source=x&id=1",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       },
+       {
+        "url": "https://www.Example.test/a/?id=1&fbclid=z",
+        "title": "Alpha again",
+        "snippet": "snippet 55",
+        "relevance": "medium"
+       },
+       {
+        "url": "https://other.test/b",
+        "title": "Beta page",
+        "snippet": "snippet 55",
+        "relevance": "low"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_129",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_130",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       },
+       {
+        "claim": "claim tangential 55",
+        "quote": "quote of claim tangential 55",
+        "importance": "tangential"
+       }
+      ]
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_131",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_132",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_133",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_134",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_135",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_136",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_137",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_138",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_139",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_140",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_141",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_142",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "synthesize",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_143",
+     "input": {
+      "summary": "SUMMARY-55",
+      "findings": [
+       {
+        "claim": "FINDING-55",
+        "confidence": "high",
+        "sources": [
+         "https://example.test/a"
+        ],
+        "evidence": "E-55",
+        "vote": "3-0"
+       }
+      ],
+      "caveats": "CAVEATS-55",
+      "openQuestions": [
+       "OPEN-55"
+      ]
+     }
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 22,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 19,
+     "logs": [
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim central 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "\"claim tangential 55\": 3-0 ✓",
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 2 sources → 4 claims → verifying top 4",
+      "Q: What fills the \"marker\" 55?",
+      "Verify done: 4 claims → 4 confirmed, 0 refuted, 0 unverified",
+      "angle-0: 2 novel (1 filtered)",
+      "angle-0: 3 results",
+      "angle-1: 0 novel (3 filtered)",
+      "angle-1: 3 results",
+      "angle-2: 0 novel (3 filtered)",
+      "angle-2: 3 results"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "fetch:other.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "synthesize",
+       "Synthesize",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v0:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim tangential 55\"",
+       "Verify",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "SUMMARY-55",
+      "findings": [
+       {
+        "claim": "FINDING-55",
+        "confidence": "high",
+        "sources": [
+         "https://example.test/a"
+        ],
+        "evidence": "E-55",
+        "vote": "3-0"
+       }
+      ],
+      "caveats": "CAVEATS-55",
+      "openQuestions": [
+       "OPEN-55"
+      ],
+      "refuted": [],
+      "unverified": [],
+      "sources": [
+       {
+        "url": "https://example.test/a?utm_source=x&id=1",
+        "quality": "primary",
+        "angle": "angle-0",
+        "claimCount": 2
+       },
+       {
+        "url": "https://other.test/b",
+        "quality": "primary",
+        "angle": "angle-0",
+        "claimCount": 2
+       }
+      ],
+      "stats": {
+       "angles": 3,
+       "sourcesFetched": 2,
+       "claimsExtracted": 4,
+       "claimsVerified": 4,
+       "confirmed": 4,
+       "killed": 0,
+       "unverified": 0,
+       "afterSynthesis": 1,
+       "urlDupes": 7,
+       "budgetDropped": 0,
+       "agentCalls": 19
+      }
+     }
+    },
+    "schemas": {
+     "scope": {
+      "type": "object",
+      "required": [
+       "angles"
+      ],
+      "properties": {
+       "angles": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 6,
+        "items": {
+         "type": "object",
+         "required": [
+          "label",
+          "query"
+         ],
+         "properties": {
+          "label": {
+           "type": "string"
+          },
+          "query": {
+           "type": "string"
+          },
+          "rationale": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "search": {
+      "type": "object",
+      "required": [
+       "results"
+      ],
+      "properties": {
+       "results": {
+        "type": "array",
+        "maxItems": 6,
+        "items": {
+         "type": "object",
+         "required": [
+          "url",
+          "title",
+          "relevance"
+         ],
+         "properties": {
+          "url": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "snippet": {
+           "type": "string"
+          },
+          "relevance": {
+           "enum": [
+            "high",
+            "medium",
+            "low"
+           ]
+          }
+         }
+        }
+       }
+      }
+     },
+     "fetch": {
+      "type": "object",
+      "required": [
+       "claims",
+       "sourceQuality"
+      ],
+      "properties": {
+       "sourceQuality": {
+        "enum": [
+         "primary",
+         "secondary",
+         "blog",
+         "forum",
+         "unreliable"
+        ]
+       },
+       "publishDate": {
+        "type": "string"
+       },
+       "claims": {
+        "type": "array",
+        "maxItems": 5,
+        "items": {
+         "type": "object",
+         "required": [
+          "claim",
+          "quote",
+          "importance"
+         ],
+         "properties": {
+          "claim": {
+           "type": "string"
+          },
+          "quote": {
+           "type": "string"
+          },
+          "importance": {
+           "enum": [
+            "central",
+            "supporting",
+            "tangential"
+           ]
+          }
+         }
+        }
+       }
+      }
+     },
+     "verify": {
+      "type": "object",
+      "required": [
+       "refuted",
+       "evidence",
+       "confidence"
+      ],
+      "properties": {
+       "refuted": {
+        "type": "boolean"
+       },
+       "evidence": {
+        "type": "string"
+       },
+       "confidence": {
+        "enum": [
+         "high",
+         "medium",
+         "low"
+        ]
+       },
+       "counterSource": {
+        "type": "string"
+       }
+      }
+     },
+     "synthesize": {
+      "type": "object",
+      "required": [
+       "summary",
+       "findings",
+       "caveats"
+      ],
+      "properties": {
+       "summary": {
+        "type": "string"
+       },
+       "findings": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "claim",
+          "confidence",
+          "sources",
+          "evidence"
+         ],
+         "properties": {
+          "claim": {
+           "type": "string"
+          },
+          "confidence": {
+           "enum": [
+            "high",
+            "medium",
+            "low"
+           ]
+          },
+          "sources": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "evidence": {
+           "type": "string"
+          },
+          "vote": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "caveats": {
+        "type": "string"
+       },
+       "openQuestions": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "refuted",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_144",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_145",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_146",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_147",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_148",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       }
+      ]
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_149",
+     "input": {
+      "refuted": true,
+      "evidence": "EVIDENCE-55 refuted=True",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_150",
+     "input": {
+      "refuted": true,
+      "evidence": "EVIDENCE-55 refuted=True",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_151",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 11,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 8,
+     "logs": [
+      "\"claim central 55\": 1-2 ✗",
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 1 sources → 1 claims → verifying top 1",
+      "Q: What fills the \"marker\" 55?",
+      "Verify done: 1 claims → 0 confirmed, 1 refuted, 0 unverified",
+      "angle-0: 1 results",
+      "angle-1: 0 novel (1 filtered)",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [
+       {
+        "claim": "claim central 55",
+        "vote": "1-2",
+        "source": "https://example.test/a"
+       }
+      ],
+      "unverified": [],
+      "sources": [
+       {
+        "url": "https://example.test/a",
+        "quality": "primary",
+        "claimCount": 1
+       }
+      ],
+      "stats": {
+       "angles": 3,
+       "sources": 1,
+       "claims": 1,
+       "verified": 1,
+       "confirmed": 0,
+       "killed": 1,
+       "unverified": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "unverified",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_152",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_153",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_154",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_155",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_156",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       }
+      ]
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_157",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     },
+     "delayMs": 1500
+    },
+    {
+     "to": "verify",
+     "text": "NO-VOTE"
+    },
+    {
+     "to": "verify",
+     "text": "NO-VOTE"
+    },
+    {
+     "to": "verify",
+     "text": "NO-VOTE"
+    },
+    {
+     "to": "verify",
+     "text": "NO-VOTE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 13,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 8,
+     "logs": [
+      "\"claim central 55\": 1-0 (2 errored) ?",
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 1 sources → 1 claims → verifying top 1",
+      "Q: What fills the \"marker\" 55?",
+      "Verify done: 1 claims → 0 confirmed, 0 refuted, 1 unverified",
+      "angle-0: 1 results",
+      "angle-1: 0 novel (1 filtered)",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results",
+      "parallel[1] failed: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)",
+      "parallel[2] failed: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [
+       {
+        "claim": "claim central 55",
+        "erroredVotes": 2,
+        "validVotes": 1,
+        "source": "https://example.test/a"
+       }
+      ],
+      "sources": [
+       {
+        "url": "https://example.test/a",
+        "quality": "primary",
+        "claimCount": 1
+       }
+      ],
+      "stats": {
+       "angles": 3,
+       "sources": 1,
+       "claims": 1,
+       "verified": 1,
+       "confirmed": 0,
+       "killed": 0,
+       "unverified": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "no-synthesis",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_158",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_159",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_160",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_161",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_162",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       }
+      ]
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_163",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_164",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_165",
+     "input": {
+      "refuted": true,
+      "evidence": "EVIDENCE-55 refuted=True",
+      "confidence": "low"
+     }
+    },
+    {
+     "to": "synthesize",
+     "status": 403,
+     "message": "SYNTH-REFUSED-55"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 12,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 9,
+     "logs": [
+      "\"claim central 55\": 2-1 ✓",
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 1 sources → 1 claims → verifying top 1",
+      "Q: What fills the \"marker\" 55?",
+      "Verify done: 1 claims → 1 confirmed, 0 refuted, 0 unverified",
+      "[synthesize] failed: Failed to authenticate. API Error: 403 SYNTH-REFUSED-55",
+      "angle-0: 1 results",
+      "angle-1: 0 novel (1 filtered)",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "synthesize",
+       "Synthesize",
+       "error"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "confirmed": [
+       {
+        "claim": "claim central 55",
+        "source": "https://example.test/a",
+        "quote": "quote of claim central 55",
+        "vote": "2-1"
+       }
+      ],
+      "refuted": [],
+      "unverified": [],
+      "sources": [
+       {
+        "url": "https://example.test/a",
+        "quality": "primary",
+        "claimCount": 1
+       }
+      ],
+      "stats": {
+       "angles": 3,
+       "sources": 1,
+       "claims": 1,
+       "verified": 1,
+       "confirmed": 1,
+       "killed": 0,
+       "unverified": 0,
+       "afterSynthesis": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "synthesis-text",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_166",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_167",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_168",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_169",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_170",
+     "input": {
+      "sourceQuality": "primary",
+      "publishDate": "2026-12-01",
+      "claims": [
+       {
+        "claim": "claim central 55",
+        "quote": "quote of claim central 55",
+        "importance": "central"
+       }
+      ]
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_171",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_172",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "verify",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_173",
+     "input": {
+      "refuted": false,
+      "evidence": "EVIDENCE-55 refuted=False",
+      "confidence": "high"
+     }
+    },
+    {
+     "to": "synthesize",
+     "text": "NO-REPORT"
+    },
+    {
+     "to": "synthesize",
+     "text": "NO-REPORT"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 13,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "failed",
+     "agentCount": 9,
+     "error": "Error: agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)",
+     "logs": [
+      "\"claim central 55\": 3-0 ✓",
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 1 sources → 1 claims → verifying top 1",
+      "Q: What fills the \"marker\" 55?",
+      "Verify done: 1 claims → 1 confirmed, 0 refuted, 0 unverified",
+      "angle-0: 1 results",
+      "angle-1: 0 novel (1 filtered)",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ],
+      [
+       "synthesize",
+       "Synthesize",
+       "done"
+      ],
+      [
+       "v0:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v1:\"claim central 55\"",
+       "Verify",
+       "done"
+      ],
+      [
+       "v2:\"claim central 55\"",
+       "Verify",
+       "done"
+      ]
+     ],
+     "result": null
+    }
+   }
+  },
+  {
+   "case": "no-claims",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_174",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_175",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_176",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_177",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_178",
+     "input": {
+      "sourceQuality": "unreliable",
+      "publishDate": "2026-12-01",
+      "claims": []
+     }
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 8,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 5,
+     "logs": [
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 1 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "angle-0: 1 results",
+      "angle-1: 0 novel (1 filtered)",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [
+       {
+        "url": "https://example.test/a",
+        "quality": "unreliable"
+       }
+      ],
+      "stats": {
+       "angles": 3,
+       "sources": 1,
+       "claims": 0,
+       "dupes": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "fetch-refused",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_179",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_180",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_181",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_182",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "status": 403,
+     "message": "FETCH-REFUSED-55"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 8,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 5,
+     "logs": [
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 0 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "[fetch:example.test] failed: Failed to authenticate. API Error: 403 FETCH-REFUSED-55",
+      "angle-0: 0 novel (1 filtered)",
+      "angle-0: 1 results",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "error"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [],
+      "stats": {
+       "angles": 3,
+       "sources": 0,
+       "claims": 0,
+       "dupes": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "search-refused",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_183",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "status": 403,
+     "message": "SEARCH-REFUSED-55"
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_184",
+     "input": {
+      "results": []
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_185",
+     "input": {
+      "results": []
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 7,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 4,
+     "logs": [
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 0 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "[search:angle-0] failed: Failed to authenticate. API Error: 403 SEARCH-REFUSED-55",
+      "angle-1: 0 results",
+      "angle-2: 0 results"
+     ],
+     "agents": [
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "error"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [],
+      "stats": {
+       "angles": 3,
+       "sources": 0,
+       "claims": 0,
+       "dupes": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "fetch-failed",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "  What fills the \"marker\" 55?  "
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_186",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_187",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_188",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_189",
+     "input": {
+      "results": [
+       {
+        "url": "https://example.test/a",
+        "title": "Alpha page",
+        "snippet": "snippet 55",
+        "relevance": "high"
+       }
+      ]
+     },
+     "delayMs": 900
+    },
+    {
+     "to": "fetch",
+     "text": "NO-EXTRACT"
+    },
+    {
+     "to": "fetch",
+     "text": "NO-EXTRACT"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 9,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 5,
+     "logs": [
+      "Decomposed into 3 angles: angle-0, angle-1, angle-2",
+      "Fetched 1 sources → 0 claims → verifying top 0",
+      "Q: What fills the \"marker\" 55?",
+      "angle-0: 1 results",
+      "angle-1: 0 novel (1 filtered)",
+      "angle-1: 1 results",
+      "angle-2: 0 novel (1 filtered)",
+      "angle-2: 1 results",
+      "fetch failed: https://example.test/a — agent({schema}): subagent completed without calling StructuredOutput (after in-conversation nudge)"
+     ],
+     "agents": [
+      [
+       "fetch:example.test",
+       "Fetch",
+       "done"
+      ],
+      [
+       "scope",
+       "Scope",
+       "done"
+      ],
+      [
+       "search:angle-0",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-1",
+       "Search",
+       "done"
+      ],
+      [
+       "search:angle-2",
+       "Search",
+       "done"
+      ]
+     ],
+     "result": {
+      "question": "What fills the \"marker\" 55?",
+      "summary": "{summary}",
+      "findings": [],
+      "refuted": [],
+      "unverified": [],
+      "sources": [
+       {
+        "url": "https://example.test/a",
+        "quality": "unreliable"
+       }
+      ],
+      "stats": {
+       "angles": 3,
+       "sources": 1,
+       "claims": 0,
+       "dupes": 2
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "offer-search-on",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "ENABLE_TOOL_SEARCH": "true"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "script": "export const meta = { name: 'one-web', description: 'One default agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Answer with the word WEB55.');\nreturn { answer };\n"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "agent",
+     "tool": "ToolSearch",
+     "id": "toolu_ts55",
+     "input": {
+      "query": "select:WebSearch,WebFetch",
+      "max_results": 5
+     }
+    },
+    {
+     "to": "agent",
+     "text": "WEB55"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 5,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": true,
+      "direct": [],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     },
+     {
+      "toolSearch": true,
+      "direct": [
+       "WebFetch",
+       "WebSearch"
+      ],
+      "listed": [
+       "WebFetch",
+       "WebSearch"
+      ]
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 1,
+     "logs": [],
+     "agents": [
+      [
+       "Answer with the word WEB55.",
+       null,
+       "done"
+      ]
+     ],
+     "result": {
+      "answer": "WEB55"
+     }
+    }
+   }
+  },
+  {
+   "case": "offer-search-off",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "ENABLE_TOOL_SEARCH": "false"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "script": "export const meta = { name: 'one-web', description: 'One default agent' };\nawait new Promise((done) => setTimeout(done, 1500));\nconst answer = await agent('Answer with the word WEB55.');\nreturn { answer };\n"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "agent",
+     "text": "WEB55"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 4,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "Run it."
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "offers": [
+     {
+      "toolSearch": false,
+      "direct": [
+       "WebFetch",
+       "WebSearch"
+      ],
+      "listed": []
+     }
+    ],
+    "run": {
+     "status": "completed",
+     "agentCount": 1,
+     "logs": [],
+     "agents": [
+      [
+       "Answer with the word WEB55.",
+       null,
+       "done"
+      ]
+     ],
+     "result": {
+      "answer": "WEB55"
+     }
+    }
+   }
+  },
+  {
+   "case": "off-env",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "/deep-research q55",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+    "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [],
+    "skills": [],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "{reminder that no command has the name; the reference's prose}"
+      },
+      {
+       "text": "/deep-research q55"
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": true,
+       "content": "<tool_use_error>Workflow \"deep-research\" not found. Available: (none)</tool_use_error>"
+      }
+     ]
+    ],
+    "permissionDenials": []
+   }
+  },
+  {
+   "case": "off-setting",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "-p",
+    "/deep-research q55",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "userSettings": {
+    "theme": "auto",
+    "disableBundledSkills": true
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [],
+    "skills": [],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "{reminder that no command has the name; the reference's prose}"
+      },
+      {
+       "text": "/deep-research q55"
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": true,
+       "content": "<tool_use_error>Workflow \"deep-research\" not found. Available: (none)</tool_use_error>"
+      }
+     ]
+    ],
+    "permissionDenials": []
+   }
+  },
+  {
+   "case": "custom",
+   "caseFile": "driver/f12_55_research.py",
+   "files": "custom",
+   "argv": [
+    "-p",
+    "/deep-research q55",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research",
+      "args": "q55"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [
+     "- deep-research: CUSTOM-55 research"
+    ],
+    "requests": [
+     [
+      {
+       "text": "<command-message>deep-research</command-message>\n<command-name>/deep-research</command-name>\n<command-args>q55</command-args>\n"
+      },
+      {
+       "text": "Run the \"deep-research\" workflow.\n\nCUSTOM-55 research\n\nInvoke: Workflow({ name: \"deep-research\", args: \"q55\" })\n\n{hint}"
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "run": {
+     "status": "completed",
+     "agentCount": 0,
+     "logs": [],
+     "agents": [],
+     "result": "RAN-CUSTOM-55"
+    }
+   }
+  },
+  {
+   "case": "custom-invalid",
+   "caseFile": "driver/f12_55_research.py",
+   "files": "custom-invalid",
+   "argv": [
+    "-p",
+    "/deep-research q55",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Workflow"
+     ]
+    }
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55",
+     "input": {
+      "name": "deep-research"
+     }
+    },
+    {
+     "to": "main",
+     "text": "AFTER-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "NOTIFIED-FIFTY-FIVE"
+    },
+    {
+     "to": "main",
+     "text": "LAST-FIFTY-FIVE"
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "slashCommands": [
+     "deep-research"
+    ],
+    "skills": [
+     "deep-research"
+    ],
+    "listing": [],
+    "requests": [
+     [
+      {
+       "text": "<command-message>deep-research</command-message>\n<command-name>/deep-research</command-name>\n<command-args>q55</command-args>\n"
+      },
+      {
+       "text": "Run the \"deep-research\" workflow.\n\nDeep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.\n\n{whenToUse}\n\nPhases:\n- Scope: Decompose question (from args) into 5 search angles\n- Search: 5 parallel WebSearch agents, one per angle\n- Fetch: URL-dedup, fetch top 15 sources, extract falsifiable claims\n- Verify: 3-vote adversarial verification per claim (need 2/3 refutes to kill)\n- Synthesize: Merge semantic dupes, rank by confidence, cite sources\n\nInvoke: Workflow({ name: \"deep-research\", args: \"q55\" })\n\n{hint}"
+      }
+     ],
+     [
+      {
+       "toolResult": "toolu_wf55",
+       "isError": false,
+       "content": "{launched}"
+      }
+     ],
+     []
+    ],
+    "permissionDenials": [],
+    "run": {
+     "status": "completed",
+     "agentCount": 0,
+     "logs": [],
+     "agents": [],
+     "result": {
+      "error": "No research question provided. Pass it as args: Workflow({name: 'deep-research', args: '<question>'})."
+     }
+    }
+   }
+  }
+ ]
+}

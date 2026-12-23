@@ -1,6 +1,7 @@
 //! Exit confirmation from fixtures/authorization/bash-process-control-120x40.json.
 
 use super::keys::Key;
+use super::option_clicks::Options;
 use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::RunningShell;
 
@@ -52,6 +53,18 @@ impl Dialog {
             _ => {}
         }
         false
+    }
+
+    /// The cells of the two choices: the rows above the footer and its blank row.
+    pub fn options(&self, width: usize) -> Options {
+        Options::list(self.rows(width).len() - 4, 2, width, 2)
+    }
+
+    pub fn focus_on(&mut self, option: usize) {
+        self.focus = match option {
+            0 => Choice::Exit,
+            _ => Choice::Stay,
+        };
     }
 
     pub fn rows(&self, width: usize) -> Vec<String> {

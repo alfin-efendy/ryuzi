@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/19
 type: story
 title: "Restart selected background Sessions with respawn"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R48]
 areas: [background-respawn]

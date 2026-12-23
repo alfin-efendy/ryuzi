@@ -57,7 +57,9 @@ pub struct Local {
     shell_home: Option<String>,
     pages: Pages,
     search: search::Options,
-    /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
+    /// Whether a command shares Ryuzi's console, so that a console interrupt (Ctrl+C) stops it,
+    /// as in print mode. Otherwise, as in the interactive shell, it has a hidden console of its
+    /// own, and what a program it starts writes to its console stays off the shell's screen.
     console_interrupts: bool,
     /// Ryuzi's folder in the temporary directory.
     temporary: Option<PathBuf>,
@@ -542,7 +544,8 @@ pub(super) fn child_command(program: &Path, home: Option<&str>) -> Command {
 }
 
 /// Starts `bash -c` on `command` in `cwd`, suspended until it has joined `job`, so that nothing
-/// it starts escapes the job, with stdin closed and standard output and standard error written
+/// it starts escapes the job, on Ryuzi's console when `shared_console` and otherwise with a
+/// hidden console of its own, with stdin closed and standard output and standard error written
 /// to one pipe: the child and the pipe's end that reads them. The shell gets the command as the
 /// comparator's does, as the quoted word of an `eval` that another command follows: it stays to
 /// report a last command that a signal ends ('Terminated' and exit code 143 after TERM) in place
@@ -553,6 +556,7 @@ fn spawn(
     command: &str,
     cwd: &Path,
     job: &job::Job,
+    shared_console: bool,
     #[cfg(test)] retain_pipe: Option<&Sender<PipeWriter>>,
 ) -> Result<(Child, PipeReader), String> {
     let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
@@ -562,25 +566,35 @@ fn spawn(
         retain.send(writer.try_clone().map_err(failed)?).unwrap();
     }
     let errors = writer.try_clone().map_err(failed)?;
-    let child = spawn_to(bash, home, command, cwd, job, writer, errors)?;
+    let pipes = (writer, errors);
+    let child = spawn_to(bash, home, command, cwd, job, shared_console, pipes)?;
     Ok((child, reader))
 }
 
-/// Starts the shell as [`spawn`] says, its standard output written to `output` and its standard
-/// error to `errors`.
+/// Starts the shell as [`spawn`] says, its standard output written to the first pipe and its
+/// standard error to the second.
 fn spawn_to(
     bash: &Path,
     home: Option<&str>,
     command: &str,
     cwd: &Path,
     job: &job::Job,
-    output: PipeWriter,
-    errors: PipeWriter,
+    shared_console: bool,
+    (output, errors): (PipeWriter, PipeWriter),
 ) -> Result<Child, String> {
     let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
     // The command, which holds the pipes' writing ends, is dropped once the child has them.
     let mut process = child_command(bash, home);
-    let mut child = job::suspended(process.arg("-c").arg(evaluated(command)))
+    process.arg("-c").arg(evaluated(command));
+    // The comparator starts its shell detached from the terminal's console (chunk-apeq4vjx.js,
+    // the Bash tool's spawn: `detached` and `windowsHide`). A console of its own keeps what a
+    // program writes there, such as an Electron app's log, off the shell's screen.
+    if shared_console {
+        job::suspended(&mut process);
+    } else {
+        job::suspended_without_window(&mut process);
+    }
+    let mut child = process
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(output)
@@ -949,6 +963,19 @@ impl Effects for Local {
         super::git::worktree::make(working, name, &settings, std::process::id())
     }
 
+    fn place(&self, path: &Path) -> crate::domain::isolation::Place {
+        super::files::place(path)
+    }
+
+    fn record_job_worktree(
+        &mut self,
+        job: &str,
+        session: &str,
+        worktree: Option<(&Path, &str)>,
+    ) -> Result<(), String> {
+        super::daemon::record_worktree(job, session, worktree).map_err(|error| error.to_string())
+    }
+
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
         super::git::worktree::find(working, path)
     }
@@ -1050,6 +1077,7 @@ impl Effects for Local {
             shell.command,
             shell.cwd,
             &job,
+            self.console_interrupts,
             #[cfg(test)]
             self.retain_pipe.as_ref(),
         )?;
@@ -1207,6 +1235,7 @@ impl Effects for Local {
             shell.command,
             shell.cwd,
             &job,
+            self.console_interrupts,
             #[cfg(test)]
             self.retain_pipe.as_ref(),
         )?;
@@ -1242,8 +1271,8 @@ impl Effects for Local {
             shell.command,
             shell.cwd,
             &job,
-            to_output,
-            to_errors,
+            self.console_interrupts,
+            (to_output, to_errors),
         )?;
         let (send, chunks) = mpsc::sync_channel(4);
         let errors_out = send.clone();
@@ -1581,11 +1610,13 @@ pub(super) mod job {
         fn CloseHandle(handle: *mut c_void) -> i32;
     }
 
-    /// `command`, to be started suspended until [`Job::start`] lets it run.
+    /// `command`, to be started suspended until [`Job::start`] lets it run, on this process's
+    /// console.
     pub fn suspended(command: &mut Command) -> &mut Command {
         command.creation_flags(CREATE_SUSPENDED)
     }
 
+    /// `command` as [`suspended`] starts it, with a hidden console of its own.
     pub fn suspended_without_window(command: &mut Command) {
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
@@ -1727,6 +1758,8 @@ mod job {
     pub fn suspended(command: &mut Command) -> &mut Command {
         command
     }
+
+    pub fn suspended_without_window(_command: &mut Command) {}
 
     pub struct Job;
 

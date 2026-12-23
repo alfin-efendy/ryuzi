@@ -45,6 +45,17 @@ fn one_idle() {
     assert_eq!(shell.screen()[39], footer(ONE, 0));
 }
 
+/// With the agent view off the footer offers no way to it (bg-disabled-120x40.json).
+#[test]
+fn one_idle_with_the_agent_view_off() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = started(&mut boot, 1);
+    shell.conversation.turn_off_agent_view();
+    let row = shell.screen()[39].clone();
+    assert!(!row.contains("for agents"), "{row}");
+    assert!(row.contains("↓ to manage"), "{row}");
+}
+
 #[test]
 fn one_shell_after_help_model_and_effort() {
     use crate::adapters::output::catalog::Effort;

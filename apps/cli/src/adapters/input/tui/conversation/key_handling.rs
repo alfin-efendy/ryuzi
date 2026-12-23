@@ -202,6 +202,7 @@ impl Conversation {
                                 &self.mcp,
                                 &journal,
                                 &mut self.points,
+                                None,
                             );
                             resolve_points(&mut self.points, branch, &journal);
                         } else {
@@ -715,7 +716,7 @@ impl Conversation {
     /// saves it first. Words typed into the chosen Yes or No go with the answer, wherever the
     /// focus is, and the other choice's words do not; an empty input is a plain answer
     /// (fixtures/authorization/bash-prompt-amend-120x40.json; ticket 34, 2026-12-14).
-    fn answer(&mut self, index: usize) {
+    pub(super) fn answer(&mut self, index: usize) {
         let Some(Panel::Permission(mut prompt)) = self.panel.take() else {
             return;
         };

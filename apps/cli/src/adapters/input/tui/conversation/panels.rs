@@ -170,12 +170,20 @@ impl Conversation {
                         .as_ref()
                         .map(|name| format!("from the {name} agent"))
                 });
-                Some(permission_rows_from(prompt, width, height, from.as_deref()))
+                let options = &mut Options::default();
+                Some(permission_rows_from(
+                    prompt,
+                    width,
+                    height,
+                    from.as_deref(),
+                    options,
+                ))
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,
                 tools::judged(&self.judgement).plan_path(),
                 (!classic).then_some(height / 2),
+                &mut Options::default(),
             )),
             Panel::Plan(dialog) => {
                 let (rows, layout) = dialog.layout(width, height);
@@ -312,6 +320,14 @@ impl Conversation {
         let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
         panel.mid_turn = self.busy();
         self.panel = Some(Panel::Workflows(panel));
+    }
+
+    /// Opens /workflows on the view of the run `id`, as Enter on its row under the composer does.
+    pub(super) fn show_workflow(&mut self, id: &str) {
+        self.show_workflows();
+        if let Some(Panel::Workflows(panel)) = &mut self.panel {
+            panel.view(id);
+        }
     }
 
     /// Brings an open /workflows panel up to the runs, and to the notifications that wait for it
@@ -575,7 +591,7 @@ impl Conversation {
     }
 
     /// The Session as the panel reads it, changing nothing.
-    fn host(&self) -> &dyn View {
+    pub(super) fn host(&self) -> &dyn View {
         match &self.policy {
             Some(policy) => policy,
             None => &NoPolicy,
@@ -804,7 +820,7 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json).
-fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+pub(super) fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     let target = &panel.target;
     let (subtitle, explanation) = match &panel.reason {
         SwitchReason::Cache => (

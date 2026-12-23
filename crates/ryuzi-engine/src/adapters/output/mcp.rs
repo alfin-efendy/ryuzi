@@ -389,7 +389,8 @@ impl Mark {
 const START_LIMIT: Duration = Duration::from_secs(30);
 /// How often a listing after a change looks whether a call wants the stdio pipe.
 const YIELD_POLL: Duration = Duration::from_millis(100);
-/// How often a call that waits for the pipe looks whether it is free, and at its cancel.
+/// How often a call that waits looks at its cancel, and one that waits for the pipe whether it is
+/// free.
 const PIPE_POLL: Duration = Duration::from_millis(10);
 /// The failure of a call given up at its cancel.
 const CANCELLED: &str = "MCP call cancelled";
@@ -433,6 +434,18 @@ const LEGACY: [&str; 5] = [
 const MODERN: &str = "2026-07-28";
 const PROBE_ID: &str = "server-discover-probe-1";
 const UNSUPPORTED_VERSION: i64 = -32022;
+/// The most times a call whose server asks for input is made again (chunk-841v65wt.js `$u`).
+const INPUT_ROUNDS: usize = 10;
+/// The wait before a call is made again only to give the server's state back
+/// (chunk-841v65wt.js `Pu`).
+const INPUT_WAIT: Duration = Duration::from_millis(250);
+
+/// What a question that a server asks inside a call's result gets where nobody can answer it: it
+/// is cancelled (fixtures/background/bg-mcp-question-print.json, question). Nothing else a server
+/// asks there is answered.
+fn cancelled_question(method: &str) -> Option<Value> {
+    (method == "elicitation/create").then(|| json!({"action": "cancel"}))
+}
 type Connection = Result<(Peer, Vec<Tool>), Error>;
 
 #[derive(Default)]
@@ -965,7 +978,11 @@ impl Client {
                     let server = name.clone();
                     let connect = config.map(|config| {
                         move |refused: &mut Refused| match config {
-                            Config::Http(config) => http::connect(server, config, refused),
+                            Config::Http(mut config) => {
+                                // Print mode's connection, as a stdio server's here is.
+                                config.unattended = true;
+                                http::connect(server, config, refused)
+                            }
                             Config::InvalidHttp(field) => {
                                 Err(Error::Http(http::Fault::InvalidCharacter(field)))
                             }
@@ -1564,11 +1581,12 @@ impl PipeCall {
             pipe.io.apart = apart;
         }
         let deadline = self.timeout.map(|d| Instant::now() + d);
-        let id = pipe.next_id;
         let result = pipe.call_for(name, arguments, tool_use_id, deadline, tasks);
         pipe.io.cancel = None;
         if matches!(result, Err(Error::Timeout)) {
-            let _ = pipe.io.send(&cancellation(json!(id), TIMEOUT_REASON));
+            // The request that timed out is the call's last: a server that asks takes more.
+            let last = pipe.next_id - 1;
+            let _ = pipe.io.send(&cancellation(json!(last), TIMEOUT_REASON));
         }
         let left = self.after(&pipe);
         drop(pipe);
@@ -2277,6 +2295,17 @@ trait Exchange {
         *next - 1
     }
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
+    /// This end's answer to a request of `method` that a server asks inside a call's result;
+    /// none where it has none.
+    fn answer_input(&self, _method: &str) -> Option<Value> {
+        None
+    }
+    /// Waits for `time` between two requests of a call. Where a call follows its cancel, a
+    /// cancelled one fails here, so that the next request is not sent.
+    fn pause(&mut self, time: Duration) -> Result<(), Error> {
+        thread::sleep(time);
+        Ok(())
+    }
 }
 
 struct Protocol<T> {
@@ -2546,26 +2575,49 @@ impl<T: Exchange> Protocol<T> {
 
     /// As [`Protocol::call_tool`], but with `tasks` the call declares the Tasks extension to a
     /// server of the revision that has it, which may answer with a Task it made of the call.
+    /// A server that needs input first is answered and asked again (ticket 61).
     fn call_for(
         &mut self,
         name: &str,
         arguments: &Value,
         tool_use_id: &str,
-        deadline: Option<Instant>,
+        mut deadline: Option<Instant>,
         tasks: bool,
     ) -> Result<Replied, Error> {
         let tasks = tasks && self.meta.is_some();
-        let id = self.io.allocate(&mut self.next_id);
-        let params = json!({
-            "name":name, "arguments":arguments,
-            "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
-        });
-        let result = match tasks {
-            true => self.declaring_tasks(|protocol| {
-                protocol.send_request(id, "tools/call", Some(params), deadline)
-            }),
-            false => self.send_request(id, "tools/call", Some(params), deadline),
-        }?;
+        // Each request of a call has the call's own time (chunk-841v65wt.js `qu`).
+        let limit = deadline.map(|end| end.saturating_duration_since(Instant::now()));
+        let mut retry = Map::new();
+        let mut rounds = 0;
+        let result = loop {
+            let id = self.io.allocate(&mut self.next_id);
+            let mut params = json!({
+                "name":name, "arguments":arguments,
+                "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
+            });
+            params.as_object_mut().expect("an object").extend(retry);
+            let result = match tasks {
+                true => self.declaring_tasks(|protocol| {
+                    protocol.send_request(id, "tools/call", Some(params), deadline)
+                }),
+                false => self.send_request(id, "tools/call", Some(params), deadline),
+            }?;
+            let Some(next) = self.input_retry(&result) else {
+                break result;
+            };
+            if rounds == INPUT_ROUNDS {
+                return Ok(Replied::Result(plain_failure(format!(
+                    "MCP server still required input after {INPUT_ROUNDS} rounds"
+                ))));
+            }
+            rounds += 1;
+            self.io.pause(match next.contains_key("inputResponses") {
+                true => Duration::ZERO,
+                false => INPUT_WAIT,
+            })?;
+            retry = next;
+            deadline = limit.map(|limit| Instant::now() + limit);
+        };
         if tasks && result["resultType"] == "task" {
             let id = result["taskId"].as_str().filter(|id| {
                 (1..=TASK_ID_MOST).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic())
@@ -2600,6 +2652,31 @@ impl<T: Exchange> Protocol<T> {
         let sent = send(self);
         self.meta = plain;
         sent
+    }
+
+    /// What the next request of a call adds to its params when `result` says that the server
+    /// needs input first (`resultType` `input_required`, of the modern revision alone): the
+    /// answers to all it asks, and the state it gave, as it came (chunk-841v65wt.js `qu`, `Tu`).
+    /// None for any other result, and where this end cannot answer all of it, so that the reply
+    /// stands as the call's, without content.
+    fn input_retry(&self, result: &Value) -> Option<Map<String, Value>> {
+        self.meta.as_ref()?;
+        if result["resultType"] != "input_required" {
+            return None;
+        }
+        let mut answers = Map::new();
+        for (key, request) in result["inputRequests"].as_object().into_iter().flatten() {
+            let method = request["method"].as_str().unwrap_or_default();
+            answers.insert(key.clone(), self.io.answer_input(method)?);
+        }
+        let mut retry = Map::new();
+        if !answers.is_empty() {
+            retry.insert("inputResponses".into(), answers.into());
+        }
+        if let Some(state) = result["requestState"].as_str() {
+            retry.insert("requestState".into(), state.into());
+        }
+        (!retry.is_empty()).then_some(retry)
     }
 
     fn request(
@@ -2701,6 +2778,25 @@ impl<W: Write> Exchange for Pipes<W> {
                 "Expected modern MCP discovery after restart".into(),
             )),
             result => result,
+        }
+    }
+
+    /// Print mode's connection has nobody to answer.
+    fn answer_input(&self, method: &str) -> Option<Value> {
+        cancelled_question(method).filter(|_| !self.interactive)
+    }
+
+    fn pause(&mut self, time: Duration) -> Result<(), Error> {
+        let end = Instant::now() + time;
+        loop {
+            if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
+                return Err(Error::Failed(CANCELLED.into()));
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            thread::sleep(left.min(PIPE_POLL));
         }
     }
 
@@ -3545,6 +3641,90 @@ mod tests {
                 count
             );
             assert_eq!(protocol.next_id, pages);
+        }
+    }
+
+    /// A modern server may answer a call that it needs input first and give only its state: the
+    /// call is made again with that state, each time as a new request, and fails after ten such
+    /// rounds (chunk-841v65wt.js `qu`; read from the source, not recorded).
+    #[test]
+    fn a_call_is_made_again_with_the_servers_state_at_most_ten_times() {
+        struct Asking(usize, Vec<Value>);
+        impl Exchange for Asking {
+            fn exchange(&mut self, request: &Value, _: Option<Instant>) -> Result<Value, Error> {
+                self.1.push(request.clone());
+                Ok(match self.1.len() > self.0 {
+                    true => json!({"result":{"resultType":"complete","content":[]}}),
+                    false => {
+                        json!({"result":{"resultType":"input_required","requestState":"wait"}})
+                    }
+                })
+            }
+        }
+        for (asked, sent, answered) in [(2, 3, true), (usize::MAX, 11, false)] {
+            let mut protocol = Protocol {
+                io: Asking(asked, Vec::new()),
+                next_id: 1,
+                meta: Some(json!({})),
+            };
+            let result = protocol.call_tool("ask", &json!({}), "t", None).unwrap();
+            assert_eq!(result.is_error, !answered, "{asked}");
+            let requests = &protocol.io.1;
+            assert_eq!(requests.len(), sent, "{asked}");
+            for (n, request) in requests.iter().enumerate() {
+                assert_eq!(request["id"], n + 1);
+                assert_eq!(request["params"]["_meta"]["progressToken"], n + 1);
+                let state = request["params"].get("requestState");
+                assert_eq!(state, (n > 0).then_some(&json!("wait")), "{n}");
+                assert!(request["params"].get("inputResponses").is_none());
+            }
+        }
+    }
+
+    /// A call cancelled after its server asked and before it is made again sends the server
+    /// nothing more: no further request, and no cancellation of the one the server answered
+    /// (chunk-841v65wt.js `ku` and `qu`; read from the source, not recorded).
+    #[test]
+    fn a_call_cancelled_between_two_requests_sends_nothing_more() {
+        /// Cancels the call as soon as a request of it is answered.
+        struct Cancelling<W>(Pipes<W>, Cancel);
+        impl<W: Write> Exchange for Cancelling<W> {
+            fn exchange(
+                &mut self,
+                request: &Value,
+                deadline: Option<Instant>,
+            ) -> Result<Value, Error> {
+                let reply = self.0.exchange(request, deadline);
+                self.1.cancel();
+                reply
+            }
+            fn answer_input(&self, method: &str) -> Option<Value> {
+                self.0.answer_input(method)
+            }
+            fn pause(&mut self, time: Duration) -> Result<(), Error> {
+                self.0.pause(time)
+            }
+        }
+        for asked in [
+            json!({"resultType":"input_required","requestState":"wait"}),
+            json!({"resultType":"input_required",
+                "inputRequests":{"color":{"method":"elicitation/create"}}}),
+        ] {
+            let reply = format!("{}\n", json!({"jsonrpc":"2.0","id":1,"result":asked}));
+            let cancel = Cancel::default();
+            let mut sent = Vec::new();
+            let mut pipes = recorded(reply.as_bytes(), &mut sent, workspace()).io;
+            pipes.cancel = Some(cancel.clone());
+            let mut protocol = Protocol {
+                io: Cancelling(pipes, cancel),
+                next_id: 1,
+                meta: Some(json!({})),
+            };
+            let result = protocol.call_tool("ask", &json!({}), "t", None);
+            assert!(matches!(result, Err(Error::Failed(text)) if text == CANCELLED));
+            drop(protocol);
+            let sent = String::from_utf8(sent).unwrap();
+            assert_eq!(sent.lines().count(), 1, "{sent}");
         }
     }
 }

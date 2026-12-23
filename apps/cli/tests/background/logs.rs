@@ -2,8 +2,8 @@
 //! profile, the service, its workers and the Sessions, and for the terminal case AS2, against
 //! tests/fixtures/background/logs-piped.json and logs-retention-piped.json, with Ryuzi's name
 //! (ADR 0001, ADR 0003) and the permission mode Ryuzi starts in (ADR 0025: manual mode, no
-//! `← for agents` until the agent view is delivered). The label request that names a Session is
-//! ticket 21's, so a name is seeded into the job and the composer's rule carries none.
+//! `← for agents` until the agent view is delivered). Without a helper Model no label is asked for
+//! (report.rs), so a name is seeded into the job and the composer's rule carries none.
 //!
 //! The replay a pipe receives is drawn by the capture tool's screen model at the recording's
 //! 200x50 and its cells are compared. The launches run under `NO_COLOR` in Windows Terminal, as
@@ -566,8 +566,8 @@ fn assert_crashed(screen: &Json, rows: &[(usize, String)]) {
 /// AC4 at AS4 against `expected.afterSessionProcessDied`, `afterStop` and `afterRm`: a Session
 /// whose process died, during its Turn or after it, replays its screen with the notices of the
 /// crash and of the restart while the replacement is due, and the restarted Session's own screen
-/// afterwards; after a stop, after the service's idle exit and for a job that is gone `logs` says
-/// why it cannot. A missing job stands in for `rm` (ticket 23).
+/// afterwards; after a stop, after the service's idle exit and for a job `rm` removed `logs` says
+/// why it cannot.
 #[test]
 fn logs_keeps_a_crashed_sessions_screen_and_says_why_it_cannot_replay_the_others() {
     let fixture = recorded(LOGS);
@@ -658,7 +658,15 @@ fn logs_keeps_a_crashed_sessions_screen_and_says_why_it_cannot_replay_the_others
     );
 
     // afterRm: the job is gone.
-    fs::remove_dir_all(bench.term.profile.join("jobs").join(&second)).unwrap();
+    let removed = bench.piped(&["rm", &second]);
+    assert_eq!(
+        utf8(&removed.stdout),
+        format!(
+            "removed {second}
+"
+        )
+    );
+    assert_eq!(removed.status.code(), Some(0), "{}", utf8(&removed.stderr));
     assert_eq!(
         refused(&bench, &[&second]),
         ours(&expected["afterRm"]["stderrUtf8"], &second)

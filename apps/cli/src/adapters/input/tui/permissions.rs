@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use super::keys::Key;
+use super::option_clicks::Options;
 use super::view::{shown_workspace, PRODUCT};
 use super::wrap;
 use crate::application::policy::{Editor, NotSaved};
@@ -479,6 +480,23 @@ impl Permissions {
     /// Whether Left, Right and Tab switch tabs: not while a search is typed.
     fn switches(&self) -> bool {
         self.focus == Focus::List || self.focus == Focus::Field { searching: false }
+    }
+
+    /// Whether the destinations of a new rule are shown.
+    pub fn saving(&self) -> bool {
+        matches!(self.step, Step::Destination { .. })
+    }
+
+    /// The cells of the destinations: the rows above the footer and its blank row.
+    pub fn destination_cells(&self, width: usize, host: &dyn View) -> Options {
+        let count = DESTINATIONS.len();
+        Options::list(self.rows(width, host).len() - 2 - count, count, width, 2)
+    }
+
+    pub fn focus_destination(&mut self, option: usize) {
+        if let Step::Destination { focus, .. } = &mut self.step {
+            *focus = option;
+        }
     }
 
     /// The panel's rows on a screen `width` columns wide, from its rule to its footer.
@@ -1166,6 +1184,32 @@ impl AddDir {
         match &self.step {
             AddStep::Form(form) => field_cursor(&self.rows(width), "  > ", &form.input),
             _ => None,
+        }
+    }
+
+    /// Which question with choices to click is shown: the trust question or the choices after it.
+    pub fn question(&self) -> Option<usize> {
+        match self.step {
+            AddStep::Form(_) => None,
+            AddStep::Trust { .. } => Some(1),
+            AddStep::Choice { .. } => Some(2),
+        }
+    }
+
+    /// The cells of the shown question's choices, which end above the footer and its blank row.
+    pub fn options(&self, width: usize) -> Options {
+        let (count, padding) = match self.step {
+            AddStep::Form(_) => return Options::default(),
+            AddStep::Trust { .. } => (2, 3),
+            AddStep::Choice { .. } => (3, 2),
+        };
+        Options::list(self.rows(width).len() - 2 - count, count, width, padding)
+    }
+
+    pub fn focus_on(&mut self, option: usize) {
+        match &mut self.step {
+            AddStep::Trust { focus, .. } | AddStep::Choice { focus, .. } => *focus = option,
+            AddStep::Form(_) => {}
         }
     }
 

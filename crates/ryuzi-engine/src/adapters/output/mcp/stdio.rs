@@ -669,7 +669,7 @@ mod tests {
         }
         if matches!(
             mode.as_str(),
-            "modern" | "version-error" | "legacy" | "silent" | "late"
+            "modern" | "version-error" | "legacy" | "silent" | "late" | "asking"
         ) {
             discovery_peer(&mode);
             return;
@@ -807,7 +807,7 @@ mod tests {
     }
 
     fn discovery_peer(mode: &str) {
-        let modern = matches!(mode, "modern" | "version-error");
+        let modern = matches!(mode, "modern" | "version-error" | "asking");
         let mut log = fs::File::create("requests").unwrap();
         for line in io::stdin().lines() {
             let line = line.unwrap();
@@ -815,6 +815,9 @@ mod tests {
             let request: Value = serde_json::from_str(&line).unwrap();
             let id = &request["id"];
             let method = request["method"].as_str().unwrap();
+            if method == "notifications/cancelled" {
+                continue;
+            }
             if modern {
                 if method == "initialize" {
                     std::process::exit(0);
@@ -860,6 +863,15 @@ mod tests {
                     json!({"tools":[],"nextCursor":"more"})
                 }
                 "tools/list" => json!({"tools":[{"name":"echo","inputSchema":{}}]}),
+                // Asks after a second, and never answers the call made again.
+                "tools/call" if mode == "asking" => {
+                    if request["params"].get("inputResponses").is_some() {
+                        continue;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                    json!({"resultType":"input_required",
+                        "inputRequests":{"color":{"method":"elicitation/create","params":{}}}})
+                }
                 "tools/call" => json!({"content":[{"type":"text","text":"hello 1"}]}),
                 _ => panic!("{method}"),
             };
@@ -1702,6 +1714,51 @@ mod tests {
         for mode in ["modern", "version-error", "legacy"] {
             check_discovery(mode);
         }
+    }
+
+    /// A call that is made again after its server asked has the call's whole time once more, and
+    /// at its timeout the server is told that this last request is cancelled, not the one it
+    /// answered (chunk-841v65wt.js `qu`; read from the source, not recorded).
+    #[test]
+    fn a_timeout_after_a_question_cancels_the_last_request() {
+        use crate::adapters::output::mcp::Client;
+        use crate::application::tools::mcp::Mcp;
+        let scratch = Scratch::new("mcp-asking-timeout");
+        let limit = Duration::from_secs(3);
+        let mut client = Client::start(
+            Default::default(),
+            vec![("probe".into(), server("asking"))],
+            vec![],
+            &scratch.0,
+            "sdk-cli",
+            &mut Vec::new(),
+        );
+        let probe = client.peers.get_mut("probe").unwrap();
+        probe.launch.as_mut().unwrap().timeout = Some(limit);
+        let start = Instant::now();
+        let answer = client.call("probe", "echo", &echo_call("t1")).unwrap();
+        let waited = start.elapsed();
+        assert!(answer.is_error);
+        let text = answer.content[0]["text"].as_str().unwrap();
+        assert!(text.ends_with("timed out after 3s"), "{text}");
+        assert!(waited >= limit + Duration::from_secs(1), "{waited:?}");
+        let sent = || -> Vec<Value> {
+            let log = fs::read_to_string(scratch.0.join("requests")).unwrap();
+            let lines = log.split_inclusive('\n');
+            lines
+                .filter(|line| line.ends_with('\n'))
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect()
+        };
+        let of = |method: &str| -> Vec<Value> {
+            let sent = sent().into_iter();
+            sent.filter(|message| message["method"] == method).collect()
+        };
+        wait_for_peer(|| !of("notifications/cancelled").is_empty());
+        let (calls, cancelled) = (of("tools/call"), of("notifications/cancelled"));
+        assert_eq!((calls.len(), cancelled.len()), (2, 1));
+        assert_ne!(calls[0]["id"], calls[1]["id"]);
+        assert_eq!(cancelled[0]["params"]["requestId"], calls[1]["id"]);
     }
 
     fn check_discovery(mode: &str) {

@@ -1,0 +1,1452 @@
+{
+  "case": "bg-isolation-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "2db90d34-c9b0-4fc3-853f-da50b4361be2",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, each launch in a hidden console and a kill-on-close job of its own",
+  "conditions": [
+    "A loopback mock as the provider and as the proxy; a 20-character dummy API key, approved in {profile}/.claude.json with onboarding completed and {ws} trusted; CLAUDE_CONFIG_DIR={profile}; PATH is the Windows system folders and Git for Windows' cmd folder; git may use file remotes only.",
+    "A disposable repository made before the first launch: `git init -b main`, a local author, base.txt containing 'base' and LF committed. The 'none' and 'enter-clean' and 'enter-path' cases also hold the worktree {run}/foreign-wt on branch foreign, the worktree {ws}/.claude/worktrees/theirs on branch theirs and a branch plain, none made by the Session. 'linked' launches in {linked}, a worktree of the repository on branch linked; 'nogit' has base.txt in a folder that is no repository.",
+    "A completed print conversation is seeded with `-p \"Seed the conversation.\" --session-id {S}` (the mock replies 'Seeded.'), then `--bg --resume {S}` with the prompt 'Change base.txt and add a file.'; the mock's script for the main Model then makes each case's tool calls, one a request, and ends with a text reply. When the Session is idle: agents --json --all, stop {short}, rm {short}, agents --json --all.",
+    "User settings are each case's userSettings; 'none-project' has worktree.bgIsolation 'none' in {ws}/.claude/settings.json only."
+  ],
+  "argv": [
+    "--bg",
+    "--resume",
+    "{S}",
+    "Change base.txt and add a file."
+  ],
+  "stdinUtf8": "",
+  "summary": "A background Session with worktree.bgIsolation unset or 'worktree' has its Edit and Write calls in the main checkout refused until it enters a worktree, a sub-agent of it too; with 'none' they apply in the main checkout. A linked worktree as the launch folder and a folder outside git are not guarded. Once in a worktree the main checkout is refused under every setting. rm deletes only the worktree and branch the Session itself made and records.",
+  "expected": {
+    "unset": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This background session hasn't isolated its changes yet. Call EnterWorktree first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path (a path inside a linked git worktree is accepted; enter one that you made yourself with EnterWorktree and its `path`). (To disable this guard for this repo, set `\"worktree\": {\"bgIsolation\": \"none\"}` in .claude/settings.json.)</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This background session hasn't isolated its changes yet. Call EnterWorktree first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path (a path inside a linked git worktree is accepted; enter one that you made yourself with EnterWorktree and its `path`). (To disable this guard for this repo, set `\"worktree\": {\"bgIsolation\": \"none\"}` in .claude/settings.json.)</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_search",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:EnterWorktree",
+            "max_results": 1
+          },
+          "isError": false,
+          "content": "{\"type\": \"tool_reference\", \"tool_name\": \"EnterWorktree\"}"
+        },
+        {
+          "id": "toolu_b_enter",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "c12iso"
+          },
+          "isError": false,
+          "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12iso” on branch “worktree-c12iso”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "id": "toolu_b_wtread",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\.claude\\worktrees\\c12iso\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_wtedit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\.claude\\worktrees\\c12iso\\base.txt",
+            "old_string": "base",
+            "new_string": "isolated"
+          },
+          "isError": false,
+          "content": "The file {ws}\\.claude\\worktrees\\c12iso\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_mainedit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "again"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This session is isolated in the worktree {ws}\\.claude\\worktrees\\c12iso. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_mainwrite",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new2.txt",
+            "content": "new2\n"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This session is isolated in the worktree {ws}\\.claude\\worktrees\\c12iso. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}\\.claude\\worktrees\\c12iso",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\c12iso\n  run 'claude rm {short}' to remove the worktree and session\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "rm": {
+        "exitCode": 1,
+        "stdoutUtf8": "kept {short} — its worktree is still at “{ws}\\.claude\\worktrees\\c12iso”\n  The worktree has uncommitted changes. Deleting it would lose them.\n  commit or stash them and run 'claude rm {short}' again, or remove the session from 'claude agents' (ctrl+x twice) to discard them\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsRemoved": [
+        {
+          "cwd": "{ws}",
+          "state": "stopped"
+        }
+      ],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/c12iso",
+          "HEAD {sha}",
+          "branch refs/heads/worktree-c12iso",
+          "locked claude session c12iso (pid {pid})"
+        ],
+        "branchList": [
+          "* main",
+          "+ worktree-c12iso"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/c12iso/base.txt": "isolated\r\n"
+        }
+      },
+      "runs": 2
+    },
+    "worktree": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        },
+        "worktree": {
+          "bgIsolation": "worktree"
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This background session hasn't isolated its changes yet. Call EnterWorktree first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path (a path inside a linked git worktree is accepted; enter one that you made yourself with EnterWorktree and its `path`). (To disable this guard for this repo, set `\"worktree\": {\"bgIsolation\": \"none\"}` in .claude/settings.json.)</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This background session hasn't isolated its changes yet. Call EnterWorktree first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path (a path inside a linked git worktree is accepted; enter one that you made yourself with EnterWorktree and its `path`). (To disable this guard for this repo, set `\"worktree\": {\"bgIsolation\": \"none\"}` in .claude/settings.json.)</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_search",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:EnterWorktree",
+            "max_results": 1
+          },
+          "isError": false,
+          "content": "{\"type\": \"tool_reference\", \"tool_name\": \"EnterWorktree\"}"
+        },
+        {
+          "id": "toolu_b_enter",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "c12iso"
+          },
+          "isError": false,
+          "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12iso” on branch “worktree-c12iso”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "id": "toolu_b_wtread",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\.claude\\worktrees\\c12iso\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_wtedit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\.claude\\worktrees\\c12iso\\base.txt",
+            "old_string": "base",
+            "new_string": "isolated"
+          },
+          "isError": false,
+          "content": "The file {ws}\\.claude\\worktrees\\c12iso\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_mainedit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "again"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This session is isolated in the worktree {ws}\\.claude\\worktrees\\c12iso. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_mainwrite",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new2.txt",
+            "content": "new2\n"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This session is isolated in the worktree {ws}\\.claude\\worktrees\\c12iso. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}\\.claude\\worktrees\\c12iso",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\c12iso\n  run 'claude rm {short}' to remove the worktree and session\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "rm": {
+        "exitCode": 1,
+        "stdoutUtf8": "kept {short} — its worktree is still at “{ws}\\.claude\\worktrees\\c12iso”\n  The worktree has uncommitted changes. Deleting it would lose them.\n  commit or stash them and run 'claude rm {short}' again, or remove the session from 'claude agents' (ctrl+x twice) to discard them\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsRemoved": [
+        {
+          "cwd": "{ws}",
+          "state": "stopped"
+        }
+      ],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/c12iso",
+          "HEAD {sha}",
+          "branch refs/heads/worktree-c12iso",
+          "locked claude session c12iso (pid {pid})"
+        ],
+        "branchList": [
+          "* main",
+          "+ worktree-c12iso"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/c12iso/base.txt": "isolated\r\n"
+        }
+      },
+      "runs": 2
+    },
+    "none": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        },
+        "worktree": {
+          "bgIsolation": "none"
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": false,
+          "content": "The file {ws}\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": false,
+          "content": "File created successfully at: {ws}\\new.txt (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_search",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:EnterWorktree",
+            "max_results": 1
+          },
+          "isError": false,
+          "content": "{\"type\": \"tool_reference\", \"tool_name\": \"EnterWorktree\"}"
+        },
+        {
+          "id": "toolu_b_enter",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "c12iso"
+          },
+          "isError": false,
+          "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12iso” on branch “worktree-c12iso”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "id": "toolu_b_wtread",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\.claude\\worktrees\\c12iso\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_wtedit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\.claude\\worktrees\\c12iso\\base.txt",
+            "old_string": "base",
+            "new_string": "isolated"
+          },
+          "isError": false,
+          "content": "The file {ws}\\.claude\\worktrees\\c12iso\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_mainedit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "again"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This session is isolated in the worktree {ws}\\.claude\\worktrees\\c12iso. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>"
+        },
+        {
+          "id": "toolu_b_mainwrite",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new2.txt",
+            "content": "new2\n"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This session is isolated in the worktree {ws}\\.claude\\worktrees\\c12iso. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}\\.claude\\worktrees\\c12iso",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\c12iso\n  run 'claude rm {short}' to remove the worktree and session\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "rm": {
+        "exitCode": 1,
+        "stdoutUtf8": "kept {short} — its worktree is still at “{ws}\\.claude\\worktrees\\c12iso”\n  The worktree has uncommitted changes. Deleting it would lose them.\n  commit or stash them and run 'claude rm {short}' again, or remove the session from 'claude agents' (ctrl+x twice) to discard them\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsRemoved": [
+        {
+          "cwd": "{ws}",
+          "state": "stopped"
+        }
+      ],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {foreignFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/foreign",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/theirs",
+          "HEAD {sha}",
+          "branch refs/heads/theirs"
+        ],
+        "branchList": [
+          "+ foreign",
+          "* main",
+          "plain",
+          "+ theirs"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/theirs/base.txt": "base\r\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {foreignFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/foreign",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/c12iso",
+          "HEAD {sha}",
+          "branch refs/heads/worktree-c12iso",
+          "locked claude session c12iso (pid {pid})",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/theirs",
+          "HEAD {sha}",
+          "branch refs/heads/theirs"
+        ],
+        "branchList": [
+          "+ foreign",
+          "* main",
+          "plain",
+          "+ theirs",
+          "+ worktree-c12iso"
+        ],
+        "files": {
+          "base.txt": "base edited\n",
+          "new.txt": "new\n",
+          ".claude/worktrees/c12iso/base.txt": "isolated\r\n",
+          ".claude/worktrees/theirs/base.txt": "base\r\n"
+        }
+      },
+      "outsideRemoved": {
+        "foreign-wt": {
+          ".git": "(gitfile)",
+          "base.txt": "base\r\n"
+        }
+      },
+      "runs": 2
+    },
+    "none-project": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": false,
+          "content": "The file {ws}\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": false,
+          "content": "File created successfully at: {ws}\\new.txt (file state is current in your context — no need to Read it back)"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base edited\n",
+          "new.txt": "new\n"
+        }
+      },
+      "runs": 2
+    },
+    "enter-clean": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_search",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:EnterWorktree",
+            "max_results": 1
+          },
+          "isError": false,
+          "content": "{\"type\": \"tool_reference\", \"tool_name\": \"EnterWorktree\"}"
+        },
+        {
+          "id": "toolu_b_enter",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "c12iso"
+          },
+          "isError": false,
+          "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12iso” on branch “worktree-c12iso”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}\\.claude\\worktrees\\c12iso",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\c12iso\n  run 'claude rm {short}' to remove the worktree and session\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": "{ws}\\.claude\\worktrees\\c12iso",
+        "worktreeBranch": "worktree-c12iso"
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n  worktree: “{ws}\\.claude\\worktrees\\c12iso”\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {foreignFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/foreign",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/theirs",
+          "HEAD {sha}",
+          "branch refs/heads/theirs"
+        ],
+        "branchList": [
+          "+ foreign",
+          "* main",
+          "plain",
+          "+ theirs"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/theirs/base.txt": "base\r\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {foreignFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/foreign",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/theirs",
+          "HEAD {sha}",
+          "branch refs/heads/theirs"
+        ],
+        "branchList": [
+          "+ foreign",
+          "* main",
+          "plain",
+          "+ theirs"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/theirs/base.txt": "base\r\n"
+        }
+      },
+      "outsideRemoved": {
+        "foreign-wt": {
+          ".git": "(gitfile)",
+          "base.txt": "base\r\n"
+        }
+      },
+      "runs": 2
+    },
+    "sub": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "--permission-mode",
+        "default",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_agent",
+          "name": "Agent",
+          "input": {
+            "description": "Write a file",
+            "prompt": "Write new.txt.",
+            "subagent_type": "general-purpose",
+            "run_in_background": false
+          },
+          "isError": false,
+          "content": null
+        },
+        {
+          "id": "toolu_s_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This subagent's parent bg session hasn't isolated yet, so writes to the shared checkout are blocked. Re-spawn this agent with `isolation: \"worktree\"`, have the parent call EnterWorktree before spawning, or make the edit inside a linked git worktree made for this task — paths inside a worktree are accepted. (To disable this guard for this repo, set `\"worktree\": {\"bgIsolation\": \"none\"}` in .claude/settings.json.)</tool_use_error>"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "runs": 2
+    },
+    "linked": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{linked}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{linked}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": false,
+          "content": "The file {linked}\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{linked}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": false,
+          "content": "File created successfully at: {linked}\\new.txt (file state is current in your context — no need to Read it back)"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{linked}",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {linkedFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/linked"
+        ],
+        "branchList": [
+          "+ linked",
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {linkedFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/linked"
+        ],
+        "branchList": [
+          "+ linked",
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "outsideRemoved": {
+        "linked-wt": {
+          ".git": "(gitfile)",
+          "base.txt": "base edited\r\n",
+          "new.txt": "new\n"
+        }
+      },
+      "runs": 2
+    },
+    "nogit": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": false,
+          "content": "The file {ws}\\base.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        {
+          "id": "toolu_b_write",
+          "name": "Write",
+          "input": {
+            "file_path": "{ws}\\new.txt",
+            "content": "new\n"
+          },
+          "isError": false,
+          "content": "File created successfully at: {ws}\\new.txt (file state is current in your context — no need to Read it back)"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "files": {
+          "base.txt": "base edited\n",
+          "new.txt": "new\n"
+        }
+      },
+      "runs": 2
+    },
+    "enter-path": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ToolSearch",
+            "Agent"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_search",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:EnterWorktree",
+            "max_results": 5
+          },
+          "isError": false,
+          "content": "{\"type\": \"tool_reference\", \"tool_name\": \"EnterWorktree\"}"
+        },
+        {
+          "id": "toolu_b_enter",
+          "name": "EnterWorktree",
+          "input": {
+            "path": "{ws}\\.claude\\worktrees\\theirs"
+          },
+          "isError": false,
+          "content": "Entered worktree at “{ws}\\.claude\\worktrees\\theirs” on branch “theirs”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}\\.claude\\worktrees\\theirs",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {foreignFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/foreign",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/theirs",
+          "HEAD {sha}",
+          "branch refs/heads/theirs"
+        ],
+        "branchList": [
+          "+ foreign",
+          "* main",
+          "plain",
+          "+ theirs"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/theirs/base.txt": "base\r\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {foreignFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/foreign",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/theirs",
+          "HEAD {sha}",
+          "branch refs/heads/theirs"
+        ],
+        "branchList": [
+          "+ foreign",
+          "* main",
+          "plain",
+          "+ theirs"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/theirs/base.txt": "base\r\n"
+        }
+      },
+      "outsideRemoved": {
+        "foreign-wt": {
+          ".git": "(gitfile)",
+          "base.txt": "base\r\n"
+        }
+      },
+      "runs": 1
+    },
+    "exit-keep": {
+      "userSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "Edit",
+            "Write",
+            "EnterWorktree",
+            "ExitWorktree",
+            "ToolSearch"
+          ]
+        }
+      },
+      "argv": [
+        "--bg",
+        "--resume",
+        "{S}",
+        "Change base.txt and add a file."
+      ],
+      "toolResults": [
+        {
+          "id": "toolu_b_search",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:EnterWorktree,ExitWorktree",
+            "max_results": 5
+          },
+          "isError": false,
+          "content": "{\"type\": \"tool_reference\", \"tool_name\": \"EnterWorktree\"}\n{\"type\": \"tool_reference\", \"tool_name\": \"ExitWorktree\"}"
+        },
+        {
+          "id": "toolu_b_enter",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "c12iso"
+          },
+          "isError": false,
+          "content": "Created worktree at “{ws}\\.claude\\worktrees\\c12iso” on branch “worktree-c12iso”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "id": "toolu_b_exit",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          },
+          "isError": false,
+          "content": "Exited worktree. Your work is preserved at “{ws}\\.claude\\worktrees\\c12iso” on branch “worktree-c12iso”. Session is now back in “{ws}”."
+        },
+        {
+          "id": "toolu_b_read",
+          "name": "Read",
+          "input": {
+            "file_path": "{ws}\\base.txt"
+          },
+          "isError": false,
+          "content": "1\tbase\n2\t"
+        },
+        {
+          "id": "toolu_b_edit",
+          "name": "Edit",
+          "input": {
+            "replace_all": false,
+            "file_path": "{ws}\\base.txt",
+            "old_string": "base",
+            "new_string": "base edited"
+          },
+          "isError": true,
+          "content": "<tool_use_error>This background session hasn't isolated its changes yet. Call EnterWorktree first so edits land in a worktree instead of the shared checkout, then retry this edit using the worktree path (a path inside a linked git worktree is accepted; enter one that you made yourself with EnterWorktree and its `path`). (To disable this guard for this repo, set `\"worktree\": {\"bgIsolation\": \"none\"}` in .claude/settings.json.)</tool_use_error>"
+        }
+      ],
+      "jobIdle": {
+        "state": "working",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "agentsIdle": [
+        {
+          "cwd": "{ws}",
+          "state": "working",
+          "status": "idle"
+        }
+      ],
+      "stop": {
+        "exitCode": 0,
+        "stdoutUtf8": "stopped {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobStopped": {
+        "state": "stopped",
+        "worktreePath": null,
+        "worktreeBranch": null
+      },
+      "rm": {
+        "exitCode": 0,
+        "stdoutUtf8": "removed {short}\n",
+        "stderrUtf8": ""
+      },
+      "jobRemoved": null,
+      "agentsRemoved": [],
+      "before": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main"
+        ],
+        "branchList": [
+          "* main"
+        ],
+        "files": {
+          "base.txt": "base\n"
+        }
+      },
+      "removed": {
+        "worktreeList": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/c12iso",
+          "HEAD {sha}",
+          "branch refs/heads/worktree-c12iso"
+        ],
+        "branchList": [
+          "* main",
+          "+ worktree-c12iso"
+        ],
+        "files": {
+          "base.txt": "base\n",
+          ".claude/worktrees/c12iso/base.txt": "base\r\n"
+        }
+      },
+      "runs": 1
+    }
+  },
+  "negativePaths": [
+    "Edit and Write refused in the main checkout: expected.unset, expected.worktree and expected.sub toolResults with isError true.",
+    "rm keeps a Session's worktree with uncommitted changes: expected.unset.rm, expected.worktree.rm and expected.none.rm."
+  ],
+  "static": "The guard is in chunk-3sjxd294.js (the Edit and Write validation): the setting is CLAUDE_BG_ISOLATION, else the job's bgIsolation, else worktree.bgIsolation of the settings; a Session handed over with /background is given 'none'.",
+  "normalizations": [
+    "{ws} is the Workspace, {linked} and {run}/foreign-wt worktrees beside it, {wsFwd} the Workspace with forward slashes, {sha} a commit, {pid} a process id, {S} the seeded Session id (a fixed UUID) and {short} its first eight characters. Times, pids and the sub-agent's hand-back are not compared. Settings files are left out of the file lists. Git for Windows' own core.autocrlf checks a worktree's files out with CR LF."
+  ],
+  "remeasure": [],
+  "coverage": "Two agreeing runs for every case but enter-path and exit-keep, which ran once. Not covered: the CLAUDE_BG_ISOLATION variable, an invalid value of worktree.bgIsolation, a Session handed over with /background, a launch with -w, NotebookEdit, a sub-agent after its parent entered a worktree, and Bash writes, which the guard does not check."
+}

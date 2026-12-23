@@ -5,6 +5,7 @@ use super::glyphs::glyphs;
 use super::keybindings::{self, Binding, Chords, Context, Resolved};
 use super::keys::{Key, Name};
 use super::markdown;
+use super::option_clicks::Options;
 use super::view::Entry;
 use super::wrap;
 use crate::application::tools::{
@@ -735,6 +736,33 @@ impl Dialog {
         }
     }
 
+    /// A click on the page's option at `option`, counted as the focus counts them (R65): Other's
+    /// input takes the focus, and any other is chosen as Enter on it chooses it. Whether the
+    /// dialog ends.
+    pub fn click(&mut self, option: usize, width: usize, transcript: &mut Vec<Entry>) -> bool {
+        if self.on_review() {
+            self.review_focus = option;
+        } else {
+            let item = &self.items[self.page];
+            let (count, multi) = (item.options.len(), item.multi_select);
+            let state = &mut self.states[self.page];
+            // A choice of several is taken or left where the focus stays.
+            if multi && option < count {
+                toggle(&mut state.selected, option);
+                return false;
+            }
+            state.focus = option;
+            self.selected_image = None;
+            if option == count {
+                return false;
+            }
+        }
+        // The option was drawn under the click, also when a dialog scrolled up shows it and its
+        // end, which `focus_visible` looks at, does not.
+        let whole = (width, usize::from(u16::MAX));
+        self.key(Key::Enter, whole, transcript)
+    }
+
     pub fn key(
         &mut self,
         key: Key,
@@ -817,8 +845,10 @@ impl Dialog {
         let in_other = focus == count;
         // Leaving Other with Up or Down moves its cursor to that end of the text.
         // Returning from another option keeps it there (question-attachments-120x40.json,
-        // revisit down-other and none up-text). Leaving image selection above does neither.
-        if in_other && !multi {
+        // revisit down-other and none up-text; of several choices,
+        // prompt-option-clicks-120x40.json, multi-other-typed-keys). Leaving image selection
+        // above does neither.
+        if in_other {
             let state = &mut self.states[self.page];
             match key {
                 Key::Up => state.other_cursor = 0,
@@ -1437,17 +1467,20 @@ impl Dialog {
     }
 
     pub fn rows(&self, width: usize, plan: Option<&std::path::Path>) -> Vec<String> {
-        self.rows_in(width, plan, None)
+        self.rows_in(width, plan, None, &mut Options::default())
     }
 
     /// The rows as [`Dialog::rows`] draws them, in a pane of `pane` rows when the frame is the
-    /// fullscreen one.
+    /// fullscreen one, and the cells of each option in `options`.
     pub fn rows_in(
         &self,
         width: usize,
         plan: Option<&std::path::Path>,
         pane: Option<usize>,
+        options: &mut Options,
     ) -> Vec<String> {
+        // The row pushed next.
+        let next = |rows: &[String]| rows.len()..rows.len() + 1;
         let rule = "─".repeat(width);
         let mut rows = Vec::new();
         if self.on_review() {
@@ -1477,9 +1510,14 @@ impl Dialog {
             }
             let p0 = if self.review_focus == 0 { '❯' } else { ' ' };
             let p1 = if self.review_focus == 1 { '❯' } else { ' ' };
+            let list = rows.len();
+            options.add(next(&rows), 0..width, 0);
             rows.push(format!("{p0} 1. Submit answers"));
+            options.add(next(&rows), 0..width, 1);
             rows.push(format!("{p1} 2. Cancel"));
+            options.end_with(&rows[list..]);
         } else if self.previewed(self.page) {
+            // No click reaches the options beside a preview.
             rows.extend(self.preview_rows(width));
         } else {
             let item = &self.items[self.page];
@@ -1496,6 +1534,7 @@ impl Dialog {
                 String::new(),
             ]);
             let count = item.options.len();
+            let list = rows.len();
             if item.multi_select {
                 for (i, (label, description)) in item.options.iter().enumerate() {
                     let pointer = if i == state.focus { '❯' } else { ' ' };
@@ -1504,6 +1543,9 @@ impl Dialog {
                     } else {
                         ' '
                     };
+                    // Unlike an option of a one-choice question, it takes clicks on its
+                    // description too.
+                    options.add(rows.len()..rows.len() + 2, 0..width, i);
                     rows.push(format!("{pointer} {}. [{mark}] {}", i + 1, shown(label)));
                     rows.push(format!("         {}", shown(description)));
                 }
@@ -1514,6 +1556,7 @@ impl Dialog {
                 } else {
                     &state.other
                 };
+                options.add(next(&rows), 0..width, count);
                 rows.push(format!(
                     "{pointer} {}. [{mark}] {}",
                     count + 1,
@@ -1525,8 +1568,11 @@ impl Dialog {
                 } else {
                     "Next"
                 };
+                options.add(next(&rows), 0..width, count + 1);
                 rows.push(format!("{pointer}    {button}"));
+                options.end_with(&rows[list..]);
                 rows.push(rule);
+                // No click reaches "Chat about this".
                 let pointer = focused_mark(count + 2 == state.focus, glyphs().pointer);
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));
             } else {
@@ -1536,6 +1582,7 @@ impl Dialog {
                         true => format!(" {}", glyphs().tick),
                         false => String::new(),
                     };
+                    options.add(next(&rows), 0..width, i);
                     rows.push(format!("{pointer} {}. {}{tick}", i + 1, shown(label)));
                     rows.push(format!("     {}", shown(description)));
                 }
@@ -1552,8 +1599,10 @@ impl Dialog {
                 } else {
                     &state.other
                 };
+                options.add(next(&rows), 0..width, count);
                 rows.push(format!("{pointer} {}. {}{tick}", count + 1, shown(other)));
                 rows.extend(self.image_row());
+                options.end_with(&rows[list..]);
                 rows.push(rule);
                 let pointer = focused_mark(count + 1 == state.focus, glyphs().pointer);
                 rows.push(format!("{pointer} {}. Chat about this", count + 2));

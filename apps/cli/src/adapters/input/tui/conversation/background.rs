@@ -1,6 +1,7 @@
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, Input};
+use super::subagent_view::{Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
 use crate::adapters::input::print;
@@ -128,7 +129,12 @@ impl Conversation {
             return true;
         }
         if self.modal() || !empty {
+            self.workflows.unselect();
             return false;
+        }
+        let (shells, calls) = self.footer_counts();
+        if self.workflow_input(input, shells + calls > 0 || focused) {
+            return true;
         }
         match input {
             Input::Key(Key::Down) => {
@@ -148,6 +154,38 @@ impl Conversation {
             }
             Input::Key(Key::Esc) if focused => true,
             _ => false,
+        }
+    }
+
+    /// A key on the workflow runs' rows under the composer while no background command or moved
+    /// MCP call has the footer (`shells`), as fixtures/background/workflow-shell-120x40.json records it: Down
+    /// selects the first row and then the next, Up the one before and none from the first,
+    /// Escape none, and Enter opens the selected run's view in /workflows. Any other key leaves
+    /// the rows to the composer. Whether the key was taken.
+    fn workflow_input(&mut self, input: &Input, shells: bool) -> bool {
+        let selected = self.workflows.selected();
+        match input {
+            Input::Key(Key::Down) if selected.is_some() || !shells => self.workflows.select_next(),
+            Input::Key(Key::Up) if selected.is_some() => {
+                self.workflows.select_previous();
+                true
+            }
+            Input::Key(Key::Esc) if selected.is_some() => {
+                self.workflows.unselect();
+                true
+            }
+            Input::Key(Key::Enter) => {
+                let Some(id) = selected else {
+                    return false;
+                };
+                self.workflows.unselect();
+                self.show_workflow(&id);
+                true
+            }
+            _ => {
+                self.workflows.unselect();
+                false
+            }
         }
     }
 
@@ -353,6 +391,8 @@ pub(super) struct Agents {
     factory: Option<AgentEffects>,
     pub(super) active: Vec<tools::Background>,
     pub(super) managed: bool,
+    /// The agent view is off: the footer offers no way to it.
+    pub(super) view_off: bool,
     focus: Option<usize>,
     /// The agent the pointer was on when it ended with a view open, until its row is back as a
     /// finished one or a key moves the pointer.
@@ -386,6 +426,10 @@ pub(super) struct Agents {
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
+    /// What each listed agent said and did so far, for its view, by Task id.
+    pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
+    /// The viewed agent's conversation as laid out.
+    pub(super) viewed: Viewed,
 }
 
 impl Default for Agents {
@@ -394,9 +438,12 @@ impl Default for Agents {
         Self {
             handed: None,
             launched: Vec::new(),
+            said: HashMap::new(),
+            viewed: Viewed::default(),
             factory: None,
             active: Vec::new(),
             managed: false,
+            view_off: false,
             focus: None,
             returning: None,
             view: None,
@@ -508,6 +555,17 @@ impl Agents {
         self.mates = Mates::new(self.mates.team.clone());
     }
 
+    /// Drops what is kept for the view of each agent whose view cannot be opened anymore: one
+    /// that neither runs nor is viewed, and has no failed or stopped row.
+    pub(super) fn forget_cleared(&mut self) {
+        let listed = self.active.iter();
+        let listed = listed.chain(self.stopped.iter().map(|(task, _)| task));
+        let listed = listed.map(|task| &task.task.id).chain(&self.view);
+        let failed = self.known.iter().filter(|task| task.status == "failed");
+        let kept: Vec<&String> = listed.chain(failed.map(|task| &task.id)).collect();
+        self.said.retain(|id, _| kept.contains(&id));
+    }
+
     fn viewing_failed(&self) -> bool {
         self.view
             .as_ref()
@@ -575,7 +633,7 @@ impl Agents {
             } else {
                 " · ? for shortcuts"
             });
-            if !self.managed {
+            if !self.managed && !self.view_off {
                 rows.push_str(" · ← for agents");
             }
             rows.push_str(" · ↓ to manage");
@@ -817,6 +875,13 @@ impl Conversation {
                 }
             }
             Input::Key(Key::Left) if agents.view.is_some() && empty => {}
+            // The detailed transcript of a sub-agent's view leaves the list's pointer
+            // (subagent-view-activity-120x40.json).
+            Input::Key(Key::CtrlO)
+                if (agents.view.as_ref()).is_some_and(|id| agents.mates.member(id).is_none()) =>
+            {
+                return false;
+            }
             Input::Key(Key::Char('x')) if agents.focus.is_some_and(|i| i > 0) => {
                 if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
                     // A stopped teammate's row keeps the pointer; x again clears it
@@ -876,6 +941,12 @@ impl Conversation {
             .agents
             .active()
             .count()
+    }
+
+    /// How many sub-agents' conversations are kept for their views.
+    #[cfg(test)]
+    pub(in super::super) fn kept_agent_views(&self) -> usize {
+        self.agents.said.len()
     }
 
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
@@ -1027,6 +1098,7 @@ impl Conversation {
         let journal = keep.as_ref().and_then(|keep| keep(&task));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
+        let task_model = launched.and_then(|agent| agent.model.clone());
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
         } else {
@@ -1064,9 +1136,13 @@ impl Conversation {
             ask: Some(self.agents.send.clone()),
         };
         let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
-        if let Some(journal) = journal {
-            child = child.with_transcript(journal);
-        }
+        let model = task_model.unwrap_or_else(|| outgoing.model().id);
+        let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone())));
+        self.agents.said.insert(id, said.clone());
+        child = child.with_transcript(Box::new(Watched {
+            said,
+            kept: journal,
+        }));
         launcher.launch(child, self.agents.send.clone(), cancel);
     }
 

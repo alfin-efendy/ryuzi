@@ -71,6 +71,17 @@ const FAMILIES: [(&str, &str); 4] = [
     ("fable", "claude-fable-5-2"),
 ];
 
+/// Whether `selected` is one of the Model families the Agent tool offers, a bare word as
+/// [`ModelRef::family_member`] reads it, and no Model ID.
+pub fn is_family(selected: &str) -> bool {
+    family(selected).is_some()
+}
+
+fn family(selected: &str) -> Option<&'static (&'static str, &'static str)> {
+    let selected = selected.trim().to_ascii_lowercase();
+    FAMILIES.iter().find(|(word, _)| *word == selected)
+}
+
 impl ModelRef {
     /// The selector that names this Model with its Provider, `<provider-id>::<model-id>`, as
     /// [`SelectedModel::parse`] reads it back.
@@ -85,8 +96,7 @@ impl ModelRef {
     /// lists it, else the newest of the Provider's Models whose ID holds the word. None when
     /// `family` is not one of the four or the Provider lists no Model of it.
     pub fn family_member(&self, family: &str, models: Option<&[String]>) -> Option<ModelRef> {
-        let family = family.trim().to_ascii_lowercase();
-        let (word, table) = FAMILIES.iter().find(|(word, _)| *word == family)?;
+        let (word, table) = self::family(family)?;
         let named = |id: &str| id.to_ascii_lowercase().contains(word);
         if named(self.id.as_str()) {
             return Some(self.clone());
@@ -509,6 +519,12 @@ mod tests {
         assert_eq!(member(main, "claude-sonnet-5-5", None), None);
         assert_eq!(member(main, "inherit", None), None);
         assert_eq!(member(main, "anthropic::sonnet", None), None);
+        for word in ["sonnet", " Opus ", "haiku", "fable"] {
+            assert!(is_family(word), "{word}");
+        }
+        for selected in ["claude-sonnet-5-5", "inherit", "anthropic::sonnet", ""] {
+            assert!(!is_family(selected), "{selected}");
+        }
     }
 
     /// The main conversation's Model, when its ID holds the family's word, before the table

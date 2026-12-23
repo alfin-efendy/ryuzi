@@ -852,6 +852,45 @@ fn title_after_a_name_is_neither_shown_nor_recorded() {
     assert_eq!(ai_titles(&store), []);
 }
 
+/// The label of a background Session's job is its title: one that was asked for before and arrives
+/// after it is dropped, and no later prompt asks for another (chunk-7efwbsvy.js `_runImpl`).
+#[test]
+fn a_title_after_a_jobs_label_is_dropped_and_no_other_is_asked_for() {
+    let scratch = Scratch::new("title-after-label");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, release) = titled_launch(&mut boot, &store, "Alpha topic.");
+    shell.prompt("Alpha topic.");
+    shell.conversation.session_title = Some("alpha probe".into());
+    release.send(title_reply("Late title")).unwrap();
+    poll_a_while(&mut shell);
+    assert_eq!(
+        shell.conversation.session_title.as_deref(),
+        Some("alpha probe")
+    );
+    assert_eq!(ai_titles(&store), []);
+    drop(shell);
+
+    let provider = openai().shared();
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell_with(
+        &mut boot,
+        provider.clone(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.transcript = shell
+        .conversation
+        .open_launch(Recorder::new(store.create("next")), &Reopened::default());
+    shell.conversation.session_title = Some("alpha probe".into());
+    shell.prompt("Beta topic.");
+    poll_a_while(&mut shell);
+    assert_eq!(provider.requests().len(), 1);
+}
+
 /// A prompt that a UserPromptSubmit hook blocks is never sent, so its text asks for no title, and
 /// the earlier text that waits for one stays (chunk-7efwbsvy.js `_runImpl`).
 #[test]

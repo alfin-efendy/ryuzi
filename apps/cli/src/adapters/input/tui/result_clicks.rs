@@ -45,8 +45,9 @@ pub struct Expanded {
     pub(super) hover: Hover,
     pub(super) layout: super::view::LayoutCache,
     pub(super) pressed_on_selection: bool,
-    /// The layout still on screen until the console has dispatched a batch of mouse reports.
-    pub(super) batch: Option<(Vec<usize>, usize)>,
+    /// The layout still on screen until the console has dispatched a batch of mouse reports: the
+    /// opened entries, the transcript's scroll and the open panel's.
+    pub(super) batch: Option<(Vec<usize>, usize, usize)>,
     /// Each closing entry and when it closes.
     closing: BTreeMap<usize, Instant>,
     /// The screen the last click was read on, whose rows keep a scrolled transcript in place.
@@ -134,9 +135,12 @@ impl Shell<'_> {
     /// A second click before redraw selects from the previous layout (seq and mixed).
     pub(super) fn mouse_frame(&self, width: usize, height: usize) -> super::view::Frame<'_> {
         let (_, mut frame) = self.frame(self.drawn_message, width, height);
-        if let Some((opened, scroll)) = &self.expanded.batch {
+        if let Some((opened, scroll, panel_scroll)) = &self.expanded.batch {
             frame.opened.clone_from(opened);
-            frame.scroll = *scroll;
+            frame.scroll = match frame.panel.is_some() && frame.scroll_test.is_none() {
+                true => *panel_scroll,
+                false => *scroll,
+            };
         }
         frame
     }

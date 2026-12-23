@@ -4,6 +4,7 @@ use super::composer::editor_name;
 use super::conversation::web_permission_text;
 use super::keys::Key;
 use super::markdown;
+use super::option_clicks::Options;
 use super::selection::Copying;
 use super::view::{self, Entry};
 use super::wrap;
@@ -26,6 +27,9 @@ pub(super) struct Dialog {
     edited: bool,
     pub drawn: bool,
     pub first_frame: Option<u64>,
+    /// Whether another panel, a resize or the other renderer took its frame away since it was
+    /// drawn, so that its next frame shows it anew.
+    pub covered: bool,
     pub visible: Cell<bool>,
     reply: Sender<Answer>,
 }
@@ -38,6 +42,8 @@ pub(super) struct Layout<'a> {
     first_required: Option<usize>,
     choice_width: usize,
     visible: &'a Cell<bool>,
+    /// The cells of each choice.
+    pub options: Options,
 }
 
 impl Layout<'_> {
@@ -103,6 +109,7 @@ impl Dialog {
             edited: false,
             drawn: false,
             first_frame: None,
+            covered: false,
             visible: Cell::new(false),
             reply,
         }
@@ -228,6 +235,7 @@ impl Dialog {
             first_required: None,
             choice_width: 0,
             visible: &self.visible,
+            options: Options::default(),
         };
         if !self.has_plan() {
             let mut rows = vec![
@@ -248,7 +256,14 @@ impl Dialog {
                 format!("   {} 2. No", marker(1)),
             ];
             layout.choice_width = choices.iter().map(|s| wrap::cells(s)).max().unwrap();
-            rows.extend(choices);
+            let first = rows.len();
+            for (option, choice) in choices.into_iter().enumerate() {
+                layout
+                    .options
+                    .add(rows.len()..rows.len() + 1, 3..width, option);
+                rows.push(choice);
+            }
+            layout.options.end_with(&rows[first..]);
             return (rows, layout);
         }
         let feedback = self.feedback_rows(width, height);
@@ -316,6 +331,7 @@ impl Dialog {
         if !self.feedback.is_empty() {
             choices[2] = format!("   {} 3. {}", marker(2), feedback[0]);
         }
+        let first = rows.len();
         rows.extend(choices);
         rows.extend(
             feedback
@@ -323,11 +339,20 @@ impl Dialog {
                 .skip(1)
                 .map(|line| format!("        {line}")),
         );
-        rows.extend([
-            "        shift+tab to approve with this feedback".into(),
-            String::new(),
-            footer,
-        ]);
+        // The last choice is an input, whose further rows are its own.
+        for (option, rows) in [
+            first..first + 1,
+            first + 1..first + 2,
+            first + 2..rows.len(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            layout.options.add(rows, 3..width, option);
+        }
+        rows.push("        shift+tab to approve with this feedback".into());
+        layout.options.end_with(&rows[first..]);
+        rows.extend([String::new(), footer]);
         (rows, layout)
     }
 
@@ -337,6 +362,24 @@ impl Dialog {
             let row = Self::viewport(height) + 5 + feedback.len();
             (row, 8 + wrap::cells(feedback.last().unwrap()))
         })
+    }
+
+    /// A click on the choice at `option` (R65): the input for what to change takes the focus,
+    /// and so does the bypass choice, which only Enter takes (ADR 0025), as its digit does. Any
+    /// other is chosen as Enter on it chooses it. Whether the dialog ends.
+    pub fn click(
+        &mut self,
+        option: usize,
+        size: (usize, usize),
+        judgement: &SharedJudgement,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        self.focus = option;
+        self.past = 0;
+        if self.has_plan() && (option == 2 || option == 0 && self.bypass) {
+            return false;
+        }
+        self.key(Key::Enter, size, judgement, transcript)
     }
 
     pub fn key(

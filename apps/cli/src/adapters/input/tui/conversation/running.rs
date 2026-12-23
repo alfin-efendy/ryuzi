@@ -73,6 +73,8 @@ pub(super) struct Running {
     pub(super) scheduled: bool,
     /// The prompt of the wake-up that started the Turn, which the keepalive gives again.
     pub(super) wake: Option<String>,
+    /// The Turn's route, for a background Session to ask about it once it ends.
+    pub(super) report: Option<TitleRoute>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -448,8 +450,8 @@ impl Running {
     /// once (fixtures/authorization/edit-write-remaining-120x40.json,
     /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
     /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
-    /// under the rows before it, with no blank row between. A call a PreToolUse hook blocked,
-    /// which `hook` tells, leaves the rows of a denied call and the hook's reason
+    /// under the rows or the prompt before it, with no blank row between. A call a PreToolUse
+    /// hook blocked, which `hook` tells, leaves the rows of a denied call and the hook's reason
     /// (fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json, rows 8 to 11).
     pub(super) fn answered(
         &mut self,
@@ -706,8 +708,8 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool yet; such a call would show as any other. A
-            // Workflow call left its rows above.
+            // A background Session's worktree call shows as any other. A Workflow call left its
+            // rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
@@ -1297,6 +1299,26 @@ impl Call {
         })
     }
 
+    /// Whether the call has rows of its own while it runs.
+    pub(super) fn shows_running(&self) -> bool {
+        !matches!(
+            self.tool.as_str(),
+            "ToolSearch"
+                | "AskUserQuestion"
+                | "ExitPlanMode"
+                | "EnterPlanMode"
+                | "ListAgents"
+                | "SendMessage"
+                | "ScheduleWakeup"
+        )
+    }
+
+    /// The command of a Bash call that neither searches, reads nor lists.
+    pub(super) fn plain_command(&self) -> Option<&str> {
+        let plain = self.tool == "Bash" && self.kind() == Some(grouped::Kind::Command);
+        self.command.as_deref().filter(|_| plain)
+    }
+
     /// What the call leaves for its group's active row: its command, file or pattern. A Bash
     /// search names none and keeps the one before it (chunk-xghz0rbr.js, `latestDisplayHint`).
     fn group_hint(&self) -> Option<String> {
@@ -1717,7 +1739,7 @@ fn tool_error(content: &str) -> String {
 /// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`
 /// cells broken by cell (a wide character that does not fit the last cell starting the next row),
 /// each row after the first `lead` cells in (fixtures/terminal/tool-call-rows-wide-120x40.json).
-fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
+pub(super) fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
     let at = row.char_indices().nth(lead).map_or(row.len(), |(at, _)| at);
     let (head, text) = row.split_at(at);
     Laid::wrapped(text, width.saturating_sub(lead), head, &" ".repeat(lead))

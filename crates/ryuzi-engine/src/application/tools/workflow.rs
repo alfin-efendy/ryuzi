@@ -53,8 +53,8 @@ use crate::application::workflow::globals::{
     AgentCall, Callbacks, ChildScript, Globals, Progress, Reference, Resolution, Wall,
 };
 use crate::application::workflow::lookup::{Catalog, Found};
-use crate::application::workflow::scripts;
 use crate::application::workflow::validation::{self, Origin, Validated};
+use crate::application::workflow::{bundled, scripts};
 use crate::application::workflow::{
     overlong_script, Answer, Bound, Outcome, Refusal, Runner, Script, Stop, BOUNDS, SCRIPT_BYTES,
 };
@@ -403,11 +403,11 @@ pub(super) fn rule_name(input: &Input) -> Option<&str> {
     named(input).filter(|_| input.script_path.as_deref().is_none_or(str::is_empty))
 }
 
-/// The catalog of the custom workflows `found`, in which a script needs to pass validation to
-/// replace another (no plugin or built-in workflow is read yet: F10 and ticket 55).
+/// The catalog of the bundled workflows and the custom ones `found`, in which a script needs to
+/// pass validation to replace another (no plugin workflow is read yet: F10).
 pub(super) fn catalog(found: Found, runner: &dyn Runner) -> Catalog {
     let valid = |script: &str| validation::validate(script, Origin::Stored, runner).is_ok();
-    Catalog::new(Vec::new(), Vec::new(), found, valid)
+    Catalog::new(bundled::definitions(), Vec::new(), found, valid)
 }
 
 /// The validation stage of an input the schema took (chunk-8d7sd4x9.js, `validateInput`): a
