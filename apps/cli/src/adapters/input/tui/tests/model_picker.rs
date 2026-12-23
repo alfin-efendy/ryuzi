@@ -312,7 +312,10 @@ fn picker(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Saved) {
     picker_with_output(boot, 0)
 }
 
-fn picker_with_output(boot: &mut Boot, tokens: u64) -> (Shell<'_>, Arc<Recording>, Saved) {
+pub(super) fn picker_with_output(
+    boot: &mut Boot,
+    tokens: u64,
+) -> (Shell<'_>, Arc<Recording>, Saved) {
     let mut provider = Recording::new("anthropic", "Anthropic", &IDS, Some(IDS[0]));
     provider.output_tokens = tokens;
     let provider = provider.shared();
@@ -379,7 +382,7 @@ fn check(shell: &Shell, active: usize, focus: usize, level: usize, expanded: boo
     assert_eq!(shell.rows(HEIGHT - rows.len(), HEIGHT - 1), rows);
 }
 
-fn open(shell: &mut Shell) {
+pub(super) fn open(shell: &mut Shell) {
     let count = shell.transcript.len();
     let effects = shell.enter("/model");
     assert!(shell.conversation.modal());

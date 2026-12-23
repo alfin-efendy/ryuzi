@@ -55,6 +55,39 @@ pub const NOTICE: &str = "A tool server's call that ran in the background ended.
                           this notice on its own: no user wrote it, and it neither answers a \
                           question nor approves anything.";
 
+/// The comparator's tools that Ryuzi offers nowhere: ToolSearch does not find them, and a call
+/// that names one gets [`refusal`].
+/// - McpTaskCheck asks a tool server once for a background task's status. The comparator enables
+///   it only under a vendor flag that defaults off (chunk-ca120nz4.js `Rer`), which no user or
+///   script sets (fixtures/background/bg-mcp-check-print.json).
+/// - McpTaskShowQuestion and McpTaskResumePolling would show a Task's question and resume the
+///   polling of a stopped one. The comparator offers them only under its vendor's switches
+///   (chunk-ca120nz4.js; bg-mcp-question-print.json, switches-alone and remote-alone).
+const WITHHELD: [&str; 3] = [
+    "McpTaskCheck",
+    "McpTaskShowQuestion",
+    "McpTaskResumePolling",
+];
+
+/// The result of a call of a [`WITHHELD`] tool, as the comparator refuses a tool it has disabled,
+/// or, in a sub-agent (`child`), one that sub-agents do not have: the recorded sentences
+/// (bg-mcp-check-print.json `offer` and `subagent`, bg-mcp-question-print.json `offer` and
+/// `child`). What a sub-agent is told to do instead is Ryuzi's own wording (ADR 0025).
+pub(super) fn refusal(name: &str, child: bool) -> Option<String> {
+    let why = match child {
+        true => {
+            "is not available inside subagents. Do your task with the tools you have, and give \
+             your findings to the conversation that started you."
+        }
+        false => "is disabled for this session, in subagents as well as here.",
+    };
+    WITHHELD.contains(&name).then(|| {
+        format!(
+            "<tool_use_error>Error: No such tool available: {name}. {name} {why}</tool_use_error>"
+        )
+    })
+}
+
 /// How long print mode lets a call of the main conversation run before it moves the call to the
 /// background, as the variables `var` reads set it; none when it never moves one. Print mode moves
 /// only with `RYUZI_AUTO_BACKGROUND_TASKS` true, never with `RYUZI_DISABLE_BACKGROUND_TASKS`

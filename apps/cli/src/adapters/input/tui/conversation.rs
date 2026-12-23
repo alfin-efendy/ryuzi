@@ -6,6 +6,7 @@
 //! Ryuzi's own.
 
 mod background;
+mod clicks;
 mod hand_over;
 mod key_handling;
 mod list_agents;
@@ -45,6 +46,7 @@ use super::grouped;
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
+use super::option_clicks::{Clicked, Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
@@ -230,6 +232,10 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    /// When the frame that first showed the open prompt was published.
+    prompt_appeared: Option<Instant>,
+    /// The command's dialog with options to click, and when a frame first showed it.
+    dialog_shown: Option<(clicks::Dialogue, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -1874,6 +1880,8 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            prompt_appeared: None,
+            dialog_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -2772,7 +2780,10 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
-            Some(Panel::Plan(dialog)) => dialog.invalidate(),
+            Some(Panel::Plan(dialog)) => {
+                dialog.invalidate();
+                dialog.covered = true;
+            }
             Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
         }
@@ -2781,7 +2792,9 @@ impl Conversation {
     pub fn show_waiting_prompt(&mut self) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
-            // Once it closes, the question needs a new frame to take keys.
+            // Once it closes, the question needs a new frame to take keys, a background
+            // agent's too.
+            Self::set_drawn(self.agents.deferred.as_mut(), PromptFrame::Pending);
             Self::set_drawn(
                 self.running.as_mut().and_then(|r| r.waiting.as_mut()),
                 PromptFrame::Pending,
@@ -2815,11 +2828,22 @@ impl Conversation {
 
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1);
+        self.drawn_at(1, Instant::now());
     }
 
-    /// Record the publication that transferred input to this prompt.
-    pub fn drawn_at(&mut self, frame: u64) {
+    /// Record the publication that transferred input to this prompt at `now`.
+    pub fn drawn_at(&mut self, frame: u64, now: Instant) {
+        // The plan dialog is drawn anew when it scrolls; that is not the prompt appearing.
+        let appears = match &self.panel {
+            Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::Collect(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none() || dialog.covered,
+            _ => false,
+        };
+        if appears {
+            self.prompt_appeared = Some(now);
+        }
+        self.dialog_drawn(now);
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
@@ -2827,6 +2851,7 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
+                dialog.covered = false;
                 dialog.drawn = true;
             }
             Some(Panel::Status { first_frame, .. }) => {

@@ -24,10 +24,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header,
-    exit_after_first_ctrl_c, exit_pair_failure, keys, keys_apart, post, quick, row, sleep,
-    substitute, terminate, terminate_when_raw, text, wait_exit, wait_for, Capture, Probe, Step,
-    EXIT_FIRST, PRODUCT, VERSION,
+    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header,
+    drawn_rows, exit_after_first_ctrl_c, exit_pair_failure, keys, keys_apart, post, quick, row,
+    sleep, substitute, terminate, terminate_when_raw, text, wait_exit, wait_for, wait_for_inverse,
+    wait_gone, Capture, Probe, Step, EXIT_FIRST, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -58,6 +58,15 @@ fn shell_lines() -> Vec<String> {
 
 fn rule() -> String {
     "─".repeat(SIZE.0)
+}
+
+/// The last rows of the fullscreen composer: the draft, the rule below it and the footer.
+fn composer_end(draft: &str, footer: &str) -> [(usize, String); 3] {
+    [
+        (37, format!("❯\u{a0}{draft}")),
+        (38, rule()),
+        (39, footer.to_owned()),
+    ]
 }
 
 fn contains(haystack: &[u8], needle: &str) -> bool {
@@ -174,14 +183,20 @@ fn exit_paths_under_cmd() {
     let shown = workspace.to_string_lossy().into_owned();
 
     // Ctrl+C once, the hint's window, then Ctrl+D twice after more than 5 s.
-    let steps = [
-        composer(),
+    let mut steps = vec![composer()];
+    steps.extend(drawn_rows(
         keys("ctrl-c", &["Ctrl+C"]),
-        sleep("idle", 5300),
+        &composer_end("", CTRL_C_HINT),
+        SIZE.1,
+    ));
+    steps.push(quick(wait_gone("ctrl-c-expired", CTRL_C_HINT)));
+    steps.push(sleep("idle", 5300));
+    steps.extend(drawn_rows(
         keys("ctrl-d-1", &["Ctrl+D"]),
-        keys("ctrl-d-2", &["Ctrl+D"]),
-        wait_exit("exit"),
-    ];
+        &composer_end("", CTRL_D_HINT),
+        SIZE.1,
+    ));
+    steps.extend([keys("ctrl-d-2", &["Ctrl+D"]), wait_exit("exit")]);
     let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
     let context = "Ctrl+C, then Ctrl+D twice";
     assert_rows(
@@ -189,11 +204,14 @@ fn exit_paths_under_cmd() {
         &[(37, "❯\u{a0}".into()), (39, CTRL_C_HINT.into())],
         context,
     );
-    let ctrl_c = capture.input_times("ctrl-c")[0];
+    let ctrl_c = capture.input_times("ctrl-c input")[0];
+    // The last output of the frame that ends the hint.
+    let gone = capture.snapshot_time("ctrl-c-expired");
     let expiry = capture
         .output_times()
         .into_iter()
-        .find(|at| *at > ctrl_c + 50)
+        .take_while(|at| *at <= gone)
+        .last()
         .expect("the hint's expiry");
     assert!(
         (700..=900).contains(&(expiry - ctrl_c)),
@@ -205,14 +223,19 @@ fn exit_paths_under_cmd() {
         common::shell::DEFAULT_FOOTER,
         "{context}"
     );
-    let ctrl_d = capture.input_times("ctrl-d-1")[0];
+    let ctrl_d = capture.input_times("ctrl-d-1 input")[0];
     assert!(ctrl_d - ctrl_c > 5000, "the test's own pacing");
+    // A key's output: what arrived by its write and by the wait for its frame.
+    let written = |label: &str| {
+        let input = capture.raw_of(&format!("{label} input"));
+        [input, capture.raw_of(label)].concat()
+    };
     assert!(
-        contains(capture.raw_of("ctrl-d-1"), REWRITE),
+        contains(&written("ctrl-d-1"), REWRITE),
         "{context}: no mode rewrite before the late Ctrl+D"
     );
     assert!(
-        !contains(capture.raw_of("ctrl-c"), "\x1b[?2004h"),
+        !contains(&written("ctrl-c"), "\x1b[?2004h"),
         "{context}: a mode rewrite before the early Ctrl+C"
     );
     assert_eq!(
@@ -223,15 +246,25 @@ fn exit_paths_under_cmd() {
     assert_clean_fullscreen_exit(&capture, context);
 
     // Ctrl+D deletes forward in a draft without arming exit; Ctrl+C clears and arms.
-    let steps = [
-        composer(),
+    let mut steps = vec![composer()];
+    steps.extend(drawn_rows(
         text("draft", "draft text"),
-        keys("home", &["Home"]),
+        &[(37, "❯\u{a0}draft text".into())],
+        SIZE.1,
+    ));
+    steps.push(acting(keys("home", &["Home"])));
+    steps.push(wait_for_inverse("home", 37, 2));
+    steps.extend(drawn_rows(
         keys("ctrl-d", &["Ctrl+D"]),
+        &composer_end("raft text", common::shell::DRAFT_FOOTER),
+        SIZE.1,
+    ));
+    steps.extend(drawn_rows(
         keys("ctrl-c-1", &["Ctrl+C"]),
-        keys("ctrl-c-2", &["Ctrl+C"]),
-        wait_exit("exit"),
-    ];
+        &composer_end("", CTRL_C_HINT),
+        SIZE.1,
+    ));
+    steps.extend([keys("ctrl-c-2", &["Ctrl+C"]), wait_exit("exit")]);
     let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
     let context = "Ctrl+D and Ctrl+C with a draft";
     assert_drawn_cursor(capture.screen("draft"), 37, 12, context);

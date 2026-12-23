@@ -89,6 +89,9 @@ pub struct Console {
     following: Option<Received>,
     pub(super) prompt_deadline: Option<Instant>,
     pub(super) history_ready: Option<Instant>,
+    /// The dialog of the history frame has options to click: its consent read takes mouse
+    /// reports too.
+    pub(in super::super) history_clicks: bool,
     #[cfg(test)]
     pub(super) history_frame_time: Option<Instant>,
     #[cfg(unix)]
@@ -137,6 +140,7 @@ impl Console {
             following: None,
             prompt_deadline: None,
             history_ready: None,
+            history_clicks: false,
             #[cfg(test)]
             history_frame_time: None,
             #[cfg(unix)]
@@ -263,6 +267,15 @@ impl Console {
                                 self.resume()?;
                             }
                             self.input_frame = frame;
+                            let reports = (self.history_clicks)
+                                .then(|| self.parser.history_mouse(&text))
+                                .flatten();
+                            if let Some(reports) = reports {
+                                // No new quiet period: a click's release can follow at once.
+                                self.inputs.extend(reports);
+                                self.held = (self.parser.holding()).then(|| at + ESCAPE_HOLD);
+                                continue;
+                            }
                             let key = self.parser.history_key(&text, partial);
                             // A continuation never buys the key another hold.
                             self.held = self
@@ -449,6 +462,7 @@ impl Console {
 
     pub fn end_history(&mut self) {
         self.history_ready = None;
+        self.history_clicks = false;
     }
 
     pub(super) fn cutoff(
@@ -698,6 +712,7 @@ pub(super) fn console() -> Console {
         following: None,
         prompt_deadline: None,
         history_ready: None,
+        history_clicks: false,
         history_frame_time: None,
         #[cfg(unix)]
         resize_handler: signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized)).unwrap(),

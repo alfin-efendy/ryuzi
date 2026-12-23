@@ -1,0 +1,5359 @@
+{
+ "case": "prompt-option-clicks-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "39583e02-9108-49ee-a1c1-a0deb55b5d2c",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-107 (driver/f02_107_cases.py, label f02-107), one launch per case. Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"} plus each case's settings, so the default renderer is fullscreen except in the classic case. NO_COLOR set. Loopback scripted Provider; a title request gets 'ok'. The plan cases run with --permission-mode plan.",
+  "Each case submits 'Go.', waits for its prompt, then makes its gesture. Mouse reports are raw SGR 1006 input: ESC [ < button ; column ; row M for a press (button 0, or 16 with Ctrl) or a motion with the button held (32), m for a release; column and row are one based on the wire. Every row and column in this file is zero based, a cell is [row, column]. A click is a press and a release at one cell in one write; a double click is two clicks gapMs apart; a drag is a press, a motion and a release in one write.",
+  "Unless atMs says otherwise the prompt had been still for 1.2 s before the gesture. atMs is the time asked for between the prompt's words and the click; measured from the output chunk that first held them, the click followed by 107 to 174 ms where 100 was asked and by 510 to 580 ms where 500 was. keys are pressed before the gesture, 'text:x' types x. select is a drag over the transcript made while the first reply was held, before the prompt opened.",
+  "screens holds the screen before a gesture: every row from row 5 down that is not blank, trailing spaces removed, and the cells drawn in inverse video as [row, first column, column after the last]. A case names its screen in before; its after is the screen 2 s after the gesture, with rows 'same' when they equal those before. {ws}, {profile}, {plan} and {completion} stand for the run's workspace and profile folders, the plan file's random name and the completion row. The program was then ended by the harness, so that no later input reached the Provider.",
+  "toolResults are the tool results of the main requests, in order, and mainRequests their number: a case with no result past its prompt's Read or Write answered nothing.",
+  "No clipboard stand-in: the drags and double clicks copied to the host's clipboard."
+ ],
+ "screens": {
+  "s0": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from this",
+    "35": "      project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s1": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from",
+    "35": "      this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s2": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from this",
+    "35": "      project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s3": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from",
+    "35": "      this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s4": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Read 1 file",
+    "10": "● Update(target.txt)",
+    "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "24": " Edit file",
+    "25": " target.txt",
+    "27": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "28": " 1  alpha",
+    "29": " 2 -beta",
+    "30": " 2 +BETA",
+    "31": " 3  gamma",
+    "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "34": " Do you want to make this edit to target.txt?",
+    "35": " ❯ 1. Yes",
+    "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+    "37": "   3. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s5": {
+   "rows": {
+    "5": "   Ready to code?",
+    "6": "   Here is Claude's plan:",
+    "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "9": "   Plan",
+    "11": "   1. PLAN_STEP_ONE",
+    "12": "   2. PLAN_STEP_TWO",
+    "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "32": "   Would you like to proceed?",
+    "34": "   ❯ 1. Yes, and use auto mode",
+    "35": "     2. Yes, manually approve edits",
+    "36": "     3. Tell Claude what to change",
+    "37": "        shift+tab to approve with this feedback",
+    "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+   },
+   "inverse": []
+  },
+  "s6": {
+   "rows": {
+    "5": "   Ready to code?",
+    "6": "   Here is Claude's plan:",
+    "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "9": "   Plan",
+    "11": "   1. PLAN_STEP_ONE",
+    "12": "   2. PLAN_STEP_TWO",
+    "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "32": "   Would you like to proceed?",
+    "34": "     1. Yes, and use auto mode",
+    "35": "     2. Yes, manually approve edits",
+    "36": "   ❯ 3. Tell Claude what to change",
+    "37": "        shift+tab to approve with this feedback",
+    "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+   },
+   "inverse": [
+    [36, 8, 9]
+   ]
+  },
+  "s7": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "❯ 1. Red",
+    "32": "     Red option",
+    "33": "  2. Blue",
+    "34": "     Blue option",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s8": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "  1. Red",
+    "32": "     Red option",
+    "33": "  2. Blue",
+    "34": "     Blue option",
+    "35": "❯ 3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+   },
+   "inverse": [
+    [35, 5, 6]
+   ]
+  },
+  "s9": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "  1. Red",
+    "32": "     Red option",
+    "33": "  2. Blue",
+    "34": "     Blue option",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ 4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s10": {
+   "rows": {
+    "6": "❯ Go.",
+    "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "24": "←  ☐ Parts  ✔ Submit  →",
+    "26": "Which parts?",
+    "28": "❯ 1. [ ] A",
+    "29": "         A option",
+    "30": "  2. [ ] B",
+    "31": "         B option",
+    "32": "  3. [ ] C",
+    "33": "         C option",
+    "34": "  4. [ ] Type something",
+    "35": "     Submit",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  5. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s11": {
+   "rows": {
+    "6": "❯ Go.",
+    "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "24": "←  ☒ Parts  ✔ Submit  →",
+    "26": "Which parts?",
+    "28": "❯ 1. [✔] A",
+    "29": "         A option",
+    "30": "  2. [ ] B",
+    "31": "         B option",
+    "32": "  3. [ ] C",
+    "33": "         C option",
+    "34": "  4. [ ] Type something",
+    "35": "     Submit",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  5. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s12": {
+   "rows": {
+    "6": "❯ Go.",
+    "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "23": " ☐ Layout",
+    "25": "Which layout?",
+    "27": "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+    "28": "  2. Grid                         │ Rows                                     │",
+    "29": "                                  │                                          │",
+    "30": "                                  │ - one                                    │",
+    "31": "                                  │ - two                                    │",
+    "32": "                                  └──────────────────────────────────────────┘",
+    "34": "                                  Notes: press n to add notes",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s13": {
+   "rows": {
+    "6": "❯ Go.",
+    "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "28": "←  ☒ Color  ☒ Size  ✔ Submit  →",
+    "30": "Review your answers",
+    "32": " ● Which color?",
+    "33": "   → Red",
+    "34": " ● Which size?",
+    "35": "   → Small",
+    "37": "❯ 1. Submit answers",
+    "38": "  2. Cancel"
+   },
+   "inverse": []
+  },
+  "s14": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws}",
+    "35": "      from this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s15": {
+   "rows": {
+    "5": "❯ Go.",
+    "6": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "7": " ☐ Color",
+    "9": "Which color?",
+    "11": "❯ 1. Red",
+    "12": "     Red option",
+    "13": "  2. Blue",
+    "14": "     Blue option",
+    "15": "  3. Type something.",
+    "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "17": "  4. Chat about this",
+    "19": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s16": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws}",
+    "35": "      from this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": [
+    [6, 2, 5]
+   ]
+  },
+  "s17": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws}",
+    "35": "      from this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": [
+    [6, 2, 5]
+   ]
+  },
+  "s18": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "❯ 1. Red",
+    "32": "     Red option",
+    "33": "  2. Blue",
+    "34": "     Blue option",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": [
+    [6, 2, 5]
+   ]
+  },
+  "s19": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "❯ 1. Red",
+    "32": "     Red option",
+    "33": "  2. Blue",
+    "34": "     Blue option whose description is long enough to widen the list of options here",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s20": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes, and tell Claude what to do next",
+    "34": "   2. Yes, and always allow access to {ws} from",
+    "35": "      this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel"
+   },
+   "inverse": [
+    [33, 11, 12]
+   ]
+  },
+  "s21": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes, abc",
+    "34": "   2. Yes, and always allow access to {ws} from",
+    "35": "      this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel"
+   },
+   "inverse": [
+    [33, 14, 15]
+   ]
+  },
+  "s22": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "  1. Red",
+    "32": "     Red option",
+    "33": "❯ 2. Blue",
+    "34": "     Blue option",
+    "35": "  3. x",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s23": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "  1. Red",
+    "32": "     Red option",
+    "33": "  2. Blue",
+    "34": "     Blue option",
+    "35": "❯ 3. x",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+   },
+   "inverse": [
+    [35, 6, 7]
+   ]
+  },
+  "s24": {
+   "rows": {
+    "5": "   Ready to code?",
+    "6": "   Here is Claude's plan:",
+    "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "9": "   Plan",
+    "11": "   1. PLAN_STEP_ONE",
+    "12": "   2. PLAN_STEP_TWO",
+    "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "32": "   Would you like to proceed?",
+    "34": "     1. Yes, and use auto mode",
+    "35": "   ❯ 2. Yes, manually approve edits",
+    "36": "     3. abc",
+    "37": "        shift+tab to approve with this feedback",
+    "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+   },
+   "inverse": []
+  },
+  "s25": {
+   "rows": {
+    "6": "❯ Go.",
+    "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "24": "←  ☒ Parts  ✔ Submit  →",
+    "26": "Which parts?",
+    "28": "  1. [ ] A",
+    "29": "         A option",
+    "30": "  2. [ ] B",
+    "31": "         B option",
+    "32": "❯ 3. [ ] C",
+    "33": "         C option",
+    "34": "  4. [✔] x",
+    "35": "     Submit",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  5. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s26": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+    "29": "Which size?",
+    "31": "❯ 1. Small",
+    "32": "     Small option",
+    "33": "  2. Large",
+    "34": "     Large option",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s27": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Building the project",
+    "9": "  ⎿  $ npm run build",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " Bash command",
+    "27": " Build the project",
+    "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "30": " npm run build",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": " ❯ 1. Yes",
+    "35": "   2. Yes, and don’t ask again for: npm run *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s28": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Building the project",
+    "9": "  ⎿  $ npm run build",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " Bash command",
+    "27": " Build the project",
+    "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "30": " npm run build",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": "   1. Yes",
+    "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel"
+   },
+   "inverse": [
+    [35, 45, 46]
+   ]
+  },
+  "s29": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Building the project",
+    "9": "  ⎿  $ npm run build",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " Bash command",
+    "27": " Build the project",
+    "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "30": " npm run build",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": "   1. Yes",
+    "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel"
+   },
+   "inverse": [
+    [35, 45, 46]
+   ]
+  },
+  "s30": {
+   "rows": {
+    "6": "❯ Go.",
+    "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "24": "←  ☒ Parts  ✔ Submit  →",
+    "26": "Which parts?",
+    "28": "  1. [ ] A",
+    "29": "         A option",
+    "30": "  2. [ ] B",
+    "31": "         B option",
+    "32": "  3. [ ] C",
+    "33": "         C option",
+    "34": "❯ 4. [✔] x",
+    "35": "     Submit",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  5. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+   },
+   "inverse": [
+    [34, 9, 10]
+   ]
+  }
+ },
+ "cases": [
+  {
+   "name": "bash-o1-num",
+   "run": "f02-107/f02-107/bash-o1-num/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 3],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o1-label",
+   "run": "f02-107/f02-107/bash-o1-label/run-2",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 7],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o1-blank",
+   "run": "f02-107/f02-107/bash-o1-blank/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o4-num",
+   "run": "f02-107/f02-107/bash-o4-num/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [37, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Did not run 1 call",
+     "9": "  ⎿  $ mkdir m1",
+     "10": "  ⎿  Interrupted · What should Claude do instead?",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o4-label",
+   "run": "f02-107/f02-107/bash-o4-label/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [37, 7],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Did not run 1 call",
+     "9": "  ⎿  $ mkdir m1",
+     "10": "  ⎿  Interrupted · What should Claude do instead?",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o4-blank",
+   "run": "f02-107/f02-107/bash-o4-blank/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [37, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Did not run 1 call",
+     "9": "  ⎿  $ mkdir m1",
+     "10": "  ⎿  Interrupted · What should Claude do instead?",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o2-wrapped",
+   "run": "f02-107/f02-107/bash-o2-wrapped/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [35, 8],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o2-num",
+   "run": "f02-107/f02-107/bash-o2-num/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [34, 3],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-o3-label",
+   "run": "f02-107/f02-107/bash-o3-label/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [36, 8],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "14": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "15": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "16": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "17": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "18": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-pointer",
+   "run": "f02-107/f02-107/bash-pointer/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 1],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-margin",
+   "run": "f02-107/f02-107/bash-margin/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [34, 0],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from this",
+     "35": "      project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-question",
+   "run": "f02-107/f02-107/bash-question/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [32, 5],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from",
+     "35": "      this project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-command",
+   "run": "f02-107/f02-107/bash-command/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [29, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from",
+     "35": "      this project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-title",
+   "run": "f02-107/f02-107/bash-title/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [25, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from this",
+     "35": "      project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-footer",
+   "run": "f02-107/f02-107/bash-footer/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [39, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from this",
+     "35": "      project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-gap",
+   "run": "f02-107/f02-107/bash-gap/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [38, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from this",
+     "35": "      project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-past-label",
+   "run": "f02-107/f02-107/bash-past-label/run-1",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 9],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o1-num",
+   "run": "f02-107/f02-107/edit-o1-num/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [35, 3],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    },
+    {
+     "id": "toolu_f02107_e1",
+     "isError": false,
+     "content": "The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Added 1 line, removed 1 line",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "17": "● EDIT-DONE",
+     "19": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o1-label",
+   "run": "f02-107/f02-107/edit-o1-label/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [35, 7],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    },
+    {
+     "id": "toolu_f02107_e1",
+     "isError": false,
+     "content": "The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Added 1 line, removed 1 line",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "17": "● EDIT-DONE",
+     "19": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o1-blank",
+   "run": "f02-107/f02-107/edit-o1-blank/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [35, 60],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    },
+    {
+     "id": "toolu_f02107_e1",
+     "isError": false,
+     "content": "The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Added 1 line, removed 1 line",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "17": "● EDIT-DONE",
+     "19": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o3-num",
+   "run": "f02-107/f02-107/edit-o3-num/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [37, 3],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Rejected update to target.txt",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o3-label",
+   "run": "f02-107/f02-107/edit-o3-label/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [37, 7],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Rejected update to target.txt",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o3-blank",
+   "run": "f02-107/f02-107/edit-o3-blank/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [37, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Rejected update to target.txt",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o2-label",
+   "run": "f02-107/f02-107/edit-o2-label/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [36, 8],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    },
+    {
+     "id": "toolu_f02107_e1",
+     "isError": false,
+     "content": "The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Added 1 line, removed 1 line",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "17": "● EDIT-DONE",
+     "19": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-o2-blank",
+   "run": "f02-107/f02-107/edit-o2-blank/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [36, 118],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    },
+    {
+     "id": "toolu_f02107_e1",
+     "isError": false,
+     "content": "The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "11": "  ⎿  Added 1 line, removed 1 line",
+     "12": "      1  alpha",
+     "13": "      2 -beta",
+     "14": "      2 +BETA",
+     "15": "      3  gamma",
+     "17": "● EDIT-DONE",
+     "19": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "edit-diff",
+   "run": "f02-107/f02-107/edit-diff/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [29, 8],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "edit-question",
+   "run": "f02-107/f02-107/edit-question/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [34, 5],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    }
+   ],
+   "raws": 1,
+   "before": "s4",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-o1-num",
+   "run": "f02-107/f02-107/plan-o1-num/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 5],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "22": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "23": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "24": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "25": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "26": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-o1-label",
+   "run": "f02-107/f02-107/plan-o1-label/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 9],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "22": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "23": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "24": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "25": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "26": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-o1-blank",
+   "run": "f02-107/f02-107/plan-o1-blank/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-o2-num",
+   "run": "f02-107/f02-107/plan-o2-num/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [35, 5],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-o2-label",
+   "run": "f02-107/f02-107/plan-o2-label/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [35, 9],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-o2-blank",
+   "run": "f02-107/f02-107/plan-o2-blank/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [35, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-text-num",
+   "run": "f02-107/f02-107/plan-text-num/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [36, 5],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "5": "   Ready to code?",
+     "6": "   Here is Claude's plan:",
+     "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "9": "   Plan",
+     "11": "   1. PLAN_STEP_ONE",
+     "12": "   2. PLAN_STEP_TWO",
+     "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "32": "   Would you like to proceed?",
+     "34": "     1. Yes, and use auto mode",
+     "35": "     2. Yes, manually approve edits",
+     "36": "   ❯ 3. Tell Claude what to change",
+     "37": "        shift+tab to approve with this feedback",
+     "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+    },
+    "inverse": [
+     [36, 8, 9]
+    ]
+   }
+  },
+  {
+   "name": "plan-text-label",
+   "run": "f02-107/f02-107/plan-text-label/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [36, 9],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "5": "   Ready to code?",
+     "6": "   Here is Claude's plan:",
+     "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "9": "   Plan",
+     "11": "   1. PLAN_STEP_ONE",
+     "12": "   2. PLAN_STEP_TWO",
+     "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "32": "   Would you like to proceed?",
+     "34": "     1. Yes, and use auto mode",
+     "35": "     2. Yes, manually approve edits",
+     "36": "   ❯ 3. Tell Claude what to change",
+     "37": "        shift+tab to approve with this feedback",
+     "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+    },
+    "inverse": [
+     [36, 8, 9]
+    ]
+   }
+  },
+  {
+   "name": "plan-text-blank",
+   "run": "f02-107/f02-107/plan-text-blank/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [36, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-text-desc",
+   "run": "f02-107/f02-107/plan-text-desc/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [37, 10],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-text-focused",
+   "run": "f02-107/f02-107/plan-text-focused/run-1",
+   "prompt": "plan",
+   "keys": [
+    "Down",
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [36, 9],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s6",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [36, 8, 9]
+    ]
+   }
+  },
+  {
+   "name": "plan-text-focused-blank",
+   "run": "f02-107/f02-107/plan-text-focused-blank/run-1",
+   "prompt": "plan",
+   "keys": [
+    "Down",
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [36, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s6",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [36, 8, 9]
+    ]
+   }
+  },
+  {
+   "name": "plan-text-focused-hint",
+   "run": "f02-107/f02-107/plan-text-focused-hint/run-1",
+   "prompt": "plan",
+   "keys": [
+    "Down",
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [37, 10],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s6",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [36, 8, 9]
+    ]
+   }
+  },
+  {
+   "name": "plan-question",
+   "run": "f02-107/f02-107/plan-question/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [32, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-margin",
+   "run": "f02-107/f02-107/plan-margin/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 1],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-o1-num",
+   "run": "f02-107/f02-107/single-o1-num/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 2],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-o1-label",
+   "run": "f02-107/f02-107/single-o1-label/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-o1-blank",
+   "run": "f02-107/f02-107/single-o1-blank/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-o1-desc",
+   "run": "f02-107/f02-107/single-o1-desc/run-2",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [32, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-o2-num",
+   "run": "f02-107/f02-107/single-o2-num/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [33, 2],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Blue\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Blue",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-o2-label",
+   "run": "f02-107/f02-107/single-o2-label/run-2",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [33, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Blue\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Blue",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-o2-blank",
+   "run": "f02-107/f02-107/single-o2-blank/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [33, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-o2-desc",
+   "run": "f02-107/f02-107/single-o2-desc/run-2",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [34, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-other-num",
+   "run": "f02-107/f02-107/single-other-num/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [35, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "27": " ☐ Color",
+     "29": "Which color?",
+     "31": "  1. Red",
+     "32": "     Red option",
+     "33": "  2. Blue",
+     "34": "     Blue option",
+     "35": "❯ 3. Type something.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  4. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+    },
+    "inverse": [
+     [35, 5, 6]
+    ]
+   }
+  },
+  {
+   "name": "single-other-label",
+   "run": "f02-107/f02-107/single-other-label/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [35, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "27": " ☐ Color",
+     "29": "Which color?",
+     "31": "  1. Red",
+     "32": "     Red option",
+     "33": "  2. Blue",
+     "34": "     Blue option",
+     "35": "❯ 3. Type something.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  4. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+    },
+    "inverse": [
+     [35, 5, 6]
+    ]
+   }
+  },
+  {
+   "name": "single-other-blank",
+   "run": "f02-107/f02-107/single-other-blank/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [35, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-chat-num",
+   "run": "f02-107/f02-107/single-chat-num/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [37, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-chat-label",
+   "run": "f02-107/f02-107/single-chat-label/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [37, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-chat-blank",
+   "run": "f02-107/f02-107/single-chat-blank/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [37, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-desc-blank",
+   "run": "f02-107/f02-107/single-desc-blank/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [34, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-pointer",
+   "run": "f02-107/f02-107/single-pointer/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 0],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-rule",
+   "run": "f02-107/f02-107/single-rule/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [36, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-question",
+   "run": "f02-107/f02-107/single-question/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [29, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-footer",
+   "run": "f02-107/f02-107/single-footer/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [39, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-other-focused",
+   "run": "f02-107/f02-107/single-other-focused/run-1",
+   "prompt": "single",
+   "keys": [
+    "Down",
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [35, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s8",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [35, 5, 6]
+    ]
+   }
+  },
+  {
+   "name": "single-chat-focused",
+   "run": "f02-107/f02-107/single-chat-focused/run-1",
+   "prompt": "single",
+   "keys": [
+    "Down",
+    "Down",
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [37, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s9",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o1-num",
+   "run": "f02-107/f02-107/multi-o1-num/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [✔] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o1-label",
+   "run": "f02-107/f02-107/multi-o1-label/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [✔] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o1-blank",
+   "run": "f02-107/f02-107/multi-o1-blank/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o1-desc",
+   "run": "f02-107/f02-107/multi-o1-desc/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [29, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [✔] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o2-num",
+   "run": "f02-107/f02-107/multi-o2-num/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [30, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [✔] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o2-label",
+   "run": "f02-107/f02-107/multi-o2-label/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [30, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [✔] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o2-blank",
+   "run": "f02-107/f02-107/multi-o2-blank/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [30, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o2-desc",
+   "run": "f02-107/f02-107/multi-o2-desc/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [31, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [✔] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o1-box",
+   "run": "f02-107/f02-107/multi-o1-box/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [✔] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o2-box",
+   "run": "f02-107/f02-107/multi-o2-box/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [30, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [✔] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-o2-twice",
+   "run": "f02-107/f02-107/multi-o2-twice/run-1",
+   "prompt": "multi",
+   "gesture": "double",
+   "cell": [30, 10],
+   "gapMs": 700,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 2,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-other",
+   "run": "f02-107/f02-107/multi-other/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [34, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☐ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "  1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "❯ 4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+    },
+    "inverse": [
+     [34, 9, 10]
+    ]
+   }
+  },
+  {
+   "name": "multi-submit",
+   "run": "f02-107/f02-107/multi-submit/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [35, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": "←  ☐ Parts  ✔ Submit  →",
+     "27": "Review your answers",
+     "29": "⚠ Some questions are unanswered",
+     "31": "❯ 1. Submit answers",
+     "32": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-submit-chosen",
+   "run": "f02-107/f02-107/multi-submit-chosen/run-1",
+   "prompt": "multi",
+   "keys": [
+    "1"
+   ],
+   "gesture": "click",
+   "cell": [35, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s11",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": "←  ☒ Parts  ✔ Submit  →",
+     "27": "Review your answers",
+     "29": " ● Which parts?",
+     "30": "   → A",
+     "32": "❯ 1. Submit answers",
+     "33": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-submit-blank",
+   "run": "f02-107/f02-107/multi-submit-blank/run-1",
+   "prompt": "multi",
+   "keys": [
+    "1"
+   ],
+   "gesture": "click",
+   "cell": [35, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s11",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-chat",
+   "run": "f02-107/f02-107/multi-chat/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [37, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-rule",
+   "run": "f02-107/f02-107/multi-rule/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [36, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-o1-num",
+   "run": "f02-107/f02-107/preview-o1-num/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [27, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-o1-label",
+   "run": "f02-107/f02-107/preview-o1-label/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [27, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-o1-blank",
+   "run": "f02-107/f02-107/preview-o1-blank/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [27, 20],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-o2-num",
+   "run": "f02-107/f02-107/preview-o2-num/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [28, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-o2-label",
+   "run": "f02-107/f02-107/preview-o2-label/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [28, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-o2-blank",
+   "run": "f02-107/f02-107/preview-o2-blank/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [28, 20],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-box",
+   "run": "f02-107/f02-107/preview-box/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [28, 40],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-notes",
+   "run": "f02-107/f02-107/preview-notes/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [34, 40],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-chat",
+   "run": "f02-107/f02-107/preview-chat/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [37, 4],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-chat-blank",
+   "run": "f02-107/f02-107/preview-chat-blank/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [37, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-between",
+   "run": "f02-107/f02-107/preview-between/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [30, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s12",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "review-o1-num",
+   "run": "f02-107/f02-107/review-o1-num/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [37, 2],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\", \"Which size?\"=\"Small\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "10": "     · Which size? → Small",
+     "12": "● Q-DONE",
+     "14": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "review-o1-label",
+   "run": "f02-107/f02-107/review-o1-label/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [37, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\", \"Which size?\"=\"Small\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "10": "     · Which size? → Small",
+     "12": "● Q-DONE",
+     "14": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "review-o1-blank",
+   "run": "f02-107/f02-107/review-o1-blank/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [37, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "review-o2-num",
+   "run": "f02-107/f02-107/review-o2-num/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [38, 2],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Declined to answer Claude's questions:",
+     "9": "  ⎿  · Which color? (Red / Blue)",
+     "10": "     · Which size? (Small / Large)",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "review-o2-label",
+   "run": "f02-107/f02-107/review-o2-label/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [38, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Declined to answer Claude's questions:",
+     "9": "  ⎿  · Which color? (Red / Blue)",
+     "10": "     · Which size? (Small / Large)",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "review-o2-blank",
+   "run": "f02-107/f02-107/review-o2-blank/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [38, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "review-summary",
+   "run": "f02-107/f02-107/review-summary/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [33, 8],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s13",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-at100",
+   "run": "f02-107/f02-107/bash-at100/run-3",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 7],
+   "atMs": 100,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from this",
+     "35": "      project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-at500",
+   "run": "f02-107/f02-107/bash-at500/run-2",
+   "prompt": "bash",
+   "gesture": "click",
+   "cell": [33, 7],
+   "atMs": 500,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-at100",
+   "run": "f02-107/f02-107/single-at100/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [33, 6],
+   "atMs": 100,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "27": " ☐ Color",
+     "29": "Which color?",
+     "31": "❯ 1. Red",
+     "32": "     Red option",
+     "33": "  2. Blue",
+     "34": "     Blue option",
+     "35": "  3. Type something.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  4. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-at500",
+   "run": "f02-107/f02-107/single-at500/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [33, 6],
+   "atMs": 500,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Blue\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Blue",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-at100",
+   "run": "f02-107/f02-107/plan-at100/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [35, 9],
+   "atMs": 100,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "5": "   Ready to code?",
+     "6": "   Here is Claude's plan:",
+     "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "9": "   Plan",
+     "11": "   1. PLAN_STEP_ONE",
+     "12": "   2. PLAN_STEP_TWO",
+     "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "32": "   Would you like to proceed?",
+     "34": "   ❯ 1. Yes, and use auto mode",
+     "35": "     2. Yes, manually approve edits",
+     "36": "     3. Tell Claude what to change",
+     "37": "        shift+tab to approve with this feedback",
+     "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-at500",
+   "run": "f02-107/f02-107/plan-at500/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [35, 9],
+   "atMs": 500,
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-double",
+   "run": "f02-107/f02-107/bash-double/run-1",
+   "prompt": "bash",
+   "gesture": "double",
+   "cell": [33, 7],
+   "gapMs": 80,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 2,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [33, 0, 120],
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash2-double",
+   "run": "f02-107/f02-107/bash2-double/run-1",
+   "prompt": "bash2",
+   "gesture": "double",
+   "cell": [33, 7],
+   "gapMs": 80,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 2,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Creating directory m2",
+     "9": "  ⎿  $ mkdir m2",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m2",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m2",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from",
+     "35": "      this project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": [
+     [33, 0, 120]
+    ]
+   }
+  },
+  {
+   "name": "bash2-double-late",
+   "run": "f02-107/f02-107/bash2-double-late/run-1",
+   "prompt": "bash2",
+   "gesture": "double",
+   "cell": [33, 7],
+   "gapMs": 600,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    },
+    {
+     "id": "toolu_f02107_b2",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 2,
+   "before": "s14",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 2 shell commands",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-double",
+   "run": "f02-107/f02-107/single-double/run-1",
+   "prompt": "single",
+   "gesture": "double",
+   "cell": [33, 6],
+   "gapMs": 80,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Blue\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 2,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Blue",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [33, 0, 120],
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-drag",
+   "run": "f02-107/f02-107/bash-drag/run-1",
+   "prompt": "bash",
+   "gesture": "drag",
+   "cell": [33, 6],
+   "to": [33, 9],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws} from this",
+     "35": "      project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": [
+     [33, 6, 10]
+    ]
+   }
+  },
+  {
+   "name": "single-drag",
+   "run": "f02-107/f02-107/single-drag/run-1",
+   "prompt": "single",
+   "gesture": "drag",
+   "cell": [31, 5],
+   "to": [31, 8],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [31, 5, 9]
+    ]
+   }
+  },
+  {
+   "name": "single-drag-across",
+   "run": "f02-107/f02-107/single-drag-across/run-1",
+   "prompt": "single",
+   "gesture": "drag",
+   "cell": [31, 5],
+   "to": [33, 8],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [31, 5, 120],
+     [32, 0, 120],
+     [33, 0, 9]
+    ]
+   }
+  },
+  {
+   "name": "plan-drag",
+   "run": "f02-107/f02-107/plan-drag/run-1",
+   "prompt": "plan",
+   "gesture": "drag",
+   "cell": [35, 8],
+   "to": [35, 20],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [35, 8, 21]
+    ]
+   }
+  },
+  {
+   "name": "bash-ctrl",
+   "run": "f02-107/f02-107/bash-ctrl/run-1",
+   "prompt": "bash",
+   "gesture": "ctrl",
+   "cell": [33, 7],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_b1",
+     "isError": false,
+     "content": "(Bash completed with no output)"
+    }
+   ],
+   "raws": 1,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-ctrl",
+   "run": "f02-107/f02-107/single-ctrl/run-1",
+   "prompt": "single",
+   "gesture": "ctrl",
+   "cell": [33, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Blue\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Blue",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "multi-ctrl",
+   "run": "f02-107/f02-107/multi-ctrl/run-1",
+   "prompt": "multi",
+   "gesture": "ctrl",
+   "cell": [30, 10],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [✔] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-clicks-off",
+   "run": "f02-107/f02-107/single-clicks-off/run-1",
+   "prompt": "single",
+   "env": {
+    "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1"
+   },
+   "gesture": "click",
+   "cell": [33, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-classic",
+   "run": "f02-107/f02-107/single-classic/run-2",
+   "prompt": "single",
+   "settings": {
+    "tui": "default"
+   },
+   "gesture": "click",
+   "cell": [13, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s15",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-selected-option",
+   "run": "f02-107/f02-107/bash-selected-option/run-2",
+   "prompt": "bash",
+   "select": [
+    [6, 2],
+    [6, 4]
+   ],
+   "gesture": "click",
+   "cell": [37, 7],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 2,
+   "before": "s16",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Did not run 1 call",
+     "9": "  ⎿  $ mkdir m1",
+     "10": "  ⎿  Interrupted · What should Claude do instead?",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "bash-selected-blank",
+   "run": "f02-107/f02-107/bash-selected-blank/run-1",
+   "prompt": "bash",
+   "select": [
+    [6, 2],
+    [6, 4]
+   ],
+   "gesture": "click",
+   "cell": [32, 5],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 2,
+   "before": "s17",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes",
+     "34": "   2. Yes, and always allow access to {ws}",
+     "35": "      from this project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-selected-option",
+   "run": "f02-107/f02-107/single-selected-option/run-1",
+   "prompt": "single",
+   "select": [
+    [6, 2],
+    [6, 4]
+   ],
+   "gesture": "click",
+   "cell": [33, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Blue\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 2,
+   "before": "s18",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Blue",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "review-at100",
+   "run": "f02-107/f02-107/review-at100/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [37, 6],
+   "atMs": 100,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "28": "←  ☒ Color  ☒ Size  ✔ Submit  →",
+     "30": "Review your answers",
+     "32": " ● Which color?",
+     "33": "   → Red",
+     "34": " ● Which size?",
+     "35": "   → Small",
+     "37": "❯ 1. Submit answers",
+     "38": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "review-at500",
+   "run": "f02-107/f02-107/review-at500/run-1",
+   "prompt": "review",
+   "gesture": "click",
+   "cell": [37, 6],
+   "atMs": 500,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\", \"Which size?\"=\"Small\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "10": "     · Which size? → Small",
+     "12": "● Q-DONE",
+     "14": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "page2-at100",
+   "run": "f02-107/f02-107/page2-at100/run-1",
+   "prompt": "page2",
+   "gesture": "click",
+   "cell": [33, 6],
+   "atMs": 100,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "27": "←  ☒ Color  ☐ Size  ✔ Submit  →",
+     "29": "Which size?",
+     "31": "❯ 1. Small",
+     "32": "     Small option",
+     "33": "  2. Large",
+     "34": "     Large option",
+     "35": "  3. Type something.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  4. Chat about this",
+     "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "page2-at500",
+   "run": "f02-107/f02-107/page2-at500/run-1",
+   "prompt": "page2",
+   "gesture": "click",
+   "cell": [33, 6],
+   "atMs": 500,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "28": "←  ☒ Color  ☒ Size  ✔ Submit  →",
+     "30": "Review your answers",
+     "32": " ● Which color?",
+     "33": "   → Red",
+     "34": " ● Which size?",
+     "35": "   → Large",
+     "37": "❯ 1. Submit answers",
+     "38": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-at100",
+   "run": "f02-107/f02-107/multi-at100/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 10],
+   "atMs": 100,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☐ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-at500",
+   "run": "f02-107/f02-107/multi-at500/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 10],
+   "atMs": 500,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [✔] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "preview-at100",
+   "run": "f02-107/f02-107/preview-at100/run-1",
+   "prompt": "preview",
+   "gesture": "click",
+   "cell": [28, 6],
+   "atMs": 100,
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "23": " ☐ Layout",
+     "25": "Which layout?",
+     "27": "❯ 1. Rows                         ┌──────────────────────────────────────────┐",
+     "28": "  2. Grid                         │ Rows                                     │",
+     "29": "                                  │                                          │",
+     "30": "                                  │ - one                                    │",
+     "31": "                                  │ - two                                    │",
+     "32": "                                  └──────────────────────────────────────────┘",
+     "34": "                                  Notes: press n to add notes",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "edit-at100",
+   "run": "f02-107/f02-107/edit-at100/run-1",
+   "prompt": "edit",
+   "gesture": "click",
+   "cell": [35, 7],
+   "atMs": 100,
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_r1",
+     "isError": false,
+     "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t"
+    }
+   ],
+   "raws": 1,
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Read 1 file",
+     "10": "● Update(target.txt)",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": " Edit file",
+     "25": " target.txt",
+     "27": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "28": " 1  alpha",
+     "29": " 2 -beta",
+     "30": " 2 +BETA",
+     "31": " 3  gamma",
+     "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "34": " Do you want to make this edit to target.txt?",
+     "35": " ❯ 1. Yes",
+     "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+     "37": "   3. No",
+     "39": " Esc to cancel · Tab to amend"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-col8",
+   "run": "f02-107/f02-107/single-col8/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 8],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-col9",
+   "run": "f02-107/f02-107/single-col9/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 9],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-col15",
+   "run": "f02-107/f02-107/single-col15/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 15],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-col16",
+   "run": "f02-107/f02-107/single-col16/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 16],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-col19",
+   "run": "f02-107/f02-107/single-col19/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 19],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-col20",
+   "run": "f02-107/f02-107/single-col20/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 20],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "single-col25",
+   "run": "f02-107/f02-107/single-col25/run-1",
+   "prompt": "single",
+   "gesture": "click",
+   "cell": [31, 25],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s7",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "wide-col60",
+   "run": "f02-107/f02-107/wide-col60/run-1",
+   "prompt": "wide",
+   "gesture": "click",
+   "cell": [31, 60],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s19",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "wide-col100",
+   "run": "f02-107/f02-107/wide-col100/run-1",
+   "prompt": "wide",
+   "gesture": "click",
+   "cell": [31, 100],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s19",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-col30",
+   "run": "f02-107/f02-107/multi-col30/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 30],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-col2",
+   "run": "f02-107/f02-107/plan-col2/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 2],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-col31",
+   "run": "f02-107/f02-107/plan-col31/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 31],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "22": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "23": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "24": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "25": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "26": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-col33",
+   "run": "f02-107/f02-107/plan-col33/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 33],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "22": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "23": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "24": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "25": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "26": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-col35",
+   "run": "f02-107/f02-107/plan-col35/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 35],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "22": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "23": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "24": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "25": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "26": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-col46",
+   "run": "f02-107/f02-107/plan-col46/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 46],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "● PLAN-DONE",
+     "20": "{completion}",
+     "22": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "23": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "24": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "25": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "26": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-col47",
+   "run": "f02-107/f02-107/plan-col47/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 47],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "plan-col50",
+   "run": "f02-107/f02-107/plan-col50/run-1",
+   "prompt": "plan",
+   "gesture": "click",
+   "cell": [34, 50],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "bash-amend-yes",
+   "run": "f02-107/f02-107/bash-amend-yes/run-1",
+   "prompt": "bash",
+   "keys": [
+    "Tab"
+   ],
+   "gesture": "click",
+   "cell": [33, 7],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s20",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Creating directory m1",
+     "9": "  ⎿  $ mkdir m1",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": " Bash command",
+     "26": " Create directory m1",
+     "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "29": " mkdir m1",
+     "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "32": " Do you want to proceed?",
+     "33": " ❯ 1. Yes, and tell Claude what to do next",
+     "34": "   2. Yes, and always allow access to {ws} from",
+     "35": "      this project",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel"
+    },
+    "inverse": [
+     [33, 11, 12]
+    ]
+   }
+  },
+  {
+   "name": "bash-amend-no",
+   "run": "f02-107/f02-107/bash-amend-no/run-1",
+   "prompt": "bash",
+   "keys": [
+    "Tab",
+    "text:abc"
+   ],
+   "gesture": "click",
+   "cell": [37, 7],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s21",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Did not run 1 call",
+     "9": "  ⎿  $ mkdir m1",
+     "10": "  ⎿  Interrupted · What should Claude do instead?",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "single-other-typed",
+   "run": "f02-107/f02-107/single-other-typed/run-1",
+   "prompt": "single",
+   "keys": [
+    "Down",
+    "Down",
+    "text:x",
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [35, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s22",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "27": " ☐ Color",
+     "29": "Which color?",
+     "31": "  1. Red",
+     "32": "     Red option",
+     "33": "  2. Blue",
+     "34": "     Blue option",
+     "35": "❯ 3. x",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  4. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+    },
+    "inverse": [
+     [35, 5, 6]
+    ]
+   }
+  },
+  {
+   "name": "single-other-typed-o1",
+   "run": "f02-107/f02-107/single-other-typed-o1/run-1",
+   "prompt": "single",
+   "keys": [
+    "Down",
+    "Down",
+    "text:x"
+   ],
+   "gesture": "click",
+   "cell": [31, 6],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_q",
+     "isError": false,
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    }
+   ],
+   "raws": 1,
+   "before": "s23",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Answered Claude's questions:",
+     "9": "  ⎿  · Which color? → Red",
+     "11": "● Q-DONE",
+     "13": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-typed-o1",
+   "run": "f02-107/f02-107/plan-typed-o1/run-1",
+   "prompt": "plan",
+   "keys": [
+    "Down",
+    "Down",
+    "text:abc",
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [34, 9],
+   "mainRequests": 3,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    },
+    {
+     "id": "toolu_f02107_x1",
+     "isError": false,
+     "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\{plan}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+   ],
+   "texts": [
+    "abc"
+   ],
+   "raws": 1,
+   "before": "s24",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "● Updated plan",
+     "9": "  ⎿  /plan to preview",
+     "11": "● Approved Claude's plan",
+     "12": "  ⎿  Plan saved to: ~\\profile\\plans\\{plan}.md · /plan to edit",
+     "13": "     Plan",
+     "15": "     1. PLAN_STEP_ONE",
+     "16": "     2. PLAN_STEP_TWO",
+     "18": "❯ abc",
+     "20": "● PLAN-DONE",
+     "22": "{completion}",
+     "24": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+     "25": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+     "26": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+     "27": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+     "28": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "plan-typed-o3",
+   "run": "f02-107/f02-107/plan-typed-o3/run-1",
+   "prompt": "plan",
+   "keys": [
+    "Down",
+    "Down",
+    "text:abc",
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [36, 9],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_w1",
+     "isError": false,
+     "content": "File created successfully at: {profile}\\plans\\{plan}.md (file state is current in your context — no need to Read it back)"
+    }
+   ],
+   "raws": 1,
+   "before": "s24",
+   "after": {
+    "rows": {
+     "5": "   Ready to code?",
+     "6": "   Here is Claude's plan:",
+     "8": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "9": "   Plan",
+     "11": "   1. PLAN_STEP_ONE",
+     "12": "   2. PLAN_STEP_TWO",
+     "13": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "31": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "32": "   Would you like to proceed?",
+     "34": "     1. Yes, and use auto mode",
+     "35": "     2. Yes, manually approve edits",
+     "36": "   ❯ 3. abc",
+     "37": "        shift+tab to approve with this feedback",
+     "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\{plan}.md"
+    },
+    "inverse": [
+     [36, 8, 9]
+    ]
+   }
+  },
+  {
+   "name": "multi-other-typed",
+   "run": "f02-107/f02-107/multi-other-typed/run-1",
+   "prompt": "multi",
+   "keys": [
+    "Down",
+    "Down",
+    "Down",
+    "text:x",
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [34, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s25",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "  1. [ ] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "❯ 4. [✔] x",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Notepad · Esc to cancel"
+    },
+    "inverse": [
+     [34, 9, 10]
+    ]
+   }
+  },
+  {
+   "name": "multi-next",
+   "run": "f02-107/f02-107/multi-next/run-1",
+   "prompt": "page2",
+   "gesture": "click",
+   "cell": [33, 6],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s26",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "28": "←  ☒ Color  ☒ Size  ✔ Submit  →",
+     "30": "Review your answers",
+     "32": " ● Which color?",
+     "33": "   → Red",
+     "34": " ● Which size?",
+     "35": "   → Large",
+     "37": "❯ 1. Submit answers",
+     "38": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "rule-o2-num",
+   "run": "f02-107/f02-107/rule-o2-num/run-1",
+   "prompt": "rule",
+   "gesture": "click",
+   "cell": [35, 3],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s27",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Building the project",
+     "9": "  ⎿  $ npm run build",
+     "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "26": " Bash command",
+     "27": " Build the project",
+     "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "30": " npm run build",
+     "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "33": " Do you want to proceed?",
+     "34": "   1. Yes",
+     "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel"
+    },
+    "inverse": [
+     [35, 45, 46]
+    ]
+   }
+  },
+  {
+   "name": "rule-o2-label",
+   "run": "f02-107/f02-107/rule-o2-label/run-1",
+   "prompt": "rule",
+   "gesture": "click",
+   "cell": [35, 8],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s27",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Building the project",
+     "9": "  ⎿  $ npm run build",
+     "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "26": " Bash command",
+     "27": " Build the project",
+     "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "30": " npm run build",
+     "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "33": " Do you want to proceed?",
+     "34": "   1. Yes",
+     "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel"
+    },
+    "inverse": [
+     [35, 45, 46]
+    ]
+   }
+  },
+  {
+   "name": "rule-o2-blank",
+   "run": "f02-107/f02-107/rule-o2-blank/run-1",
+   "prompt": "rule",
+   "gesture": "click",
+   "cell": [35, 100],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s27",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Building the project",
+     "9": "  ⎿  $ npm run build",
+     "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "26": " Bash command",
+     "27": " Build the project",
+     "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "30": " npm run build",
+     "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "33": " Do you want to proceed?",
+     "34": "   1. Yes",
+     "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel"
+    },
+    "inverse": [
+     [35, 45, 46]
+    ]
+   }
+  },
+  {
+   "name": "rule-o2-focused-label",
+   "run": "f02-107/f02-107/rule-o2-focused-label/run-1",
+   "prompt": "rule",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [35, 8],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s28",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Building the project",
+     "9": "  ⎿  $ npm run build",
+     "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "26": " Bash command",
+     "27": " Build the project",
+     "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "30": " npm run build",
+     "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "33": " Do you want to proceed?",
+     "34": "   1. Yes",
+     "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel"
+    },
+    "inverse": [
+     [35, 45, 46]
+    ]
+   }
+  },
+  {
+   "name": "rule-o2-focused-input",
+   "run": "f02-107/f02-107/rule-o2-focused-input/run-1",
+   "prompt": "rule",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [35, 42],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s28",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Building the project",
+     "9": "  ⎿  $ npm run build",
+     "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "26": " Bash command",
+     "27": " Build the project",
+     "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "30": " npm run build",
+     "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+     "33": " Do you want to proceed?",
+     "34": "   1. Yes",
+     "35": " ❯ 2. Yes, and don’t ask again for: npm run *",
+     "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+     "37": "   4. No",
+     "39": " Esc to cancel"
+    },
+    "inverse": [
+     [35, 45, 46]
+    ]
+   }
+  },
+  {
+   "name": "rule-o1-from-rule",
+   "run": "f02-107/f02-107/rule-o1-from-rule/run-1",
+   "prompt": "rule",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [34, 7],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "id": "toolu_f02107_n1",
+     "isError": true,
+     "content": "Exit code 127\n/usr/bin/bash: line 1: npm: command not found"
+    }
+   ],
+   "raws": 1,
+   "before": "s28",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Ran 1 shell command · 1 failed",
+     "10": "● BASH-DONE",
+     "12": "{completion}",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "rule-o4",
+   "run": "f02-107/f02-107/rule-o4/run-1",
+   "prompt": "rule",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [37, 7],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s29",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "8": "  Did not run 1 call",
+     "9": "  ⎿  $ npm run build",
+     "10": "  ⎿  Interrupted · What should Claude do instead?",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "❯",
+     "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "39": "  ⏸ manual mode on · ? for shortcuts"
+    },
+    "inverse": [
+     [37, 2, 3]
+    ]
+   }
+  },
+  {
+   "name": "multi-submit-col9",
+   "run": "f02-107/f02-107/multi-submit-col9/run-1",
+   "prompt": "multi",
+   "keys": [
+    "1"
+   ],
+   "gesture": "click",
+   "cell": [35, 9],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s11",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": "←  ☒ Parts  ✔ Submit  →",
+     "27": "Review your answers",
+     "29": " ● Which parts?",
+     "30": "   → A",
+     "32": "❯ 1. Submit answers",
+     "33": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-submit-col14",
+   "run": "f02-107/f02-107/multi-submit-col14/run-1",
+   "prompt": "multi",
+   "keys": [
+    "1"
+   ],
+   "gesture": "click",
+   "cell": [35, 14],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s11",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": "←  ☒ Parts  ✔ Submit  →",
+     "27": "Review your answers",
+     "29": " ● Which parts?",
+     "30": "   → A",
+     "32": "❯ 1. Submit answers",
+     "33": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-submit-col22",
+   "run": "f02-107/f02-107/multi-submit-col22/run-1",
+   "prompt": "multi",
+   "keys": [
+    "1"
+   ],
+   "gesture": "click",
+   "cell": [35, 22],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s11",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "25": "←  ☒ Parts  ✔ Submit  →",
+     "27": "Review your answers",
+     "29": " ● Which parts?",
+     "30": "   → A",
+     "32": "❯ 1. Submit answers",
+     "33": "  2. Cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-submit-col23",
+   "run": "f02-107/f02-107/multi-submit-col23/run-1",
+   "prompt": "multi",
+   "keys": [
+    "1"
+   ],
+   "gesture": "click",
+   "cell": [35, 23],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s11",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-col22",
+   "run": "f02-107/f02-107/multi-col22/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 22],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": {
+     "6": "❯ Go.",
+     "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "24": "←  ☒ Parts  ✔ Submit  →",
+     "26": "Which parts?",
+     "28": "❯ 1. [✔] A",
+     "29": "         A option",
+     "30": "  2. [ ] B",
+     "31": "         B option",
+     "32": "  3. [ ] C",
+     "33": "         C option",
+     "34": "  4. [ ] Type something",
+     "35": "     Submit",
+     "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+     "37": "  5. Chat about this",
+     "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    },
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-col23",
+   "run": "f02-107/f02-107/multi-col23/run-1",
+   "prompt": "multi",
+   "gesture": "click",
+   "cell": [28, 23],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s10",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   }
+  },
+  {
+   "name": "multi-other-typed-keys",
+   "run": "f02-107/f02-107/multi-other-typed-keys/run-1",
+   "prompt": "multi",
+   "keys": [
+    "Down",
+    "Down",
+    "Down",
+    "text:x",
+    "Up",
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [39, 60],
+   "mainRequests": 1,
+   "toolResults": [],
+   "raws": 1,
+   "before": "s30",
+   "after": {
+    "rows": "same",
+    "inverse": [
+     [34, 9, 10]
+    ]
+   }
+  }
+ ],
+ "coverage": "A click on a prompt less than 300 ms old does nothing on the Bash, Edit, plan and question prompts and on each new page of a question dialog; after 500 ms it is taken. Permission prompts: a click on a choice's rows chooses it from column 1 to column 118, the last one clicked, the question, command, title, footer, blank rows and column 0 choose nothing, and a choice that is an input (the rule that can be edited, or one Tab opened) only takes the focus. The question dialog and the plan prompt: the clickable columns run from the list's left edge to the end of its widest row; a description of a one-choice option chooses nothing and one of a several-choice option toggles it; the inputs ('Type something', the plan's third choice) only take the focus; 'Chat about this' and the options beside a preview take no click. A drag, over a choice too, only selects; with a selection shown a click on a choice chooses it and clears the selection. Ctrl+click acts as a click. CLAUDE_CODE_DISABLE_MOUSE_CLICKS and the classic renderer take no click. Not covered: hover over an option, a click on a question tab, a click that only brings the window to the front, the EnterPlanMode question (the reference asks none) and the start-in-bypass plan choice."
+}

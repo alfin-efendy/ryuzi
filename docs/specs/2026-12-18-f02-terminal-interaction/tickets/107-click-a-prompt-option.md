@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/107
 type: story
 title: "Choose an option of a question, permission or plan prompt with a click"
-status: ready-for-agent
+status: done
 blocked_by: [106]
 covers: [R22, R65]
 areas: [screen/prompt-option-clicks]
