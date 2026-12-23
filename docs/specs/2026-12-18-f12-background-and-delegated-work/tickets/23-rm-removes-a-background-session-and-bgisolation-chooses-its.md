@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/23
 type: story
 title: "rm removes a background Session and bgIsolation chooses its folder"
-status: ready-for-agent
+status: done
 blocked_by: [25, 40, 65]
 covers: [R46, R54]
 areas: [background-rm]

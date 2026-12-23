@@ -949,6 +949,19 @@ impl Effects for Local {
         super::git::worktree::make(working, name, &settings, std::process::id())
     }
 
+    fn place(&self, path: &Path) -> crate::domain::isolation::Place {
+        super::files::place(path)
+    }
+
+    fn record_job_worktree(
+        &mut self,
+        job: &str,
+        session: &str,
+        worktree: Option<(&Path, &str)>,
+    ) -> Result<(), String> {
+        super::daemon::record_worktree(job, session, worktree).map_err(|error| error.to_string())
+    }
+
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
         super::git::worktree::find(working, path)
     }

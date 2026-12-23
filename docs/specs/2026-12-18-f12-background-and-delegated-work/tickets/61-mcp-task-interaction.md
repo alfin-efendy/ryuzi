@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/61
 type: story
 title: "Show an MCP question and resume stopped polling"
-status: ready-for-agent
+status: done
 blocked_by: [15]
 covers: [R36]
 areas: [mcp-task-interaction]

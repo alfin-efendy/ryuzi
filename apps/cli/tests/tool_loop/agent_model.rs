@@ -233,6 +233,102 @@ fn another_providers_model_needs_consent_before_the_sub_agent_sends_anything() {
     );
 }
 
+/// An OpenAI reply that calls Agent with `input` (the form of `common::web_search::openai_call`).
+fn openai_agent_call(input: &Value) -> String {
+    let call = serde_json::json!({"index": 0, "id": "toolu_agent", "type": "function",
+        "function": {"name": "Agent", "arguments": input.to_string()}});
+    let chunk = |delta: Value, reason: Value| {
+        let event = serde_json::json!({"id": "chatcmpl-agent", "object": "chat.completion.chunk",
+            "created": 1, "model": "gpt-mock",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]});
+        format!("data: {event}\n\n")
+    };
+    chunk(
+        serde_json::json!({"role": "assistant", "tool_calls": [call]}),
+        Value::Null,
+    ) + &chunk(serde_json::json!({}), serde_json::json!("tool_calls"))
+        + "data: [DONE]\n\n"
+}
+
+/// A Session on OpenAI whose Model calls Agent with `model` in the call, a definition of
+/// `--agents` with `definition`, and `variable` as RYUZI_SUBAGENT_MODEL.
+fn on_openai(model: Option<&str>, definition: Option<&str>, variable: Option<&str>) -> ToolRun {
+    let mut setup = Setup::default();
+    setup
+        .env
+        .push(("OPENAI_API_KEY", "dummy-openai-key".into()));
+    if let Some(variable) = variable {
+        setup.env.push(("RYUZI_SUBAGENT_MODEL", variable.into()));
+    }
+    let agents = definition.map(|model| {
+        serde_json::json!({"worker": {"description": "WORKER_DESC_04",
+            "prompt": "WORKER_PROMPT_04", "model": model}})
+        .to_string()
+    });
+    let mut argv = vec!["-p", "Do the work.", "--model", "openai::gpt-mock"];
+    if let Some(agents) = &agents {
+        argv.extend(["--agents", agents.as_str()]);
+    }
+    let kind = if agents.is_some() {
+        "worker"
+    } else {
+        "general-purpose"
+    };
+    let mut input = serde_json::json!({"description": "Do it", "prompt": TASK,
+        "subagent_type": kind, "run_in_background": false});
+    if let Some(model) = model {
+        input["model"] = model.into();
+    }
+    ToolRun::new(&argv, &setup, |_| vec![openai_agent_call(&input)])
+}
+
+/// The owner's smoke test of 2026-12-23: a Session on a Provider without Claude Models ran a
+/// workflow whose agents asked for `opus`, and each was refused, since the family resolved as an
+/// ID that only the Anthropic Provider takes. A family the Session's Provider lists no Model of
+/// keeps the Session's Model, from each source that names one (ADR 0001, amendment of
+/// 2026-12-24).
+#[test]
+fn a_family_the_sessions_provider_lacks_keeps_the_sessions_model() {
+    for (name, run) in [
+        ("the call", on_openai(Some("opus"), None, None)),
+        ("the definition", on_openai(None, Some("fable"), None)),
+        ("the variable", on_openai(None, None, Some("sonnet"))),
+    ] {
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        let bodies = bodies(&run);
+        assert_eq!(bodies.len(), 3, "{name}: no sub-agent request");
+        for body in &bodies {
+            assert_eq!(body["model"], "gpt-mock", "{name}");
+        }
+        assert!(bodies[1]["messages"].to_string().contains(TASK), "{name}");
+        let result = bodies[2]["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(result["role"], "tool", "{name}");
+        let text = result["content"].to_string();
+        assert!(!text.contains("needs your confirmation"), "{name}: {text}");
+    }
+}
+
+/// A Model of another Provider named by its qualified ID (the call takes only a family, so the
+/// sub-agent variable names it) still needs the consent no print run can
+/// give, from a Session on OpenAI as from one on Anthropic.
+#[test]
+fn a_qualified_model_of_another_provider_still_needs_consent() {
+    let run = on_openai(None, None, Some("anthropic::claude-opus-5-5"));
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let bodies = bodies(&run);
+    assert_eq!(bodies.len(), 2, "a sub-agent request went out");
+    let result = bodies[1]["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(result["role"], "tool");
+    let text = result["content"].to_string();
+    assert!(
+        text.contains(
+            "Sending this conversation to Anthropic (anthropic::claude-opus-5-5) needs your \
+             confirmation, which a non-interactive run cannot give. Nothing was sent."
+        ),
+        "{text}"
+    );
+}
+
 fn assert_refusal(run: &ToolRun, refusal: &str) {
     let bodies = bodies(run);
     assert_eq!(bodies.len(), 2, "no sub-agent request");
