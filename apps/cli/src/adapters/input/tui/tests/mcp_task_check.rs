@@ -5,6 +5,10 @@
 
 use super::*;
 use crate::domain::action::Outcome;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Color;
+use ratatui::widgets::Widget;
 use serde_json::Value;
 
 #[test]
@@ -71,4 +75,39 @@ fn the_shell_refuses_mcp_task_check_and_shows_the_recorded_rows() {
             assert_eq!(sent.outcome == Outcome::NotRun, flagged, "{name} {id}");
         }
     }
+}
+
+/// The refusal's '⎿' has the secondary colour, as every result's has.
+#[test]
+#[cfg(windows)]
+fn the_refusals_result_mark_has_the_secondary_colour() {
+    let check = tool_call(
+        "check",
+        "McpTaskCheck",
+        serde_json::json!({"task_id": "kzzzzzzzz"}),
+    );
+    let mut boot = Boot::default();
+    let turns = vec![vec![check], text("Done.")];
+    let (mut shell, _) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        Vec::new(),
+    );
+    shell.conversation = shell.conversation.with_theme(theme::Theme::true_colour());
+    shell.prompt("Check the task.");
+
+    let screen = shell.screen();
+    let row = screen
+        .iter()
+        .position(|row| row.starts_with("  ⎿"))
+        .unwrap();
+    let (_, frame) = shell.frame(None, 120, 40);
+    let area = Rect::new(0, 0, 120, 40);
+    let mut buf = Buffer::empty(area);
+    (&frame).render(area, &mut buf);
+    assert_eq!(buf[(2, row as u16)].symbol(), "⎿");
+    assert_eq!(buf[(2, row as u16)].fg, Color::Rgb(0x99, 0x99, 0x99));
 }
