@@ -475,6 +475,27 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
             (ToolResult::not_run(&call.id, text), Report::Refused, None)
         };
+        // A teammate, by its name or its Task ID (team-in-process-120x40.json, t-stop). Only the
+        // main conversation reaches one.
+        let main = !matches!(self.judged().agents, agent::Scope::Child(_));
+        if let Some(member) = main.then(|| self.agents.team.stop(id)).flatten() {
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            let text = serde_json::json!({
+                "message": format!(
+                    "Successfully stopped task: {} ({})",
+                    member.task, member.description
+                ),
+                "task_id": member.task,
+                "task_type": team::TASK_TYPE,
+                "command": member.description,
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, None);
+        }
         if let Some(mut task) = self.agents.stop(id) {
             task.running = self.running_tasks();
             let report = Report::Ran {

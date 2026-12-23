@@ -213,6 +213,15 @@ impl Journal for Writer {
         Some(super::projects::results_of(&self.journal))
     }
 
+    fn publish(&mut self) -> Result<(), String> {
+        self.publish_copy()
+            .map_err(|error| failure(&self.journal, error))
+    }
+
+    fn forget_unanswered(&mut self) {
+        self.forget_unanswered_calls();
+    }
+
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
         self.write(record, true, None, None, None)
             .map_err(|e| e.to_string())

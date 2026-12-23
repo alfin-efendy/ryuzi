@@ -90,8 +90,10 @@ impl Row {
     /// The row of a listed Session `entry` (`agents --json --all`) and its job's record `job`.
     fn of(entry: &Value, job: &Value) -> Row {
         // An idle Session launched without a prompt is blocked in the JSON listing,
-        // but has no question for the user (chunk-d49htyb6.js `oi`).
-        let idle = job["state"] == "working"
+        // but has no question for the user (chunk-d49htyb6.js `oi`). One a shell handed over
+        // waits for that user (slash-background-120x40.json, `idle`).
+        let idle = job["interactiveLineage"] != true
+            && job["state"] == "working"
             && job["tempo"] == "blocked"
             && entry["status"] != "waiting"
             && matches!(
@@ -205,6 +207,8 @@ struct AgentView {
     /// Sessions dispatched from here that the list does not hold yet.
     pending: Vec<Row>,
     selected: Option<Selected>,
+    /// The Session an attached Client came from with `/background`: Enter on its row returns.
+    from: Option<String>,
     draft: Draft,
     cleared: Option<String>,
     notice: Notice,
@@ -220,6 +224,7 @@ impl AgentView {
             elsewhere: 0,
             pending: Vec::new(),
             selected: None,
+            from: None,
             draft: Draft::default(),
             cleared: None,
             notice: Notice::None,
@@ -347,7 +352,12 @@ impl AgentView {
                     Some(Selected::Job(short)) => {
                         let ended = (self.listed().iter())
                             .any(|row| row.short == short && row.section == Section::Completed);
-                        let enter = if ended { "resume" } else { "open" };
+                        // fixtures/background/slash-background-120x40.json, `idle`.
+                        let enter = match () {
+                            _ if self.from.as_ref() == Some(&short) => "return",
+                            _ if ended => "resume",
+                            _ => "open",
+                        };
                         format!("enter to {enter} · space to reply · ctrl+x to remove · ? for shortcuts")
                     }
                 }
@@ -464,29 +474,38 @@ fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: cha
 /// `agents` on a terminal: the view of the profile's Sessions under `cwd`, until two Ctrl+C or an
 /// Escape with an empty composer end it with status 0.
 pub fn open(cwd: Option<String>) -> ExitCode {
+    match shown(cwd, None) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// The view an attached Client of the Session `short` goes to with `/background`
+/// (fixtures/background/slash-background-120x40.json, `idle`): `true` when Enter returns to that
+/// Session.
+pub fn from_session(short: &str) -> Result<bool, ExitCode> {
+    shown(None, Some(short))
+}
+
+fn shown(cwd: Option<String>, from: Option<&str>) -> Result<bool, ExitCode> {
     let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
-        return cli::unsupported();
+        return Err(cli::unsupported());
     };
     let filter = cwd.map(|cwd| workspace.join(cwd));
     let new_sessions = new_sessions(&workspace);
     let ended = Console::open().and_then(|mut console| {
-        let ran = run(
-            &mut console,
-            &profile,
-            &workspace,
-            filter.as_deref(),
-            new_sessions,
-        );
+        let mut view = AgentView::new(new_sessions);
+        view.reduced_motion = settings::reduced_motion(&workspace);
+        view.from = from.map(str::to_owned);
+        view.selected = view.from.clone().map(Selected::Job);
+        let ran = run(&mut console, &profile, &workspace, filter.as_deref(), view);
         console.close(&[], false)?;
         ran
     });
-    match ended {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            cli::report(format_args!("{COMMAND}: {error}"));
-            ExitCode::FAILURE
-        }
-    }
+    ended.map_err(|error| {
+        cli::report(format_args!("{COMMAND}: {error}"));
+        ExitCode::FAILURE
+    })
 }
 
 /// The Model and effort a new Session starts with, as the shell would select them here, and the
@@ -523,13 +542,11 @@ fn run(
     profile: &daemon::Profile,
     workspace: &Path,
     filter: Option<&Path>,
-    new_sessions: String,
-) -> io::Result<()> {
+    mut view: AgentView,
+) -> io::Result<bool> {
     console.enter_alternate()?;
     terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
     let mut terminal = Terminal::new(backend())?;
-    let mut view = AgentView::new(new_sessions);
-    view.reduced_motion = settings::reduced_motion(workspace);
     let (sender, answers) = mpsc::channel::<Dispatched>();
     let mut refreshed: Option<Instant> = None;
     loop {
@@ -571,10 +588,10 @@ fn run(
         let now = Instant::now();
         match input {
             Input::Key(Key::CtrlC) => match view.notice {
-                Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(()),
+                Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(false),
                 _ => view.notice = Notice::Exit(now),
             },
-            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(()),
+            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(false),
             Input::Key(Key::Esc) => match view.notice {
                 Notice::Clear(since) if now < since + EXIT_WINDOW => {
                     view.cleared = Some(view.draft.text());
@@ -592,6 +609,10 @@ fn run(
                 view.notice = Notice::None;
                 let prompt = view.draft.text().trim().to_owned();
                 if prompt.is_empty() {
+                    let from = view.from.clone().map(Selected::Job);
+                    if from.is_some() && view.selection() == from {
+                        return Ok(true);
+                    }
                     continue;
                 }
                 view.draft.clear();
@@ -633,6 +654,7 @@ fn dispatch(
         created_at: process::now_ms(),
         source: Source::View,
         resumed: None,
+        handed: None,
     };
     let row = Row {
         short: launch.short().to_owned(),
@@ -656,7 +678,7 @@ fn dispatch(
 }
 
 /// Starts the profile's service when none runs and hands it `launch`; why not, in Ryuzi's words.
-fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String> {
+pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String> {
     if !crate::workspace_trusted() {
         return Err(format!(
             "Workspace not trusted. Run `{COMMAND}` in {} once and accept the trust prompt, then retry.",
@@ -1002,6 +1024,22 @@ mod tests {
         assert_eq!(row.name, "new session");
         job["needs"] = "Allow this action?".into();
         assert_eq!(Row::of(&entry, &job).section, Section::NeedsInput);
+    }
+
+    /// slash-background-120x40.json `idle`, `again-after1`: a handed-over Session that waits
+    /// for a prompt is listed under Needs input with its reply as its detail.
+    #[test]
+    fn a_handed_over_session_that_waits_needs_input() {
+        let entry = serde_json::json!({"id":"12345678","state":"blocked","status":"idle"});
+        let job = serde_json::json!({"state":"working","template":"bg","tempo":"blocked",
+            "intent":"Say hello.","detail":"Hello.","needs":"send a prompt to start",
+            "interactiveLineage":true});
+        let row = Row::of(&entry, &job);
+        assert_eq!(row.section, Section::NeedsInput);
+        assert_eq!(
+            (row.name.as_str(), row.detail.as_str()),
+            ("Say hello.", "Hello.")
+        );
     }
 
     #[test]

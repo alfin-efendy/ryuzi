@@ -735,14 +735,6 @@ fn list_agents_and_sends(case: ListingCase) {
     let send = |to: &str, message: &str| serde_json::json!({"to": to, "message": message});
     let queue = [
         held_script(&marker, &gate, &text_script("msg_sub", &worker)),
-        // The resumed sub-agent runs beside the Turn: its request and the main conversation's
-        // follow-up to the send arrive in either order, so only its own takes its reply.
-        routed(
-            &[CHILD],
-            &[],
-            None,
-            text_script("msg_resumed", "RESUMED_DONE"),
-        ),
         use_script(
             "toolu_ts",
             "ToolSearch",
@@ -766,7 +758,14 @@ fn list_agents_and_sends(case: ListingCase) {
             send("@general-purpose", "Say AGAIN_DONE."),
         ),
         use_script("toolu_sm4", "SendMessage", send("alpha", "Say HELLO.")),
-        text_script("msg_sent", &sent),
+        // The resumed sub-agent's request and the main one after the sends start together.
+        routed(&[], &[CHILD], None, text_script("msg_sent", &sent)),
+        routed(
+            &[CHILD],
+            &[],
+            None,
+            text_script("msg_resumed", "RESUMED_DONE"),
+        ),
         text_script("msg_renoted", "RENOTED"),
     ];
     let mut args = Vec::new();

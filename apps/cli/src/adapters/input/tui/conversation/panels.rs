@@ -91,6 +91,7 @@ impl Conversation {
             Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Backgrounding(handoff) => Some(handoff.rows(width, self.reduced_motion)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),

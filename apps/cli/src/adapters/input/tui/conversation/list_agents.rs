@@ -9,7 +9,8 @@ use std::path::Path;
 
 /// Ryuzi's own caveat before a command the user ran in the shell (ADR 0025; facts: the user ran
 /// it directly, it asks nothing of the Model, its output went to the user, it stays as context).
-const CAVEAT: &str = "<local-command-caveat>The user ran the command below in Ryuzi directly: it \
+pub(super) const CAVEAT: &str =
+    "<local-command-caveat>The user ran the command below in Ryuzi directly: it \
                       is no request for you to act on. Its output went straight to the user. It \
                       stays here as context for the later messages.</local-command-caveat>\n";
 

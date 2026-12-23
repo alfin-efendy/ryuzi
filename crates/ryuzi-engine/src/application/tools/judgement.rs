@@ -65,6 +65,11 @@ pub struct Judgement {
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
     pub(super) foreground_child: bool,
+    /// The teammate whose calls these are, its own sub-agents' included ([`super::team`]).
+    pub(super) teammate: Option<String>,
+    /// Whether agent teams are on: the Agent tool then takes a name and its ignored members
+    /// (fixtures/background/team-in-process-print.json, on).
+    pub(super) teams: bool,
     /// Whether this is an observer's judgement, which is offered ObserverReport.
     pub(super) observer: bool,
     task_tools: tasks::TaskTools,
@@ -423,10 +428,15 @@ impl Judgement {
                     .filter(|_| !self.structured_for_agent()),
             )
             .collect::<Vec<_>>();
-        let spec = match self.background_agents {
+        let mut spec = match self.background_agents {
+            // A teammate's sub-agents run within their calls, and theirs too.
+            _ if self.teammate.is_some() => Some(agent::WITHIN),
             true => Some(agent::SHELL),
             false => self.agent_spec,
         };
+        if self.teams {
+            spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
+        }
         if let Some(spec) = spec {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
                 *agent = spec;
@@ -684,6 +694,8 @@ impl<E: Effects> Actions<E> {
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 foreground_child: false,
+                teammate: None,
+                teams: false,
                 observer: false,
                 task_tools: Default::default(),
                 launch_model: None,
@@ -734,6 +746,7 @@ impl<E: Effects> Actions<E> {
             taken: Default::default(),
             untold: Vec::new(),
             starter: None,
+            mate_starter: None,
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
@@ -959,6 +972,8 @@ impl<E: Effects> Actions<E> {
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
         self.agents.listed.clear();
+        // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
+        self.agents.team.stop_all();
         self.agents.names = Default::default();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {

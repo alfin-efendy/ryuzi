@@ -2270,6 +2270,7 @@ fn turn_of<E: Effects>(
     };
     Turn {
         input: Submission {
+            recorded_before: None,
             options: Options::default(),
             log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
             outgoing,

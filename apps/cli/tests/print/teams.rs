@@ -1,0 +1,349 @@
+//! Agent teams in print mode (F12 R62; fixtures/background/team-in-process-print.json), with the
+//! packaged binary against the mock Provider (seam AS3). Print mode has no team:
+//! RYUZI_EXPERIMENTAL_AGENT_TEAMS, the comparator's CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS (ADR
+//! 0004), changes the Agent tool's offer and nothing a named call does. The teammates themselves
+//! are the interactive shell's (terminal_teams).
+
+use super::{state_file, trust_record, FreshDirs, DUMMY_KEY};
+use crate::common::mock::{text_script, tool_use_script, MockProvider};
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Read;
+use std::process::Stdio;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const MODEL: &str = "claude-opus-5-5";
+const VARIABLE: &str = "RYUZI_EXPERIMENTAL_AGENT_TEAMS";
+/// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
+const CHILD: &str = "You are a sub-agent:";
+const BOUND: Duration = Duration::from_secs(60);
+
+fn recording() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/team-in-process-print.json"
+    ))
+    .unwrap()
+}
+
+/// The recorded case `name`.
+fn case(name: &str) -> Value {
+    let recording = recording();
+    let cases = recording["cases"].as_array().unwrap();
+    cases.iter().find(|c| c["name"] == name).unwrap().clone()
+}
+
+/// The property names of the Agent tool's schema as the recorded case's first request offered it.
+fn recorded_properties(name: &str) -> Vec<String> {
+    let case = case(name);
+    let offered = &case["expect"]["requests"][0]["offered"]["Agent"]["properties"];
+    offered.as_object().unwrap().keys().cloned().collect()
+}
+
+/// A print run of `queue` with `teams`: each request it sent, in arrival order, with the time of
+/// its arrival and of its reply, and the exit code. A script holding `@hold {gate}` is released
+/// once `release` of the log says so, and one holding `@hold {lead_gate}` once the mock holds the
+/// sub-agent's request.
+struct Ran {
+    requests: Vec<Value>,
+    log: Vec<Value>,
+    code: Option<i32>,
+    stderr: String,
+}
+
+fn run(queue: &[String], teams: bool, release: impl Fn(&[Value]) -> bool) -> Ran {
+    let dirs = FreshDirs::new();
+    let gate = dirs.harness().join("child.gate");
+    let lead_gate = dirs.harness().join("lead.gate");
+    let mut args = Vec::new();
+    for (n, script) in queue.iter().enumerate() {
+        let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
+        let script = script
+            .replace("{gate}", &gate.display().to_string())
+            .replace("{lead_gate}", &lead_gate.display().to_string());
+        fs::write(&file, script).unwrap();
+        args.push("--queue-events".to_owned());
+        args.push(file.to_string_lossy().into_owned());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    fs::write(dirs.workspace.join("note.txt"), "NOTE_CONTENT_27\n").unwrap();
+    let argv = ["-p", "Run the team probe.", "--model", MODEL];
+    let mut command = dirs.command(&argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard());
+    if teams {
+        command.env(VARIABLE, "1");
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    let drain = |mut stream: Box<dyn Read + Send>| {
+        thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stream.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    };
+    let out = drain(Box::new(child.stdout.take().unwrap()));
+    let err = drain(Box::new(child.stderr.take().unwrap()));
+    let read_log = || -> Vec<Value> {
+        let log = fs::read_to_string(dirs.harness().join("mock.jsonl")).unwrap_or_default();
+        log.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    };
+    let started = Instant::now();
+    let mut released = false;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if !released && release(&read_log()) {
+            fs::write(&gate, "").unwrap();
+            released = true;
+        }
+        if !lead_gate.exists() && child_held(&read_log()).is_some() {
+            fs::write(&lead_gate, "").unwrap();
+        }
+        if started.elapsed() > BOUND {
+            let _ = fs::write(&gate, "");
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the run did not end");
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let _ = out.join();
+    let log = read_log();
+    let requests = log
+        .iter()
+        .filter(|r| r["type"] == "request" && r["path"] == "/v1/messages")
+        .map(|r| {
+            let mut body: Value = serde_json::from_str(r["bodyUtf8"].as_str().unwrap()).unwrap();
+            body["seq"] = r["seq"].clone();
+            body
+        })
+        .collect();
+    Ran {
+        requests,
+        log,
+        code: status.code(),
+        stderr: err.join().unwrap(),
+    }
+}
+
+/// The mock's `held` entry of the sub-agent's request, once it holds that request.
+fn child_held(log: &[Value]) -> Option<&Value> {
+    let child = log.iter().find(|r| {
+        r["type"] == "request" && r["bodyUtf8"].as_str().is_some_and(|b| b.contains(CHILD))
+    })?;
+    log.iter()
+        .find(|r| r["type"] == "held" && r["seq"] == child["seq"])
+}
+
+fn properties(request: &Value) -> Vec<String> {
+    agent_tool(request)["input_schema"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn agent_tool(request: &Value) -> &Value {
+    let tools = request["tools"].as_array().unwrap();
+    tools.iter().find(|t| t["name"] == "Agent").unwrap()
+}
+
+/// The content and error flag of the result of the call `id` among the requests.
+fn result(requests: &[Value], id: &str) -> (String, bool) {
+    let found = requests
+        .iter()
+        .flat_map(|r| r["messages"].as_array().unwrap())
+        .filter_map(|m| m["content"].as_array())
+        .flatten()
+        .find(|block| block["type"] == "tool_result" && block["tool_use_id"] == id)
+        .unwrap_or_else(|| panic!("no result of {id}"));
+    let content = match &found["content"] {
+        Value::String(text) => text.clone(),
+        blocks => blocks[0]["text"].as_str().unwrap().to_owned(),
+    };
+    (content, found["is_error"] == true)
+}
+
+#[test]
+fn teams_add_name_team_name_and_mode_to_the_agent_schema() {
+    for (teams, recorded) in [(true, "on"), (false, "off")] {
+        let ran = run(&[text_script("msg_27_ok", "OK")], teams, |_| false);
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+        let first = &ran.requests[0];
+        assert_eq!(
+            properties(first),
+            recorded_properties(recorded),
+            "{recorded}"
+        );
+        if !teams {
+            continue;
+        }
+        let schema = &agent_tool(first)["input_schema"]["properties"];
+        let offered = &case("on")["expect"]["requests"][0]["offered"]["Agent"]["properties"];
+        assert_eq!(schema["name"]["type"], "string");
+        assert_eq!(schema["name"]["pattern"], offered["name"]["pattern"]);
+        assert_eq!(schema["team_name"]["type"], "string");
+        assert_eq!(schema["mode"]["enum"], offered["mode"]["enum"]);
+    }
+}
+
+#[test]
+fn with_teams_a_named_call_is_an_ordinary_sub_agent_and_the_lead_goes_on_while_it_is_held() {
+    let input = json!({"description": "Worker Alpha", "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose", "name": "alpha", "team_name": "ignored-team",
+        "run_in_background": true});
+    let queue = [
+        format!(
+            "@unless {CHILD}\n\n{}",
+            tool_use_script("msg_27_a", "toolu_27_a", "Agent", &input.to_string())
+        ),
+        format!(
+            "@unless {CHILD}\n@hold {{lead_gate}}\n\n{}",
+            tool_use_script("msg_27_l", "toolu_27_list", "ListAgents", "{}")
+        ),
+        format!(
+            "@match {CHILD}\n@hold {{gate}}\n\n{}",
+            text_script("msg_27_c", "ALPHA-ONE")
+        ),
+        format!(
+            "@unless {CHILD}\n\n{}",
+            text_script("msg_27_m", "MAIN-DONE")
+        ),
+        format!("@unless {CHILD}\n\n{}", text_script("msg_27_n", "NOTED")),
+    ];
+    for teams in [true, false] {
+        // The two conversations' requests have no order of their own, so the lead's ListAgents
+        // call waits until the child's request is held. The child's reply is released once the
+        // lead's last request of its Turn was answered: the request that carries the listing.
+        let ran = run(&queue, teams, |log| {
+            let listed = log.iter().find(|r| {
+                r["type"] == "request"
+                    && r["bodyUtf8"]
+                        .as_str()
+                        .is_some_and(|b| b.contains("Subagents (1):"))
+            });
+            listed.is_some_and(|listed| {
+                log.iter()
+                    .any(|r| r["type"] == "response" && r["seq"] == listed["seq"])
+            })
+        });
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""), "{teams}");
+        let (launched, error) = result(&ran.requests, "toolu_27_a");
+        assert!(
+            launched.starts_with("Async agent launched successfully."),
+            "{teams}: {launched}"
+        );
+        assert!(!error);
+        let (listing, _) = result(&ran.requests, "toolu_27_list");
+        assert!(listing.contains("Subagents (1):\n  alpha ["), "{listing}");
+        assert!(listing.contains("\u{b7}  general-purpose  \u{b7}  running"));
+        assert!(!listing.contains("Teammates"), "{listing}");
+        // The child was held until the lead's request with the listing had its reply.
+        let held = child_held(&ran.log).unwrap();
+        let released = ran
+            .log
+            .iter()
+            .find(|r| r["type"] == "released" && r["seq"] == held["seq"])
+            .unwrap();
+        let listed = ran
+            .requests
+            .iter()
+            .find(|r| r.to_string().contains("Subagents (1):"))
+            .unwrap();
+        let answered = ran
+            .log
+            .iter()
+            .find(|r| r["type"] == "response" && r["seq"] == listed["seq"])
+            .unwrap();
+        assert!(held["tMs"].as_u64() < answered["tMs"].as_u64(), "{teams}");
+        assert!(
+            answered["tMs"].as_u64() <= released["tMs"].as_u64(),
+            "{teams}"
+        );
+    }
+}
+
+/// The comparator refuses these names whether or not teams are on (names-on and names-off). The
+/// messages are Ryuzi's words (ADR 0025); their facts: the reserved names, in any letter case,
+/// and the shapes of an agent ID and a session ID; or what a name is made of and how long it may
+/// be.
+#[test]
+fn a_reserved_or_misshapen_name_is_refused_before_anything_starts() {
+    let names = [
+        ("toolu_f27_c", "team-lead"),
+        ("toolu_f27_d", "Bad Name"),
+        ("toolu_f27_e", "Main"),
+    ];
+    let mut queue: Vec<String> = names
+        .iter()
+        .map(|(id, name)| {
+            let input = json!({"description": "Worker", "prompt": "MATE: report ready.",
+                "subagent_type": "general-purpose", "name": name});
+            tool_use_script("msg_27_n", id, "Agent", &input.to_string())
+        })
+        .collect();
+    queue.push(text_script("msg_27_m", "MAIN-DONE"));
+    for (teams, recorded) in [(true, "names-on"), (false, "names-off")] {
+        let ran = run(&queue, teams, |_| false);
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""), "{recorded}");
+        assert_eq!(ran.requests.len(), 4, "{recorded}: no sub-agent started");
+        let comparator = case(recorded);
+        for (id, name) in names {
+            let (ours, error) = result(&ran.requests, id);
+            assert!(error, "{recorded} {name}: {ours}");
+            let theirs = comparator["expect"]["requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|r| r["newMessages"].as_array().unwrap())
+                .flat_map(|m| m["blocks"].as_array().unwrap())
+                .find(|b| b["type"] == "tool_result" && b["tool_use_id"] == id)
+                .unwrap()["content"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let issues = |text: &str| -> Vec<Value> {
+                let text = text
+                    .strip_prefix("<tool_use_error>InputValidationError: ")
+                    .unwrap_or_else(|| panic!("{text}"))
+                    .strip_suffix("</tool_use_error>")
+                    .unwrap();
+                serde_json::from_str(text).unwrap()
+            };
+            let (ours, theirs) = (issues(&ours), issues(&theirs));
+            for member in ["origin", "code", "format", "pattern", "path"] {
+                assert_eq!(ours[0][member], theirs[0][member], "{name} {member}");
+            }
+            let message = ours[0]["message"].as_str().unwrap();
+            let facts: &[&str] = match name {
+                "Bad Name" => &["letter", "digit", "underscore", "hyphen", "64"],
+                _ => &[
+                    "main",
+                    "team-lead",
+                    "user",
+                    "system",
+                    "agent ID",
+                    "session ID",
+                ],
+            };
+            for fact in facts {
+                assert!(message.contains(fact), "{name}: {fact} in {message}");
+            }
+        }
+    }
+}

@@ -115,6 +115,13 @@ pub enum Effect {
     Tasks,
     /// /list-agents: its line.
     ListAgents(String),
+    /// /background: its line and its prompt, empty when none was given.
+    Background {
+        line: String,
+        prompt: String,
+    },
+    /// /stop in a background Session: its line.
+    Stop(String),
     /// /subtask: its line and its task, empty when none was given.
     Subtask {
         line: String,

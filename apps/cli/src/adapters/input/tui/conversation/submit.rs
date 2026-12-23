@@ -176,6 +176,7 @@ impl Conversation {
                 let mode = self.mode();
                 let mut running = start(
                     &mut self.turns,
+                    None,
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
@@ -278,7 +279,7 @@ impl Conversation {
             Err(TryLockError::WouldBlock) => return false,
         };
         if batch.is_empty() {
-            return false;
+            return self.notify_team(now, transcript);
         }
         // A run that went on by itself starts before the Turn of the end before it.
         self.launch_resumed(transcript);
@@ -339,9 +340,10 @@ impl Conversation {
         }
     }
 
-    /// Starts a Turn with `texts`, which no one typed: background commands' notifications, or
-    /// another Session's messages or idle notices. Their rows start the transcript's entry `at`.
-    /// Without a Model, or with a journal that cannot record them, only the rows are drawn.
+    /// Starts a Turn with `texts`, which no one typed: background commands' notifications, a
+    /// team's mail, or another Session's messages or idle notices. Their rows start the
+    /// transcript's entry `at`. Without a Model, or with a journal that cannot record them, only
+    /// the rows are drawn.
     pub(super) fn send_unprompted(
         &mut self,
         texts: Vec<String>,
@@ -382,6 +384,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
+            None,
             outgoing,
             self.fallback.as_ref(),
             None,
@@ -475,6 +478,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
+            None,
             outgoing,
             self.fallback.as_ref(),
             Some(draft),
@@ -526,17 +530,19 @@ impl Conversation {
     }
 
     /// Whether a background command's notification is still to come: a command the Actions
-    /// run, or one that ended with its notification queued ([`tools::Actions::running`]). While a
-    /// Turn's thread holds the Actions it is not known, and the shell looks again.
+    /// run, or one that ended with its notification queued ([`tools::Actions::running`]), or
+    /// something a teammate sent the lead. While a Turn's thread holds the Actions it is not
+    /// known, and the shell looks again.
     pub(super) fn notification_pending(&self) -> Option<bool> {
         let Some((actions, _)) = &self.actions else {
             return Some(false);
         };
-        match actions.try_lock() {
-            Ok(actions) => Some(actions.running()),
-            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().running()),
-            Err(TryLockError::WouldBlock) => None,
-        }
+        let actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(actions.running() || actions.agents.team.has_mail())
     }
 
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
@@ -1086,6 +1092,8 @@ impl Conversation {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn start(
     turns: &mut Turns,
+    // The context after the prompt, when the journal already holds them.
+    recorded_before: Option<Vec<Message>>,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
@@ -1112,6 +1120,7 @@ pub(super) fn start(
         prompt_hooks_ran: false,
         interrupt: None,
         recorded,
+        recorded_before,
         mode,
         attached,
         hooks,

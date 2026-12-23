@@ -468,6 +468,33 @@ impl Running {
             self.call = None;
             return;
         }
+        // A name that cannot name an agent leaves the row under the calls before it
+        // (fixtures/background/team-in-process-120x40.json, t-names `running`).
+        if call.agent.is_some() && content.starts_with("<tool_use_error>InputValidationError") {
+            transcript.push(Entry::Refusal("Invalid tool parameters".into()));
+            self.call = None;
+            return;
+        }
+        // A teammate's launch shows its call alone
+        // (fixtures/background/team-in-process-120x40.json, t-life `go`).
+        if call.agent.is_some() && !failed && content.starts_with(tools::team::SPAWNED) {
+            transcript.push(Entry::Rows(vec![format!("● {}", call.agent_title())]));
+            self.call = None;
+            return;
+        }
+        // A teammate TaskStop stopped (fixtures/background/team-in-process-120x40.json, t-stop).
+        let teammate = (call.tool == "TaskStop" && !failed)
+            .then(|| tools::team::stopped_teammate(content))
+            .flatten();
+        if let Some(description) = teammate {
+            let description = web_permission_text(&description, false);
+            transcript.push(Entry::Rows(vec![
+                "\u{25cf} Stop Task".into(),
+                format!("  \u{23bf} \u{a0}{description} \u{b7} stopped"),
+            ]));
+            self.call = None;
+            return;
+        }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
                 Some(web_permission_text(content, false).into_owned())
