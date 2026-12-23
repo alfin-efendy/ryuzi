@@ -308,11 +308,12 @@ fn a_family_the_sessions_provider_lacks_keeps_the_sessions_model() {
     }
 }
 
-/// A Model of another Provider named by its qualified ID still needs the consent no print run can
+/// A Model of another Provider named by its qualified ID (the call takes only a family, so the
+/// sub-agent variable names it) still needs the consent no print run can
 /// give, from a Session on OpenAI as from one on Anthropic.
 #[test]
 fn a_qualified_model_of_another_provider_still_needs_consent() {
-    let run = on_openai(Some("anthropic::claude-opus-5-5"), None, None);
+    let run = on_openai(None, None, Some("anthropic::claude-opus-5-5"));
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
     let bodies = bodies(&run);
     assert_eq!(bodies.len(), 2, "a sub-agent request went out");
