@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/100
 type: story
 title: "Ask the Combo target that answered for the Session title"
-status: ready-for-agent
+status: done
 blocked_by: [97]
 covers: [R32]
 areas: [session-titles/combo]

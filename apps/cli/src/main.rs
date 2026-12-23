@@ -55,11 +55,14 @@ fn main() -> ExitCode {
             resume,
             fork_of,
             options,
+            carried,
+            reply,
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id, resume, fork_of, options);
-            (Ok(shell), Some(tui::Hosted { job, prompt }))
+            let shell = cli::background::shell(session_id, resume, fork_of, options, &carried);
+            let hosted = tui::Hosted { job, prompt, reply };
+            (Ok(shell), Some(hosted))
         }
         invocation => (invocation, None),
     };
@@ -279,6 +282,12 @@ fn main() -> ExitCode {
                     agents,
                     hosted,
                     inbox,
+                    relaunch: cli::background::carried_flags(
+                        &args
+                            .iter()
+                            .map(|word| word.to_string_lossy().into_owned())
+                            .collect::<Vec<_>>(),
+                    ),
                 };
                 tui::run(opening, launched)
             }
@@ -502,6 +511,7 @@ fn main() -> ExitCode {
             {
                 let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
                 actions.on_workflow_end(|| debug::log(Level::Debug, "[engine] workflow ended"));
+                actions.on_ignored_workflow_model(|line| debug::log(Level::Debug, line));
                 (assembled.chat).offer(&actions);
             }
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
@@ -544,6 +554,7 @@ fn main() -> ExitCode {
                 limit,
                 Arc::new(adapters::output::workflow::records::Disk),
                 assembled.chat.credential_mask().clone(),
+                None,
             );
             // The Session goes to the run with its configuration; without one, it ends with the
             // run all the same.

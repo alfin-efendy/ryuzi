@@ -36,6 +36,8 @@ pub struct Recording {
     /// Each part, the block's end and the message's end wait for one release.
     gate: Mutex<Option<Receiver<()>>>,
     held: Mutex<std::collections::HashMap<String, Receiver<Vec<Content>>>>,
+    /// What the request with each prompt fails with ([`Recording::fail_prompt`]).
+    failing: Mutex<std::collections::HashMap<String, TurnError>>,
     requests: Mutex<Vec<Request>>,
     /// The secret of each credential a login used.
     logins: Mutex<Vec<String>>,
@@ -72,6 +74,7 @@ impl Recording {
             failure: Mutex::new(None),
             gate: Mutex::new(None),
             held: Mutex::default(),
+            failing: Mutex::default(),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
             keys: Mutex::new(Vec::new()),
@@ -125,6 +128,12 @@ impl Recording {
         let (send, replies) = mpsc::channel();
         self.held.get_mut().unwrap().insert(prompt.into(), replies);
         send
+    }
+
+    /// Fail the request with `prompt` with `error`, whenever it arrives: it takes no turn.
+    pub fn fail_prompt(&mut self, prompt: &str, error: TurnError) {
+        let failing = self.failing.get_mut().unwrap();
+        failing.insert(prompt.into(), error);
     }
 
     pub fn shared(self) -> Arc<Recording> {
@@ -212,6 +221,11 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
+        if let Some(crate::domain::session::Message::User(prompt)) = request.messages.last() {
+            if let Some(error) = self.failing.lock().unwrap().remove(prompt) {
+                return Err(error);
+            }
+        }
         let held = match request.messages.last() {
             Some(crate::domain::session::Message::User(prompt)) => {
                 self.held.lock().unwrap().remove(prompt)

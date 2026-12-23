@@ -518,7 +518,7 @@ pub(super) struct Join {
 }
 
 /// What a selection knows of the transcript's rows beyond their cells, each list in row order.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Copying {
     pub joins: Vec<(usize, Join)>,
     /// The rows whose cells that are never selected [`row_gutter`] does not tell, and how many

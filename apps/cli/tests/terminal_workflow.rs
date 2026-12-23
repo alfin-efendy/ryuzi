@@ -1,0 +1,970 @@
+//! The Workflow tool in the shell (F12 R66; ticket f12-background-and-delegated-work/53) on a
+//! Windows pseudo console driven through `tools/conpty-capture` (seam AS2), replaying
+//! fixtures/background/workflow-shell-120x40.json against the mock Provider: the screens, what
+//! the requests carried (AS3) and what the Workspace holds afterwards (AS4).
+//!
+//! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
+//! host, so they run only when asked for: `cargo test -- --ignored`.
+
+#![cfg(windows)]
+
+mod common;
+
+use common::json::Json;
+use common::mock::{text_script, tool_use_script, MockProvider};
+use common::shell::{
+    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, row, sleep, text, wait_for,
+    wait_for_within, Capture, Probe, Step,
+};
+use regex::Regex;
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+
+const MODEL: &str = "claude-opus-5-5";
+const FIXTURE: &str = include_str!("../../../tests/fixtures/background/workflow-shell-120x40.json");
+/// What only a workflow agent's request holds: the first sentence of its instructions.
+const AGENT: &str = "You are an agent that a workflow script started.";
+
+/// The recorded case `name`.
+fn recorded(name: &str) -> Value {
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let case = cases.iter().find(|case| case["case"] == name);
+    case.unwrap_or_else(|| panic!("no case {name}")).clone()
+}
+
+/// A recorded case set up for Ryuzi: a trusted Workspace `~\ws` with the case's local settings
+/// and files, and the mock Provider with the case's replies.
+struct Case {
+    recorded: Value,
+    probe: Probe,
+    ws: PathBuf,
+    gates: PathBuf,
+    mock: MockProvider,
+}
+
+impl Case {
+    fn new(name: &str) -> Case {
+        Case::held(name, &[])
+    }
+
+    /// As [`Case::new`], the workflow agents' reply `n`, counted from 1, waiting until the test
+    /// opens gate `n`, for the request that holds the text `held` gives for it.
+    fn held(name: &str, held: &[(usize, &str)]) -> Case {
+        let recorded = recorded(name);
+        let probe = Probe::new();
+        let ws = probe.home.join("ws");
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        probe.seed_profile(&[&ws]);
+        probe.write_settings("{\"theme\": \"auto\"}\n");
+        if let Some(settings) = recorded.get("localSettings") {
+            fs::write(ws.join(".ryuzi/settings.local.json"), settings.to_string()).unwrap();
+        }
+        for file in recorded["files"].as_array().into_iter().flatten() {
+            let path = file["path"].as_str().unwrap().replace(".claude", ".ryuzi");
+            let path = ws.join(path.trim_start_matches("{ws}\\"));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, file["text"].as_str().unwrap()).unwrap();
+        }
+        let gates = probe.dir("mock");
+        let escaped = ws.to_string_lossy().replace('\\', "\\\\");
+        let mut args: Vec<String> = ["--target-model", MODEL, "--reply", "ok"]
+            .map(str::to_owned)
+            .to_vec();
+        let mut queue = |file: String, head: String, reply: &Value| {
+            let script = match reply.get("tool") {
+                Some(tool) => tool_use_script(
+                    &format!("msg_{file}"),
+                    reply["id"].as_str().unwrap(),
+                    tool.as_str().unwrap(),
+                    &reply["input"].to_string().replace("{ws}", &escaped),
+                ),
+                None => text_script(&format!("msg_{file}"), reply["text"].as_str().unwrap()),
+            };
+            let path = gates.join(file);
+            fs::write(&path, format!("{head}\n{script}")).unwrap();
+            args.push("--queue-events".into());
+            args.push(path.display().to_string());
+        };
+        for (n, reply) in recorded["queue"].as_array().unwrap().iter().enumerate() {
+            queue(format!("main-{n}.sse"), format!("@unless {AGENT}\n"), reply);
+        }
+        let agents = recorded["agentQueue"].as_array();
+        for (n, reply) in agents.into_iter().flatten().enumerate() {
+            let n = n + 1;
+            let mut head = format!("@match {AGENT}\n");
+            if let Some((_, text)) = held.iter().find(|(gate, _)| *gate == n) {
+                head.push_str(&format!("@match {text}\n"));
+                let gate = gates.join(format!("gate-{n}"));
+                head.push_str(&format!("@hold {}\n", gate.display()));
+            }
+            queue(format!("agent-{n}.sse"), head, reply);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&gates, &args);
+        Case {
+            recorded,
+            probe,
+            ws,
+            gates,
+            mock,
+        }
+    }
+
+    fn open_gate(&self, n: usize) {
+        fs::write(self.gates.join(format!("gate-{n}")), "").unwrap();
+    }
+
+    /// Launches the shell with the case's arguments and runs `steps`; `observe` hears each
+    /// step's label once the step ran, and the shell waits for it after a [`checkpoint`].
+    fn launch(&self, steps: Vec<Step>, mut observe: impl FnMut(&str)) -> Capture {
+        self.launch_with(steps, &[], &mut observe)
+    }
+
+    fn launch_with(
+        &self,
+        steps: Vec<Step>,
+        variables: &[(&'static str, String)],
+        observe: &mut dyn FnMut(&str),
+    ) -> Capture {
+        let argv: Vec<&str> = self.recorded["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.as_str().unwrap())
+            .collect();
+        let mut extra = vec![
+            ("ANTHROPIC_BASE_URL", self.mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ];
+        extra.extend_from_slice(variables);
+        let mode = match argv.last() {
+            Some(&"acceptEdits") => "accept edits on",
+            _ => "? for shortcuts",
+        };
+        let mut all = vec![wait_for("composer", mode)];
+        all.extend(steps);
+        all.extend(exit_by_ctrl_c_twice());
+        let observed = |record: &Json| observe(record["label"].str());
+        self.probe
+            .launch_observed(&argv, &self.ws, (120, 40), &all, &extra, observed)
+    }
+
+    /// The requests for the Model so far, in the order they arrived: whether a workflow agent
+    /// sent each, and its body.
+    fn requests(&self) -> Vec<(bool, Value)> {
+        self.mock
+            .log()
+            .iter()
+            .filter(|record| {
+                record["type"].str() == "request" && !record["path"].str().contains("count_tokens")
+            })
+            .map(|record| record["bodyUtf8"].str().to_owned())
+            .filter_map(|body| {
+                let value: Value = serde_json::from_str(&body).ok()?;
+                (value["model"] == MODEL).then(|| (body.contains(AGENT), value))
+            })
+            .collect()
+    }
+
+    fn agent_requests(&self) -> Vec<Value> {
+        let requests = self.requests().into_iter();
+        requests
+            .filter(|(agent, _)| *agent)
+            .map(|(_, b)| b)
+            .collect()
+    }
+
+    fn main_requests(&self) -> Vec<Value> {
+        let requests = self.requests().into_iter();
+        requests
+            .filter(|(agent, _)| !*agent)
+            .map(|(_, b)| b)
+            .collect()
+    }
+
+    fn recorded_screen(&self, label: &str) -> &Value {
+        let screens = self.recorded["screens"].as_array().unwrap();
+        let screen = screens.iter().find(|screen| screen["label"] == label);
+        screen.unwrap_or_else(|| panic!("no recorded screen {label}"))
+    }
+
+    /// The recorded screen after step `label`, as Ryuzi draws it: 40 rows.
+    fn screen(&self, label: &str) -> Vec<String> {
+        let screen = self.recorded_screen(label);
+        let ws = self.ws.to_string_lossy();
+        (0..40)
+            .map(|n| {
+                let row = screen["rows"][n.to_string()].as_str().unwrap_or_default();
+                // Ryuzi's name in the amend placeholders (ADR 0001).
+                row.replace("Claude", "Ryuzi").replace("{ws}", &ws)
+            })
+            .collect()
+    }
+
+    /// Compares rows `rows` of the screen after step `label` with the recorded ones.
+    fn assert_rows(&self, capture: &Capture, label: &str, rows: std::ops::Range<usize>) {
+        self.assert_after(capture, label, label, rows);
+    }
+
+    /// Compares rows `rows` of the screen after step `step` with the recorded screen `label`,
+    /// and the cells those rows draw in inverse video: the drawn cursor of an input.
+    fn assert_after(
+        &self,
+        capture: &Capture,
+        step: &str,
+        label: &str,
+        rows: std::ops::Range<usize>,
+    ) {
+        let want = self.screen(label);
+        let screen = capture.screen(step);
+        let got: Vec<String> = rows.clone().map(|n| settled(&row(screen, n))).collect();
+        let want: Vec<String> = rows.clone().map(|n| settled(&want[n])).collect();
+        assert_eq!(got, want, "{} {label}", self.recorded["case"]);
+        let drawn: Vec<(usize, usize, usize)> = inverse_runs(screen)
+            .into_iter()
+            .filter(|(at, ..)| rows.contains(at))
+            .collect();
+        let recorded = self.recorded_screen(label)["inverse"].as_array();
+        let want: Vec<(usize, usize, usize)> = recorded
+            .into_iter()
+            .flatten()
+            .map(|run| {
+                let at = |i: usize| run[i].as_u64().unwrap() as usize;
+                (at(0), at(1), at(2))
+            })
+            .filter(|(at, ..)| rows.contains(at))
+            .collect();
+        assert_eq!(drawn, want, "{} {label}: inverse", self.recorded["case"]);
+    }
+
+    /// Compares every row below the header.
+    fn assert_screen(&self, capture: &Capture, label: &str) {
+        self.assert_rows(capture, label, 4..40);
+    }
+
+    /// Compares the rows of the dialog open after step `label`, from its rule down, where the
+    /// terminal's cursor is hidden.
+    fn assert_dialog(&self, capture: &Capture, label: &str) {
+        let want = self.screen(label);
+        let from = want.iter().position(|row| row.starts_with('─')).unwrap();
+        self.assert_rows(capture, label, from..40);
+        assert!(
+            !capture.screen(label)["cursor"]["visible"].bool(),
+            "{label}"
+        );
+    }
+}
+
+/// A row without what a run decides: elapsed seconds, the completion row's verb and time, the
+/// time of a reply's label, the effort hint that shows for a while, and the comparator's hint
+/// for the agent view, which Ryuzi has not built (ADR 0025).
+fn settled(row: &str) -> String {
+    let row = row.replace(" · ← for agents", "");
+    if row.trim_start() == "◐ medium · /effort" {
+        return String::new();
+    }
+    let done = Regex::new(r"^✻ \p{L}+ for \d+s · done .*$").unwrap();
+    if done.is_match(&row) {
+        return "✻ Worked for {t} · done {clock}".into();
+    }
+    let label = Regex::new(r"^ +(?:\d{1,2}:\d{2} [AP]M|\{clock\}) (claude-opus-5-5)$").unwrap();
+    let row = label.replace(&row, "{clock} $1");
+    let elapsed =
+        Regex::new(r"(Completed in |Failed in |completed · |\d+/\d+ · |▱  )\d+s").unwrap();
+    elapsed.replace_all(&row, "${1}{t}").into_owned()
+}
+
+/// The content of the tool result of call `id` in the request `body`, and whether it is an
+/// error.
+fn result_of(body: &Value, id: &str) -> (String, bool) {
+    let messages = body["messages"].as_array().unwrap();
+    let block = messages
+        .iter()
+        .flat_map(|message| message["content"].as_array().into_iter().flatten())
+        .find(|block| block["tool_use_id"] == id)
+        .unwrap_or_else(|| panic!("no result of {id}"));
+    let text = match &block["content"] {
+        Value::String(text) => text.clone(),
+        content => content[0]["text"].as_str().unwrap().to_owned(),
+    };
+    (text, block["is_error"] == true)
+}
+
+/// The text of the last message of the request `body`, its blocks joined.
+fn last_texts(body: &Value) -> String {
+    let message = body["messages"].as_array().unwrap().last().unwrap();
+    match &message["content"] {
+        Value::String(text) => text.clone(),
+        content => content
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+/// Types `prompt` and sends it.
+fn submit(label: &str, prompt: &str) -> [Step; 2] {
+    [
+        text(&format!("type-{label}"), prompt),
+        keys(&format!("submit-{label}"), &["Enter"]),
+    ]
+}
+
+/// One press of `key` under the step `label`.
+fn press(label: &str, key: &str) -> Step {
+    keys(label, &[key])
+}
+
+/// The steps that wait for the review dialog of a prompt.
+fn review() -> Vec<Step> {
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("dialog", "ctrl+g to edit script in $EDITOR"));
+    steps
+}
+
+/// The launch's result and the notification of a completed run, as the Model gets them: the
+/// facts of the recording, in the request after the launch and in the one the end starts.
+fn assert_told(case: &Case, description: &str, result: &str) {
+    let requests = case.main_requests();
+    let (launched, error) = result_of(&requests[1], "toolu_wf53_1");
+    assert!(!error, "{launched}");
+    assert!(launched.starts_with("The workflow runs in the background as task w"));
+    assert!(
+        launched.contains(&format!("Summary: {description}")),
+        "{launched}"
+    );
+    let told = last_texts(&requests[2]);
+    for fact in [
+        "<status>completed</status>".to_owned(),
+        format!("<summary>Dynamic workflow \"{description}\" completed</summary>"),
+        format!("<result>{result}</result>"),
+    ] {
+        assert!(told.contains(&fact), "{fact}: {told}");
+    }
+}
+
+/// workflow-shell-120x40.json, t-inline: under an allow rule an inline script launches, its call
+/// and the rows under the composer show it running while its agent is held, and its end
+/// completes both rows and starts a Turn of its own.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_workflow_call_shows_its_launch_progress_and_completion() {
+    let case = Case::held("t-inline", &[(1, "WF53-CHILD hold.")]);
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("launched", "0/1"),
+        press("verbose", "Ctrl+O"),
+        press("verbose-off", "Ctrl+O"),
+        wait_for("done", "✻ Worked for"),
+        press("done-verbose", "Ctrl+O"),
+        press("done-verbose-off", "Ctrl+O"),
+    ]);
+    let capture = case.launch(steps, |label| {
+        if label == "verbose-off" {
+            case.open_gate(1);
+        }
+    });
+    case.assert_screen(&capture, "launched");
+    case.assert_rows(&capture, "verbose", 4..39);
+    case.assert_screen(&capture, "verbose-off");
+    case.assert_screen(&capture, "done");
+    case.assert_rows(&capture, "done-verbose", 4..39);
+    assert_told(&case, "One held agent", r#"{"answer":"HELD-ANSWER"}"#);
+}
+
+/// t-named and t-path: a call by name and one by script path show their own call rows, which the
+/// detailed transcript gives the whole path.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_named_call_and_a_script_path_show_their_rows() {
+    for (name, description, result) in [
+        ("t-named", "Marker fifty-three", "\"named-marker\""),
+        ("t-path", "Read from a file", "\"CHILD-ANSWER\""),
+    ] {
+        let case = Case::new(name);
+        let mut steps = submit("run", "Run it.").to_vec();
+        steps.extend([
+            wait_for("done", "NOTIFIED-FIFTY-THREE"),
+            press("verbose", "Ctrl+O"),
+            press("verbose-off", "Ctrl+O"),
+        ]);
+        let capture = case.launch(steps, |_| {});
+        case.assert_screen(&capture, "done");
+        case.assert_rows(&capture, "verbose", 4..39);
+        assert_told(&case, description, result);
+    }
+}
+
+/// t-throw: a script that throws fails its run; the call row, the row under the composer and the
+/// notification row say so. The stack in the notification is the engine's own.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_thrown_error_shows_the_failure_rows() {
+    let case = Case::new("t-throw");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+    let capture = case.launch(steps, |_| {});
+    case.assert_rows(&capture, "done", 4..15);
+    case.assert_rows(&capture, "done", 33..40);
+    let screen = capture.screen("done");
+    let rows: Vec<String> = (15..33).map(|n| row(screen, n)).collect();
+    let failed = "● Dynamic workflow \"Throws on purpose\" failed: Error: boom-53";
+    assert!(rows[0].starts_with(failed), "{rows:?}");
+    let note = rows.iter().position(|row| row == "● NOTIFIED-FIFTY-THREE");
+    let note = note.expect("the reply to the notification");
+    // The notification's row wraps, its later rows two cells in, and ends with its time.
+    assert!(
+        rows[1..note - 1].iter().all(|row| row.starts_with("  ")),
+        "{rows:?}"
+    );
+    assert!(rows[note - 2].ends_with("s"), "{rows:?}");
+    let told = last_texts(&case.main_requests()[2]);
+    assert!(told.contains("<status>failed</status>"), "{told}");
+    let summary = "<summary>Dynamic workflow \"Throws on purpose\" failed: Error: boom-53";
+    assert!(told.contains(summary), "{told}");
+}
+
+/// t-syntax, t-invalid, t-unknown and r-named-deny: a script or name the call cannot run, and a deny rule
+/// for the name, leave the error under the call's row.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_call_that_cannot_run_shows_its_error_under_its_row() {
+    // Ryuzi words a script's failure its own way after the recorded first words (ticket 41),
+    // and has no built-in deep-research to list for an unknown name (ticket 55).
+    for (name, label, error) in [
+        ("t-syntax", "done", "  ⎿  Error: Invalid workflow script: "),
+        ("t-invalid", "done", "  ⎿  Error: Invalid workflow script: "),
+        (
+            "t-unknown",
+            "done",
+            "  ⎿  Error: Workflow \"nope\" not found. Available:",
+        ),
+        (
+            "r-named-deny",
+            "dialog",
+            "  ⎿  Error: Workflow marker53 blocked by permission rules",
+        ),
+    ] {
+        let case = Case::new(name);
+        let mut steps = submit("run", "Run it.").to_vec();
+        steps.push(wait_for("done", "✻ Worked for"));
+        let capture = case.launch(steps, |_| {});
+        let want = case.screen(label);
+        let screen = capture.screen("done");
+        assert_eq!(row(screen, 8), want[8], "{name}");
+        let got = row(screen, 9).replace('\u{a0}', " ");
+        assert!(got.starts_with(error), "{name}: {got}");
+    }
+}
+
+/// t-phases: a run of two agents counts both on its call row and on its row under the composer.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_run_of_two_phases_counts_its_agents() {
+    let case = Case::new("t-phases");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+    let capture = case.launch(steps, |_| {});
+    case.assert_screen(&capture, "done");
+    assert_eq!(case.agent_requests().len(), 2);
+}
+
+/// t-two: two runs have a row each under the composer, aligned by their names; each end is told
+/// in a Turn of its own; and a row leaves 30 seconds after its run ended, its call then pointing
+/// at /workflows.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn two_runs_have_a_row_each_until_30_seconds_after_their_end() {
+    let case = Case::held(
+        "t-two",
+        &[(1, "WF53-CHILD hold a."), (2, "WF53-CHILD hold b.")],
+    );
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("launched", "◯ b"),
+        sleep("release-a", 100),
+        wait_for("escape", "✻ Waiting for 1 dynamic workflow"),
+        sleep("release-b", 100),
+        wait_for("done", "NOTIFIED-AGAIN"),
+        sleep("evicting", 31_000),
+        sleep("evicted", 500),
+    ]);
+    let capture = case.launch(steps, |label| match label {
+        "release-a" => case.open_gate(1),
+        "release-b" => case.open_gate(2),
+        _ => {}
+    });
+    for label in ["launched", "escape", "done", "evicted"] {
+        case.assert_screen(&capture, label);
+    }
+}
+
+/// r-inline-yes and r-named-yes: without an allow rule the script is reviewed; nothing runs
+/// before Yes, and a plain Yes saves no rule.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_review_runs_the_script_only_after_yes() {
+    for (name, description, result) in [
+        (
+            "r-inline-yes",
+            "Review me first",
+            r#"{"answer":"CHILD-ANSWER"}"#,
+        ),
+        ("r-named-yes", "Marker fifty-three", "\"CHILD-ANSWER\""),
+    ] {
+        let case = Case::new(name);
+        let mut steps = review();
+        steps.extend([
+            checkpoint(sleep("waiting", 1500)),
+            press("accept", "Enter"),
+            wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        ]);
+        let mut before = None;
+        let capture = case.launch(steps, |label| {
+            if label == "waiting" {
+                before = Some(case.requests().len());
+            }
+        });
+        assert_eq!(
+            before,
+            Some(1),
+            "{name}: no request while the review is open"
+        );
+        // The named review's saved choice wraps with this run's folder, which
+        // `a_named_review_saves_the_rule_for_its_name` compares.
+        if name == "r-inline-yes" {
+            case.assert_dialog(&capture, "dialog");
+        }
+        case.assert_screen(&capture, "done");
+        assert_told(&case, description, result);
+        let settings = fs::read_to_string(case.ws.join(".ryuzi/settings.local.json"));
+        assert!(settings.is_err(), "{name}: a plain Yes saves no rule");
+    }
+}
+
+/// r-inline, r-named and r-path: No and Esc refuse the call; no agent starts, and the next
+/// request carries the refusal.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_refused_or_dismissed_review_starts_nothing() {
+    for (name, answer) in [
+        (
+            "r-inline-no",
+            vec![
+                press("down-1", "Down"),
+                press("down-2", "Down"),
+                press("enter", "Enter"),
+            ],
+        ),
+        ("r-inline-escape", vec![press("escape", "Escape")]),
+        ("r-named-escape", vec![press("escape", "Escape")]),
+        (
+            "r-named-no",
+            vec![
+                press("down-1", "Down"),
+                press("down-2", "Down"),
+                press("down-3", "Down"),
+                press("enter", "Enter"),
+            ],
+        ),
+        (
+            "r-path-no",
+            vec![
+                press("down-1", "Down"),
+                press("down-2", "Down"),
+                press("enter", "Enter"),
+            ],
+        ),
+        ("r-path-escape", vec![press("escape", "Escape")]),
+    ] {
+        let case = Case::new(name);
+        let mut steps = review();
+        steps.extend(answer);
+        steps.push(wait_for("answered", "Dynamic workflow cancelled"));
+        steps.extend(submit("more", "Again."));
+        steps.push(wait_for("again", "AGAIN-ANSWER"));
+        let capture = case.launch(steps, |_| {});
+        if name == "r-inline-no" {
+            case.assert_dialog(&capture, "down-2");
+        }
+        // The named review's saved choice wraps with this run's folder, which
+        // `a_named_review_saves_the_rule_for_its_name` compares.
+        if name == "r-path-no" {
+            case.assert_dialog(&capture, "dialog");
+        }
+        case.assert_screen(&capture, "answered");
+        case.assert_screen(&capture, "again");
+        assert!(case.agent_requests().is_empty(), "{name}");
+        let requests = case.main_requests();
+        assert_eq!(requests.len(), 2, "{name}");
+        let (result, error) = result_of(&requests[1], "toolu_wf53_1");
+        assert!(
+            error && result.starts_with("The user doesn't want to proceed"),
+            "{result}"
+        );
+        assert!(last_texts(&requests[1]).ends_with("Again."), "{name}");
+        let settings = fs::read_to_string(case.ws.join(".ryuzi/settings.local.json"));
+        assert!(settings.is_err(), "{name}: a refusal saves no rule");
+    }
+}
+
+/// r-named-saved: a call by name offers to save the rule for its name, saves it as a local one,
+/// and the next call of that name runs without a review.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_named_review_saves_the_rule_for_its_name() {
+    let case = Case::new("r-named-saved");
+    let mut steps = review();
+    steps.extend([
+        press("down-1", "Down"),
+        press("saved", "Enter"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    steps.extend(submit("second", "Run it again."));
+    steps.push(wait_for("second", "NOTIFIED-AGAIN"));
+    let capture = case.launch(steps, |_| {});
+
+    // The recorded choice wraps its folder under it; this run's folder wraps where its own
+    // length makes it.
+    let mut want = case.screen("dialog");
+    let at = want
+        .iter()
+        .position(|row| row.contains("2. Yes, and don't ask"))
+        .unwrap();
+    let label = format!(
+        "Yes, and don't ask again for marker53 in {}",
+        case.ws.display()
+    );
+    let mut lines: Vec<String> = Vec::new();
+    for word in label.split(' ') {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= 113 => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    let choice = lines.iter().enumerate().map(|(n, line)| match n {
+        0 => format!("    2. {line}"),
+        _ => format!("       {line}"),
+    });
+    want.splice(at..at + 2, choice.collect::<Vec<_>>());
+    let from = want.iter().position(|row| row.starts_with('─')).unwrap();
+    let want = &want[from..];
+    let screen = capture.screen("dialog");
+    let got: Vec<String> = (40 - want.len()..40).map(|n| row(screen, n)).collect();
+    assert_eq!(got, want, "the named review");
+
+    case.assert_after(&capture, "done", "saved", 4..40);
+    let settings = fs::read_to_string(case.ws.join(".ryuzi/settings.local.json")).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(
+        settings["permissions"]["allow"],
+        serde_json::json!(["Workflow(marker53)"])
+    );
+    let second = capture.screen("second");
+    let text: Vec<String> = (0..40).map(|n| row(second, n)).collect();
+    assert!(
+        !text
+            .iter()
+            .any(|row| row.contains("Run a dynamic workflow?")),
+        "{text:?}"
+    );
+    assert_eq!(case.agent_requests().len(), 2);
+}
+
+/// Ticket 53 AC3, with r-path-yes: what runs is the script the review showed, though the file
+/// changed while it was open (source only: chunk-8d7sd4x9.js `checkPermissions`, `updatedInput`).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn the_reviewed_script_runs_though_its_file_changed() {
+    let case = Case::new("r-path-yes");
+    let file = case.ws.join(r"flows\path53.js");
+    let shown = fs::read_to_string(&file).unwrap();
+    let changed = shown.replace("from the file.", "from the changed file.");
+    let mut steps = review();
+    steps.extend([
+        checkpoint(sleep("changing", 500)),
+        press("accept", "Enter"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    let capture = case.launch(steps, |label| {
+        if label == "changing" {
+            fs::write(&file, &changed).unwrap();
+        }
+    });
+    case.assert_dialog(&capture, "dialog");
+    case.assert_screen(&capture, "done");
+    assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+    let agents = case.agent_requests();
+    assert_eq!(agents.len(), 1);
+    let task = agents[0].to_string();
+    assert!(task.contains("WF53-CHILD from the file."), "{task}");
+    assert!(!task.contains("from the changed file."), "{task}");
+}
+
+/// r-inline-amend-yes and r-inline-amend-no: Tab turns Yes and No into inputs; the words go
+/// with the answer.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn tab_adds_words_to_a_reviews_answer() {
+    let case = Case::new("r-inline-amend-yes");
+    let mut steps = review();
+    steps.extend([
+        press("tab", "Tab"),
+        text("words", "mind the gap"),
+        press("accept", "Enter"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_dialog(&capture, "tab");
+    case.assert_dialog(&capture, "words");
+    case.assert_screen(&capture, "done");
+    let requests = case.main_requests();
+    assert!(last_texts(&requests[1]).contains("mind the gap"));
+
+    let case = Case::new("r-inline-amend-no");
+    let mut steps = review();
+    steps.extend([
+        press("down-1", "Down"),
+        press("down-2", "Down"),
+        press("tab", "Tab"),
+        text("words", "not this one"),
+        press("enter", "Enter"),
+        wait_for("answered", "AGAIN-ANSWER"),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_dialog(&capture, "tab");
+    case.assert_dialog(&capture, "words");
+    case.assert_rows(&capture, "enter", 4..13);
+    assert!(case.agent_requests().is_empty());
+    let (result, error) = result_of(&case.main_requests()[1], "toolu_wf53_1");
+    assert!(error && result.ends_with("not this one"), "{result}");
+}
+
+/// r-edit: ctrl+g opens the script in the editor; the review shows what it saved, and that runs.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn ctrl_g_edits_the_reviewed_script() {
+    let case = Case::new("r-edit");
+    let dir = case.probe.dir("editor");
+    let script = case.recorded["queue"][0]["input"]["script"]
+        .as_str()
+        .unwrap();
+    let edited = script
+        .replace("Review me first", "Edited in the editor")
+        .replace("answer.", "answer edited.");
+    fs::write(dir.join("edited.js"), edited).unwrap();
+    let editor = dir.join("editor.cmd");
+    fs::write(&editor, "@copy /y \"%~dp0edited.js\" %1 >nul\r\n").unwrap();
+    let mut steps = review();
+    steps.extend([
+        press("edit", "Ctrl+G"),
+        wait_for("edited", "Edited in the editor"),
+        press("accept", "Enter"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    let variables = [("VISUAL", editor.display().to_string())];
+    let capture = case.launch_with(steps, &variables, &mut |_| {});
+    case.assert_dialog(&capture, "edited");
+    case.assert_screen(&capture, "done");
+    let task = case.agent_requests()[0].to_string();
+    assert!(task.contains("WF53-CHILD answer edited."), "{task}");
+}
+
+/// r-inline-raw: the third choice swaps the phases for the script and back; No still refuses.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn the_review_shows_the_raw_script() {
+    let case = Case::new("r-inline-raw");
+    let mut steps = review();
+    steps.extend([
+        press("down-1", "Down"),
+        press("raw", "Enter"),
+        press("raw-down", "Down"),
+        press("raw-enter", "Enter"),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_dialog(&capture, "down-1");
+    case.assert_dialog(&capture, "raw");
+    case.assert_dialog(&capture, "raw-down");
+    case.assert_screen(&capture, "raw-enter");
+    assert!(case.agent_requests().is_empty());
+}
+
+/// w-yes: a workflow agent's call that needs approval asks in the shell, naming its workflow,
+/// while the run goes on.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_workflow_agents_question_names_its_workflow() {
+    let case = Case::new("w-yes");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        checkpoint(wait_for("ask", "Do you want to create out53.txt?")),
+        press("accept", "Enter"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    let mut before = None;
+    let capture = case.launch(steps, |label| {
+        if label == "ask" {
+            before = Some(case.ws.join("out53.txt").exists());
+        }
+    });
+    assert_eq!(before, Some(false), "nothing is written before the answer");
+    case.assert_screen(&capture, "ask");
+    case.assert_screen(&capture, "done");
+    let written = fs::read_to_string(case.ws.join("out53.txt")).unwrap();
+    assert_eq!(written, "WRITTEN-53\n");
+    let (result, error) = result_of(&case.agent_requests()[1], "toolu_child53_w");
+    assert!(!error && result.contains("out53.txt"), "{result}");
+}
+
+/// w-no, w-escape and w-unanswered: a refused question writes nothing and the agent goes on with
+/// the refusal; an unanswered one grants nothing.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_refused_or_unanswered_agent_question_writes_nothing() {
+    for (name, answer) in [
+        (
+            "w-no",
+            vec![
+                press("down-1", "Down"),
+                press("down-2", "Down"),
+                press("enter", "Enter"),
+            ],
+        ),
+        ("w-escape", vec![press("escape", "Escape")]),
+    ] {
+        let case = Case::new(name);
+        let mut steps = submit("run", "Run it.").to_vec();
+        steps.push(wait_for("ask", "Do you want to create out53.txt?"));
+        steps.extend(answer);
+        steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+        let capture = case.launch(steps, |_| {});
+        case.assert_screen(&capture, "ask");
+        case.assert_screen(&capture, "done");
+        assert!(!case.ws.join("out53.txt").exists(), "{name}");
+        let agents = case.agent_requests();
+        assert_eq!(agents.len(), 2, "{name}");
+        let (result, error) = result_of(&agents[1], "toolu_child53_w");
+        assert!(error, "{result}");
+        assert!(
+            result.starts_with("Permission for this tool use was denied."),
+            "{result}"
+        );
+    }
+
+    let case = Case::new("w-unanswered");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("ask", "Do you want to create out53.txt?"),
+        checkpoint(sleep("still", 5000)),
+        // Ctrl+C at an open question only answers it, so it is refused before the exit keys.
+        press("escape", "Escape"),
+        wait_for("done", "✻ Worked for"),
+    ]);
+    let mut unanswered = None;
+    let capture = case.launch(steps, |label| {
+        if label == "still" {
+            let written = case.ws.join("out53.txt").exists();
+            unanswered = Some((written, case.agent_requests().len()));
+        }
+    });
+    case.assert_screen(&capture, "still");
+    assert_eq!(
+        unanswered,
+        Some((false, 1)),
+        "nothing runs while it is open"
+    );
+}
+
+/// w-accept-edits and w-default-mode: the agent asks under the Session's mode, so acceptEdits
+/// asks nothing and default mode asks without an ask rule.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_workflow_agent_asks_under_the_sessions_mode() {
+    let case = Case::new("w-accept-edits");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for_within("done", "NOTIFIED-FIFTY-THREE", 30_000));
+    let capture = case.launch(steps, |_| {});
+    case.assert_screen(&capture, "done");
+    let written = fs::read_to_string(case.ws.join("out53.txt")).unwrap();
+    assert_eq!(written, "WRITTEN-53\n");
+
+    let case = Case::new("w-default-mode");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("ask", "Do you want to create out53.txt?"),
+        press("accept", "Enter"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    let capture = case.launch(steps, |_| {});
+    case.assert_screen(&capture, "ask");
+    case.assert_screen(&capture, "done");
+}
+
+/// A run goes on through /clear, as a background command does: its row stays and its agent's
+/// question still reaches the shell. Not recorded; Ryuzi's own.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_run_keeps_its_row_and_its_question_through_clear() {
+    let case = Case::held("w-yes", &[(1, "WF53-CHILD write the file.")]);
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("launched", "0/1"));
+    steps.extend(submit("clear", "/clear"));
+    steps.extend([
+        checkpoint(sleep("cleared", 1500)),
+        wait_for("ask", "from the \"writer\" workflow"),
+        press("escape", "Escape"),
+        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+    ]);
+    let capture = case.launch(steps, |label| {
+        if label == "cleared" {
+            case.open_gate(1);
+        }
+    });
+    let cleared = capture.screen("cleared");
+    let rows: Vec<String> = (0..40).map(|n| row(cleared, n)).collect();
+    assert!(!rows.iter().any(|row| row.contains("LAUNCHED")), "{rows:?}");
+    assert!(
+        rows.iter().any(|row| row.starts_with("  ◯ writer  ")),
+        "{rows:?}"
+    );
+    assert!(!case.ws.join("out53.txt").exists());
+}
+
+/// A reopened Session shows its Workflow call with where to see the run, and the row of its end
+/// (chunk-cjkrppb5.js; not recorded).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_reopened_session_keeps_its_workflow_rows() {
+    let mut case = Case::new("t-named");
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+    case.launch(steps, |_| {});
+
+    case.recorded["argv"]
+        .as_array_mut()
+        .unwrap()
+        .push("--continue".into());
+    let steps = vec![wait_for("reopened", "NOTIFIED-FIFTY-THREE")];
+    let capture = case.launch(steps, |_| {});
+    let screen = capture.screen("reopened");
+    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    let at = rows
+        .iter()
+        .position(|row| row == "● Workflow(dynamic workflow: marker53)");
+    let at = at.unwrap_or_else(|| panic!("no Workflow call: {rows:?}"));
+    assert_eq!(
+        rows[at + 1],
+        "  ⎿ \u{a0}/workflows to view dynamic workflow runs"
+    );
+    let ended = "● Dynamic workflow \"Marker fifty-three\" completed";
+    assert!(rows.iter().any(|row| row == ended), "{rows:?}");
+}

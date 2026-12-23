@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/54
 type: story
 title: "Resume an earlier workflow in the same Session"
-status: ready-for-agent
+status: done
 blocked_by: [46, 47, 59]
 covers: [R66]
 areas: [workflow-resume]

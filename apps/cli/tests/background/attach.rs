@@ -92,7 +92,7 @@ impl Bench {
     }
 
     /// Runs Ryuzi in the Workspace on a pseudo console of 120x40.
-    fn launch(&self, args: &[&str], steps: &[Step]) -> Capture {
+    pub(super) fn launch(&self, args: &[&str], steps: &[Step]) -> Capture {
         self.term
             .launch_with(args, &self.workspace, SIZE, steps, &self.extra())
     }
@@ -111,7 +111,7 @@ impl Bench {
         short_of(&stdout)
     }
 
-    fn idle() -> (Bench, String) {
+    pub(super) fn idle() -> (Bench, String) {
         let mut bench = Bench::new(&["--target-model", MAIN_MODEL, "--reply", "READY_FOR_ATTACH"]);
         let short = bench.bg("ATTACH_TEST");
         bench.status(&short, "idle");
@@ -195,7 +195,7 @@ impl Bench {
     }
 
     /// The text of the Session `short`'s console as its service kept it.
-    fn console(&self, short: &str) -> String {
+    pub(super) fn console(&self, short: &str) -> String {
         let answer = self.control(json!({"op": "terminal", "short": short}));
         assert_eq!(answer["ok"], true, "{answer}");
         answer["output"].as_str().unwrap().to_owned()
@@ -209,7 +209,7 @@ impl Bench {
         fs::write(path, serde_json::to_string_pretty(&job).unwrap()).unwrap();
     }
 
-    fn tick(&self, label: &str, n: usize) -> Step {
+    pub(super) fn tick(&self, label: &str, n: usize) -> Step {
         quick(post(
             label,
             &format!("{}/__mock/tick?n={n}", self.mock.base_url()),
@@ -542,6 +542,173 @@ fn a_failed_wake_leaves_the_stopped_job_intact() {
     assert_eq!(answer["code"], "EREGISTER", "{answer}");
     assert_eq!(bench.job(&short), job);
     assert!(bench.session(&short).is_none());
+    bench.owned.end();
+}
+
+/// Ends the worker of `short` from outside, as a crash, and waits until the job says so.
+fn crash(bench: &Bench, short: &str) {
+    let worker = &bench.read("daemon/roster.json")["workers"][short];
+    let (pid, started) = (number(&worker["pid"]) as u32, number(&worker["procStart"]));
+    assert!(processes::end_with(pid, started, 0xC0DE));
+    wait_for(Duration::from_secs(10), "the crash", || {
+        (bench.job(short)["state"] == "crashed").then_some(())
+    });
+}
+
+/// A Client that attaches while a crashed Session waits for its next worker is told that the
+/// Session is starting, and stays: the resumed Session draws its screen over that. From the
+/// reference's source, not measured (chunk-1wrt1neb.js, the attach notice; ticket
+/// f12-background-and-delegated-work/64).
+#[test]
+fn attaching_during_a_restart_says_that_the_session_is_starting() {
+    let (mut bench, short) = Bench::idle();
+    // The replacement is held before it runs until the notice was seen.
+    let hold = bench.term.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    crash(&bench, &short);
+    let capture = bench.term.launch_observed(
+        &["attach", &short],
+        &bench.workspace,
+        SIZE,
+        &[
+            shell::wait_for("starting", "Session is starting"),
+            shell::wait_for_within("resumed", "READY_FOR_ATTACH", 60_000),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+        &bench.extra(),
+        |record| {
+            if record["label"].str() == "starting" {
+                let _ = fs::remove_file(&hold);
+            }
+        },
+    );
+    bench.owned.record();
+    assert_eq!(capture.exit_code(), 0);
+    let starting = capture.screen("starting");
+    let notice = "  Session is starting · Ctrl+Z to detach";
+    assert_rows(
+        starting,
+        &[(0, String::new()), (1, notice.into()), (2, String::new())],
+        &format!("starting\n{}", rows_of(starting)),
+    );
+    let resumed = capture.screen("resumed");
+    assert_rows(
+        resumed,
+        &[
+            header(),
+            (6, "❯ ATTACH_TEST".into()),
+            (36, rule()),
+            (37, composer("")),
+            (38, rule()),
+        ],
+        &format!("resumed\n{}", rows_of(resumed)),
+    );
+    assert_given_back(capture.screen("detached"), "detached");
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
+}
+
+/// A crashed Session whose Workspace is gone is given up. Its attached Client leaves with the
+/// reason, and `attach` then tells the reason and wakes nothing. From the reference's source, not
+/// measured (chunk-dmyq58fg.js `settleCwdGone`; chunk-06334fgv.js, the failed job of `attach`;
+/// ticket f12-background-and-delegated-work/64).
+#[test]
+fn a_session_that_cannot_be_restarted_tells_attach_why() {
+    let (bench, short) = Bench::idle();
+    let elsewhere = bench.term.dir("elsewhere");
+    let why = format!(
+        "working directory no longer exists or is not accessible: {}",
+        bench.workspace.display()
+    );
+    // A message longer than a row goes on in the next one.
+    let message =
+        |screen: &Json| -> String { (0..SIZE.1).map(|index| row(screen, index)).collect() };
+    let mut crashed = false;
+    let capture = bench.term.launch_observed(
+        &["attach", &short],
+        &elsewhere,
+        SIZE,
+        &[
+            shell::wait_for("attached", "READY_FOR_ATTACH"),
+            shell::wait_exit_within("gone", 60_000),
+        ],
+        &bench.extra(),
+        |record| {
+            if !crashed && record["label"].str() == "attached" {
+                crashed = true;
+                crash(&bench, &short);
+                wait_for(Duration::from_secs(5), "the Workspace to move", || {
+                    fs::rename(&bench.workspace, bench.workspace.with_file_name("moved")).ok()
+                });
+            }
+        },
+    );
+    let gone = capture.screen("gone");
+    assert_given_back(gone, "given up");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(
+        message(gone),
+        format!("Session {short} has exited ({why}).")
+    );
+    let job = bench.job(&short);
+    assert_eq!((s(&job["state"]), s(&job["detail"])), ("failed", &why[..]));
+
+    // It was the only Session, so the service now leaves, and a command that arrives while it
+    // does is told that it is unavailable. `attach` after it starts another.
+    wait_for(Duration::from_secs(20), "the service's idle exit", || {
+        (!bench.term.profile.join("daemon.lock").exists()).then_some(())
+    });
+    let again = bench.term.launch_with(
+        &["attach", &short],
+        &elsewhere,
+        SIZE,
+        &[wait_exit("refused")],
+        &bench.extra(),
+    );
+    assert_eq!(again.exit_code(), 1);
+    assert_eq!(
+        message(again.screen("refused")),
+        format!("Session {short} can't start — {why}")
+    );
+    assert_eq!(bench.job(&short), job);
+    bench.owned.end();
+}
+
+/// A Session given up because its Workspace was no longer trusted is woken by `attach` once the
+/// Workspace is trusted again. From the reference's source, not measured (chunk-06334fgv.js,
+/// where the failed job of a folder that needs its own trust is no reason to refuse).
+#[test]
+fn a_session_given_up_without_trust_is_woken_once_its_workspace_is_trusted() {
+    let (mut bench, short) = Bench::idle();
+    let file = bench.term.profile.join(".ryuzi.json");
+    let trust = |trusted: bool| {
+        let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        for project in state["projects"].as_object_mut().unwrap().values_mut() {
+            project["hasTrustDialogAccepted"] = trusted.into();
+        }
+        fs::write(&file, state.to_string()).unwrap();
+    };
+    crash(&bench, &short);
+    trust(false);
+    wait_for(Duration::from_secs(40), "the Session given up", || {
+        (bench.job(&short)["state"] == "failed").then_some(())
+    });
+    assert_eq!(bench.job(&short)["detail"], "the Workspace is not trusted");
+    trust(true);
+    let capture = bench.launch(
+        &["attach", &short],
+        &[
+            shell::wait_for_within("woken", "READY_FOR_ATTACH", 60_000),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+    );
+    bench.owned.record();
+    assert_eq!(capture.exit_code(), 0);
+    assert_given_back(capture.screen("detached"), "detached");
+    assert_eq!(bench.job(&short)["state"], "working");
+    assert_eq!(main_requests(&bench.mock).len(), 1);
     bench.owned.end();
 }
 
@@ -1338,8 +1505,8 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
             &[
                 shell::wait_for("b-replay", question),
                 sleep("b-replayed", 1000),
-                keys("b-deny-esc", &["Escape"]),
-                sleep("b-denied", 2000),
+                quick(keys("b-deny-esc", &["Escape"])),
+                shell::wait_for("b-denied", "Rejected write to owned.txt"),
                 text("b-after", "ATTACH_AFTER"),
                 keys("b-enter", &["Enter"]),
                 shell::wait_for("b-after-turn", "ATTACH_DONE"),

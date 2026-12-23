@@ -748,3 +748,147 @@ fn a_torn_line_leaves_the_earlier_results_readable() {
         .push(r#"{"type":"result","key":"v2:"#.to_owned());
     assert_eq!(left.replayed(&case), [json!("BRAVO-FORTY-SEVEN")]);
 }
+
+/// The first `calls` calls of the recorded `keys` script, run with the variables `envs` besides
+/// the recorded ones, each answered. `only` stands for all of the script's calls when given.
+fn keys_run(calls: usize, only: Option<&str>, envs: &[(&str, &str)]) -> (Value, Finished) {
+    let mut case = case("keys");
+    let mut taken = 0;
+    let script: Vec<String> = (case["script"].as_str().unwrap().lines())
+        .filter_map(|line| {
+            if !line.starts_with("await run(") {
+                return Some(line.to_owned());
+            }
+            taken += 1;
+            match only {
+                Some(call) => (taken == 1).then(|| call.to_owned()),
+                None => (taken <= calls).then(|| line.to_owned()),
+            }
+        })
+        .collect();
+    case["script"] = json!(script.join("\n"));
+    let agents = (0..calls)
+        .map(|_| agent_text("KEY-PROBE", "", "ok"))
+        .collect();
+    let run = Running::start(&case, agents, envs).finish();
+    (case, run)
+}
+
+/// The keys of the journal's `started` lines, in order.
+fn started_keys(entries: &[Value]) -> Vec<String> {
+    (entries.iter())
+        .filter(|entry| entry["type"] == "started")
+        .map(|entry| entry["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The Models the records of `agent`'s transcript name.
+fn transcript_models(left: &Left, agent: &str) -> Vec<String> {
+    fn walk(value: &Value, models: &mut Vec<String>) {
+        match value {
+            Value::Object(members) => {
+                for (name, member) in members {
+                    match member.as_str() {
+                        Some(model) if name == "model" => models.push(model.to_owned()),
+                        _ => walk(member, models),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| walk(item, models)),
+            _ => {}
+        }
+    }
+    let mut models = Vec::new();
+    for line in left.transcript(agent).lines() {
+        walk(&serde_json::from_str(line).unwrap(), &mut models);
+    }
+    models.sort();
+    models.dedup();
+    models
+}
+
+/// The Model each agent's request named, and the Models the snapshot tells for the calls.
+fn told_models(run: &Finished, left: &Left) -> (Vec<String>, Vec<String>) {
+    let progress = left.snapshot()["workflowProgress"].clone();
+    let snapshot = (progress.as_array().unwrap().iter())
+        .filter(|entry| entry["type"] == "workflow_agent")
+        .map(|entry| entry["model"].as_str().unwrap().to_owned())
+        .collect();
+    (run.agent_models(), snapshot)
+}
+
+/// An agent whose call names its Model has that Model in its metadata, as the call gave it and
+/// beside the Session's as the picked one, in its transcript and in the snapshot, and the option
+/// is part of its replay key (the recorded `keys` case's first three calls, the third with model
+/// `haiku`). The family name resolves as the comparator's does for a sub-agent (R12,
+/// `ModelRef::family_member`), so the request and the snapshot hold the ID it resolved to.
+#[test]
+fn a_calls_own_model_is_in_its_agents_records_and_its_key() {
+    let (case, run) = keys_run(3, None, &[]);
+    let left = Left::of(&run);
+    let recorded = case["expect"]["journal"].as_array().unwrap();
+    assert_eq!(
+        started_keys(&left.entries()),
+        started_keys(recorded)[..3].to_vec()
+    );
+    let transcripts = case["expect"]["transcripts"].as_array().unwrap();
+    for (agent, recorded) in left.agents().iter().zip(transcripts) {
+        assert_eq!(left.meta(agent), recorded["meta"].to_string());
+    }
+    let turn = "claude-opus-5-5";
+    let models: Vec<Vec<String>> = (left.agents().iter())
+        .map(|agent| transcript_models(&left, agent))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            [format!("anthropic::{turn}")],
+            [format!("anthropic::{turn}")],
+            ["anthropic::claude-haiku-5-5".to_owned()]
+        ]
+    );
+    let expected = [turn, turn, "claude-haiku-5-5"].map(str::to_owned).to_vec();
+    assert_eq!(told_models(&run, &left), (expected.clone(), expected));
+}
+
+/// An agent whose Model a variable gives has it in its records as one its call did not name, and
+/// the call's `model` option, which the variable overrides, is no part of its replay key: the key
+/// is the recorded one of the same call without options. Read from source and unmeasured
+/// (chunk-dy1shxyf.js, `Me.model=void 0` before the key; chunk-4zpg8dzx.js, `modelNotNamed`).
+#[test]
+fn a_model_a_variable_gives_is_in_the_records_and_not_in_the_key() {
+    let turn = "claude-opus-5-5";
+    for (variable, value, model) in [
+        (
+            "RYUZI_WORKFLOW_SUBAGENT_MODEL",
+            "claude-probe-wf",
+            "claude-probe-wf",
+        ),
+        ("RYUZI_SUBAGENT_MODEL_FORCE", "1", turn),
+    ] {
+        let named = "await run(() => agent(P, { model: 'haiku' }));";
+        let (case, run) = keys_run(1, Some(named), &[(variable, value)]);
+        let left = Left::of(&run);
+        let recorded = case["expect"]["journal"].as_array().unwrap();
+        assert_eq!(
+            started_keys(&left.entries()),
+            started_keys(recorded)[..1].to_vec(),
+            "{variable}"
+        );
+        let mut meta = case["expect"]["transcripts"][0]["meta"].clone();
+        meta["model"] = json!(model);
+        let agent = &left.agents()[0];
+        assert_eq!(left.meta(agent), meta.to_string(), "{variable}");
+        assert_eq!(
+            transcript_models(&left, agent),
+            [format!("anthropic::{model}")],
+            "{variable}"
+        );
+        let expected = vec![model.to_owned()];
+        assert_eq!(
+            told_models(&run, &left),
+            (expected.clone(), expected),
+            "{variable}"
+        );
+    }
+}

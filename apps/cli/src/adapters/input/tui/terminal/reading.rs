@@ -56,9 +56,16 @@ pub(super) struct Reader {
     pub(super) frame: u64,
     pending: usize,
     pub(super) reset_decoder: bool,
+    /// The Console is gone: its reader thread takes no more records.
+    closed: bool,
 }
 
 impl Reader {
+    /// The batch to read of `available` records, or `None` once the Console is gone.
+    pub(super) fn next_batch(&self, available: usize) -> Option<(u64, usize)> {
+        (!self.closed).then(|| self.batch(available))
+    }
+
     pub(super) fn batch(&self, available: usize) -> (u64, usize) {
         if self.pending == 0 {
             (self.frame, available)
@@ -617,6 +624,20 @@ impl Console {
         write(&text)
     }
 
+    /// Gives the terminal back, then writes `block` where the shell's screen began: from the
+    /// main screen's cursor after the alternate screen, and from the next row below what the
+    /// shell drew inline (fixtures/background/slash-background-120x40.json, `bg-exit`).
+    pub fn close_with_block(&mut self, block: &str) -> io::Result<()> {
+        let inline = !self.alternate;
+        self.restore()?;
+        let mut text = String::new();
+        if inline {
+            text.push_str("\r\n");
+        }
+        text.push_str(&block.replace('\n', "\r\n"));
+        write(&text)
+    }
+
     fn restore(&mut self) -> io::Result<()> {
         if self.restored {
             return Ok(());
@@ -649,6 +670,12 @@ impl Drop for Console {
     fn drop(&mut self) {
         #[cfg(unix)]
         signal_hook::low_level::unregister(self.resize_handler);
+        // The reader thread waits for input it can no longer deliver. It must leave that input
+        // to whoever reads the console next, such as an attached Client after the agent view.
+        self.reader
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .closed = true;
         let _ = self.restore();
         self.modes.restore();
     }
@@ -689,6 +716,18 @@ pub(super) fn console() -> Console {
         last_read: Instant::now(),
         dialog_interrupt: None,
     }
+}
+
+/// The reader thread of a Console outlives it, waiting for input. Once the Console is gone it
+/// takes none: an attached Client reads the same input again after the agent view closes.
+#[cfg(test)]
+#[test]
+fn a_dropped_consoles_reader_takes_no_input() {
+    let console = console();
+    let reader = Arc::clone(&console.reader);
+    assert_eq!(reader.lock().unwrap().next_batch(5), Some((0, 5)));
+    drop(console);
+    assert_eq!(reader.lock().unwrap().next_batch(5), None);
 }
 
 #[cfg(test)]

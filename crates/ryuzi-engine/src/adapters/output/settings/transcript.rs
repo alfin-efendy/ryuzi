@@ -112,6 +112,19 @@ pub struct Preferences {
     stopped_at: Option<u64>,
 }
 
+/// The hour and minute of `utc_ms` in the system's zone, on a 24-hour clock, as an idle notice
+/// times a Turn's end whatever `timeFormat` says (chunk-ee1znnv6.js `T`).
+pub fn hour_minute(utc_ms: u64) -> String {
+    let zone = jiff::tz::TimeZone::system();
+    let at = i64::try_from(utc_ms)
+        .ok()
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+        .map(|at| zone.to_datetime(at));
+    at.map_or_else(String::new, |at| {
+        format!("{:02}:{:02}", at.hour(), at.minute())
+    })
+}
+
 impl Preferences {
     /// The clock settings `timeFormat` and `timeZone`, with the clocks stopped at `utc_ms`, for a
     /// test of what shows the time.

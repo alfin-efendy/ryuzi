@@ -2029,6 +2029,111 @@ fn double_click_url_in_an_opened_tool_result() {
     double_click_url("result");
 }
 
+/// fixtures/terminal/url-clicks-120x40.json, result: clicks with Ctrl, Alt and nothing on a URL
+/// of an opened result and of a folded preview leave the recorded rows as they are, and a click
+/// with Ctrl beside the URL closes the result. No browser starts (RYUZI_NO_BROWSER).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn url_click_in_an_opened_result_leaves_it_open() {
+    let fixture = common::fixture("terminal/url-clicks-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == "result")
+        .expect("the result case");
+    let script = &case["script"][0];
+    let probe = Probe::new();
+    let workspace = probe.dir("home/workspace");
+    probe.seed_profile(&[&workspace]);
+    let settings = probe.dir("home/workspace/.ryuzi");
+    fs::write(
+        settings.join("settings.local.json"),
+        r#"{"permissions":{"allow":["Bash","Write"]}}"#,
+    )
+    .unwrap();
+    let root = probe.dir("mock");
+    let tools = script["toolUses"].array();
+    // The recorded path is in the run folder; here it is in the probe's workspace.
+    let path = workspace.join("note.txt");
+    let note = tools[1]["input"].to_text().replace(
+        "<run>\\\\ws\\\\note.txt",
+        &path.to_string_lossy().replace('\\', "\\\\"),
+    );
+    let reply = script["reply"].str();
+    let scripts = [
+        tool_use_script(
+            "msg_bash",
+            "toolu_bash",
+            "Bash",
+            &tools[0]["input"].to_text(),
+        ),
+        tool_use_script("msg_write", "toolu_write", "Write", &note),
+        text_script("msg_reply", reply),
+    ];
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+
+    // The recorded clicks on a URL, in the folded preview, the call row and the opened result.
+    let clicks: Vec<&Json> = case["steps"]
+        .array()
+        .iter()
+        .filter(|step| !matches!(step["transcriptChanged"], Json::Bool(true)))
+        .collect();
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", script["prompt"].str()),
+        quick(keys("submit", &["Enter"])),
+        wait_for("done", " · done "),
+        raw("open", case["open"][0].str()),
+        wait_for("opened", "     line4"),
+    ];
+    for click in &clicks {
+        let label = click["label"].str();
+        steps.push(raw(&format!("{label} input"), click["raw"][0].str()));
+        // Longer than a click takes to close a result and to open a link.
+        steps.push(sleep(label, 900));
+    }
+    let beside = case["steps"]
+        .array()
+        .iter()
+        .find(|step| step["label"].str() == "folded-beside-ctrl")
+        .expect("the click beside a URL");
+    steps.push(raw("beside input", beside["raw"][0].str()));
+    steps.push(wait_for("beside", "line 15"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("RYUZI_NO_BROWSER", "1".to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+
+    // The rows from the Bash result to the notice row, the completion row's words aside. Above
+    // them Ryuzi breaks the call's own row elsewhere.
+    let Json::Object(rows) = &case["rows"] else {
+        panic!("no rows");
+    };
+    for click in &clicks {
+        let label = click["label"].str();
+        let screen = capture.screen(label);
+        for (at, recorded) in rows {
+            let at: usize = at.parse().unwrap();
+            if !(11..33).contains(&at) || recorded.str() == "{completion}" {
+                continue;
+            }
+            assert_eq!(row(screen, at), recorded.str(), "{label}: row {at}");
+        }
+    }
+}
+
 // The right click (fixtures/terminal/right-click-120x40.json). Each recorded case is one launch
 // that sends the recorded reports and keys with the clipboard stand-in first on PATH, and compares
 // after each the rows the text goes into, the inverse cells, the copy notice and the footer, and at

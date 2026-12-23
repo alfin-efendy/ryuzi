@@ -3996,3 +3996,438 @@ fn the_compaction_heartbeat_beats_until_its_work_returns() {
     assert_eq!(beats.load(std::sync::atomic::Ordering::SeqCst), counted);
     assert_eq!(COMPACTING_STATUS_EVERY, std::time::Duration::from_secs(30));
 }
+
+/// An OpenAI chat whose Provider gives its n-th request `replies[n - 1]`, and a request's route
+/// for the title requests; OpenAI needs no helper Model (ADR 0007).
+fn title_route(replies: &[&str], failing: &[usize]) -> (Outgoing, Arc<Recording>) {
+    let recording =
+        Arc::new(Recording::new("openai", "OpenAI", &["gpt"], Some("gpt")).replying(replies));
+    let provider = Arc::new(Failing {
+        inner: recording.clone(),
+        failing: failing
+            .iter()
+            .map(|&n| (n, answer_of(400, false, "refused")))
+            .collect(),
+    });
+    let store = Memory::default().with("openai", Credential::api_key(OPENAI_KEY));
+    let mut chat = Chat::new(vec![provider as Arc<dyn Provider>], Box::new(store));
+    assert_eq!(chat.login_all(), []);
+    (chat.submit("Main prompt.").unwrap(), recording)
+}
+
+/// Waits for the open title request's reply and returns the title it gave.
+fn settle(titles: &mut TitleRequests) -> Option<String> {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(title) = titles.take_title() {
+            return Some(title);
+        }
+        if !titles.is_open() {
+            return None;
+        }
+        assert!(started.elapsed().as_secs() < 30, "no title reply");
+        std::thread::yield_now();
+    }
+}
+
+/// The prompt text each title request carried.
+fn asked_texts(recording: &Recording) -> Vec<String> {
+    recording
+        .requests()
+        .iter()
+        .map(|request| match &request.messages[..] {
+            [Message::User(prompt)] => prompt.split_once("User prompt:\n").unwrap().1.to_owned(),
+            other => panic!("not a title request: {other:?}"),
+        })
+        .collect()
+}
+
+const TITLED: &str = r#"{"title": "A title"}"#;
+
+#[test]
+fn a_title_is_asked_for_ten_characters_after_trimming_and_not_for_nine() {
+    let (route, recording) = title_route(&[TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    for short in ["abcdefghi", "   abcdefghi \n", ""] {
+        assert!(!titles.ask(&route, &user(short)), "{short:?}");
+    }
+    assert!(titles.ask(&route, &user("  abcdefghij  ")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["abcdefghij"]);
+}
+
+#[test]
+fn a_titled_reply_ends_the_asking() {
+    let (route, recording) = title_route(&[TITLED, TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert!(!titles.ask(&route, &user("Bravo topic.")));
+    assert_eq!(asked_texts(&recording), ["Alpha topic."]);
+}
+
+#[test]
+fn one_title_request_is_open_at_a_time() {
+    let (route, recording) = title_route(&["ok", TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    // Open until its reply is taken, however long ago it arrived.
+    assert!(!titles.ask(&route, &user("Bravo topic.")));
+    assert_eq!(settle(&mut titles), None);
+    assert!(titles.ask(&route, &user("Charlie topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic.", "Charlie topic."]);
+}
+
+#[test]
+fn the_second_reply_that_is_no_title_drops_the_waiting_text() {
+    let (route, recording) = title_route(&["ok", r#"{"title": " "}"#, TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    assert_eq!(settle(&mut titles), None);
+    // A short prompt asks for the text that still waits.
+    assert!(titles.ask(&route, &user("go on")));
+    assert_eq!(settle(&mut titles), None);
+    assert!(!titles.ask(&route, &user("more")));
+    assert!(titles.ask(&route, &user("Delta topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(
+        asked_texts(&recording),
+        ["Alpha topic.", "Alpha topic.", "Delta topic."]
+    );
+}
+
+#[test]
+fn a_new_long_prompt_takes_the_waiting_texts_place_with_both_replies_left() {
+    let (route, recording) = title_route(&["ok", "ok", "ok"], &[]);
+    let mut titles = TitleRequests::default();
+    for prompt in ["Alpha topic.", "Bravo topic.", "go on"] {
+        assert!(titles.ask(&route, &user(prompt)), "{prompt}");
+        assert_eq!(settle(&mut titles), None);
+    }
+    assert!(!titles.ask(&route, &user("more")));
+    assert_eq!(
+        asked_texts(&recording),
+        ["Alpha topic.", "Bravo topic.", "Bravo topic."]
+    );
+}
+
+#[test]
+fn a_failed_title_request_keeps_the_waiting_text() {
+    let (route, recording) = title_route(&["", "", "", TITLED], &[1, 2, 3]);
+    let mut titles = TitleRequests::default();
+    for prompt in ["Alpha topic.", "go on", "more"] {
+        assert!(titles.ask(&route, &user(prompt)), "{prompt}");
+        assert_eq!(settle(&mut titles), None);
+    }
+    assert!(titles.ask(&route, &user("yes")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic."; 4]);
+}
+
+#[test]
+fn a_batch_of_prompts_asks_with_the_first() {
+    let (route, recording) = title_route(&[TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    let batch = Message::UserBlocks(vec![
+        Content::Text(USER_INTERRUPT.into()),
+        Content::Text("Alpha topic.".into()),
+        Content::Text("Bravo topic.".into()),
+    ]);
+    assert!(titles.ask(&route, &batch));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic."]);
+}
+
+/// The two targets of the title tests: an OpenAI and an Anthropic account, each with its Model.
+const GPT: (&str, &str, &str) = ("openai", "work", "gpt-main");
+const CLAUDE: (&str, &str, &str) = ("anthropic", "home", "claude-main");
+
+fn gpt() -> Recording {
+    Recording::new("openai", "OpenAI", &["gpt-main"], Some("gpt-main"))
+}
+
+fn claude() -> Recording {
+    Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["claude-main"],
+        Some("claude-main"),
+    )
+}
+
+/// A chat on a Combo over `targets` in priority order, with `continueTurn`, each account's key
+/// naming the account, and with `helper` as Anthropic's helper Model.
+fn title_team(
+    providers: Vec<Arc<dyn Provider>>,
+    targets: &[(&str, &str, &str)],
+    helper: Option<&str>,
+) -> Chat {
+    let mut chat = Chat::new(providers, Box::new(Memory::default()))
+        .with_anthropic_fetch_model(helper.map(str::to_owned));
+    let accounts: Vec<&str> = targets.iter().map(|(_, account, _)| *account).collect();
+    chat.select_combo(
+        team("priority", targets, true),
+        team_keys(targets, &accounts),
+    )
+    .unwrap();
+    chat
+}
+
+/// Waits for `recording`'s `count`-th request: a title request goes out on its own thread.
+fn wait_requests(recording: &Recording, count: usize) {
+    let started = std::time::Instant::now();
+    while recording.requests().len() < count {
+        assert!(started.elapsed().as_secs() < 10, "no request {count}");
+        std::thread::yield_now();
+    }
+}
+
+/// The Model and account of each title request `recording` took, and the prompt text it carried.
+fn title_requests(recording: &Recording) -> Vec<(String, String, String)> {
+    let requests = recording.requests().into_iter().zip(recording.keys());
+    requests
+        .filter_map(|(request, account)| match &request.messages[..] {
+            [Message::User(prompt)] => {
+                let (_, text) = prompt.split_once("User prompt:\n")?;
+                Some((request.model.clone(), account, text.to_owned()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn titled(model: &str, account: &str, text: &str) -> (String, String, String) {
+    (model.into(), account.into(), text.into())
+}
+
+#[test]
+fn a_combo_asks_the_target_that_answered_for_the_title_and_no_target_before_it_has() {
+    let (first, release) = gpt().gated(&["Done."]);
+    let first = first.shared();
+    let second = claude().shared();
+    let mut chat = title_team(
+        vec![first.clone(), second.clone()],
+        &[GPT, CLAUDE],
+        Some("claude-helper"),
+    );
+    let outgoing = chat.submit("Alpha topic.").unwrap();
+    let mut titles = TitleRequests::default();
+    titles.ask(&outgoing, &user("Alpha topic."));
+    titles.send_awaited();
+    assert!(!titles.is_open());
+    std::thread::scope(|scope| {
+        let reply = scope.spawn(|| run(&outgoing));
+        wait_requests(&first, 1);
+        // The request is out and its reply is not here: still no title request.
+        titles.send_awaited();
+        assert!(!titles.is_open());
+        drop(release);
+        reply.join().unwrap();
+    });
+    assert_eq!(title_requests(&first), []);
+    titles.send_awaited();
+    wait_requests(&first, 2);
+    assert_eq!(settle(&mut titles), None);
+    assert_eq!(
+        title_requests(&first),
+        [titled("gpt-main", "work", "Alpha topic.")]
+    );
+    assert_eq!(first.requests().len(), 2);
+    assert!(second.requests().is_empty());
+}
+
+#[test]
+fn a_title_is_not_asked_of_a_target_that_refused_the_first_request() {
+    let mut first = gpt();
+    first.fail_prompt("Alpha topic.", answer_of(429, false, "busy"));
+    let first = first.shared();
+    let second = claude().replying(&["Done.", TITLED]).shared();
+    let mut chat = title_team(
+        vec![first.clone(), second.clone()],
+        &[GPT, CLAUDE],
+        Some("claude-helper"),
+    );
+    let outgoing = chat.submit("Alpha topic.").unwrap();
+    let mut titles = TitleRequests::default();
+    titles.ask(&outgoing, &user("Alpha topic."));
+    run(&outgoing);
+    titles.send_awaited();
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(
+        title_requests(&second),
+        [titled("claude-helper", "home", "Alpha topic.")]
+    );
+    assert_eq!(title_requests(&first), []);
+}
+
+#[test]
+fn a_later_request_that_moves_to_another_target_sends_no_second_title_request() {
+    // When the shell sends the awaited request: while the Turn's first target still answers,
+    // then left open or answered before the tool round, or only after the round moved on.
+    for when in ["open", "titled", "late"] {
+        // The tool round's request is the first target's second after a late title request.
+        let (replies, round) = match when {
+            "late" => (["Done.", "", TITLED], 2),
+            _ => (["Done.", TITLED, ""], 3),
+        };
+        let first = gpt().replying(&replies).shared();
+        let failing = Arc::new(Failing {
+            inner: first.clone(),
+            failing: vec![(round, answer_of(429, false, "busy"))],
+        });
+        let second = claude().shared();
+        let mut chat = title_team(
+            vec![failing, second.clone()],
+            &[GPT, CLAUDE],
+            Some("claude-helper"),
+        );
+        let outgoing = chat.submit("Alpha topic.").unwrap();
+        let mut titles = TitleRequests::default();
+        titles.ask(&outgoing, &user("Alpha topic."));
+        run(&outgoing);
+        if when != "late" {
+            titles.send_awaited();
+            wait_requests(&first, 2);
+        }
+        if when == "titled" {
+            assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+        }
+        let messages = [
+            user("Alpha topic."),
+            Message::AssistantBlocks(vec![call("t1")]),
+            tool_result("t1"),
+        ];
+        outgoing
+            .continue_with(&messages, &mut |_| {}, &mut |_| {}, &Interrupt::default())
+            .unwrap();
+        assert_eq!(second.requests().len(), 1, "{when}: the round moved on");
+        titles.send_awaited();
+        if when != "titled" {
+            assert_eq!(
+                settle(&mut titles).as_deref(),
+                Some("A title"),
+                "{when}: asked"
+            );
+        }
+        titles.send_awaited();
+        assert!(!titles.is_open(), "{when}");
+        assert_eq!(
+            title_requests(&first),
+            [titled("gpt-main", "work", "Alpha topic.")],
+            "{when}"
+        );
+        assert_eq!(second.requests().len(), 1, "{when}");
+    }
+}
+
+#[test]
+fn a_combo_turn_that_ends_without_a_reply_asks_for_no_title_and_the_next_prompt_may() {
+    // The end, the next prompt, and the text its title request carries: a short one asks with
+    // the earlier text that still waits.
+    for (end, next, asked) in [
+        ("interrupted", "go on", "Alpha topic."),
+        ("every target failed", "Bravo topic.", "Bravo topic."),
+    ] {
+        let mut first = gpt();
+        let mut second = claude();
+        if end == "interrupted" {
+            first.fail_prompt("Alpha topic.", TurnError::Interrupted);
+        } else {
+            first.fail_prompt("Alpha topic.", answer_of(429, false, "busy"));
+            second.fail_prompt("Alpha topic.", answer_of(429, false, "busy"));
+        }
+        let (first, second) = (first.shared(), second.shared());
+        let mut chat = title_team(
+            vec![first.clone(), second.clone()],
+            &[GPT, CLAUDE],
+            Some("claude-helper"),
+        );
+        let outgoing = chat.submit("Alpha topic.").unwrap();
+        let mut titles = TitleRequests::default();
+        titles.ask(&outgoing, &user("Alpha topic."));
+        assert!(
+            outgoing.run(&mut |_| {}, &Interrupt::default()).is_err(),
+            "{end}"
+        );
+        titles.send_awaited();
+        assert!(!titles.is_open(), "{end}");
+        chat.fail();
+
+        let outgoing = chat.submit(next).unwrap();
+        titles.ask(&outgoing, &user(next));
+        run(&outgoing);
+        titles.send_awaited();
+        wait_requests(&first, 3);
+        assert_eq!(settle(&mut titles), None, "{end}");
+        assert_eq!(
+            title_requests(&first),
+            [titled("gpt-main", "work", asked)],
+            "{end}"
+        );
+        assert_eq!(title_requests(&second), [], "{end}");
+    }
+}
+
+#[test]
+fn a_title_request_withdrawn_before_the_combos_first_reply_is_not_sent() {
+    let first = gpt().shared();
+    let mut chat = title_team(vec![first.clone(), claude().shared()], &[GPT, CLAUDE], None);
+    let outgoing = chat.submit("Alpha topic.").unwrap();
+    let mut titles = TitleRequests::default();
+    titles.ask(&outgoing, &user("Alpha topic."));
+    titles.withdraw();
+    run(&outgoing);
+    titles.send_awaited();
+    assert!(!titles.is_open());
+    assert_eq!(first.requests().len(), 1);
+}
+
+#[test]
+fn the_answering_targets_title_model_follows_the_rule_without_a_combo() {
+    for (targets, helper, asked) in [
+        ([CLAUDE, GPT], Some("claude-helper"), Some("claude-helper")),
+        ([CLAUDE, GPT], None, None),
+        ([GPT, CLAUDE], Some("claude-helper"), Some("gpt-main")),
+        ([GPT, CLAUDE], None, Some("gpt-main")),
+    ] {
+        let openai = gpt().shared();
+        let anthropic = claude().shared();
+        let mut chat = title_team(vec![openai.clone(), anthropic.clone()], &targets, helper);
+        let outgoing = chat.submit("Alpha topic.").unwrap();
+        let mut titles = TitleRequests::default();
+        titles.ask(&outgoing, &user("Alpha topic."));
+        run(&outgoing);
+        titles.send_awaited();
+        assert_eq!(titles.is_open(), asked.is_some(), "{targets:?} {helper:?}");
+        settle(&mut titles);
+        let (answered, other) = match targets[0].0 {
+            "anthropic" => (&anthropic, &openai),
+            _ => (&openai, &anthropic),
+        };
+        let expected: Vec<_> = asked
+            .map(|model| titled(model, targets[0].1, "Alpha topic."))
+            .into_iter()
+            .collect();
+        assert_eq!(title_requests(answered), expected, "{targets:?} {helper:?}");
+        assert!(other.requests().is_empty(), "{targets:?} {helper:?}");
+    }
+}
+
+#[test]
+fn a_withdrawn_title_request_is_forgotten_and_the_next_prompt_asks() {
+    let (route, recording) = title_route(&[TITLED, TITLED], &[]);
+    let mut titles = TitleRequests::default();
+    assert!(titles.ask(&route, &user("Alpha topic.")));
+    while recording.requests().is_empty() {
+        std::thread::yield_now();
+    }
+    titles.withdraw();
+    assert!(!titles.is_open());
+    assert_eq!(titles.take_title(), None);
+    // The withdrawn text waits no more.
+    assert!(!titles.ask(&route, &user("go on")));
+    assert!(titles.ask(&route, &user("Bravo topic.")));
+    assert_eq!(settle(&mut titles).as_deref(), Some("A title"));
+    assert_eq!(asked_texts(&recording), ["Alpha topic.", "Bravo topic."]);
+}

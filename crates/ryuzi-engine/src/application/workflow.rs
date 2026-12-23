@@ -19,6 +19,7 @@ use serde_json::Value;
 pub mod globals;
 pub mod journal;
 pub mod lookup;
+pub mod outline;
 pub mod scripts;
 pub mod validation;
 

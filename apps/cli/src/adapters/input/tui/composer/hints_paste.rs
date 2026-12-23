@@ -231,7 +231,7 @@ impl Composer {
     }
 
     /// The bindings in force, the profile's file read again when it changed, as the composer's
-    /// own keys read them.
+    /// own keys and the lists read them.
     pub(in super::super) fn key_table(&mut self) -> &[keybindings::Binding] {
         in_force(&mut self.keybindings)
     }
@@ -251,11 +251,6 @@ impl Composer {
         }
         let table = in_force(&mut self.keybindings);
         self.chords.press_kept(table, focused, key, at, kept)
-    }
-
-    /// The bindings a list reads now: the profile's, after any change to its file.
-    pub(in super::super) fn list_table(&mut self) -> &[keybindings::Binding] {
-        in_force(&mut self.keybindings)
     }
 
     /// A paste, a resize or a change of input owner ends a waiting chord.
