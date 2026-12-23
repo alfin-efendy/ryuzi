@@ -293,7 +293,9 @@ fn check(run: &Run, case: &Value) {
         run.methods
     );
     assert!(
-        !run.methods.iter().any(|method| method.starts_with("tasks/")),
+        !run.methods
+            .iter()
+            .any(|method| method.starts_with("tasks/")),
         "{name}: {:?}",
         run.methods
     );

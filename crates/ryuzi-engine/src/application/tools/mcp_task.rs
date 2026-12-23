@@ -47,7 +47,9 @@ pub(super) fn check_refusal(sub_agent: bool) -> String {
         }
         false => "is disabled for this session, in subagents as well as here.",
     };
-    format!("<tool_use_error>Error: No such tool available: {CHECK}. {CHECK} {why}</tool_use_error>")
+    format!(
+        "<tool_use_error>Error: No such tool available: {CHECK}. {CHECK} {why}</tool_use_error>"
+    )
 }
 
 /// The delay without `RYUZI_MCP_AUTO_BACKGROUND_MS` (chunk-t1jddts1.js, `ke`).
