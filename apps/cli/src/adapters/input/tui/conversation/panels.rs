@@ -518,7 +518,7 @@ impl Conversation {
     }
 
     /// The Session as the panel reads it, changing nothing.
-    fn host(&self) -> &dyn View {
+    pub(super) fn host(&self) -> &dyn View {
         match &self.policy {
             Some(policy) => policy,
             None => &NoPolicy,
@@ -747,7 +747,7 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json).
-fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+pub(super) fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     let target = &panel.target;
     let (subtitle, explanation) = match &panel.reason {
         SwitchReason::Cache => (

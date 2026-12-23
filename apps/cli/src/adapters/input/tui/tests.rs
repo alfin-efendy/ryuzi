@@ -59,6 +59,7 @@ mod combo_carry;
 mod connect_tests;
 mod default_footer;
 mod description_recordings;
+mod dialog_clicks;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;

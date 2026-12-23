@@ -418,6 +418,41 @@ fn send_at(console: &Console, frame: u64, text: &str, at: Instant) {
         .unwrap();
 }
 
+/// A dialog with options to click is read as a consent question is, and its mouse reports come
+/// through: not before the quiet read, and not for a dialog that has nothing to click
+/// (dialog-option-clicks-120x40.json, the model switch confirmation).
+#[test]
+fn a_history_dialog_with_options_takes_mouse_reports() {
+    const PRESS: &str = "[<0;9;37M";
+    const RELEASE: &str = "[<0;9;37m";
+    for clicks in [true, false] {
+        let mut console = console();
+        let frame = Instant::now();
+        console.history_frame_time = Some(frame);
+        console.history_frame().unwrap();
+        console.history_clicks = clicks;
+        let both = format!("{PRESS}{RELEASE}");
+        send_at(&console, 1, &both, frame + Duration::from_millis(1));
+        let at = frame + Duration::from_secs(1);
+        // A press and its release in one read, in two, and a report split across reads.
+        send_at(&console, 1, &both, at);
+        send_at(&console, 1, PRESS, at + Duration::from_millis(10));
+        send_at(&console, 1, RELEASE, at + Duration::from_millis(20));
+        let (head, tail) = both.split_at(PRESS.len() + 4);
+        send_at(&console, 1, head, at + Duration::from_millis(30));
+        send_at(&console, 1, tail, at + Duration::from_millis(31));
+        console.wake.send(Received::Closed).unwrap();
+        let mut mouse = 0;
+        while let Ok(event) = console.next(None) {
+            match event {
+                Some(Event::Input(Input::Key(Key::Mouse(_)))) => mouse += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(mouse, if clicks { 6 } else { 0 });
+    }
+}
+
 #[test]
 fn escape_pairs_use_the_read_gap() {
     // Both reads are already queued when the shell gets to them.

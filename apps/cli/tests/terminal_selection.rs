@@ -13,6 +13,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/dialog_clicks.rs"]
+mod dialog_clicks;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 
@@ -2581,4 +2583,59 @@ fn prompt_clicks_that_approve_the_plan() {
     prompt_clicks::replay(&["plan-at500"]);
     prompt_clicks::replay(&["plan-typed-o1"]);
     prompt_clicks::replay(&["plan-drag"]);
+}
+
+/// dialog-option-clicks-120x40.json, a command's dialogs (f02-terminal-interaction R22).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_the_theme_picker() {
+    dialog_clicks::theme();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_the_model_picker() {
+    dialog_clicks::model();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_the_model_switch_confirmation() {
+    dialog_clicks::switch();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_in_add_dir() {
+    dialog_clicks::add_dir();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_a_rule_destination() {
+    dialog_clicks::destination();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_the_exit_choices() {
+    dialog_clicks::exit();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_rewind_choices() {
+    dialog_clicks::rewind();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_rewind_choices_over_files() {
+    dialog_clicks::rewind_files();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_the_fullscreen_offer() {
+    dialog_clicks::offer();
 }

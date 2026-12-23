@@ -44,7 +44,7 @@ use super::grouped;
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
-use super::option_clicks::{Options, SETTLE};
+use super::option_clicks::{Clicked, Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
@@ -232,6 +232,8 @@ pub struct Conversation {
     panel: Option<Panel>,
     /// When the frame that first showed the open prompt was published.
     prompt_appeared: Option<Instant>,
+    /// The command's dialog with options to click, and when a frame first showed it.
+    dialog_shown: Option<(clicks::Dialogue, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -1870,6 +1872,7 @@ impl Conversation {
             turns,
             panel: None,
             prompt_appeared: None,
+            dialog_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -2814,6 +2817,7 @@ impl Conversation {
         if appears {
             self.prompt_appeared = Some(now);
         }
+        self.dialog_drawn(now);
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,

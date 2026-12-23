@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use super::draft::Draft;
 use super::keys::Key;
+use super::option_clicks::Options;
 use super::view::Entry as Transcript;
 use crate::domain::journal::RewindSummary;
 use crate::domain::rewind::Entry;
@@ -234,6 +235,30 @@ impl Picker {
         self.option = None;
         self.summary_error = true;
         self.failed = Some(["  ✘ Couldn't summarize:".into(), format!("    {reason}")]);
+    }
+
+    /// Whether the confirmation of a point, with its choices, is shown.
+    pub fn confirming(&self) -> bool {
+        self.option.is_some() && !self.pending && self.failed.is_none()
+    }
+
+    /// The cells of the confirmation's choices, which end its rows or stand above the warning
+    /// about restored files.
+    pub fn choice_cells(&self, points: &[Point], width: usize) -> Options {
+        let count = self.options().len();
+        let warning = if self.with_files() { 3 } else { 0 };
+        let first = self.rows(points, width).len() - warning - count;
+        Options::list(first, count, width, 2)
+    }
+
+    /// Gives the confirmation's choice `index` the focus, and returns whether Enter is then to
+    /// choose it: a choice that is an input only takes the focus
+    /// (tests/fixtures/terminal/dialog-option-clicks-120x40.json, the rewind cases).
+    pub fn click(&mut self, index: usize) -> bool {
+        let input = matches!(self.options()[index], From | Until);
+        let moved = self.option.replace(index) != Some(index);
+        self.drawn &= !(input && moved);
+        !input
     }
 
     pub fn paste(&mut self, text: &str) {

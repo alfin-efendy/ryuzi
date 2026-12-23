@@ -1,5 +1,6 @@
-//! Which cells of an open question, permission or plan prompt choose which of its options
-//! (f02-terminal-interaction R65; tests/fixtures/terminal/prompt-option-clicks-120x40.json).
+//! Which cells of an open prompt or of a command's dialog choose which of its options
+//! (f02-terminal-interaction R22 and R65; tests/fixtures/terminal/prompt-option-clicks-120x40.json
+//! and dialog-option-clicks-120x40.json).
 
 use std::ops::Range;
 use std::time::Duration;
@@ -10,7 +11,17 @@ use super::wrap;
 /// `PUs`).
 pub(super) const SETTLE: Duration = Duration::from_millis(300);
 
-/// The cells of the options of an open prompt, as its rows drew them: for each, rows counted from
+/// What a click on an option of the open prompt or dialog did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Clicked {
+    Nothing,
+    /// The panel took it.
+    Taken,
+    /// The clicked option of a command's dialog has the focus: Enter is to choose it.
+    Enter,
+}
+
+/// The cells of the options of an open panel, as its rows drew them: for each, rows counted from
 /// the panel's first, columns, and the option they choose.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Options(Vec<(Range<usize>, Range<usize>, usize)>);
@@ -24,7 +35,22 @@ impl Options {
     /// keeps a blank column at each edge of the screen, which is no cell of a choice
     /// (chunk-9z2md7fs.js `Vl`, `paddingX`).
     pub fn add_choice(&mut self, rows: Range<usize>, width: usize, option: usize) {
-        self.add(rows, 1..width.saturating_sub(1), option);
+        self.add_padded(rows, width, 1, option);
+    }
+
+    /// `option` on `rows`, with `padding` blank columns free at each edge of a screen `width`
+    /// columns wide.
+    pub fn add_padded(&mut self, rows: Range<usize>, width: usize, padding: usize, option: usize) {
+        self.add(rows, padding..width.saturating_sub(padding), option);
+    }
+
+    /// `count` options of one row each, from the panel's `row`, as a command's dialog lists them.
+    pub fn list(row: usize, count: usize, width: usize, padding: usize) -> Self {
+        let mut options = Self::default();
+        for option in 0..count {
+            options.add_padded(row + option..row + option + 1, width, padding, option);
+        }
+        options
     }
 
     /// Follows the panel's rows when its first `hidden` rows are cut.

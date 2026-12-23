@@ -19,6 +19,7 @@ use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
+use super::option_clicks::Clicked;
 use super::question::Route;
 use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
@@ -342,6 +343,7 @@ impl Shell<'_> {
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
         }
+        self.conversation.forget_dialog();
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {
@@ -382,9 +384,9 @@ impl Shell<'_> {
             // A right click enters the clipboard's text as a paste does.
             let after_prompt = before_prompt.is_none().then_some(read);
             match self.mouse(mouse, after_prompt, now, width, height) {
-                Some(paste) => {
+                Some(entered) => {
                     self.composer.cancel_chord();
-                    input = paste;
+                    input = entered;
                 }
                 None => return Vec::new(),
             }
@@ -1128,9 +1130,10 @@ impl Shell<'_> {
     }
 
     /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
-    /// prompt, which takes none read before its frame (`after_prompt` is when a later one was
-    /// read).
-    /// Text selection spans the entire fullscreen frame, even under a dialog.
+    /// prompt or dialog, which takes none read before its frame (`after_prompt` is when a later
+    /// one was read).
+    /// Text selection spans the entire fullscreen frame, even under a dialog. Returns the input
+    /// the event stands for: a paste, or the Enter that chooses a clicked option.
     fn mouse(
         &mut self,
         mouse: Mouse,
@@ -1176,9 +1179,20 @@ impl Shell<'_> {
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
+        // A list paged by the wheel or PageDown shows the whole list's rows from `list_start`.
+        let paged = self.list_start.and_then(|start| {
+            let rows = self.conversation.list_rows(width, self.composer.classic)?;
+            Some(start.min(rows.len().saturating_sub(height)))
+        });
         let option = after_prompt
             .filter(|_| self.export.is_none())
-            .and_then(|read| Some((read, frame.panel_row(mouse.row, height)?)));
+            .and_then(|read| {
+                let row = frame.panel_row(mouse.row, height)?;
+                Some(match paged {
+                    Some(start) => (read, row + start, usize::MAX),
+                    None => (read, row, height),
+                })
+            });
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1232,16 +1246,21 @@ impl Shell<'_> {
                         }
                         return None;
                     }
-                    if let Some((read, row)) = option {
+                    if let Some((read, row, height)) = option {
                         let cell = (row, mouse.column);
                         let screen = (width, height);
                         let transcript = &mut self.transcript;
                         let composer = &mut self.composer;
-                        if (self.conversation)
+                        match (self.conversation)
                             .click_option(cell, screen, read, composer, transcript)
                         {
+                            Clicked::Nothing => {}
                             // As a key does.
-                            self.panel_scroll = 0;
+                            Clicked::Taken => {
+                                self.panel_scroll = 0;
+                                self.list_start = None;
+                            }
+                            Clicked::Enter => return Some(Input::Key(Key::Enter)),
                         }
                     }
                     match target.filter(|_| !below) {
@@ -2241,6 +2260,8 @@ impl Shell<'_> {
                 console.history_frame()?;
                 self.conversation.prompt_frame(frame);
             }
+            console.history_clicks = self.conversation.takes_clicks();
+            self.conversation.dialog_drawn(Instant::now());
         } else {
             self.publish_prompt(|shell| {
                 console
@@ -2301,6 +2322,7 @@ impl Shell<'_> {
                 if self.draw(drawing)? {
                     console.progress_drawn()?;
                 }
+                self.conversation.dialog_drawn(Instant::now());
                 if *first {
                     console.first_frame()?;
                     *first = false;

@@ -325,6 +325,29 @@ impl Parser {
         None
     }
 
+    /// The mouse events of the reports that `text` completes, when it holds mouse reports and
+    /// at most the start of one more, which is kept; a consent read takes no other bytes.
+    pub fn history_mouse(&mut self, text: &str) -> Option<Vec<Input>> {
+        if self.discarding || self.expired_sequence || self.paste.is_some() {
+            return None;
+        }
+        let joined = format!("{}{text}", self.pending);
+        let mut rest = joined.as_str();
+        let mut reports = Vec::new();
+        while let Parsed::Done(length, Some(Token::Mouse(mouse))) = next(rest) {
+            reports.push(Input::Key(Key::Mouse(mouse)));
+            rest = &rest[length..];
+        }
+        // An SGR report begins ESC [ <.
+        let whole = rest.is_empty() && !reports.is_empty();
+        let begun = rest.starts_with("[<") && matches!(next(rest), Parsed::Incomplete);
+        if !whole && !begun {
+            return None;
+        }
+        self.pending = rest.to_owned();
+        Some(reports)
+    }
+
     /// Adds `text` and returns every input it completes.
     pub fn push(&mut self, text: &str) -> Vec<Input> {
         self.push_at(text, Instant::now())

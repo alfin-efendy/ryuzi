@@ -13,7 +13,7 @@ fn click(shell: &mut Shell, (row, column): (usize, usize), at: Instant) {
 }
 
 /// The screen row holding `text`.
-fn row_of(shell: &Shell, text: &str) -> usize {
+pub(super) fn row_of(shell: &Shell, text: &str) -> usize {
     let screen = shell.screen();
     screen
         .iter()
