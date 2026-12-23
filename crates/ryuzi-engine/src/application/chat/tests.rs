@@ -998,13 +998,21 @@ fn a_sub_agents_family_resolves_on_the_provider_of_the_turns_model() {
         on_listing("haiku"),
         Ok(model("listing", "claude-haiku-4-5"))
     );
-    assert_eq!(on_listing("sonnet"), chat.resolve("sonnet"));
+    // A family the Provider lists no Model of keeps the Turn's Model (ADR 0001, amendment of
+    // 2026-12-24), though as an ID it would resolve elsewhere or not at all.
     assert_eq!(
-        on_listing("sonnet"),
+        chat.resolve("sonnet"),
         Err(Unresolved::Unknown("sonnet".into()))
     );
+    assert_eq!(on_listing("sonnet"), Ok(model("listing", "main")));
+    assert_eq!(on_listing(" Opus "), Ok(model("listing", "main")));
+    // A Model ID, bare or qualified, still resolves to the Provider that lists it.
     assert_eq!(
         on_listing("claude-sonnet-4-6"),
+        Ok(model("other", "claude-sonnet-4-6"))
+    );
+    assert_eq!(
+        on_listing("other::claude-sonnet-4-6"),
         Ok(model("other", "claude-sonnet-4-6"))
     );
     let on_other = chat.subagent_resolver(&model("other", "claude-sonnet-4-6"));
@@ -4448,6 +4456,74 @@ fn the_answering_targets_title_model_follows_the_rule_without_a_combo() {
             .collect();
         assert_eq!(title_requests(answered), expected, "{targets:?} {helper:?}");
         assert!(other.requests().is_empty(), "{targets:?} {helper:?}");
+    }
+}
+
+/// ADR 0007: a background Session's questions about its Turn go to the Provider that answered
+/// it, a Combo's target of the first reply among them: to Anthropic on its helper Model, and not
+/// without one, and to any other Provider on its own Model.
+#[test]
+fn a_jobs_questions_go_to_the_provider_that_answered_the_turn() {
+    use crate::application::job_report::{Ended, Report, Reports};
+
+    const ANSWERS: [&str; 3] = ["Done.", r#"{"state": "done"}"#, "alpha topic"];
+    // The first target refuses or answers; the Model and account asked, on Anthropic or not.
+    for (refuses, helper, asked) in [
+        (true, Some("claude-helper"), Some(("claude-helper", "home"))),
+        (true, None, None),
+        (false, Some("claude-helper"), Some(("gpt-main", "work"))),
+        (false, None, Some(("gpt-main", "work"))),
+    ] {
+        let mut first = gpt().replying(&ANSWERS);
+        if refuses {
+            first.fail_prompt("Alpha topic.", answer_of(429, false, "busy"));
+        }
+        let first = first.shared();
+        let second = claude().replying(&ANSWERS).shared();
+        let mut chat = title_team(vec![first.clone(), second.clone()], &[GPT, CLAUDE], helper);
+        let outgoing = chat.submit("Alpha topic.").unwrap();
+        let route = outgoing.title_route();
+        run(&outgoing);
+        let mut reports = Reports::default();
+        reports.turn_started("Alpha topic.");
+        reports.turn_ended(
+            route,
+            Ended {
+                intent: "Alpha topic.".into(),
+                named: false,
+                taken: Vec::new(),
+                reply: "Done.".into(),
+                messages: Vec::new(),
+            },
+        );
+        let case = format!("refuses: {refuses}, helper: {helper:?}");
+        let (mut state, mut name) = (None, None);
+        let started = std::time::Instant::now();
+        while reports.is_open() {
+            assert!(started.elapsed().as_secs() < 30, "{case}: no report");
+            match reports.take() {
+                Some(Report::Assessed(assessment)) => state = Some(assessment.state),
+                Some(Report::Named(given)) => name = Some(given),
+                None => std::thread::yield_now(),
+            }
+        }
+        assert_eq!(state.as_deref(), asked.map(|_| "done"), "{case}");
+        assert_eq!(name.as_deref(), asked.map(|_| "alpha topic"), "{case}");
+        // After the Turn's own request to the target that answered it, both questions.
+        let (answered, other) = match refuses {
+            true => (&second, &first),
+            false => (&first, &second),
+        };
+        let sent = answered.requests().into_iter().zip(answered.keys());
+        let questions: Vec<_> = (sent.skip(1))
+            .map(|(request, account)| (request.model.clone(), account))
+            .collect();
+        let expected: Vec<_> = (asked.into_iter().cycle())
+            .take(2)
+            .map(|(model, account)| (model.to_owned(), account.to_owned()))
+            .collect();
+        assert_eq!(questions, expected, "{case}");
+        assert_eq!(other.requests().len(), usize::from(refuses), "{case}");
     }
 }
 

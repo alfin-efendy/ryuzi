@@ -131,6 +131,10 @@ pub enum Invocation {
     /// with, as given; or with `--resume <value>`, the conversation it takes, which `fork`
     /// (`--fork-session`) asks to copy.
     Background {
+        /// `--bg` or `--background`, as the launch wrote it.
+        spelled: &'static str,
+        /// The launch has `--print` too, which conflicts with it.
+        print: bool,
         prompt: Option<String>,
         session_id: bool,
         options: Vec<String>,
@@ -175,8 +179,13 @@ pub enum Invocation {
         cwd: Option<String>,
         options: Vec<String>,
     },
+    /// `respawn`, with the words that follow it.
+    Respawn {
+        words: Vec<String>,
+    },
     /// `stop` or its alias `kill`, with the words that follow it.
     Stop {
+        command: &'static str,
         words: Vec<String>,
     },
     /// `attach`, with the words that follow it.
@@ -185,6 +194,10 @@ pub enum Invocation {
     },
     /// `logs`, with the words that follow it.
     Logs {
+        words: Vec<String>,
+    },
+    /// `rm`, with the words that follow it.
+    Rm {
         words: Vec<String>,
     },
     /// `--tmux` with `--worktree` on Windows, refused after the Workspace trust check.
