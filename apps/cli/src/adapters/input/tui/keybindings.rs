@@ -1015,6 +1015,61 @@ pub fn timeout_notice(shown: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The three spellings of one chord: a dialog hint, the Chat notice and a list or lesson
+    /// hint. A list hint drops a key no pattern reads (`f5`); the others show it as written.
+    #[test]
+    fn a_chord_is_spelled_by_the_place_that_shows_it() {
+        let mac = cfg!(target_os = "macos");
+        for (keys, dialog, notice, list) in [
+            (
+                "meta+space",
+                "meta+space",
+                if mac { "opt+space" } else { "alt+space" },
+                "alt+Space",
+            ),
+            (
+                "alt+shift+ctrl+tab",
+                "ctrl+alt+shift+tab",
+                if mac {
+                    "ctrl+opt+shift+tab"
+                } else {
+                    "ctrl+alt+shift+tab"
+                },
+                "ctrl+shift+alt+Tab",
+            ),
+            (
+                "cmd+shift+meta+up",
+                "shift+meta+cmd+↑",
+                if mac {
+                    "opt+shift+cmd+↑"
+                } else {
+                    "alt+shift+super+↑"
+                },
+                "shift+alt+super+↑",
+            ),
+            (
+                "ctrl+x f5",
+                "ctrl+x f5",
+                "ctrl+x f5",
+                "ctrl+x",
+            ),
+        ] {
+            for (context, expected) in [(Context::Settings, dialog), (Context::Chat, notice)] {
+                let table = [Binding {
+                    context,
+                    keys: keys.into(),
+                    action: Some("a:b".into()),
+                }];
+                assert_eq!(names(&table, "a:b", context), [expected], "{keys}");
+                assert_eq!(
+                    hint_keys(&table, "a:b", context).as_deref(),
+                    Some(list),
+                    "{keys}"
+                );
+            }
+        }
+    }
+
     fn key(pattern: &str) -> Decoded {
         let stroke = Stroke::parse(pattern).unwrap();
         Decoded {
