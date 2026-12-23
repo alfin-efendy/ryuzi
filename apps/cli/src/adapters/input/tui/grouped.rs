@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::view::{Entry, Laid};
+use super::view::{expanded_call, Alone, Laid};
 
 /// What a folded call counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +152,17 @@ pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> V
 
 /// [`rows`] with what a selection copies of them.
 pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Laid {
+    drawn(members, width, verbose, classic, Alone::Commands)
+}
+
+/// The rows of a group whose calls all show their results in the fullscreen renderer: opened in
+/// place, or in its detailed transcript.
+pub(super) fn shown(members: &[Folded], width: usize, alone: Alone) -> Laid {
+    drawn(members, width, true, false, alone)
+}
+
+/// [`laid`], its calls that show their results drawn as `alone` says.
+fn drawn(members: &[Folded], width: usize, verbose: bool, classic: bool, alone: Alone) -> Laid {
     if !verbose && !classic {
         return vec![summary(members)].into();
     }
@@ -169,7 +180,7 @@ pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: boo
         }
     };
     for member in members {
-        let own = match (&member.detail, verbose) {
+        let shown = match (&member.detail, verbose) {
             (Some(detail), true) => Some(detail),
             (Some(detail), false) if member.kind == Kind::Command && !member.failed => Some(detail),
             (None, false) if member.kind == Kind::Command => {
@@ -179,18 +190,12 @@ pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: boo
             }
             _ => None,
         };
-        let Some((title, result)) = own else {
+        let Some((title, result)) = shown else {
             run.push(member.clone());
             continue;
         };
         flush(&mut run, &mut parts);
-        let call = Entry::Tool {
-            summary: summary(std::slice::from_ref(member)),
-            title: title.clone(),
-            result: result.clone(),
-            loaded: Vec::new(),
-        };
-        parts.push(call.laid(width, verbose, classic));
+        parts.push(expanded_call(title, result, width, verbose, alone));
     }
     flush(&mut run, &mut parts);
     let mut laid = Laid::default();

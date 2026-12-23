@@ -1560,23 +1560,6 @@ fn word_selections_keep_their_unit_while_the_transcript_scrolls() {
     scrolled("double-inside-held");
 }
 
-/// The write Ryuzi makes where it draws a recorded row another way, which a copy does not
-/// change (the gap of R22 in the family's ledger).
-fn drawn_apart(name: &str, label: &str, recorded: &str) -> String {
-    match (name, label) {
-        // The row under an opened call row starts at the first column here, two cells in in
-        // the recording, so the drag takes two cells more of it.
-        ("bash", "call-wrap") => format!("{recorded}sh"),
-        ("error", "call-wrap") => format!("{recorded}rr"),
-        ("read", "call-wrap") => format!("{recorded}nn"),
-        ("missing", "call-wrap") => format!("{recorded}mm"),
-        // The row under a wrapped /effort echo starts two cells in here, at the first column
-        // there, so the drag takes two cells less of it.
-        ("command", "echo-wrap") => recorded[..recorded.len() - 2].to_owned(),
-        _ => recorded.to_owned(),
-    }
-}
-
 /// One recorded case of fixtures/terminal/copy-soft-wraps-120x40.json: the recorded turns, then
 /// each recorded drag, comparing the rows drawn under the header, the cells in inverse video above
 /// the notice row and the clipboard writes. The workspace's path is as long as the recording's, so
@@ -1719,15 +1702,9 @@ fn copy_soft_wraps(name: &str) {
             continue;
         }
         let drawn = mask(&row(first, up(at)));
-        // The rows of [`drawn_apart`] differ in their indent alone.
-        let indented = matches!(
-            (name, at),
-            ("bash" | "error" | "read" | "missing", 9) | ("command", 7)
-        );
         // The header names the workspace and the product.
         let same = match recorded.str() {
             "{completion}" => drawn.starts_with("✻ "),
-            recorded if indented => drawn.trim_start() == recorded.trim_start(),
             recorded => at < 4 || drawn == recorded,
         };
         if !same {
@@ -1747,7 +1724,7 @@ fn copy_soft_wraps(name: &str) {
         if drawn != recorded {
             wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
         }
-        let expected = drawn_apart(name, label, &drag["writes"].strings()[0]);
+        let expected = drag["writes"].strings()[0].to_owned();
         if writes.get(index) != Some(&expected) {
             let wrote = writes.get(index);
             wrong.push(format!("{label}: wrote {wrote:?}, expected {expected:?}"));

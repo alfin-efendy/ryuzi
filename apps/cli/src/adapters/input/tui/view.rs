@@ -870,6 +870,7 @@ pub enum Entry {
     /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
+    /// A command's line wraps as [`echo_rows`] says instead.
     Submitted {
         line: String,
         result: Vec<String>,
@@ -966,19 +967,7 @@ impl Entry {
                 loaded,
             } => {
                 let mut laid = if verbose || (classic && title.starts_with("● Bash(")) {
-                    let mut laid = Laid::wrapped(title, width, "", "").selectable_call();
-                    let shown = if verbose {
-                        result.len()
-                    } else {
-                        result.len().min(3)
-                    };
-                    laid.append(result_rows(&result[..shown], width));
-                    if shown < result.len() {
-                        let extra = result.len() - shown;
-                        let noun = if extra == 1 { "line" } else { "lines" };
-                        laid.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
-                    }
-                    laid
+                    expanded_call(title, result, width, verbose, Alone::Commands)
                 } else if classic {
                     vec![format!("{summary} (ctrl+o to expand)")].into()
                 } else {
@@ -1092,9 +1081,7 @@ impl Entry {
                 rows.into()
             }
             Entry::Submitted { line, result } => {
-                let pointer = format!("{} ", super::glyphs::glyphs().pointer);
-                let column = width.saturating_sub(ECHO_MARGIN);
-                let mut laid = Laid::wrapped(line, column, &pointer, "  ").selectable();
+                let mut laid = echo_rows(line, width).selectable();
                 if line.split_whitespace().next() == Some("/compact") {
                     // Each compaction result has its own marker, including restored skills.
                     for part in result.chunks(1) {
@@ -1124,6 +1111,84 @@ impl Entry {
             }
             Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
+    }
+}
+
+/// Which calls are drawn on their own, not as a group's: the arguments of such a call are in a
+/// column of their own (fixtures/terminal/wrapped-rows-120x40.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Alone {
+    /// A group shown in place in the fullscreen renderer.
+    No,
+    /// The classic renderer: a shell command that neither searches, reads nor lists.
+    Commands,
+    /// The fullscreen renderer's detailed transcript.
+    Every,
+}
+
+/// A call that shows its result: its row, then the result's rows, all of them when `verbose`
+/// and the first three otherwise.
+pub(super) fn expanded_call(
+    title: &str,
+    result: &[String],
+    width: usize,
+    verbose: bool,
+    alone: Alone,
+) -> Laid {
+    let mut laid = titled_call(title, width, alone).selectable_call();
+    let shown = if verbose {
+        result.len()
+    } else {
+        result.len().min(3)
+    };
+    laid.append(result_rows(&result[..shown], width));
+    if shown < result.len() {
+        let extra = result.len() - shown;
+        let noun = if extra == 1 { "line" } else { "lines" };
+        laid.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
+    }
+    laid
+}
+
+/// A call's row, '● ' and `Name(arguments)`, wrapped two cells in, or, for one drawn on its
+/// own, with its arguments wrapped under their opening parenthesis.
+fn titled_call(title: &str, width: usize, alone: Alone) -> Laid {
+    let Some(call) = title.strip_prefix("● ") else {
+        return Laid::wrapped(title, width, "", "");
+    };
+    let command = call
+        .strip_prefix("Bash(")
+        .and_then(|rest| rest.strip_suffix(')'));
+    let plain =
+        command.is_some_and(|command| grouped::bash_kind(Some(command)) == grouped::Kind::Command);
+    let apart = match alone {
+        Alone::No => false,
+        Alone::Commands => plain,
+        Alone::Every => call.contains('('),
+    };
+    if apart {
+        call_rows("● ", call, width)
+    } else {
+        Laid::wrapped(call, width.saturating_sub(2), "● ", "  ")
+    }
+}
+
+/// The rows of a submitted `line` after '❯' and a space. A command's line is one text one cell
+/// short of the right edge, its later rows at the left edge
+/// (fixtures/terminal/wrapped-rows-120x40.json); a prompt's later rows are two cells in.
+fn echo_rows(line: &str, width: usize) -> Laid {
+    let pointer = format!("{} ", super::glyphs::glyphs().pointer);
+    // A command's name holds no second '/', as a path's does.
+    let command = line.strip_prefix('/').is_some_and(|rest| {
+        let name = rest.split(char::is_whitespace).next().unwrap_or_default();
+        !name.is_empty() && !name.contains('/')
+    });
+    if command {
+        let echo = format!("{pointer}{line}");
+        Laid::wrapped(&echo, width.saturating_sub(1), "", "")
+    } else {
+        let column = width.saturating_sub(ECHO_MARGIN);
+        Laid::wrapped(line, column, &pointer, "  ")
     }
 }
 
@@ -1238,11 +1303,14 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
         Entry::Submitted { line, .. } | Entry::Shell { line, .. } => {
-            let echo = line
-                .split('\n')
-                .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
-                .sum::<usize>()
-                .min(count);
+            let echo = match entry {
+                Entry::Submitted { .. } => echo_rows(line, width).rows.len(),
+                _ => line
+                    .split('\n')
+                    .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
+                    .sum(),
+            }
+            .min(count);
             roles[..echo].fill(if matches!(entry, Entry::Shell { .. }) {
                 Role::ShellInput
             } else {
@@ -1440,8 +1508,7 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
     if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
         return None;
     }
-    let echo = format!("{} {line}", super::glyphs::glyphs().pointer);
-    let mut laid = Laid::wrapped(&echo, width.saturating_sub(1), "", "").selectable();
+    let mut laid = echo_rows(line, width).selectable();
     let widest = laid
         .rows
         .iter()
@@ -2273,7 +2340,7 @@ impl Frame<'_> {
     fn above(&self, width: usize) -> Rc<Above> {
         let reveal = hidden::shown();
         let Some(cache) = self.layout else {
-            return Rc::new(self.above_with(width, reveal));
+            return Rc::new(self.above_with(width, reveal, false));
         };
         let inputs = LayoutInputs {
             width,
@@ -2303,7 +2370,7 @@ impl Frame<'_> {
                 return Rc::clone(&last.above);
             }
         }
-        let above = Rc::new(self.above_with(width, reveal));
+        let above = Rc::new(self.above_with(width, reveal, false));
         cache.0.replace(Some(CachedLayout {
             entries: self.transcript.to_vec(),
             inputs,
@@ -2313,7 +2380,7 @@ impl Frame<'_> {
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
-    fn above_with(&self, width: usize, reveal: bool) -> Above {
+    fn above_with(&self, width: usize, reveal: bool, classic: bool) -> Above {
         #[cfg(test)]
         LAYOUTS.set(LAYOUTS.get() + 1);
         let mut above = vec![String::new()];
@@ -2520,7 +2587,18 @@ impl Frame<'_> {
                         _ => 0,
                     };
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let mut laid = entry.laid(width, verbose, false);
+                        let mut laid = match entry {
+                            // The fullscreen renderer groups no call in its detailed
+                            // transcript, and draws a group shown in place as one.
+                            Entry::Group(members) if verbose && !classic => {
+                                let alone = match self.detailed {
+                                    true => Alone::Every,
+                                    false => Alone::No,
+                                };
+                                grouped::shown(members, width, alone)
+                            }
+                            _ => entry.laid(width, verbose, false),
+                        };
                         // A file result opened under a summary keeps its rows together
                         // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
                         if opened && file && in_summary.is_none() {
@@ -3357,7 +3435,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
-        let mut rows = capped.above_with(width, false).rows;
+        let mut rows = capped.above_with(width, false, true).rows;
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
@@ -5429,13 +5507,15 @@ pub(super) mod tests {
         }
     }
 
+    /// fixtures/terminal/wrapped-rows-120x40.json, colour: a command's typed line break starts its
+    /// row at the left edge, and every row fills the row.
     #[test]
     fn a_typed_newline_keeps_full_width_submitted_rows() {
         assert_eq!(
             echo_roles("/rename Alpha\nBeta", 120),
             [
                 ("❯ /rename Alpha".to_owned(), Role::Submitted),
-                ("  Beta".to_owned(), Role::Submitted),
+                ("Beta".to_owned(), Role::Submitted),
             ]
         );
     }
@@ -5488,17 +5568,30 @@ pub(super) mod tests {
         );
     }
 
-    /// Outside the fullscreen frame (the classic renderer's printed rows) nothing records a
-    /// wrapped command: its later rows stay two cells in, under the result as before.
+    /// fixtures/terminal/wrapped-rows-120x40.json, echo-classic: a wrapped command's later rows
+    /// start at the left edge in the classic renderer's printed rows too.
     #[test]
-    fn a_wrapped_command_keeps_its_indent_outside_the_fullscreen_frame() {
+    fn a_wrapped_command_starts_its_later_rows_at_the_left_edge_outside_the_frame() {
         let entry = Entry::Submitted {
             line: rename_of(150),
             result: vec!["done".into()],
         };
         let rows = trimmed(&entry, 120);
-        assert_eq!(rows[1], format!("  {}", "N".repeat(31)));
+        assert_eq!(rows[1], "N".repeat(31));
         assert_eq!(rows[2], "  ⎿ \u{a0}done");
+    }
+
+    /// A prompt that starts with a path, or with two slashes, names no command: its later rows
+    /// stay two cells in (fixtures/terminal/wrapped-rows-120x40.json, the /nodir prompt).
+    #[test]
+    fn a_wrapped_prompt_that_starts_with_a_slash_keeps_its_indent() {
+        for head in ["/nodir/file.txt", "//note"] {
+            let entry = Entry::Submitted {
+                line: format!("{head} {}", "word ".repeat(30).trim_end()),
+                result: Vec::new(),
+            };
+            assert!(trimmed(&entry, 120)[1].starts_with("  word"), "{head}");
+        }
     }
 
     #[test]
