@@ -139,6 +139,9 @@ pub struct Judgement {
     pub persistent_loops: bool,
     /// The level of `--proactivity`, told to every conversation of the Session.
     pub(super) proactivity: Option<proactivity::Level>,
+    /// In a background Session's own process, what holds its writes; the worktree tools are
+    /// offered there (F12 R54). Sub-agents share it.
+    pub(super) background: Option<crate::domain::isolation::Isolation>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -329,10 +332,13 @@ impl Judgement {
                 && (matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
-            // EnterWorktree and ExitWorktree are print mode's: the shell's are not built yet (F12
-            // R58). A sub-agent is offered both, and refused what would move it
-            // (fixtures/background/subagent-worktree-print.json, child-enter).
-            || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // EnterWorktree and ExitWorktree are print mode's and a background Session's (F12 R54):
+            // an interactive shell's are not built yet (F12 R58). A sub-agent is offered both, and
+            // refused what would move it (fixtures/background/subagent-worktree-print.json,
+            // child-enter).
+            || (worktree::is_tool(name)
+                && self.entrypoint == Entrypoint::Shell
+                && self.background.is_none())
             // ScheduleWakeup paces the main conversation's loop: no sub-agent is offered it.
             || (name == wakeup::NAME && matches!(self.agents, agent::Scope::Child(_)))
             // A sub-agent in the background is offered no Cron tool, one in the foreground is
@@ -795,6 +801,7 @@ impl<E: Effects> Actions<E> {
                 keep_loops: false,
                 persistent_loops: false,
                 proactivity: None,
+                background: None,
             })),
             effects,
             mcp: None,

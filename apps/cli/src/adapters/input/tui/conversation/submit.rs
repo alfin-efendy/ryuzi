@@ -154,6 +154,7 @@ impl Conversation {
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
+                    && self.session_title.is_none()
                     && super::super::terminal::title_enabled();
                 // A blocked prompt is never sent, so the title request waits for the prompt's hooks.
                 let judged = hooks
@@ -601,6 +602,9 @@ impl Conversation {
         }
         if let Some(footer) = self.agents.footer(&row, empty, busy, width) {
             return footer;
+        }
+        if self.workflows.selected().is_some() {
+            return super::super::background_panel::WORKFLOW_FOCUSED.into();
         }
         if busy && !empty {
             return row;
@@ -1140,6 +1144,7 @@ pub(super) fn start(
                 && outgoing.request.model != model.id
         })
         .map(|model| model.id.clone());
+    let report = Some(outgoing.title_route());
     let submitted = turns.submit_prompt(driver::Submission {
         options: driver::Options {
             fallback,
@@ -1189,6 +1194,7 @@ pub(super) fn start(
         keep_prompt: false,
         scheduled: false,
         wake: None,
+        report,
     }
 }
 

@@ -17,8 +17,8 @@ use super::retry::{Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
 use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
-use crate::domain::context::{self, Context, Mentioned};
-use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
+use crate::domain::context::{self, Context, Mentioned, SystemBlock};
+use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 
@@ -921,6 +921,7 @@ impl Outgoing {
         Some(Helper {
             turn: self.helper_turn(role),
             prompt,
+            system: None,
             provider,
             credential,
             model: model.to_owned(),
@@ -1127,6 +1128,31 @@ struct Waiting {
     unusable_left: u8,
 }
 
+impl TitleRoute {
+    /// Where a request about the Turn goes once it has ended: the destination its request was
+    /// built for, or with a Combo the target that returned its first reply. None before that
+    /// reply, or when the Provider may not be asked for a helper request.
+    pub fn helper(self) -> Option<Outgoing> {
+        let route = match self.first_reply {
+            Some(first) => self.route.beside(first.get()?.clone()),
+            None => self.route,
+        };
+        may_help(&route).then_some(route)
+    }
+
+    /// Whether [`TitleRoute::helper`] may give a route: a Combo's target is not known before
+    /// its first reply.
+    pub fn may_help(&self) -> bool {
+        self.first_reply.is_some() || may_help(&self.route)
+    }
+}
+
+/// ADR 0007: Anthropic needs a configured helper. Other Providers use their Active Model,
+/// never Anthropic's helper variables.
+fn may_help(route: &Outgoing) -> bool {
+    route.recipient() != "anthropic" || route.anthropic_fetch_model.is_some()
+}
+
 struct OpenTitle {
     replies: std::sync::mpsc::Receiver<TitleReply>,
     stop: Interrupt,
@@ -1208,9 +1234,7 @@ impl TitleRequests {
 
     /// Opens the title request for `text` on `route`, if its Provider may be asked.
     fn send(&mut self, route: Outgoing, text: &str) -> bool {
-        // ADR 0007: Anthropic needs a configured helper. Other Providers use
-        // their Active Model, never Anthropic's helper variables.
-        if route.recipient() == "anthropic" && route.anthropic_fetch_model.is_none() {
+        if !may_help(&route) {
             return false;
         }
         let (send, replies) = std::sync::mpsc::channel();
@@ -1292,14 +1316,25 @@ fn request_title(route: &Outgoing, text: &str, stop: &Interrupt) -> TitleReply {
 pub struct Helper<'a> {
     turn: Option<Arc<RequestTurn>>,
     prompt: &'a str,
+    system: Option<&'a str>,
     provider: &'a dyn Provider,
     credential: &'a Credential,
     pub model: String,
 }
 
-impl Helper<'_> {
+impl<'a> Helper<'a> {
     pub fn recipient(&self) -> &str {
         self.provider.id()
+    }
+
+    /// The request with `system` as its system prompt, its reply asked for whole rather than
+    /// streamed where the Provider can give it so.
+    pub fn whole(mut self, system: &'a str) -> Self {
+        self.system = Some(system);
+        if let Some(turn) = self.turn.as_mut().and_then(Arc::get_mut) {
+            turn.whole = true;
+        }
+        self
     }
 
     pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
@@ -1308,7 +1343,15 @@ impl Helper<'_> {
                 model: self.model.clone(),
                 messages: vec![Message::User(self.prompt.to_owned())],
                 tools: Vec::new(),
-                context: Arc::default(),
+                context: Arc::new(Context {
+                    system: (self.system.iter())
+                        .map(|text| SystemBlock {
+                            text: (*text).to_owned(),
+                            cached: false,
+                        })
+                        .collect(),
+                    ..Context::default()
+                }),
             },
             self.credential,
             &mut |_| {},
@@ -2069,8 +2112,10 @@ impl Chat {
 
     /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
     /// (a Combo's target in use): a Model family the Agent tool offers names a Model of `main`'s
-    /// Provider ([`ModelRef::family_member`]); without one, the selection resolves as an ID and
-    /// gets the refusal it got before (spec f12-background-and-delegated-work R12).
+    /// Provider ([`ModelRef::family_member`]); a family that Provider lists no Model of keeps
+    /// `main`, so a family never sends the conversation to another Provider (ADR 0001, amendment
+    /// of 2026-12-24). Any other selection resolves as an ID, a Model of another Provider with
+    /// the consent refusal it got before (spec f12-background-and-delegated-work R12).
     pub fn subagent_resolver(
         &self,
         main: &ModelRef,
@@ -2083,7 +2128,11 @@ impl Chat {
         move |selected| {
             let member = (listed.as_ref())
                 .and_then(|models| main.family_member(selected, models.as_deref()));
-            member.map_or_else(|| resolve(selected), Ok)
+            match member {
+                Some(member) => Ok(member),
+                None if model::is_family(selected) => Ok(main.clone()),
+                None => resolve(selected),
+            }
         }
     }
 

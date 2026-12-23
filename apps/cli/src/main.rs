@@ -116,11 +116,9 @@ fn main() -> ExitCode {
         (&hosted, &launched, &invocation)
     {
         if let (Some(branch), Reopen::Named(session_id)) = (&launched.branch, reopen) {
-            let path = &launched.path;
+            let made = Some((launched.path.as_path(), branch.as_str()));
             let job = &hosted.job;
-            if let Err(error) =
-                adapters::output::daemon::record_worktree(job, session_id, path, branch)
-            {
+            if let Err(error) = adapters::output::daemon::record_worktree(job, session_id, made) {
                 cli::report(format!(
                     "warning: could not record the worktree for job {job}: {error}"
                 ));
@@ -327,6 +325,7 @@ fn main() -> ExitCode {
                     screen_reader: cli::screen_reader(&args),
                     agents,
                     hosted,
+                    worktree: launched,
                     inbox,
                     relaunch: cli::background::carried_flags(
                         &args
@@ -806,12 +805,17 @@ fn main() -> ExitCode {
             cli::answer_with(&report, status)
         }
         Ok(Invocation::Background {
+            spelled,
+            print,
             prompt,
             session_id,
             options,
             resume,
             fork,
-        }) => cli::background::launch(prompt, session_id, options, resume, fork),
+        }) => match cli::background::refused_launch(spelled, print) {
+            Some(refused) => refused,
+            None => cli::background::launch(prompt, session_id, options, resume, fork),
+        },
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
@@ -821,9 +825,11 @@ fn main() -> ExitCode {
             cwd,
             options,
         }) => cli::background::agents(json, all, cwd, options),
-        Ok(Invocation::Stop { words }) => cli::background::stop(&words),
+        Ok(Invocation::Respawn { words }) => cli::background::respawn(&words),
+        Ok(Invocation::Stop { command, words }) => cli::background::stop(command, &words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
         Ok(Invocation::Logs { words }) => cli::background::logs(&words),
+        Ok(Invocation::Rm { words }) => cli::background::rm(&words),
         Ok(Invocation::Worker {
             pipe,
             columns,

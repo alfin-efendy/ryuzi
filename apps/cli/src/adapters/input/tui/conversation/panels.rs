@@ -322,6 +322,14 @@ impl Conversation {
         self.panel = Some(Panel::Workflows(panel));
     }
 
+    /// Opens /workflows on the view of the run `id`, as Enter on its row under the composer does.
+    pub(super) fn show_workflow(&mut self, id: &str) {
+        self.show_workflows();
+        if let Some(Panel::Workflows(panel)) = &mut self.panel {
+            panel.view(id);
+        }
+    }
+
     /// Brings an open /workflows panel up to the runs, and to the notifications that wait for it
     /// to close ([`Conversation::notify`]; fixtures/background/workflow-browser-120x40.json,
     /// wb-w-live). Whether it changed.

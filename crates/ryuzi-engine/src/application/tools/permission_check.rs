@@ -683,6 +683,10 @@ impl<E: Effects> Actions<E> {
         self.safety_check = false;
         let name = call.name.as_str();
         if !self.callable(name, &judged, model) {
+            let child = matches!(judged.agents, agent::Scope::Child(_));
+            if let Some(text) = mcp_task::refusal(name, child) {
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+            }
             // A deny rule leaves a workflow agent its StructuredOutput and refuses the calls
             // (fixtures/background/workflow-schema-print.json, deny).
             if name == structured_output::NAME && judged.structured_for_agent() {
@@ -1131,6 +1135,13 @@ impl<E: Effects> Actions<E> {
                 change: None,
                 workflow: None,
             });
+        }
+        // A background Session's hold on the shared checkout comes before every rule and mode
+        // (fixtures/background/bg-isolation-piped.json).
+        if let ("Write" | "Edit" | "NotebookEdit", Some(path)) = (name, &path) {
+            if let Some(text) = self.closed_to_write(&judged, path) {
+                return refused(text);
+            }
         }
         let change = match (name, &path) {
             ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
