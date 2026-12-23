@@ -41,6 +41,7 @@ use crate::application::tools::{
     Notification, Report, ShellRun, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::command::Origin;
 use crate::domain::looping;
 use crate::domain::model::ModelRef;
 use crate::domain::peer;
@@ -267,13 +268,22 @@ impl Records {
         let mut slash_commands = Vec::new();
         if let Some(catalog) = &catalog {
             for (name, file) in catalog.prompt_files() {
-                if file.skill {
-                    skills.push(name);
-                }
                 if file.user_invocable {
                     slash_commands.push(name);
                 }
             }
+            // A named workflow is a skill too, one that a file's command stands for included,
+            // after the folders' skills and before the plugins'
+            // (fixtures/background/workflow-commands-print.json, p-flow).
+            let (plugins, own): (Vec<_>, Vec<_>) =
+                (catalog.skills()).partition(|skill| skill.origin == Origin::Plugin);
+            skills.extend(own.iter().map(|skill| skill.name.as_str()));
+            for name in catalog.workflows() {
+                if !skills.contains(&name.as_str()) {
+                    skills.push(name);
+                }
+            }
+            skills.extend(plugins.iter().map(|skill| skill.name.as_str()));
             // The bundled /loop, which the comparator lists after the user's and the plugins'
             // entries (fixtures/background/loop-print.json, dynamic;
             // fixtures/extensions/plugin-dir-print.json).

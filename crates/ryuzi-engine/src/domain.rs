@@ -44,5 +44,6 @@ pub mod terminal;
 pub mod turn;
 pub mod vcs;
 pub mod wakeup;
+pub mod workflow_command;
 pub mod workspace;
 pub mod worktree;

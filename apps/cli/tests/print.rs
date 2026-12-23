@@ -84,6 +84,8 @@ mod workflow;
 mod workflow_agent_types;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
+#[path = "print/workflow_commands.rs"]
+mod workflow_commands;
 #[cfg(windows)]
 #[path = "print/workflow_isolation.rs"]
 mod workflow_isolation;

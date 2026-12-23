@@ -800,7 +800,7 @@ pub(super) fn session<P: Profile>(
         draft_press: None,
         right_press: None,
         clipboard_text: clipboard::text,
-        workflow_warning: None,
+        workflow_warnings: Vec::new(),
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

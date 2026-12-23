@@ -1210,6 +1210,7 @@ mod tests {
                 skill: true,
                 user_invocable: true,
                 model_invocable: true,
+                workflow: None,
             }),
         });
         let mut memory = Memory::default();

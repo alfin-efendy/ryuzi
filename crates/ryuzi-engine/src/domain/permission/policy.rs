@@ -286,6 +286,7 @@ impl Policy {
                 name,
                 description,
                 declares_tools,
+                workflow,
             } => {
                 if self.skill_rule(Kind::Deny, name).is_some() {
                     return Decision::Deny(Denial::SkillRule);
@@ -305,6 +306,7 @@ impl Policy {
                     description: description.to_owned(),
                     workspace: places.root().map(Path::to_owned).unwrap_or_default(),
                     declares_tools,
+                    workflow,
                 })
             }
             Call::WebFetch(host) => self.decide_web_fetch(host),
