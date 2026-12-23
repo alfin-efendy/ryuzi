@@ -101,7 +101,7 @@ fn detailed_view_precedence() {
     );
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Preferences {
     pub mode: ViewMode,
     pub focus: bool,

@@ -1217,6 +1217,71 @@ fn bindings(name: &str) {
     );
 }
 
+/// The text of the last row of the step's dialog that the step before did not show there.
+fn changed_row(previous: &Value, step: &Value) -> Option<String> {
+    let before = previous["dialog"].as_object()?;
+    (step["dialog"].as_object()?.iter())
+        .filter(|(index, row)| before.get(*index) != Some(*row))
+        .filter_map(|(index, row)| {
+            let text = row.as_str()?.trim_start_matches('❯').trim();
+            (!text.is_empty()).then(|| (index.parse::<usize>().unwrap(), text.to_owned()))
+        })
+        .max()
+        .map(|(_, text)| text)
+}
+
+/// Replays one case of question-digit-toggles-120x40.json in the pseudo console.
+fn digits(name: &str) {
+    replay_dialog(
+        &serde_json::from_str(include_str!(
+            "../../../tests/fixtures/terminal/question-digit-toggles-120x40.json"
+        ))
+        .unwrap(),
+        name,
+    );
+}
+
+/// question-digit-toggles-120x40.json, toggle and focus: 1, 3 and 1 toggle their options where the
+/// focus stays, also from another option; the submit and chat rows ignore an option's digit.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_digits_toggle_options() {
+    digits("toggle");
+    digits("focus");
+}
+
+/// numbers and unchecked-text: 0 and large numbers do nothing, Other's number checks its box.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_digits_toggle_other() {
+    digits("numbers");
+    digits("unchecked-text");
+}
+
+/// text: a digit in Other's input is text, and is submitted.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_digits_are_text_in_other() {
+    digits("text");
+}
+
+/// second and preview: each page's digits toggle its own options, previews or not.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_digits_on_a_second_page_and_with_previews() {
+    digits("second");
+    digits("preview");
+}
+
+/// The chat row's number chooses it from an option and from the row, not from the submit row.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_digits_choose_chat() {
+    digits("chat-option");
+    digits("chat-submit");
+    digits("chat-row");
+}
+
 /// Replays one case of a question recording in the pseudo console: the case's profile, if it
 /// names one, is the profile's keybindings.json, the stand-in clipboard answers the recorded
 /// images in turn, every recorded key is pressed (a recorded pause is kept), and after each the
@@ -1237,6 +1302,7 @@ fn replay_dialog(data: &Value, name: &str) {
     let assets = probe.dir("assets");
     let files: Vec<String> = ["first", "second"]
         .iter()
+        .filter(|image| data["images"].get(**image).is_some())
         .map(|image| {
             let path = assets.join(format!("{image}.png"));
             let png = data["images"][image]["pngBase64"].as_str().unwrap();
@@ -1292,6 +1358,7 @@ fn replay_dialog(data: &Value, name: &str) {
         ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
     ];
     let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    let mut previous = &Value::Null;
     for step in steps_of {
         let label = step["label"].as_str().unwrap();
         for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
@@ -1309,8 +1376,15 @@ fn replay_dialog(data: &Value, name: &str) {
             });
         }
         // What the step's screen must show: the image row, else the focused row of the dialog,
-        // the reply or the declined row, or the composer's chip.
-        let target = if let Some(dialog) = step["dialog"].as_object() {
+        // the reply or the declined row, or the composer's chip. A digit leaves the focused row,
+        // so its recording waits for the row the step changed.
+        let changed = (data["case"] == "question-digit-toggles-120x40")
+            .then(|| changed_row(previous, step))
+            .flatten();
+        previous = step;
+        let target = if let Some(changed) = changed {
+            changed
+        } else if let Some(dialog) = step["dialog"].as_object() {
             let rows: Vec<&str> = dialog.values().filter_map(Value::as_str).collect();
             (rows.iter().find(|row| row.contains("[Image #")))
                 .or_else(|| rows.iter().rfind(|row| row.starts_with('❯')))
@@ -1318,15 +1392,30 @@ fn replay_dialog(data: &Value, name: &str) {
                 .unwrap_or_else(|| rows[rows.len() / 2].trim().to_owned())
         } else if let Some(rows) = step["transcript"].as_array() {
             let rows: Vec<&str> = rows.iter().filter_map(Value::as_str).collect();
+            let declined = rows.iter().any(|row| row.starts_with("● Declined"));
+            let rows: Vec<&str> = (rows.iter().copied())
+                .filter(|row| !row.is_empty())
+                .collect();
             (rows.iter().find(|row| row.ends_with("-DONE")))
-                .unwrap_or(&"Declined to answer")
-                .to_string()
+                .map(|row| row.to_string())
+                .or_else(|| {
+                    let answer = rows.iter().rfind(|_| !declined)?;
+                    answer.split_once("· ").map(|(_, pair)| pair.to_owned())
+                })
+                .unwrap_or_else(|| "Declined to answer".to_owned())
         } else {
             let composer = step["composer"].as_object().unwrap();
             let row = composer.values().next().unwrap().as_str().unwrap();
             row.trim_start_matches('❯').trim().to_owned()
         };
         steps.push(wait_for(label, &target));
+    }
+    // A case that ends on its dialog declines it, so that Ctrl+C reaches the composer.
+    if steps_of.last().unwrap()["dialog"].is_object() {
+        steps.extend([
+            keys("leave", &["Esc"]),
+            wait_for("left", "Declined to answer"),
+        ]);
     }
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &ws, (120, 40), &steps, &env);

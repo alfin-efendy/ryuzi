@@ -22,9 +22,12 @@ const LAUNCHES: u64 = 3;
 /// How far the warning's rows are from each side of the screen, as a status line's are.
 const MARGIN: usize = 2;
 
-/// The warning this launch in `workspace` shows, if a folder above it was not read and fewer
-/// than three launches showed the warning before; this one is counted.
+/// The warning this launch in `workspace` shows, if workflows are on, a folder above it was not
+/// read and fewer than three launches showed the warning before; this one is counted.
 pub(super) fn take(workspace: &Path) -> Option<String> {
+    if !workflows::enabled(workspace) {
+        return None;
+    }
     let untrusted = workflows::discover(workspace, false).untrusted;
     let (first, more) = untrusted.split_first()?;
     if !profile::take_impression(ID, LAUNCHES).unwrap_or(true) {

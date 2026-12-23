@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/62
 type: story
 title: "Move a slow MCP call in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [15]
 covers: [R36]
 areas: [mcp-shell-move]

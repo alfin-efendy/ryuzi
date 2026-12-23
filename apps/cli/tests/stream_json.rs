@@ -364,9 +364,13 @@ fn assert_like(
                     .map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
                 }
-                // The bundled /loop (fixtures/background/loop-print.json).
+                // The bundled deep-research workflow and /loop
+                // (fixtures/background/loop-print.json), the workflow listed as a skill too.
                 "{builtInInventory}" if path == "slash_commands" => {
-                    assert_eq!(actual.strings(), ["loop"], "{path}")
+                    assert_eq!(actual.strings(), ["deep-research", "loop"], "{path}")
+                }
+                "{builtInInventory}" if path == "skills" => {
+                    assert_eq!(actual.strings(), ["deep-research"], "{path}")
                 }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),
                 other => panic!("{path}: no rule for {other}"),
