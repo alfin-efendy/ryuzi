@@ -69,6 +69,7 @@ mod highlighting;
 mod hooks;
 mod lifecycle_hooks;
 mod mcp_recordings;
+mod mcp_task_check;
 mod mention_recordings;
 mod menu_recordings;
 mod mermaid;

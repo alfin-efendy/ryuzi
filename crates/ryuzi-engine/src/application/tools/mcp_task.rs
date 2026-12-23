@@ -29,6 +29,27 @@ use crate::domain::turn::reminder;
 /// The task type of a moved call in print mode's records.
 pub const KIND: &str = "mcp_task";
 
+/// The comparator's tool that asks a tool server once for a background task's status. The
+/// comparator registers it and enables it only under a vendor flag that defaults off
+/// (chunk-ca120nz4.js `Rer`), which no user or script sets: Ryuzi offers it nowhere, ToolSearch
+/// does not find it, and a call that names it gets [`check_refusal`]
+/// (fixtures/background/bg-mcp-check-print.json).
+pub(super) const CHECK: &str = "McpTaskCheck";
+
+/// The result of a call that names [`CHECK`], as the comparator refuses a tool it has disabled,
+/// or, in a sub-agent, one that sub-agents do not have (the recording, `offer` and `subagent`).
+/// What a sub-agent is told to do instead is Ryuzi's own wording (ADR 0025).
+pub(super) fn check_refusal(sub_agent: bool) -> String {
+    let why = match sub_agent {
+        true => {
+            "is not available inside subagents. Do your task with the tools you have, and give \
+             what you find to the conversation that started you."
+        }
+        false => "is disabled for this session, in subagents as well as here.",
+    };
+    format!("<tool_use_error>Error: No such tool available: {CHECK}. {CHECK} {why}</tool_use_error>")
+}
+
 /// The delay without `RYUZI_MCP_AUTO_BACKGROUND_MS` (chunk-t1jddts1.js, `ke`).
 const DEFAULT_MS: u64 = 120_000;
 /// The longest delay the variable sets (chunk-t1jddts1.js `he`, `Gd`).

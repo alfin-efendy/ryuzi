@@ -683,6 +683,12 @@ impl<E: Effects> Actions<E> {
         self.safety_check = false;
         let name = call.name.as_str();
         if !self.callable(name, &judged, model) {
+            // A tool the comparator has and nothing enables: its refusal says so.
+            if name == mcp_task::CHECK {
+                let sub_agent = matches!(judged.agents, agent::Scope::Child(_));
+                let result = ToolResult::not_run(&call.id, mcp_task::check_refusal(sub_agent));
+                return Check::Refuse(result, Report::Refused);
+            }
             // A deny rule leaves a workflow agent its StructuredOutput and refuses the calls
             // (fixtures/background/workflow-schema-print.json, deny).
             if name == structured_output::NAME && judged.structured_for_agent() {

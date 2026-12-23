@@ -33,6 +33,9 @@ mod limits;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
 #[cfg(windows)]
+#[path = "print/mcp_task_check.rs"]
+mod mcp_task_check;
+#[cfg(windows)]
 #[path = "print/mcp_tasks.rs"]
 mod mcp_tasks;
 #[path = "print/messaging.rs"]
