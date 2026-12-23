@@ -445,11 +445,18 @@ fn timed(since: i64, period: i64, at: i64) -> Option<bool> {
     }
 }
 
-/// The harness time the editor hint of the Ctrl+J written at `key` was first drawn, from which
-/// its 5 s period runs: the program starts the period when it handles the key, which a busy
-/// machine does seconds after the write. `key` when the hint was not drawn.
-fn hint_start(capture: &Capture, key: i64) -> i64 {
-    capture.output_time_of("Notepad", key).unwrap_or(key)
+/// Whether the editor hint of the Ctrl+J written at `key` is expected at `at`. The program
+/// starts the hint's 5 s period when it handles the key, between the write and the first draw of
+/// the hint, and a busy machine handles a key seconds after the write: the hint is there until
+/// the period from the write is nearly over, and gone only once the period from its first draw is
+/// over. Between the two the screen may show either.
+fn hint_expected(capture: &Capture, key: i64, at: i64) -> Option<bool> {
+    let drawn = capture.output_time_of("Notepad", key).unwrap_or(key);
+    match (timed(key, 5000, at), timed(drawn, 5000, at)) {
+        (Some(true), _) => Some(true),
+        (_, Some(false)) => Some(false),
+        _ => None,
+    }
 }
 
 /// A launch's profile and temporary directory after it exits: the seed with
@@ -534,7 +541,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         );
         assert_drawn_cursor(first, size.1 - 3, 2, &context);
 
-        let ctrl_j = hint_start(&capture, capture.input_times("s1 input")[0]);
+        let ctrl_j = capture.input_times("s1 input")[0];
         let block = capture.input_times("s12 input")[0];
         for edit in &edits {
             let screen = capture.screen(&edit.label);
@@ -542,7 +549,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
             let step = format!("{context}, {}", edit.label);
             let multiline = edit.draft.len() > 1;
             let indicator = match multiline {
-                true => timed(ctrl_j, 5000, at),
+                true => hint_expected(&capture, ctrl_j, at),
                 false => Some(false),
             };
             let footer = match edit.label.as_str() {
@@ -825,7 +832,7 @@ fn composer_editing_in_the_classic_renderer() {
             &context,
         );
 
-        let ctrl_j = hint_start(&capture, capture.input_times("s1 input")[0]);
+        let ctrl_j = capture.input_times("s1 input")[0];
         for edit in &edits {
             let screen = capture.screen(&edit.label);
             let at = capture.snapshot_time(&edit.label);
@@ -836,7 +843,7 @@ fn composer_editing_in_the_classic_renderer() {
                 _ => DRAFT_FOOTER,
             };
             let right = match multiline {
-                true => timed(ctrl_j, 5000, at),
+                true => hint_expected(&capture, ctrl_j, at),
                 false => Some(false),
             };
             match right {
@@ -944,16 +951,28 @@ fn resize_with_a_draft_under_cmd() {
             composer(),
             text("first", "first line 漢字 👍"),
             keys("ctrl-j", &["Ctrl+J"]),
-            quick(text(
-                "second-text",
-                &format!("second line {}", "wrap-me ".repeat(14)),
-            )),
+        ];
+        // The second line is typed a word at a time, each word waited for: written in one piece
+        // after Ctrl+J, the program did not read it in most runs on a busy machine. The second
+        // row of the draft holds the words in `fit`, the third the word after them.
+        let fit = before[1].matches("wrap-me").count();
+        steps.push(quick(text("second-0", "second line ")));
+        steps.push(wait_for("second-0-drawn", "second line"));
+        for word in 1..=fit + 1 {
+            let drawn = match word <= fit {
+                true => format!("second line{}", " wrap-me".repeat(word)),
+                false => "  wrap-me".to_owned(),
+            };
+            steps.push(quick(text(&format!("second-{word}"), "wrap-me ")));
+            steps.push(wait_for(&format!("second-{word}-drawn"), &drawn));
+        }
+        steps.extend([
             wait_for_rows("second", &frame, 40),
             quick(resize("narrow-size", 80, 24)),
             wait_for_rows("narrow", &at80, 24),
             quick(resize("wide-size", 120, 40)),
             wait_for_rows("wide", &frame, 40),
-        ];
+        ]);
         // Left moves the cursor one cell left and draws nothing else: wait for it.
         steps.extend(drawn_after(keys("left", &["Left"]), &[], Some((37, 9)), 40));
         // The hint lasts for the exit window: its snapshot is taken as the cleared prompt and
@@ -970,10 +989,10 @@ fn resize_with_a_draft_under_cmd() {
         steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
         let capture = probe.launch_under_cmd(&workspace, (120, 40), &steps);
         let at = |label: &str| capture.snapshot_time(label);
-        let ctrl_j = hint_start(&capture, capture.input_times("ctrl-j")[0]);
+        let ctrl_j = capture.input_times("ctrl-j")[0];
         let check_wide = |label: &str, column: usize| {
             let screen = capture.screen(label);
-            let hint = timed(ctrl_j, 5000, at(label));
+            let hint = hint_expected(&capture, ctrl_j, at(label));
             let rows = fullscreen_rows((120, 40), &shown, &before, None, DRAFT_FOOTER);
             assert_rows(screen, &rows, &format!("{context}: {label}"));
             if let Some(hint) = hint {
