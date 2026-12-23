@@ -359,10 +359,14 @@ impl Case {
 }
 
 /// A row without what a run decides: elapsed seconds, the completion row's verb and time, the
-/// time of a reply's label, the effort hint that shows for a while, and the comparator's hint
-/// for the agent view, which Ryuzi has not built (ADR 0025).
+/// time of a reply's label, the effort hint that shows for a while, and the comparator's hints
+/// for the agent view and for stopping a selected run's row, which Ryuzi has not built
+/// (ADR 0025).
 fn settled(row: &str) -> String {
     let row = row.replace(" · ← for agents", "");
+    if row == "  enter to view · x to stop" {
+        return "  enter to view".into();
+    }
     if row.trim_start() == "◐ medium · /effort" {
         return String::new();
     }
@@ -600,6 +604,37 @@ fn two_runs_have_a_row_each_until_30_seconds_after_their_end() {
         _ => {}
     });
     for label in ["launched", "escape", "done", "evicted"] {
+        case.assert_screen(&capture, label);
+    }
+}
+
+/// t-two: Down selects the first run's row under the composer and then the next, and the mode
+/// row says Enter views it; the composer draws no cursor cell meanwhile.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn down_moves_between_the_runs_rows_under_the_composer() {
+    let case = Case::held(
+        "t-two",
+        &[(1, "WF53-CHILD hold a."), (2, "WF53-CHILD hold b.")],
+    );
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("launched", "◯ b"),
+        press("down", "Down"),
+        press("down-2", "Down"),
+        press("up", "Up"),
+        press("key-escape", "Escape"),
+        sleep("release-a", 100),
+        wait_for("escape", "✻ Waiting for 1 dynamic workflow"),
+        sleep("release-b", 100),
+        wait_for("done", "NOTIFIED-AGAIN"),
+    ]);
+    let capture = case.launch(steps, |label| match label {
+        "release-a" => case.open_gate(1),
+        "release-b" => case.open_gate(2),
+        _ => {}
+    });
+    for label in ["down", "down-2", "escape"] {
         case.assert_screen(&capture, label);
     }
 }
