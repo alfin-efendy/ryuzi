@@ -7,11 +7,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
 use super::super::bash::utf16_prefix;
+use super::{Seen, SeenAgent, Standing, State};
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Recorder};
 use crate::application::workflow::journal::Entry;
@@ -312,6 +313,43 @@ impl Progressed {
         self.calls.get_mut(index.checked_sub(1)?)
     }
 
+    /// The phases' titles and the agents as they stand at `now`; an agent of an `ended` run
+    /// that did not end is stopped.
+    pub(super) fn seen(&self, now: u64, ended: bool) -> (Vec<String>, Vec<SeenAgent>) {
+        let mut phases = Vec::new();
+        let mut agents = Vec::new();
+        for item in &self.items {
+            let call = match *item {
+                Item::Phase(index) => {
+                    phases.push(self.phases[index - 1].title.clone());
+                    continue;
+                }
+                Item::Call(at) => &self.calls[at],
+            };
+            let standing = match call.stage {
+                Stage::Done => Standing::Done,
+                Stage::Error => Standing::Failed,
+                _ if ended => Standing::Stopped,
+                _ if call.started.is_some() => Standing::Running,
+                _ => Standing::Queued,
+            };
+            let until = match standing {
+                Standing::Running => now,
+                _ => call.changed,
+            };
+            let time = call.started.map_or(0, |at| until.saturating_sub(at));
+            agents.push(SeenAgent {
+                label: call.label.clone(),
+                phase: call.phase.clone(),
+                standing,
+                model: call.model.clone(),
+                tokens: call.tokens,
+                time: Duration::from_millis(time),
+            });
+        }
+        (phases, agents)
+    }
+
     /// The progress as the snapshot lists it.
     fn entries(&self) -> Vec<Value> {
         (self.items.iter())
@@ -398,6 +436,52 @@ impl Progressed {
         put("resultPreview", json!(call.result));
         Value::Object(entry)
     }
+}
+
+/// The run that the [`snapshot`] `text` tells of, or none when it is no snapshot.
+pub fn recorded(text: &str) -> Option<Seen> {
+    let snapshot: Value = serde_json::from_str(text).ok()?;
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    let number = |value: &Value| value.as_u64().unwrap_or_default();
+    let state = match snapshot["status"].as_str()? {
+        "completed" => State::Completed,
+        "failed" => State::Failed,
+        "killed" => State::Stopped,
+        _ => return None,
+    };
+    let mut phases = Vec::new();
+    let mut agents = Vec::new();
+    for entry in snapshot["workflowProgress"].as_array()? {
+        if entry["type"] == "workflow_phase" {
+            phases.extend(text(&entry["title"]));
+            continue;
+        }
+        agents.push(SeenAgent {
+            label: text(&entry["label"])?,
+            phase: text(&entry["phaseTitle"]),
+            standing: match entry["state"].as_str()? {
+                "done" => Standing::Done,
+                "error" => Standing::Failed,
+                _ => Standing::Stopped,
+            },
+            model: text(&entry["model"]),
+            tokens: number(&entry["tokens"]),
+            time: Duration::from_millis(number(&entry["durationMs"])),
+        });
+    }
+    let done = agents.iter().filter(|a| a.standing == Standing::Done);
+    Some(Seen {
+        id: text(&snapshot["runId"])?,
+        name: text(&snapshot["workflowName"])?,
+        description: text(&snapshot["summary"])?,
+        state,
+        took: Duration::from_millis(number(&snapshot["durationMs"])),
+        done: done.count(),
+        total: number(&snapshot["agentCount"]) as usize,
+        tokens: number(&snapshot["totalTokens"]),
+        phases,
+        agents,
+    })
 }
 
 /// What a run's snapshot tells of the run itself, known at its launch.

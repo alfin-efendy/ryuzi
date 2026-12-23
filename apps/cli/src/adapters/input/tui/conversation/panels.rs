@@ -91,6 +91,11 @@ impl Conversation {
             Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Workflows(panel) => {
+                let runs = self.workflows.seen();
+                let model = self.chat.model_id().unwrap_or_default();
+                Some(panel.rows(&runs, model, width, height))
+            }
             Panel::Backgrounding(handoff) => Some(handoff.rows(width, self.reduced_motion)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
@@ -264,6 +269,38 @@ impl Conversation {
 
     pub fn show_hooks(&mut self, panel: hooks_panel::Panel) {
         self.panel = Some(Panel::Hooks(panel));
+    }
+
+    /// /workflows: opens the panel of the Session's workflow runs, those this process launched
+    /// and those whose snapshots the Session's folder holds.
+    pub fn show_workflows(&mut self) {
+        self.workflows.take_up();
+        // The Session's folder stands beside its journal. The Actions are not asked: a running
+        // Turn holds them.
+        let folder = (self.journal.as_ref().and_then(transcript_path))
+            .map(|journal| journal.with_extension("").join("workflows"));
+        let runs = self.workflows.seen();
+        let panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
+        self.panel = Some(Panel::Workflows(panel));
+    }
+
+    pub(super) fn workflows_followed(&self) -> bool {
+        matches!(self.panel, Some(Panel::Workflows(_))) && self.workflows.pending() > 0
+    }
+
+    /// Takes `key` in the /workflows panel. A panel closed while a Turn runs leaves a notice.
+    pub(super) fn workflows_key(&mut self, key: Key) {
+        let runs = self.workflows.seen();
+        let Some(Panel::Workflows(panel)) = &mut self.panel else {
+            return;
+        };
+        if panel.key(key, &runs) {
+            self.panel = None;
+            if self.running.is_some() {
+                let until = Instant::now() + super::workflow_browser::DISMISSED;
+                self.workflows.dismissed_until = Some(until);
+            }
+        }
     }
 
     pub fn show_mcp(&mut self, workspace: &std::path::Path) {
@@ -478,6 +515,12 @@ impl Conversation {
             .dismissed_until
             .filter(|until| Instant::now() < *until)
             .map(|_| "Settings dialog dismissed".into())
+            .or_else(|| {
+                self.workflows
+                    .dismissed_until
+                    .filter(|until| Instant::now() < *until)
+                    .map(|_| "Dynamic workflows dialog dismissed".into())
+            })
     }
 
     /// The Session as the panel reads it, changing nothing.

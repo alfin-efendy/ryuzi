@@ -50,6 +50,7 @@ use super::super::bash::{cut_middle, utf16_len};
 use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
 use super::records::{self, Book, Ending, Header, Keeping, Place, Progressed, Stage, Told};
+use super::SeenAgent;
 use super::resume::Resumed;
 use super::stagger::{self, Entered, Prefix, Warmth};
 use crate::application::chat::NO_EFFORT;
@@ -836,6 +837,11 @@ impl Agents {
     /// Whether the agent `id` runs or ran a call of the run.
     pub fn ran(&self, id: &str) -> bool {
         lock(&self.0.tally).progressed.ran(id)
+    }
+
+    /// The run's phases and agents as they stand, those of an `ended` run at rest.
+    pub(super) fn progress_seen(&self, ended: bool) -> (Vec<String>, Vec<SeenAgent>) {
+        lock(&self.0.tally).progressed.seen(records::now(), ended)
     }
 
     /// The run's calls, in order.

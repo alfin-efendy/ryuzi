@@ -113,6 +113,8 @@ pub enum Effect {
     PluginPanel(String),
     Hooks,
     Tasks,
+    /// /workflows: opens the panel of the Session's workflow runs at once.
+    Workflows,
     /// /list-agents: its line.
     ListAgents(String),
     /// /background: its line and its prompt, empty when none was given.

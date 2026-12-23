@@ -7,7 +7,7 @@ use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
 use crate::adapters::output::workflow::QuickJs;
-use crate::application::tools::workflow::{Launched, State, Watch, NOT_LAUNCHED};
+use crate::application::tools::workflow::{Launched, Seen, State, Watch, NOT_LAUNCHED};
 use crate::application::workflow::validation::{self, Origin};
 
 #[cfg(test)]
@@ -30,6 +30,11 @@ pub(super) struct Workflows {
     /// Where the engine lists each run as it launches.
     launched: Launched,
     runs: Vec<Shown>,
+    /// Every run this Session launched, in launch order, for /workflows: it stays there after
+    /// its row left.
+    session: Vec<Watch>,
+    /// Until when the notice of a /workflows panel closed during a Turn stands.
+    pub(super) dismissed_until: Option<Instant>,
     /// The rows under the composer when the shell last looked.
     drawn: Vec<String>,
 }
@@ -66,13 +71,34 @@ impl Workflows {
     /// since its end and its agents' questions still come to the shell.
     pub(super) fn clear(&mut self) {
         self.runs.retain(Shown::pending);
+        self.forget_ended();
+    }
+
+    /// Takes the runs that ended off the list of /workflows, as another Session begins.
+    pub(super) fn forget_ended(&mut self) {
+        self.session.retain(|run| run.state() == State::Running);
+    }
+
+    /// The Session's runs as they stand, the last launched first; a resumed run stands in the
+    /// place of the run it resumed.
+    pub(super) fn seen(&self) -> Vec<Seen> {
+        let mut seen: Vec<Seen> = Vec::new();
+        for watch in self.session.iter().rev() {
+            let run = watch.seen();
+            if !seen.iter().any(|later| later.id == run.id) {
+                seen.push(run);
+            }
+        }
+        seen
     }
 
     /// Takes up the runs launched since it last looked.
     pub(super) fn take_up(&mut self) {
         let mut launched = self.launched.lock().unwrap_or_else(|p| p.into_inner());
-        let runs = launched.drain(..).map(|watch| Shown { watch, told: false });
-        self.runs.extend(runs);
+        for watch in launched.drain(..) {
+            self.session.push(watch.clone());
+            self.runs.push(Shown { watch, told: false });
+        }
     }
 
     /// Marks the end of the run of the Task `task` told, and gives how long it ran.
@@ -192,7 +218,7 @@ fn progress((done, total, tokens): (usize, usize, u64), time: Duration, room: us
 }
 
 /// What a run's time shows in its row under the composer (chunk-k1v8mcjf.js `OYt`).
-fn elapsed(time: Duration) -> String {
+pub(super) fn elapsed(time: Duration) -> String {
     let seconds = time.as_secs();
     let minutes = seconds / 60;
     let hours = minutes / 60;
@@ -206,7 +232,7 @@ fn elapsed(time: Duration) -> String {
 
 /// A token count as a run's rows show it: from 1,000, in thousands with one decimal
 /// (chunk-k1v8mcjf.js `Ff`).
-fn thousands(count: u64) -> String {
+pub(super) fn thousands(count: u64) -> String {
     let mut unit = 1_000;
     for suffix in ['k', 'm', 'b', 't'] {
         if count < 1_000 {

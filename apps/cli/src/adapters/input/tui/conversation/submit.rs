@@ -266,7 +266,7 @@ impl Conversation {
     pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         if !matches!(
             self.panel,
-            None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+            None | Some(Panel::Background(_) | Panel::BackgroundExit(_) | Panel::Workflows(_))
         ) {
             return false;
         }
@@ -285,8 +285,9 @@ impl Conversation {
         self.launch_resumed(transcript);
         let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
-        // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
-        if !self.background_exit_open() {
+        // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit), and while
+        // /workflows does (fixtures/background/workflow-browser-120x40.json, wb-w-live).
+        if !self.background_exit_open() && !matches!(self.panel, Some(Panel::Workflows(_))) {
             self.panel = None;
         }
         self.shells_changed(transcript);

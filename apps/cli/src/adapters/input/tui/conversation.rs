@@ -25,6 +25,7 @@ mod summarize;
 mod usage;
 mod user_shell;
 mod workflow_review;
+mod workflow_browser;
 mod workflows;
 
 #[cfg(test)]
@@ -1256,6 +1257,7 @@ enum Panel {
     ScrollSpeed(super::wheel::Dialog),
     Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
+    Workflows(workflow_browser::Browser),
     Mcp(mcp_panel::Panel),
     /// `/background` while the service takes the Session.
     Backgrounding(hand_over::Backgrounding),
@@ -2116,6 +2118,7 @@ impl Conversation {
         let workflows = std::mem::take(&mut self.workflows);
         self.reset_session();
         self.workflows = workflows;
+        self.workflows.forget_ended();
         self.generate_titles = true;
         self.install_recorder(recorder);
     }
@@ -2504,6 +2507,7 @@ impl Conversation {
             Panel::Memory(browser) if browser.on_list() => Some(Close),
             Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
             Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Workflows(panel) => Some(if panel.from_list() { Back } else { Close }),
             Panel::Mcp(panel) => panel.dismissal(),
             Panel::Permissions { panel, .. } => panel.dismissal(),
             _ => None,
@@ -2850,6 +2854,9 @@ impl Conversation {
             .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
             .chain(self.workflows.deadline())
+            .chain(self.workflows.dismissed_until.filter(|until| *until > now))
+            // The open panel follows the runs that go on.
+            .chain(self.workflows_followed().then(|| now + POLL))
             .min()
     }
 

@@ -189,6 +189,7 @@ impl Composer {
                 self.effort_notice = None;
                 Effect::Tasks
             }
+            ("workflows", _) => Effect::Workflows,
             ("list-agents", _) => Effect::ListAgents(line.clone()),
             // Another process takes the prompt, so it goes with its pasted text, not the
             // placeholders that stand for it here.
