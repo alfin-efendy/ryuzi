@@ -423,6 +423,12 @@ impl Judgement {
         (self.structured.as_ref()).is_some_and(structured_output::Structured::is_agents)
     }
 
+    /// Whether SendMessage takes a team's protocol messages here: with agent teams on, except in
+    /// a teammate launched alone, whose lead's side of the protocol is not in its process.
+    pub(super) fn takes_protocol(&self) -> bool {
+        self.teams && self.team_block.is_none()
+    }
+
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
     /// list while the existing permission checks still govern every call. With tool search
     /// off, server tools follow the built-in tools in server configuration order
@@ -460,6 +466,11 @@ impl Judgement {
         };
         if self.teams {
             spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
+        }
+        if self.takes_protocol() {
+            if let Some(send) = tools.iter_mut().find(|t| t.name == messaging::SEND.name) {
+                *send = messaging::SEND_TEAMED;
+            }
         }
         if self.team_block.is_some() {
             spec = Some(super::team::nameless(spec.unwrap_or(agent::SPEC)));

@@ -1,0 +1,3380 @@
+{
+ "case": "agent-view-options-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "f12-68/control/run-1; f12-68/model/run-1; f12-68/effort/run-1; f12-68/agent/run-1; f12-68/agent-setting/run-1; f12-68/settings/run-1; f12-68/setting-sources/run-1; f12-68/add-dir/run-1; f12-68/add-dir-relative/run-1; f12-68/restricted/run-1; f12-68/mcp/run-1; f12-68/mcp-strict/run-1; f12-68/mode-default/run-1; f12-68/mode-accept/run-1; f12-68/mode-dont-ask/run-1; f12-68/bypass/run-1; f12-68/allow-bypass/run-1; f12-68/inherit/run-1; f12-68/inherit-cli/run-1; f12-68/combined/run-1; f12-68/bad-mode/run-1; f12-68/bad-effort/run-1; f12-68/bad-agent/run-1",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (inbox conhost) with WT_SESSION set, launched by the comparator harness (driver/b2.py, driver/f12_68_options.py). A thread polled the profile's daemon.lock and jobs\\*\\state.json every 100 ms during each launch; after it the service was watched until it exited by itself. driver/f12_68_fixture.py writes this file.",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "One run per launch, each in a fresh home, profile, AppData and temporary directory under {run}, with a workspace {ws} that is no git repository and no Session or service before the launch.",
+  "Trusted, onboarded profile with one approved dummy key. User settings: theme auto, model claude-opus-5-5, and in agent-setting also agent avo-reviewer. No ANTHROPIC_MODEL.",
+  "The workspace's local settings deny WebSearch. The project agent avo-reviewer has tools Read and Grep and the one instruction AVO_AGENT_INSTRUCTION. A user-scope stdio server avouser is in the profile; {run}\\extra holds one file; {run}\\flag.json names model claude-sonnet-4-6 and denies WebFetch; {run}\\mcp.json names the stdio server avocfg.",
+  "Each launch opens the view (answering the bypass warning where it asks), types AVO_PROMPT, submits it, waits for the reply, in some launches opens the row and presses Shift+Tab, then removes the row and exits with two Ctrl+C."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "reply": "ok",
+  "queue": "The first request of the launch takes the reply AVO_DONE; every other request ok."
+ },
+ "comparatorEnvironment": {
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "APPDATA": "{home}\\AppData\\Roaming",
+  "LOCALAPPDATA": "{home}\\AppData\\Local",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:9",
+  "HTTP_PROXY": "http://127.0.0.1:9",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "summary": "Each option of `agents` that applies to the Sessions the view dispatches reaches the new Session: its Model, effort, agent, settings, setting sources, added folder, restriction, servers and permission mode. The view's footer names the permission mode, the agent, the Model and the effort given, before its own hint, and row 2 names the Model and effort new Sessions start with. A bypass option asks for consent before the view opens.",
+ "launches": [
+  {
+   "n": 1,
+   "label": "control",
+   "argv": [
+    "agents"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Baked for 0s · done 1:46 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-3",
+     "rows": {
+      "39": "  ⏸ plan mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "cycle-4",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           18s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "label": "model",
+   "argv": [
+    "agents",
+    "--model",
+    "claude-sonnet-4-6"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Sonnet 4.6 · high effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  claude-sonnet-4-6 · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  claude-sonnet-4-6 · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  claude-sonnet-4-6 · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  claude-sonnet-4-6 · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "label": "effort",
+   "argv": [
+    "agents",
+    "--effort",
+    "low"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · low effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  low · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  low · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  low · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  low · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "label": "agent",
+   "argv": [
+    "agents",
+    "--agent",
+    "avo-reviewer"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  @avo-reviewer · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  @avo-reviewer · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  @avo-reviewer · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  @avo-reviewer · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "label": "agent-setting",
+   "argv": [
+    "agents"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  @avo-reviewer · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  @avo-reviewer · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  @avo-reviewer · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  @avo-reviewer · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "label": "settings",
+   "argv": [
+    "agents",
+    "--settings",
+    "{run}\\flag.json"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Sonnet 4.6 · high effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "label": "setting-sources",
+   "argv": [
+    "agents",
+    "--setting-sources",
+    "user"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "label": "add-dir",
+   "argv": [
+    "agents",
+    "--add-dir",
+    "{run}\\extra"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "label": "add-dir-relative",
+   "argv": [
+    "agents",
+    "--add-dir",
+    "..\\extra"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "label": "restricted",
+   "argv": [
+    "agents",
+    "--restricted"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 11,
+   "label": "mcp",
+   "argv": [
+    "agents",
+    "--mcp-config",
+    "{run}\\mcp.json"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 12,
+   "label": "mcp-strict",
+   "argv": [
+    "agents",
+    "--mcp-config",
+    "{run}\\mcp.json",
+    "--strict-mcp-config"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 13,
+   "label": "mode-default",
+   "argv": [
+    "agents",
+    "--permission-mode",
+    "default"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Churned for 0s · done 1:53 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-3",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "cycle-4",
+     "rows": {
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           18s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 14,
+   "label": "mode-accept",
+   "argv": [
+    "agents",
+    "--permission-mode",
+    "acceptEdits"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏵⏵ accept edits · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏵⏵ accept edits · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ accept edits · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Cooked for 0s · done 1:52 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-3",
+     "rows": {
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "cycle-4",
+     "rows": {
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           19s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ accept edits · enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ⏵⏵ accept edits · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 15,
+   "label": "mode-dont-ask",
+   "argv": [
+    "agents",
+    "--permission-mode",
+    "dontAsk"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏵⏵ don't ask · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏵⏵ don't ask · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ don't ask · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ⏵⏵ don't ask · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 16,
+   "label": "bypass",
+   "argv": [
+    "agents",
+    "--dangerously-skip-permissions"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": "{rule120}",
+      "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+      "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+      "5": "  commands.",
+      "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+      "7": "  restored if damaged.",
+      "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+      "11": "  https://code.claude.com/docs/en/security",
+      "13": "  ❯ No, exit",
+      "14": "    Yes, I accept",
+      "16": "  Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "after-consent",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "4": "",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "7": "",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "14": "",
+      "16": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏵⏵ bypass permissions · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏵⏵ bypass permissions · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ bypass permissions · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Worked for 0s · done 1:54 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-3",
+     "rows": {
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "cycle-4",
+     "rows": {
+      "14": "∷ Session was started with bypass permissions, so plan mode won't ask before most edits or commands. Start a new",
+      "15": "  session without bypass permissions for prompts in plan mode.",
+      "39": "  ⏸ plan mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "cycle-5",
+     "rows": {
+      "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           21s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "14": "",
+      "15": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ bypass permissions · enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ⏵⏵ bypass permissions · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 17,
+   "label": "allow-bypass",
+   "argv": [
+    "agents",
+    "--allow-dangerously-skip-permissions"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": "{rule120}",
+      "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+      "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+      "5": "  commands.",
+      "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+      "7": "  restored if damaged.",
+      "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+      "11": "  https://code.claude.com/docs/en/security",
+      "13": "  ❯ No, exit",
+      "14": "    Yes, I accept",
+      "16": "  Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "after-consent",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "4": "",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "7": "",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "14": "",
+      "16": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏵⏵ bypass available · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏵⏵ bypass available · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ bypass available · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Worked for 0s · done 1:55 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-3",
+     "rows": {
+      "14": "∷ Session was started with bypass permissions, so plan mode won't ask before most edits or commands. Start a new",
+      "15": "  session without bypass permissions for prompts in plan mode.",
+      "39": "  ⏸ plan mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "cycle-4",
+     "rows": {
+      "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "cycle-5",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           20s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "14": "",
+      "15": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ bypass available · enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ⏵⏵ bypass available · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 18,
+   "label": "inherit",
+   "argv": [
+    "agents",
+    "--inherit-permission-mode",
+    "acceptEdits"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏵⏵ accept edits · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏵⏵ accept edits · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ accept edits · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Cogitated for 0s · done 1:55 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           14s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏵⏵ accept edits · enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ⏵⏵ accept edits · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 19,
+   "label": "inherit-cli",
+   "argv": [
+    "agents",
+    "--inherit-permission-mode",
+    "acceptEdits",
+    "--permission-mode",
+    "plan"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏸ plan mode · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏸ plan mode · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏸ plan mode · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   @claude · ~\\ws",
+      "5": "",
+      "6": "❯ AVO_PROMPT",
+      "8": "● AVO_DONE",
+      "10": "✻ Crunched for 0s · done 1:56 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-1",
+     "rows": {
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "cycle-2",
+     "rows": {
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "back-view",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            AVO_DONE                                                                                           15s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏸ plan mode · enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "10": "",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "13": "",
+      "39": "  ⏸ plan mode · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 20,
+   "label": "combined",
+   "argv": [
+    "agents",
+    "--model",
+    "claude-sonnet-4-6",
+    "--effort",
+    "low",
+    "--agent",
+    "avo-reviewer",
+    "--permission-mode",
+    "plan"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Sonnet 4.6 · low effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ⏸ plan mode · @avo-reviewer · claude-sonnet-4-6 · low · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  ⏸ plan mode · @avo-reviewer · claude-sonnet-4-6 · low · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  ⏸ plan mode · @avo-reviewer · claude-sonnet-4-6 · low · enter to open · space to reply · ctrl+x to remove · ? for sho…"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ⏸ plan mode · @avo-reviewer · claude-sonnet-4-6 · low · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 21,
+   "label": "bad-mode",
+   "argv": [
+    "agents",
+    "--permission-mode",
+    "bogus"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 22,
+   "label": "bad-effort",
+   "argv": [
+    "agents",
+    "--effort",
+    "bogus"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 23,
+   "label": "bad-agent",
+   "argv": [
+    "agents",
+    "--agent",
+    "avo-missing"
+   ],
+   "prompt": "AVO_PROMPT",
+   "reply": "AVO_DONE",
+   "steps": [
+    {
+     "label": "start",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  @avo-missing · ? for shortcuts"
+     }
+    },
+    {
+     "label": "composer",
+     "rows": {
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "37": "❯ AVO_PROMPT",
+      "39": "  @avo-missing · enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "new-row",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Working",
+      "6": "❯ ✻ ok            AVO_DONE                                                                                            1s",
+      "37": "❯ describe a task for a new session",
+      "39": "  @avo-missing · enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "empty-after",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  @avo-missing · ? for shortcuts"
+     }
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "launches": [
+   {
+    "label": "control",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "auto"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "model",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--model",
+      "claude-sonnet-4-6"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-sonnet-4-6",
+     "effort": "high",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "effort",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--effort",
+      "low"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "low",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "agent",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "avo-reviewer"
+     ]
+    ],
+    "jobTemplate": "avo-reviewer",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Read",
+      "DeferredToolPlaceholder",
+      "Grep"
+     ],
+     "mcpNamesInRequest": [],
+     "agentInstructionInSystem": true,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "agent-setting",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "avo-reviewer"
+     ]
+    ],
+    "jobTemplate": "avo-reviewer",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Read",
+      "DeferredToolPlaceholder",
+      "Grep"
+     ],
+     "mcpNamesInRequest": [],
+     "agentInstructionInSystem": true,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "settings",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--settings",
+      "{run}\\flag.json",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-sonnet-4-6",
+     "effort": "high",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "setting-sources",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--setting-sources=user",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "add-dir",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--add-dir",
+      "{run}\\extra",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": [
+      "{run}\\extra"
+     ]
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "add-dir-relative",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--add-dir",
+      "{run}\\extra",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": [
+      "{run}\\extra"
+     ]
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "restricted",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--restricted",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__ide__execute",
+      "mcp__workspace__bash",
+      "mcp__workspace__web"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 0,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "mcp",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--mcp-config",
+      "{run}\\mcp.json",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avocfg__echo",
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 2
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "mcp-strict",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--mcp-config",
+      "{run}\\mcp.json",
+      "--strict-mcp-config",
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avocfg__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 0,
+     "avocfg": 2
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "mode-default",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "auto"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "mode-accept",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "auto"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "acceptEdits"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "mode-dont-ask",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "dontAsk"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "bypass",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "bypassPermissions"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "auto"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "bypassPermissions"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "allow-bypass",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--allow-dangerously-skip-permissions"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--allow-dangerously-skip-permissions",
+      "--permission-mode",
+      "default"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--allow-dangerously-skip-permissions",
+      "--permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--allow-dangerously-skip-permissions",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--allow-dangerously-skip-permissions",
+      "--permission-mode",
+      "bypassPermissions"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--allow-dangerously-skip-permissions",
+      "--permission-mode",
+      "auto"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "inherit",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--inherit-permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "acceptEdits"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "auto"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "inherit-cli",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "plan"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "auto"
+     ],
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "combined",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "avo-reviewer",
+      "--model",
+      "claude-sonnet-4-6",
+      "--effort",
+      "low",
+      "--permission-mode",
+      "plan"
+     ]
+    ],
+    "jobTemplate": "avo-reviewer",
+    "firstRequest": {
+     "model": "claude-sonnet-4-6",
+     "effort": "low",
+     "tools": [
+      "Read",
+      "Grep"
+     ],
+     "mcpNamesInRequest": [],
+     "agentInstructionInSystem": true,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "bad-mode",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude",
+      "--permission-mode",
+      "default"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "bad-effort",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   },
+   {
+    "label": "bad-agent",
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "forwardedFlags": [
+     [
+      "--agent",
+      "claude"
+     ]
+    ],
+    "jobTemplate": "claude",
+    "firstRequest": {
+     "model": "claude-opus-5-5",
+     "effort": "medium",
+     "tools": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "EnterWorktree",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "mcpNamesInRequest": [
+      "mcp__avouser__echo"
+     ],
+     "agentInstructionInSystem": false,
+     "additionalDirectories": []
+    },
+    "serverToolLists": {
+     "avouser": 2,
+     "avocfg": 0
+    },
+    "serviceExited": true,
+    "leftoverProcesses": [],
+    "nonLoopback": []
+   }
+  ]
+ },
+ "identity": {
+  "undecided": {
+   "product": "The comparator's name and version in row 1; its Model display names in row 2 and in the opened Session.",
+   "modes": "The comparator opens a dispatched Session in auto mode when no mode is given; Ryuzi offers no auto mode (ADR 0025)."
+  }
+ },
+ "normalizations": [
+  "{run} is the run's folder, {ws} its ws directory, {profile} its profile, {home} its home and {temp} its temporary directory; the screen shows the workspace as ~\\ws. {mockPort} is the mock's loopback port.",
+  "Rows start at 0. The first step of a launch lists every non-blank row; each later step lists the rows that changed since the step before it, a blanked row as an empty string. {ruleN} is a row of N box-drawing horizontal lines. Trailing spaces are dropped. Ages are observations. Only the steps start, after-consent, composer, new-row, session, cycle-N, back-view and empty-after are kept.",
+  "forwardedFlags lists each value the job's respawnFlags took, in order; firstRequest is the first request of the launch that offers tools; serverToolLists counts the tools/list requests each stdio server answered."
+ ],
+ "coverage": "Not measured: --managed-settings, --plugin-dir and --plugin-dir-no-mcp (source only), several --mcp-config values, inline JSON for --settings or --mcp-config, --agents together with a defaults option in the config's global settings, a workspace that is a git repository, a restart or wake of a Session dispatched with options, mode changes written back to the job, a declined bypass warning and an inherited mode beside a settings defaultMode."
+}

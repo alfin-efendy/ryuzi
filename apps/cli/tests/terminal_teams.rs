@@ -1,8 +1,8 @@
 //! In-process teammates in the interactive shell (F12 R62; ADR 0093) on a Windows pseudo console
 //! driven through `tools/conpty-capture` (seam AS2), with their requests checked at AS3 against
-//! the mock Provider: the replay of fixtures/background/team-in-process-120x40.json. The mock
-//! routes each queued reply to the lead, to a teammate or to a teammate's sub-agent by the
-//! request's instructions and task.
+//! the mock Provider: the replay of fixtures/background/team-in-process-120x40.json and, for
+//! shutting a teammate down, team-shutdown-120x40.json. The mock routes each queued reply to the
+//! lead, to a teammate or to a teammate's sub-agent by the request's instructions and task.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -875,4 +875,210 @@ fn the_teammate_mode_option_and_setting_choose_how_a_named_call_runs() {
             );
         }
     }
+}
+
+/// The recorded shutdown case `name`.
+fn shutdown(name: &str) -> Json {
+    let fixture = common::fixture("background/team-shutdown-120x40.json");
+    let cases = fixture["cases"].array();
+    let found = cases.iter().find(|case| case["name"].str() == name);
+    found.unwrap().clone()
+}
+
+/// The rows of the one frame on the recorded screen after `label` of the shutdown case `name`.
+fn recorded_frame(name: &str, label: &str) -> Vec<String> {
+    let rows = recorded_screen(&shutdown(name), label);
+    let top = rows.iter().position(|row| row.starts_with('╭')).unwrap();
+    let height = rows[top..].iter().position(|row| row.starts_with('╰'));
+    let frame = rows[top..=top + height.unwrap()].iter();
+    frame.map(|row| row.trim_end().to_owned()).collect()
+}
+
+/// The lead's request that the teammate `to` shut down.
+fn ask(id: &str, to: &str) -> String {
+    let message = json!({"type": "shutdown_request", "reason": "DONE_69"});
+    call(id, "SendMessage", json!({"to": to, "message": message}))
+}
+
+/// A teammate's answer to the request it was sent, which the mock names.
+fn answer(id: &str, approve: bool, reason: Option<&str>) -> String {
+    let mut message = json!({"type": "shutdown_response", "request_id": "{{shutdown_id}}",
+        "approve": approve});
+    if let Some(reason) = reason {
+        message["reason"] = reason.into();
+    }
+    call(
+        id,
+        "SendMessage",
+        json!({"to": "team-lead", "message": message}),
+    )
+}
+
+/// t-approve and t-peer: an approved teammate makes no further request and leaves the roster. Its
+/// approval draws no row; while another teammate remains, a later Turn draws that it stopped.
+/// Once none is left, the completion row that waited is drawn.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_approved_shutdown_removes_the_teammate() {
+    let frame = recorded_frame("t-peer", "end");
+    let team = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED-A")),
+        mate("MATE_ALPHA", 500, say("ALPHA-ONE")),
+        lead(say("NOTED-A")),
+        lead(spawn("toolu_b", "MATE_BETA", "beta")),
+        lead(say("SPAWNED-B")),
+        mate("MATE_BETA", 500, say("BETA-ONE")),
+        lead(say("NOTED-B")),
+        lead(load()),
+        lead(ask("toolu_ask_a", "alpha")),
+        lead(say("ASKED-A")),
+        mate("MATE_ALPHA", 1_500, answer("toolu_yes_a", true, None)),
+        lead(say("HEARD-A")),
+        lead(say("HEARD-GONE")),
+        lead(ask("toolu_ask_b", "beta")),
+        lead(say("ASKED-B")),
+        mate("MATE_BETA", 1_500, answer("toolu_yes_b", true, None)),
+        lead(say("HEARD-B")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("noted-a", "NOTED-A", WAIT));
+    steps.extend(submit("beta", "Start beta."));
+    steps.push(wait_for_within("noted-b", "NOTED-B", WAIT));
+    steps.extend(submit("shut-a", "Shut alpha down."));
+    steps.push(wait_for_within("gone-a", "HEARD-GONE", WAIT));
+    steps.push(sleep("settle-a", 1_500));
+    steps.extend(submit("shut-b", "Shut beta down."));
+    steps.push(wait_for_within("gone-b", "HEARD-B", WAIT));
+    steps.push(sleep("settle-b", 1_500));
+    steps.extend(submit("list", "/list-agents"));
+    steps.push(wait_for("listed", "This session"));
+    let (capture, bodies, _probe) = team.run(steps);
+
+    let frame: Vec<&str> = frame.iter().map(String::as_str).collect();
+    shows(&capture, "settle-a", &frame);
+    lacks(&capture, "settle-a", "Message from @");
+    lacks(&capture, "settle-a", "Shutdown request sent");
+    lacks(&capture, "settle-a", "◯ alpha");
+    lacks(&capture, "settle-a", "Worked for");
+    let rows = screen(&capture, "settle-a");
+    assert!(rows.iter().any(|row| row.contains("◯ beta")), "{rows:#?}");
+
+    let rows = screen(&capture, "settle-b");
+    lacks(&capture, "settle-b", "Message from @");
+    lacks(&capture, "settle-b", "◯ beta");
+    let at = |part: &str| rows.iter().position(|row| row.contains(part));
+    let (asked, worked, heard) = (at("● ASKED-B"), at("Worked for"), at("● HEARD-B"));
+    assert!(asked < worked && worked < heard, "{rows:#?}");
+    lacks(&capture, "listed", "Teammates (");
+
+    // The request is read by itself, and nothing follows the approval.
+    for (marker, name) in [("MATE_ALPHA", "alpha"), ("MATE_BETA", "beta")] {
+        let requests = mate_requests(&bodies, marker);
+        assert_eq!(requests.len(), 2, "{name}");
+        let prompt = said(requests[1], "user").last().unwrap().clone();
+        let head = "<teammate-message teammate_id=\"team-lead\">\n{\"type\":\"shutdown_request\"";
+        assert!(prompt.starts_with(head), "{prompt}");
+    }
+    // Each notice stands in the last message of the lead's request that brought it.
+    let told: Vec<Value> = lead_requests(&bodies)
+        .into_iter()
+        .flat_map(notices)
+        .collect();
+    let count = |kind: &str| told.iter().filter(|notice| notice["type"] == kind).count();
+    assert_eq!(count("shutdown_approved"), 2, "{told:?}");
+    assert_eq!(count("teammate_terminated"), 1, "{told:?}");
+}
+
+/// t-reject: a rejection is drawn in the recorded frame, before the teammate's notice that it is
+/// idle, and the teammate stays.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_rejected_shutdown_is_told_in_a_frame() {
+    let frame = recorded_frame("t-reject", "answered");
+    let team = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED")),
+        mate("MATE_ALPHA", 500, say("ALPHA-ONE")),
+        lead(say("NOTED-ONE")),
+        lead(load()),
+        lead(ask("toolu_ask", "alpha")),
+        lead(say("ASKED-DONE")),
+        mate(
+            "MATE_ALPHA",
+            1_500,
+            answer("toolu_no", false, Some("BUSY_REASON_69")),
+        ),
+        mate("MATE_ALPHA", 0, say("ALPHA-STAYS")),
+        lead(say("EXTRA-1")),
+        lead(say("EXTRA-2")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
+    steps.extend(submit("shut", "Shut it down."));
+    steps.push(wait_for_within("stays", "ALPHA-STAYS", WAIT));
+    steps.push(sleep("settle", 2_000));
+    steps.push(keys("ctrl-c", &["Ctrl+C"]));
+    steps.push(wait_for("interrupted", "Background agents stopped"));
+    steps.push(sleep("window", 2_000));
+    let (capture, bodies, _probe) = team.run(steps);
+
+    let block: Vec<&str> = frame.iter().map(String::as_str).collect();
+    shows(&capture, "settle", &block);
+    let rows = screen(&capture, "settle");
+    let at = |part: &str| rows.iter().position(|row| row.contains(part));
+    assert!(at(block[0]) < at("  ALPHA-STAYS"), "{rows:#?}");
+    assert!(rows.iter().any(|row| row.contains("◯ alpha")), "{rows:#?}");
+    lacks(&capture, "settle", "Message from @");
+
+    let (answered, error) = result(&bodies, "toolu_no");
+    assert!(!error, "{answered}");
+    let case = shutdown("t-reject");
+    let recorded = case["results"]["toolu_f69_no"]["content"].str();
+    let message = |text: &str| serde_json::from_str::<Value>(text).unwrap()["message"].clone();
+    assert_eq!(message(&answered), message(recorded));
+}
+
+/// t-forms: what the lead's own protocol messages draw under their calls.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_leads_refused_protocol_messages_show_why() {
+    let case = shutdown("t-forms");
+    let approval = |id: &str, to: &str| {
+        let message = json!({"type": "shutdown_response", "request_id": "shutdown-1@alpha",
+            "approve": true});
+        call(id, "SendMessage", json!({"to": to, "message": message}))
+    };
+    let team = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED")),
+        mate("MATE_ALPHA", 500, say("ALPHA-ONE")),
+        lead(say("NOTED-ONE")),
+        lead(load()),
+        lead(approval("toolu_lead", "team-lead")),
+        lead(approval("toolu_wrong", "alpha")),
+        lead(ask("toolu_ghost", "ghost")),
+        lead(say("FORMS-DONE")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
+    steps.extend(submit("try", "Try the forms."));
+    steps.push(wait_for_within("done", "FORMS-DONE", WAIT));
+    steps.push(sleep("settle", 1_000));
+    steps.push(keys("ctrl-c", &["Ctrl+C"]));
+    steps.push(wait_for("interrupted", "Background agents stopped"));
+    steps.push(sleep("window", 2_000));
+    let (capture, _bodies, _probe) = team.run(steps);
+
+    let wrong = row_of(&case, "settled", "must be sent to");
+    let ghost = row_of(&case, "settled", "no agent named 'ghost'");
+    shows(&capture, "settle", &[wrong.trim_end()]);
+    shows(&capture, "settle", &[ghost.trim_end()]);
+    let theirs = row_of(&case, "settled", "Only a teammate can approve");
+    let first = theirs.split(" To").next().unwrap();
+    let rows = screen(&capture, "settle");
+    assert!(rows.iter().any(|row| row.starts_with(first)), "{rows:#?}");
 }

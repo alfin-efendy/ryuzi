@@ -928,6 +928,61 @@ fn a_session_stopped_before_its_first_turn_starts_anew_under_its_id() {
     owned.end();
 }
 
+/// A Session the agent view dispatched and that a stop ended before its first Turn starts anew
+/// with the options its job keeps, also when its worker crashes then. The service takes such
+/// options from the view and from the job, never from a request that is not the view's.
+#[test]
+fn a_dispatched_session_started_anew_keeps_the_views_options() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = replying(&probe, &["First reply from the mock."]);
+    // The service starts with a Session of its own.
+    let seed = short_of(&probe.bg(&["--bg"], &mock).stdout);
+    owned.record();
+    idle(&probe, &seed);
+
+    let id = "0c12c12c-1111-4222-8333-c12c12c00068";
+    let short = &id[..8];
+    let unsent = "Say hello.";
+    let dispatch = |source: &str| {
+        probe.control(json!({"op": "dispatch", "d": {
+            "proto": 1, "short": short, "sessionId": id, "cwd": probe.workspace, "prompt": unsent,
+            "options": ["--dispatched", "--permission-mode", "plan"], "createdAt": 1,
+            "source": source,
+        }}))
+    };
+    let hold = probe.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    let refused = dispatch("shell");
+    owned.record();
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["code"], "EPROTO", "{refused}");
+    assert!(!probe.exists(&format!("jobs/{short}")));
+
+    let answer = dispatch("fleet");
+    owned.record();
+    assert_eq!(answer["ok"], true, "{answer}");
+    probe.answers(&["stop", short], &mock, &format!("stopped {short}\n"));
+    let run = probe.bg(&["--bg", "--resume", id], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let worker = worker_of(&probe, short);
+    assert!(processes::end_with(worker.0, worker.1, 222));
+    fs::remove_file(hold).unwrap();
+    let registration = registered(&probe, short);
+    owned.record();
+    assert_ne!(worker_of(&probe, short), worker);
+    assert_eq!(
+        session_arguments(&registration),
+        format!("--session-id {id} --dispatched --permission-mode plan -- \"{unsent}\"")
+    );
+    assert_eq!(
+        turn(&mock, unsent),
+        [("user".to_owned(), unsent.to_owned())]
+    );
+    owned.end();
+}
+
 /// The refusal of a launch in `folder`, which is not trusted (bg-launch-piped.json
 /// `negativePaths[2]`).
 fn not_trusted(folder: &Path) -> String {

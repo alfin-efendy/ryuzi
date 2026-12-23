@@ -27,6 +27,7 @@ use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
+use crate::application::tools::team::Part;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
@@ -783,6 +784,13 @@ pub enum Entry {
     /// a background command's end (fixtures/terminal/composer-shell-background-120x40.json, the
     /// row of the command's end).
     Wrapped(String),
+    /// What a team's protocol message says, in a round frame as wide as the screen: its title, a
+    /// blank row and its parts (fixtures/background/team-shutdown-120x40.json, t-reject and
+    /// t-peer).
+    Framed {
+        title: String,
+        parts: Vec<Part>,
+    },
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
@@ -991,6 +999,7 @@ impl Entry {
                 laid.append(result_rows(result, width));
                 laid
             }
+            Entry::Framed { title, parts } => framed(title, parts, width).into(),
             Entry::Cut(row) => vec![cut(row, width)].into(),
             Entry::PeerMessage { name, body } if verbose => {
                 let column = width.saturating_sub(2);
@@ -1227,6 +1236,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Waiting { .. }
         | Entry::Workflow { .. }
         | Entry::Wrapped(_)
+        | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
         | Entry::Answered { .. } => roles.fill(Role::Calls),
@@ -1262,6 +1272,17 @@ pub fn export(
                 result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
+            Entry::Framed { title, parts } => Entry::Framed {
+                title: redact(title),
+                parts: parts
+                    .iter()
+                    .map(|part| match part {
+                        Part::Text(text) => Part::Text(redact(text)),
+                        Part::Ruled(text) => Part::Ruled(redact(text)),
+                        Part::Gap => Part::Gap,
+                    })
+                    .collect(),
+            },
             Entry::Cut(row) => Entry::Cut(redact(row)),
             Entry::PeerMessage { name, body } => Entry::PeerMessage {
                 name: redact(name),
@@ -3424,6 +3445,41 @@ fn ending_at(text: &str, end: usize) -> String {
 
 fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
+}
+
+/// The rows of an [`Entry::Framed`]: its text stands a cell inside the border, a ruled text a
+/// cell further.
+fn framed(title: &str, parts: &[Part], width: usize) -> Vec<String> {
+    let room = width.saturating_sub(4);
+    let side = |text: &str| {
+        let pad = " ".repeat(room.saturating_sub(wrap::cells(text)));
+        format!("\u{2502} {text}{pad} \u{2502}")
+    };
+    let edge = |left: char, right: char| {
+        let line = "\u{2500}".repeat(width.saturating_sub(2));
+        format!("{left}{line}{right}")
+    };
+    let wrapped = |text: &str, room: usize| -> Vec<String> {
+        text.lines()
+            .flat_map(|line| wrap::words(line, room))
+            .collect()
+    };
+    let mut rows = vec![edge('\u{256d}', '\u{256e}'), side(title), side("")];
+    for part in parts {
+        match part {
+            Part::Text(text) => rows.extend(wrapped(text, room).iter().map(|row| side(row))),
+            Part::Ruled(text) => {
+                let dashed = side(&"\u{254c}".repeat(room));
+                rows.push(dashed.clone());
+                let inner = wrapped(text, room.saturating_sub(2));
+                rows.extend(inner.iter().map(|row| side(&format!(" {row}"))));
+                rows.push(dashed);
+            }
+            Part::Gap => rows.push(side("")),
+        }
+    }
+    rows.push(edge('\u{2570}', '\u{256f}'));
+    rows
 }
 
 /// `text` in at most `room` cells: whole when it fits, else the whole graphemes that fit in
