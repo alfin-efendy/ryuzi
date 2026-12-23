@@ -6,6 +6,7 @@ pub mod client;
 pub mod combo;
 pub mod driver;
 pub mod hooks;
+pub mod job_report;
 pub mod model;
 pub mod policy;
 pub mod pricing;

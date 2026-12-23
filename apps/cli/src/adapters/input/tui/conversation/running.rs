@@ -73,6 +73,8 @@ pub(super) struct Running {
     pub(super) scheduled: bool,
     /// The prompt of the wake-up that started the Turn, which the keepalive gives again.
     pub(super) wake: Option<String>,
+    /// The Turn's route, for a background Session to ask about it once it ends.
+    pub(super) report: Option<TitleRoute>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -448,8 +450,8 @@ impl Running {
     /// once (fixtures/authorization/edit-write-remaining-120x40.json,
     /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
     /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
-    /// under the rows before it, with no blank row between. A call a PreToolUse hook blocked,
-    /// which `hook` tells, leaves the rows of a denied call and the hook's reason
+    /// under the rows or the prompt before it, with no blank row between. A call a PreToolUse
+    /// hook blocked, which `hook` tells, leaves the rows of a denied call and the hook's reason
     /// (fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json, rows 8 to 11).
     pub(super) fn answered(
         &mut self,
@@ -688,15 +690,17 @@ impl Running {
                     .strip_prefix("<tool_use_error>")
                     .and_then(|text| text.strip_suffix("</tool_use_error>"))
                     .unwrap_or(content);
-                let row = format!("  ⎿ \u{a0}{}", web_permission_text(error, false));
+                let error = web_permission_text(error, false);
                 match transcript.last_mut() {
                     Some(
                         Entry::Rows(rows)
                         | Entry::SuccessfulCall(rows)
                         | Entry::FileChange { rows, .. }
                         | Entry::FileError { rows, .. },
-                    ) => rows.push(row),
-                    _ => transcript.push(Entry::Rows(vec![row])),
+                    ) => rows.push(format!("  ⎿ \u{a0}{error}")),
+                    // Under any other entry a long error wraps, as a result does
+                    // (fixtures/background/bg-mcp-check-120x40.json).
+                    _ => transcript.push(Entry::Refusal(error.into_owned())),
                 }
                 self.call = None;
                 return;
@@ -704,8 +708,8 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool yet; such a call would show as any other. A
-            // Workflow call left its rows above.
+            // A background Session's worktree call shows as any other. A Workflow call left its
+            // rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
