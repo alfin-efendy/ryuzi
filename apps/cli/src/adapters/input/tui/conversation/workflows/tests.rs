@@ -197,11 +197,13 @@ fn an_end_row_shows_the_same_live_and_reopened() {
         file,
         "completed",
         &tools::monitor::escape(&summary),
-        &[],
+        &["<usage><duration_ms>65000</duration_ms></usage>".to_owned()],
     );
     let coded = format!("\u{26a0}\u{fe0f} a{}b", r"\u{3164}");
     let shown = format!("● {}", row(&coded));
     assert_eq!(end_row(&summary), shown);
+    // workflow-browser-120x40.json, wb-r-continue: the reopened row keeps the run's time.
+    let shown = format!("{shown} · 1m 5s");
     assert_eq!(ended_row(&bash::notification(&notice)), Some(shown));
 }
 

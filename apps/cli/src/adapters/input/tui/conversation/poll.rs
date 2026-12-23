@@ -92,6 +92,7 @@ impl Conversation {
                 }
             }
         }
+        took |= self.follow_workflows();
         let Some(running) = &mut self.running else {
             // Another Session's messages wait for the person's own queued input.
             let sent = self.notify(now, transcript)
@@ -441,6 +442,10 @@ impl Conversation {
         let waiting = queue
             .iter()
             .any(|effect| matches!(effect, super::super::Effect::Submit(_)));
+        // A wake-up's Turn that ended on its own, or with a failed request, may keep its loop
+        // alive.
+        let woken = (running.wake.take())
+            .filter(|_| request_failed || matches!(ended, Ok(Some(_))) && !stopped);
         if stopped {
             if let Some(call) = running
                 .call
@@ -471,6 +476,9 @@ impl Conversation {
         let elapsed = now.saturating_duration_since(running.started);
         let generated_title = running.generated_title.take();
         self.running = None;
+        if let Some(prompt) = woken {
+            self.keep_loop(&prompt, request_failed);
+        }
         if let Some(title) = generated_title {
             self.record(|journal| journal.append(Record::AiTitle(title)));
         }

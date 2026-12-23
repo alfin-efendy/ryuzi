@@ -7968,6 +7968,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
                 "Grep",
                 "ListAgents",
                 "Read",
+                "ScheduleWakeup",
                 "ToolSearch",
                 "Write"
             ]

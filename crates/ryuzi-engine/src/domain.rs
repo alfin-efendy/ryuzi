@@ -7,8 +7,9 @@
 //! of a file change's line diff, of checking structured output against its JSON Schema, of
 //! reading a Session back from its journal, of what a shell command did to a Git repository, and
 //! of the terminal the shell runs in and what `/terminal-setup` does there, of naming a
-//! Session's git worktree, of launching a background Session, of what `/batch` asks for, and of
-//! a Session's inbox for local peers, and of the messages between the Sessions of a machine.
+//! Session's git worktree, of launching a background Session, of what `/batch` and `/loop` ask
+//! for, of when a dynamic loop wakes, of a Session's inbox for local peers, and of the messages
+//! between the Sessions of a machine.
 
 pub mod action;
 pub mod agent;
@@ -22,6 +23,7 @@ pub mod fuzzy;
 pub mod instructions;
 pub mod journal;
 pub mod json_schema;
+pub mod looping;
 pub mod mention;
 pub mod model;
 pub mod notebook;
@@ -40,5 +42,6 @@ pub mod teammate;
 pub mod terminal;
 pub mod turn;
 pub mod vcs;
+pub mod wakeup;
 pub mod workspace;
 pub mod worktree;

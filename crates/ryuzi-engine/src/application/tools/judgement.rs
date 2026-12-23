@@ -128,6 +128,12 @@ pub struct Judgement {
     /// With RYUZI_DISABLE_CRON set to a true value: no Cron tool is offered or found
     /// (fixtures/background/cron-print.json, disabled).
     pub(super) no_cron: bool,
+    /// With RYUZI_LOOP_KEEPALIVE set to a true value: the shell gives a dynamic /loop whose tick
+    /// schedules nothing one fallback wake-up.
+    pub keep_loops: bool,
+    /// With RYUZI_LOOP_PERSISTENT set to a true value: /loop's autonomous check keeps the loop
+    /// alive when there is nothing to do.
+    pub persistent_loops: bool,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -246,6 +252,11 @@ impl Judgement {
         true
     }
 
+    /// Whether RYUZI_DISABLE_CRON turned the Cron tools, and /loop with them, off.
+    pub fn cron_disabled(&self) -> bool {
+        self.no_cron
+    }
+
     pub(super) fn disabled(&self, name: &str) -> bool {
         self.disabled_for(name, "", None)
     }
@@ -316,6 +327,8 @@ impl Judgement {
             // R58). A sub-agent is offered both, and refused what would move it
             // (fixtures/background/subagent-worktree-print.json, child-enter).
             || (worktree::is_tool(name) && self.entrypoint == Entrypoint::Shell)
+            // ScheduleWakeup paces the main conversation's loop: no sub-agent is offered it.
+            || (name == wakeup::NAME && matches!(self.agents, agent::Scope::Child(_)))
             // A sub-agent in the background is offered no Cron tool, one in the foreground is
             // (coordinator-print.json: no background worker has them, the foreground sub-agent
             // of coord-no-background does; subagent-worktree-print.json, child-enter).
@@ -740,6 +753,8 @@ impl<E: Effects> Actions<E> {
                 coordinator: None,
                 cron: Default::default(),
                 no_cron: false,
+                keep_loops: false,
+                persistent_loops: false,
             })),
             effects,
             mcp: None,
@@ -787,12 +802,20 @@ impl<E: Effects> Actions<E> {
         self
     }
 
-    /// Takes the Cron tools' switch from the environment: RYUZI_DISABLE_CRON set to a true value
-    /// turns them off (ADR 0004).
+    /// Takes the switches of the Cron tools and of /loop from the environment (ADR 0004), each
+    /// on for a true value: RYUZI_DISABLE_CRON turns the tools and /loop off,
+    /// RYUZI_LOOP_KEEPALIVE and RYUZI_LOOP_PERSISTENT change how a loop goes on.
     pub fn with_cron(self, var: impl Fn(&str) -> Option<String>) -> Self {
-        let value = var("RYUZI_DISABLE_CRON").map(|value| value.trim().to_ascii_lowercase());
-        self.judged().no_cron =
-            value.is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"));
+        let on = |name| {
+            let value = var(name).map(|value| value.trim().to_ascii_lowercase());
+            value.is_some_and(|value| matches!(value.as_str(), "1" | "true" | "yes" | "on"))
+        };
+        {
+            let mut judged = self.judged();
+            judged.no_cron = on("RYUZI_DISABLE_CRON");
+            judged.keep_loops = on("RYUZI_LOOP_KEEPALIVE");
+            judged.persistent_loops = on("RYUZI_LOOP_PERSISTENT");
+        }
         self
     }
 
