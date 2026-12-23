@@ -198,7 +198,13 @@ pub(super) fn lines(
             lines.push(format!("tool: {call}"));
             lines.push((*state).to_owned());
         }
-        (None, None) => lines.extend(frame.group.iter().flatten().filter_map(|row| live(row))),
+        (None, None) => lines.extend(
+            frame
+                .group
+                .iter()
+                .flat_map(|group| group.iter())
+                .filter_map(|row| live(row)),
+        ),
     }
     let mut caret = None;
     if let Some((rows, column)) = &extra.question {

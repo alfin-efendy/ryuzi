@@ -46,7 +46,7 @@ use super::skills::Invocation;
 use super::status::{self, Tab};
 use super::theme::{read_customs, Colours, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
-use super::view::{self, Entry};
+use super::view::{self, Entry, Laid};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
@@ -2894,7 +2894,7 @@ impl Conversation {
         now: Instant,
         width: usize,
         previous: Option<&Entry>,
-    ) -> Option<Vec<String>> {
+    ) -> Option<Laid> {
         let running = self.running.as_ref()?;
         if running.thinking.is_none() && !self.usage_open() {
             if let Some(rows) = running
@@ -2902,7 +2902,7 @@ impl Conversation {
                 .as_ref()
                 .and_then(|call| call.classic_group(previous, now, width, self.reduced_motion))
             {
-                return Some(rows);
+                return Some(rows.into());
             }
         }
         self.group(now, width)
@@ -2913,9 +2913,9 @@ impl Conversation {
     /// the Turn's elapsed time when the block stopped, and the thinking text under it
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
     /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
-    pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
+    pub fn group(&self, now: Instant, width: usize) -> Option<Laid> {
         if self.usage_open() {
-            return self.spinner(now).map(|row| vec![row]);
+            return self.spinner(now).map(|row| vec![row].into());
         }
         let running = self.running.as_ref()?;
         let Some(thinking) = running.thinking.as_ref() else {
@@ -2951,12 +2951,12 @@ impl Conversation {
                     let mut rows = rows_for(call, batch);
                     if batch {
                         // The move shortcut belongs below the whole group.
-                        let hint = rows.pop_if(|row| row == MOVE_HINT);
+                        let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
                         for next in writes {
                             rows.push(String::new());
-                            rows.extend(rows_for(next, false));
+                            rows.append(rows_for(next, false));
                         }
-                        rows.extend(hint);
+                        rows.rows.extend(hint);
                     }
                     rows
                 });
@@ -2964,16 +2964,9 @@ impl Conversation {
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
         let blink = bullet(shown, self.reduced_motion);
-        let mut rows = vec![format!("{blink}Thinking for {}…", duration(stopped))];
+        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(stopped))]);
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
-        rows.extend(
-            text.into_iter()
-                .enumerate()
-                .map(|(index, row)| match index {
-                    0 => format!("  ⎿  {row}"),
-                    _ => format!("     {row}"),
-                }),
-        );
+        rows.append(Laid::pieces(&thinking.text, text, "  ⎿  ", "     "));
         Some(rows)
     }
 }

@@ -257,7 +257,7 @@ fn recorded<'a>(boot: &'a mut Boot, case: &Value) -> Shell<'a> {
         if asks || name.starts_with("question") {
             shell.enter(prompt);
             let asked = if asks {
-                "Do you want to proceed?"
+                "Do you want to "
             } else {
                 "Chat about this"
             };
@@ -563,4 +563,198 @@ fn a_url_under_the_pinned_prompt_does_not_open() {
     }
     shell.tick(now + Duration::from_secs(1));
     assert_eq!(*opened.lock().unwrap(), Vec::<String>::new());
+}
+
+/// What a click with Ctrl opens on each screen row that shows `part`, one list a row.
+pub(super) fn opened_on_rows(shell: &mut Shell, part: &str) -> Vec<Vec<String>> {
+    shell.links.vscode = false;
+    let opened = stand_in(shell);
+    let now = Instant::now();
+    let screen = shell.screen();
+    let shown = (screen.iter().enumerate()).filter_map(|(y, row)| Some((y, row, row.find(part)?)));
+    shown
+        .enumerate()
+        .map(|(index, (y, row, at))| {
+            let now = now + Duration::from_secs(index as u64);
+            click(shell, 16, (y, wrap::cells(&row[..at])), now);
+            shell.tick(now + Duration::from_millis(500));
+            std::mem::take(&mut *opened.lock().unwrap())
+        })
+        .collect()
+}
+
+/// A shell in which a call of `tool` with `input` waits for its answer.
+fn asked<'a>(boot: &'a mut Boot, tool: &str, input: &Value) -> Shell<'a> {
+    recorded(
+        boot,
+        &serde_json::json!({
+            "name": "permission",
+            "script": [{"prompt": "Go.", "toolUses": [{"name": tool, "input": input}]}],
+        }),
+    )
+}
+
+/// A word that starts the next row because the URL before it fills its own is no part of the URL
+/// (chunk-jejvrp4j.js `yx`: a wrap that left a space out joins nothing).
+#[test]
+fn a_url_that_fills_its_row_ends_before_the_next_word() {
+    // The room of the running call's row, `$ ` included, and of the dialog's block.
+    for (room, row) in [(115 - 2, "  ⎿  $ "), (116, " │ ")] {
+        let head = "https://example.invalid/";
+        let url = format!("{head}{}", "u".repeat(room - "curl ".len() - head.len()));
+        for rest in [" -o out && echo then", "\necho then && echo more"] {
+            let mut boot = Boot::default();
+            let command = format!("curl {url}{rest}");
+            let mut shell = asked(
+                &mut boot,
+                "Bash",
+                &serde_json::json!({ "command": command }),
+            );
+            let full = format!("{row}curl {url}");
+            let screen = shell.screen();
+            assert!(screen.contains(&full), "{screen:#?}");
+            // Both the running call and the dialog show the command.
+            let opened = opened_on_rows(&mut shell, head);
+            assert_eq!(opened, [[url.clone()], [url.clone()]], "{row}{rest}");
+        }
+    }
+}
+
+/// A WebFetch prompt's URL wraps at the screen's edge, in the dialog and in the call's row.
+#[test]
+fn url_clicks_on_a_long_url_in_a_fetch_prompt() {
+    let url = format!(
+        "https://example.invalid/fetch?f=1&{}&end=kkkk",
+        "f".repeat(150)
+    );
+    let mut boot = Boot::default();
+    let input = serde_json::json!({"url": url, "prompt": "Read it."});
+    let mut shell = asked(&mut boot, "WebFetch", &input);
+    for part in ["https://example.invalid/", "&end=kkkk"] {
+        let opened = opened_on_rows(&mut shell, part);
+        assert_eq!(
+            opened,
+            [[url.clone()], [url.clone()]],
+            "{part}: {:#?}",
+            shell.screen()
+        );
+    }
+}
+
+/// A prompt waiting in the queue is drawn under the running Turn's rows, wrapped as a submitted
+/// one.
+#[test]
+fn url_clicks_on_a_long_url_in_a_queued_prompt() {
+    let url = format!(
+        "https://example.invalid/queued?q=1&{}&end=kkkk",
+        "q".repeat(150)
+    );
+    let prompt = format!("Open {url} now.");
+    for part in ["https://example.invalid/", "&end=kkkk"] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(&[])).0);
+        shell.queue = Queue::from([Effect::Submit(prompt.as_str().into())]);
+        let opened = opened_on_rows(&mut shell, part);
+        assert_eq!(opened, [[url.clone()]], "{part}: {:#?}", shell.screen());
+    }
+}
+
+/// The preview of a question's option wraps in its box.
+#[test]
+fn url_clicks_on_a_long_url_in_a_questions_preview() {
+    let url = format!(
+        "https://example.invalid/preview?p=1&{}&end=kkkk",
+        "p".repeat(100)
+    );
+    let option = |label: &str, preview: &str| serde_json::json!({"label": label, "description": "It.", "preview": preview});
+    let options = [
+        option("Yes", &format!("See {url}\nnext line")),
+        option("No", "Nothing."),
+    ];
+    let mut boot = Boot::default();
+    let mut shell = recorded(
+        &mut boot,
+        &serde_json::json!({
+            "name": "question",
+            "script": [{"prompt": "Ask me.", "toolUses": [{"name": "AskUserQuestion", "input": {
+                "questions": [{"question": "Which?", "header": "Link", "multiSelect": false,
+                    "options": options}],
+            }}]}],
+        }),
+    );
+    for part in ["https://example.invalid/", "&end=kkkk"] {
+        let opened = opened_on_rows(&mut shell, part);
+        assert_eq!(opened, [[url.clone()]], "{part}: {:#?}", shell.screen());
+    }
+}
+
+/// A plan's URL wraps in the column of its dialog.
+#[test]
+fn url_clicks_on_a_long_url_in_a_plan() {
+    let url = format!(
+        "https://example.invalid/plan?p=1&{}&end=kkkk",
+        "p".repeat(150)
+    );
+    let mut boot = Boot::default();
+    let mut shell = planning(
+        &mut boot,
+        &format!(
+            "Read {url} first.
+"
+        ),
+    );
+    shell.enter("Plan it.");
+    shell.take_until(|shell| shell.conversation.undrawn_prompt());
+    publish_plan(&mut shell, HEIGHT);
+    for part in ["https://example.invalid/", "&end=kkkk"] {
+        let opened = opened_on_rows(&mut shell, part);
+        assert_eq!(opened, [[url.clone()]], "{part}: {:#?}", shell.screen());
+    }
+}
+
+/// A URL that wraps in a plan of the transcript opens whole, and none does where the rejected
+/// plan's box may have cut it.
+#[test]
+fn url_clicks_on_a_long_url_in_a_plan_that_was_answered() {
+    let url = format!(
+        "https://example.invalid/plan?p=1&{}&end=kkkk",
+        "p".repeat(150)
+    );
+    let text = format!("Read {url} first.");
+    let approved = Entry::ApprovedPlan {
+        text: text.clone(),
+        path: None,
+    };
+    let rejected = |text: String| Entry::RejectedPlan {
+        preceding: Vec::new(),
+        text,
+    };
+    let short = "https://example.invalid/short".to_owned();
+    for (entry, expected) in [
+        (approved, vec![url.clone()]),
+        (rejected(text), Vec::new()),
+        (rejected(short.clone()), vec![short]),
+    ] {
+        for part in ["https://example.invalid/", "&end=kkkk"] {
+            let mut boot = Boot::default();
+            let mut shell = shell(&mut boot, talk(chat(&[])).0);
+            shell.transcript.push(entry.clone());
+            for opened in opened_on_rows(&mut shell, part) {
+                assert_eq!(opened, expected, "{part}: {:#?}", shell.screen());
+            }
+        }
+    }
+}
+
+/// The summary that the detailed transcript shows after a compaction wraps as other text does.
+#[test]
+fn url_clicks_on_a_long_url_in_a_summary() {
+    let url = format!(
+        "https://example.invalid/sum?s=1&{}&end=kkkk",
+        "s".repeat(150)
+    );
+    let laid = Entry::Summary(format!("Read {url} first.\n\nThen stop.")).laid(120, false, false);
+    assert_eq!(laid.rows.len(), 4);
+    let joined: Vec<usize> = laid.copying.joins.iter().map(|(row, _)| *row).collect();
+    assert_eq!(joined, [1]);
 }

@@ -21,7 +21,12 @@ pub(super) struct Links {
 impl Default for Links {
     fn default() -> Self {
         Self {
-            open: Box::new(|target| log_failed_start(opener::open(target))),
+            open: Box::new(|target| {
+                if cfg!(test) {
+                    panic!("a test would open {target}");
+                }
+                log_failed_start(opener::open(target));
+            }),
             vscode: terminal::in_vscode(),
             pending: None,
         }
@@ -171,6 +176,85 @@ pub(super) fn under<'a>(
     })
 }
 
+/// The URL under `column` of row `at` of the drawn `rows` below the transcript, on a screen
+/// `width` columns wide. `text` is what an open panel shows, as it was given: the panel wraps a
+/// long line in a column of its own, after an indent or between bars, and `text` says whether a
+/// URL goes on over those rows (fixtures/terminal/url-clicks-120x40.json, permission_wrap). A URL
+/// that `text` does not hold whole is read from its row alone, and is none where the row shows, or
+/// near its end may show, a part of it only.
+pub(super) fn below(
+    rows: &[String],
+    at: usize,
+    column: usize,
+    width: usize,
+    text: Option<&str>,
+) -> Option<String> {
+    const BAR: char = '│';
+    /// The most cells a panel leaves free at the end of a row it wraps.
+    const MARGIN: usize = 8;
+    let line = cells(rows.get(at)?);
+    let left = (0..column.min(line.len())).rfind(|&x| line[x] == BAR);
+    let left = left.map_or(0, |x| x + 1);
+    let right = (column..line.len()).find(|&x| line[x] == BAR);
+    let right = right.unwrap_or(width);
+    // The rows' text between the clicked cell's bars, each with the column it starts in.
+    let rows: Vec<(&str, usize)> = (rows.iter())
+        .map(|row| {
+            let start = cells(row)
+                .iter()
+                .skip(left)
+                .take_while(|c| **c == ' ')
+                .count();
+            (up_to(row, right).trim_end(), left + start)
+        })
+        .collect();
+    let read = |up: usize, down: usize| {
+        let row = |offset: isize| {
+            let index = at.checked_add_signed(offset)?;
+            let near = index + up >= at && index <= at + down;
+            rows.get(index).copied().filter(|_| near)
+        };
+        Some(under(row, column)?.url)
+    };
+    let held = text.unwrap_or_default();
+    let whole = (0..rows.len() - at)
+        .rev()
+        .filter_map(|down| read(at, down))
+        .find(|url| holds(held, url));
+    if whole.is_some() {
+        return whole;
+    }
+    let alone = under(|offset| (offset == 0).then_some(rows[at]), column)?;
+    let goes_on = || read(at, rows.len()).as_ref() != Some(&alone.url);
+    let part = alone.to + 1 >= width
+        || held.contains(&alone.url)
+        || text.is_some() && alone.to + MARGIN >= right && goes_on();
+    (!part).then_some(alone.url)
+}
+
+/// Whether a line of `text` has `url` as a URL of its own, and not as a part of a longer one.
+fn holds(text: &str, url: &str) -> bool {
+    text.lines().any(|line| {
+        line.match_indices(url).any(|(at, _)| {
+            let found = under(
+                |offset| (offset == 0).then_some((line, 0)),
+                wrap::cells(&line[..at]),
+            );
+            found.is_some_and(|found| found.url == url)
+        })
+    })
+}
+
+/// The first `width` cells of `row`.
+fn up_to(row: &str, width: usize) -> &str {
+    let mut used = 0;
+    let end = row.grapheme_indices(true).find(|(_, grapheme)| {
+        used += wrap::cells(grapheme);
+        used > width
+    });
+    &row[..end.map_or(row.len(), |(at, _)| at)]
+}
+
 /// The character in each cell of `row`, and `\0` in a cell that holds no character of its own.
 fn cells(row: &str) -> Vec<char> {
     let mut cells = Vec::new();
@@ -291,6 +375,52 @@ mod tests {
         let row = "http://a.invalidhttp://b…";
         assert_eq!(one(row, 3).as_deref(), Some("http://a.invalid"));
         assert_eq!(one(row, 18), None);
+    }
+
+    /// A panel's rows: what they say decides whether a URL goes on over them.
+    #[test]
+    fn a_url_in_a_panel_is_whole_or_none() {
+        let rows = |rows: &[&str]| rows.iter().map(|row| (*row).to_owned()).collect::<Vec<_>>();
+        let wrapped = rows(&["  http://a.invalid/bb", "  cc", "  dd ee"]);
+        let opened = |at, text| below(&wrapped, at, 3, 24, text);
+        // The text joins both rows, one, or none of those below; the row's end may be a cut.
+        let whole = |url: &str| Some(url.to_owned());
+        for (text, first, second) in [
+            ("http://a.invalid/bbccdd ee", "bbccdd", Some("bbccdd")),
+            (
+                "http://a.invalid/bbcc
+dd ee",
+                "bbcc",
+                Some("bbcc"),
+            ),
+            ("http://a.invalid/bb cc dd ee", "bb", None),
+        ] {
+            let url = |end: &str| whole(&format!("http://a.invalid/{end}"));
+            assert_eq!(opened(0, Some(text)), url(first), "{text}");
+            assert_eq!(opened(1, Some(text)), second.and_then(url), "{text}");
+        }
+        assert_eq!(opened(0, Some("http://a.invalid/bbccd")), None);
+        assert_eq!(opened(0, Some("")), None);
+        // Far from the edge the next row is another line, and below the composer always.
+        let far = below(&wrapped, 0, 3, 80, Some(""));
+        assert_eq!(far, whole("http://a.invalid/bb"));
+        assert_eq!(opened(0, None), whole("http://a.invalid/bb"));
+        // The screen's edge cuts a row.
+        assert_eq!(below(&wrapped, 0, 3, 21, None), None);
+        // An address from the screen's first column to its last.
+        let address = rows(&["http://a.inv", "alid/b?c=d"]);
+        let url = "http://a.invalid/b?c=d";
+        for at in [0, 1] {
+            assert_eq!(below(&address, at, 2, 12, Some(url)), whole(url));
+        }
+        // Each side of a bar is read for itself.
+        let boxed = rows(&["a http://a.b/ │ 界 http://a.b/c │", "  │ d e │"]);
+        assert_eq!(below(&boxed, 0, 4, 40, Some("")), whole("http://a.b/"));
+        let boxed = rows(&["│ http://a.b/c │", "│ d e          │"]);
+        assert_eq!(
+            below(&boxed, 1, 2, 16, Some("http://a.b/cd e")),
+            whole("http://a.b/cd")
+        );
     }
 
     /// fixtures/terminal/double-click-url-120x40.json, cut and cut_query: the '…' two rows below

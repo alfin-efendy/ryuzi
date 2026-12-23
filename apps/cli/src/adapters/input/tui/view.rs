@@ -907,11 +907,13 @@ impl Entry {
             Entry::Refusal(line) | Entry::Pasted(line) => {
                 result_rows(std::slice::from_ref(line), width)
             }
-            Entry::Summary(summary) => summary
-                .lines()
-                .flat_map(|line| wrap::hard(line, width))
-                .collect::<Vec<_>>()
-                .into(),
+            Entry::Summary(summary) => {
+                let mut laid = Laid::default();
+                for line in summary.lines() {
+                    laid.append(Laid::wrapped(line, width, "", ""));
+                }
+                laid
+            }
             Entry::Notice(text) => {
                 let width = width.saturating_sub(NOTICE_MARGIN);
                 Laid::wrapped(text, width, NOTICE, "  ").selectable()
@@ -970,7 +972,7 @@ impl Entry {
                 laid
             }
             Entry::ApprovedPlan { text, path } => {
-                super::plan::approved_rows(text, path.as_deref(), width).into()
+                super::plan::approved_rows(text, path.as_deref(), width)
             }
             Entry::RejectedPlan { preceding, text } => {
                 let mut rows = preceding.clone();
@@ -1011,25 +1013,6 @@ impl Entry {
             Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()).into(),
         }
     }
-}
-
-/// The running Turn's `rows`, each row of a target too wide for the screen continuing the one
-/// before it, so that a URL goes on over them (fixtures/terminal/url-clicks-120x40.json,
-/// permission_wrap, call-first).
-fn call_wraps(rows: &[String], width: usize) -> Laid {
-    /// What goes before each row a target goes on over.
-    const UNDER: &str = "     ";
-    let mut laid = Laid::default();
-    for row in rows {
-        let goes_on = |last: &String| {
-            wrap::cells(last) == width && (last.starts_with("  ⎿  ") || last.starts_with(UNDER))
-        };
-        if row.starts_with(UNDER) && laid.rows.last().is_some_and(goes_on) {
-            laid.join(0, UNDER.len());
-        }
-        laid.push(row.clone());
-    }
-    laid
 }
 
 /// `row` wrapped at words, the rows after the first two cells in and two cells narrower.
@@ -1533,7 +1516,7 @@ pub struct Frame<'a> {
     pub scroll: usize,
     pub(super) anchor: Option<ScrollAnchor>,
     /// The running Turn's thinking group, drawn after the transcript.
-    pub group: Option<Vec<String>>,
+    pub(super) group: Option<Laid>,
     /// The theme's colours, their level and whether struck text is drawn struck through.
     pub colours: Colours,
     /// The Session colour /color set for the composer's rules, none for the theme's own.
@@ -2045,7 +2028,7 @@ struct LayoutInputs {
     plain_code: bool,
     colours: Colours,
     opened: Vec<usize>,
-    group: Option<Vec<String>>,
+    group: Option<Laid>,
     panel: bool,
     ruler: bool,
     spinner: bool,
@@ -2354,9 +2337,14 @@ impl Frame<'_> {
         above.extend(agent_label);
         if let Some(group) = &self.group {
             above.push(String::new());
-            let laid = call_wraps(group, width);
-            copying.append(laid.copying, above.len(), 0);
-            above.extend(laid.rows);
+            // The cells a selection leaves out are those the rows' glyphs and indents say, in a
+            // waiting prompt too.
+            let joins = Copying {
+                joins: group.copying.joins.clone(),
+                gutters: Vec::new(),
+            };
+            copying.append(joins, above.len(), 0);
+            above.extend(group.iter().cloned());
         }
         if self.scroll_test == Some(true) && !self.detailed {
             above.push(String::new());
@@ -2562,10 +2550,9 @@ impl Frame<'_> {
         })
     }
 
-    /// The URL under the screen cell (`row`, `column`), with its first and last columns in that
-    /// row. A transcript's URL also reads the rows on the screen that a wrap joins to it, and so
-    /// does one in a dialog's block behind its bar; any other row below the transcript is read
-    /// alone (fixtures/terminal/url-clicks-120x40.json, permission_wrap).
+    /// The URL under the cell (`row`, `column`) of a screen row the transcript shows, with its
+    /// first and last columns in that row. It is also read from the rows on the screen that a
+    /// wrap joins to that row (fixtures/terminal/double-click-url-120x40.json).
     pub(super) fn url_at(
         &self,
         view: &(Rc<Above>, usize, usize),
@@ -2574,9 +2561,6 @@ impl Frame<'_> {
         column: usize,
     ) -> Option<super::reply_links::Url> {
         let (above, skipped, shown) = view;
-        if row >= *shown {
-            return self.fixed_url_at(above, screen, (*shown, row), column);
-        }
         let at = skipped + row;
         // The rows whose text the screen shows.
         let drawn =
@@ -2626,50 +2610,8 @@ impl Frame<'_> {
         Some(first_row_covered(above, *skipped, bottom))
     }
 
-    /// [`Frame::url_at`] for the screen row `row` below the transcript, which starts at the row
-    /// `top`. A dialog wraps a long line of its block behind a bar over rows that fill their
-    /// room, and a URL goes on over those. A URL that reaches the screen's last column is one
-    /// the edge cut, as that of a question too long for its row, and is none.
-    fn fixed_url_at(
-        &self,
-        above: &Above,
-        screen: (usize, usize),
-        (top, row): (usize, usize),
-        column: usize,
-    ) -> Option<super::reply_links::Url> {
-        /// What `command_rows` draws before each row of a long command.
-        const BAR: &str = " │ ";
-        let rows = self.fixed_rows(above, screen, top);
-        let at = row - top;
-        let joined = |upper: usize| {
-            let filled = |line: &String| wrap::cells(line.trim_end()) + 1 == screen.0;
-            let barred = |line: &String| line.starts_with(BAR);
-            rows.get(upper)
-                .is_some_and(|line| barred(line) && filled(line))
-                && rows.get(upper + 1).is_some_and(barred)
-        };
-        let found = super::reply_links::under(
-            |offset| {
-                let index = at.checked_add_signed(offset)?;
-                let between = match offset.signum() {
-                    -1 => (index..at).all(joined),
-                    _ => (at..index).all(joined),
-                };
-                let line = rows.get(index).filter(|_| between)?;
-                let start = if line.starts_with(BAR) {
-                    wrap::cells(BAR)
-                } else {
-                    0
-                };
-                Some((line.trim_end(), start))
-            },
-            column,
-        )?;
-        (found.to + 1 < screen.0).then_some(found)
-    }
-
     /// The URL a click on the screen cell (`row`, `column`) is on: the OSC 8 target the cell was
-    /// drawn with, a `footer` badge's among them, else the URL its text shows
+    /// drawn with, a footer badge's among them, else the URL its text shows
     /// (chunk-jejvrp4j.js `getHyperlinkAt`). The draft's input box takes its own clicks, so
     /// there is none in the draft, and the pinned prompt hides what is under it
     /// (fixtures/terminal/url-clicks-120x40.json, draft).
@@ -2678,7 +2620,7 @@ impl Frame<'_> {
         view: &(Rc<Above>, usize, usize),
         (width, height): (usize, usize),
         (row, column): (usize, usize),
-        footer: &super::footer::Footer,
+        conversation: &super::conversation::Conversation,
     ) -> Option<String> {
         if column >= width || self.draft_cell(width, height, row, column).is_some() {
             return None;
@@ -2692,14 +2634,19 @@ impl Frame<'_> {
             if let Some(url) = marks.and_then(|marks| super::reply_links::marked(marks, column)) {
                 return Some(url);
             }
-        } else if row + 1 == height {
-            let rows = self.fixed_rows(above, (width, height), row);
-            if let Some(url) = footer.link_at(rows.first()?, column) {
-                return Some(url.to_owned());
-            }
+            let found = self.url_at(view, (width, height), row, column)?;
+            // The box of a rejected plan as wide as the screen may have cut a URL that fills it.
+            let line = &above.rows[skipped + row];
+            let boxed = line.starts_with("     │ ") && line.ends_with(" │");
+            let cut = boxed && wrap::cells(line) == width && found.to + 3 == width;
+            return (!cut).then_some(found.url);
         }
-        let url = self.url_at(view, (width, height), row, column)?;
-        Some(url.url)
+        let rows = self.fixed_rows(above, (width, height), *shown);
+        let at = row - shown;
+        let badge = |row: &String| Some(conversation.footer.link_at(row, column)?.to_owned());
+        let badge = rows.last().filter(|_| row + 1 == height).and_then(badge);
+        let text = conversation.panel_text();
+        badge.or_else(|| super::reply_links::below(&rows, at, column, width, text.as_deref()))
     }
 
     pub(super) fn selected_text(&self, screen: (usize, usize)) -> String {
@@ -3147,7 +3094,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     // Waiting prompts are measured in fullscreen only. Keep the same group inline.
-    let mut rows = frame.group.clone().unwrap_or_default();
+    let mut rows = frame.group.clone().unwrap_or_default().rows;
     if !rows.is_empty() {
         rows.push(String::new());
     }

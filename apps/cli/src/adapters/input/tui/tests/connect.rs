@@ -547,6 +547,9 @@ fn browser_addresses_wrap_exactly_and_answers_stay_in_the_panel() {
                 .concat()
                 .contains("Browser didn't open? Use the address below to sign in (c to copy)"));
         }
+        // The address wraps at the screen's edge, and a click on it opens it whole.
+        let opened = reply_links::opened_on_rows(&mut shell, "https://");
+        assert_eq!(opened, [[address]]);
         let secret = "code-never-recorded#stale";
         shell.input(Input::Paste(secret.into()), Instant::now(), WIDTH, HEIGHT);
         let screen = shell.screen().join("\n");

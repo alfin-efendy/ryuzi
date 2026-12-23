@@ -57,6 +57,16 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
 }
 
+/// [`rows`] with the rows that continue the one above them.
+pub(super) fn joined_rows(text: &str, width: usize) -> (Vec<String>, Vec<(usize, Join)>) {
+    let code = Code {
+        theme: Some("dark"),
+        level: Level::None,
+    };
+    let (rows, _, copying) = layout(text, width, width, false, code);
+    (rows, copying.joins)
+}
+
 /// A reply cell containing code, a language name, struck text or highlighted code in its style,
 /// or a cell of an Edit result in its style.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1083,12 +1083,12 @@ impl Call {
         batch: bool,
         still: bool,
         hosted: bool,
-    ) -> Vec<String> {
+    ) -> Laid {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
             rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
-            return rows;
+            return rows.into();
         }
         let blink = super::bullet(shown, still);
         if let Some(server) = &self.server {
@@ -1097,7 +1097,7 @@ impl Call {
                     row: self.ran(),
                     result: vec![result.clone()],
                 }
-                .rows(width);
+                .laid(width, false, false);
             }
             let elapsed = self
                 .execution_started
@@ -1105,7 +1105,7 @@ impl Call {
                 .filter(|time| time.as_secs() > 0)
                 .map(|time| format!(" · {}", duration(time)))
                 .unwrap_or_default();
-            return wrap::hard(&format!("{blink}Calling {server}{elapsed}…"), width);
+            return wrapped(&format!("{blink}Calling {server}{elapsed}…"), 0, width);
         }
         // A Read names its file once its block stopped
         // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
@@ -1170,7 +1170,7 @@ impl Call {
                         .map(|target| format!("  ⎿  {target} ({time}{count})")),
                 );
                 rows.push(MOVE_HINT.to_owned());
-                return rows;
+                return rows.into();
             }
         }
         // A row wider than the screen is broken by cell, its title two cells in and its target
@@ -1196,11 +1196,9 @@ impl Call {
                 }
                 _ => self.target(),
             };
-            rows.extend(
-                target
-                    .into_iter()
-                    .flat_map(|target| wrapped(&format!("  ⎿  {target}"), 5, width)),
-            );
+            if let Some(target) = target {
+                rows.append(wrapped(&format!("  ⎿  {target}"), 5, width));
+            }
         }
         rows
     }
@@ -1270,7 +1268,7 @@ impl Call {
         let mut rows = grouped::classic_active(prior, &member, width, blink);
         if member.kind != grouped::Kind::Command {
             if let Some(hint) = self.group_hint().or_else(|| self.hint.clone()) {
-                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width));
+                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width).rows);
             }
         }
         Some(rows)
@@ -1614,17 +1612,10 @@ fn tool_error(content: &str) -> String {
 /// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`
 /// cells broken by cell (a wide character that does not fit the last cell starting the next row),
 /// each row after the first `lead` cells in (fixtures/terminal/tool-call-rows-wide-120x40.json).
-fn wrapped(row: &str, lead: usize, width: usize) -> Vec<String> {
+fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
     let at = row.char_indices().nth(lead).map_or(row.len(), |(at, _)| at);
     let (head, text) = row.split_at(at);
-    wrap::hard(text, width.saturating_sub(lead))
-        .into_iter()
-        .enumerate()
-        .map(|(index, part)| match index {
-            0 => format!("{head}{part}"),
-            _ => format!("{}{part}", " ".repeat(lead)),
-        })
-        .collect()
+    Laid::wrapped(text, width.saturating_sub(lead), head, &" ".repeat(lead))
 }
 
 pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)";

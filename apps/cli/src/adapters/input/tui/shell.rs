@@ -252,7 +252,7 @@ pub(super) struct Shown {
     show_all: bool,
     scroll: usize,
     scroll_test: Option<bool>,
-    group: Option<Vec<String>>,
+    group: Option<view::Laid>,
     /// The whole seconds a command typed in shell mode has run, whose row changes with them.
     shell: Option<u64>,
     colours: theme::Colours,
@@ -1142,7 +1142,7 @@ impl Shell<'_> {
         let link = (mouse.action == MouseAction::Release && target != Some(Target::Jump))
             .then(|| {
                 let at = (mouse.row, mouse.column);
-                frame.link_at(&view, (width, height), at, &self.conversation.footer)
+                frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
         let (_, skipped, shown) = &view;
@@ -2830,12 +2830,12 @@ impl Shell<'_> {
                     if !rows.is_empty() {
                         rows.push(String::new());
                     }
-                    rows.extend(
+                    rows.append(
                         Entry::Shell {
                             line: command.clone(),
                             result: Vec::new(),
                         }
-                        .rows(width),
+                        .laid(width, false, false),
                     );
                     continue;
                 }
@@ -2850,12 +2850,12 @@ impl Shell<'_> {
             if !rows.is_empty() {
                 rows.push(String::new());
             }
-            rows.extend(
+            rows.append(
                 Entry::Submitted {
                     line,
                     result: Vec::new(),
                 }
-                .rows(width),
+                .laid(width, false, false),
             );
         }
         if queued && self.conversation.mcp_startup.is_none() {
@@ -2878,12 +2878,13 @@ impl Shell<'_> {
                 // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
                 // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
                 // subagent-history-120x40.json; ADR 0004).
-                let mut rows: Vec<String> = match subagent_history() {
+                let mut rows = view::Laid::from(match subagent_history() {
                     true => vec!["› From main".into()],
                     false => Vec::new(),
-                };
+                });
                 let pointer = super::glyphs::glyphs().pointer;
-                rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
+                let prompt = format!("{pointer} {prompt}");
+                rows.append(view::Laid::wrapped(&prompt, width, "", ""));
                 tip = None;
                 if let Some(end) = &child.end {
                     spinner = None;
@@ -2892,9 +2893,9 @@ impl Shell<'_> {
                         Ok(report) => &report.text,
                         Err(why) => why,
                     };
-                    rows.extend(
+                    rows.append(
                         Entry::reply(conversation::web_permission_text(text, true).into_owned())
-                            .rows(width),
+                            .laid(width, false, false),
                     );
                 } else {
                     let elapsed = conversation::duration(task.shell.started.elapsed());

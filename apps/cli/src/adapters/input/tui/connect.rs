@@ -422,6 +422,17 @@ impl Panel {
         Action::None
     }
 
+    /// The address the sign-in screen shows.
+    pub(super) fn address(&self) -> Option<&str> {
+        match &self.screen {
+            Screen::Browser(Some(wait)) => Some(match &wait.device {
+                Some((link, _)) => link,
+                None => &wait.address,
+            }),
+            _ => None,
+        }
+    }
+
     pub(super) fn rows(&self, width: usize, height: usize) -> Vec<String> {
         let mut rows = vec!["▔".repeat(width)];
         let label = &self.label;
