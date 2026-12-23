@@ -1853,7 +1853,11 @@ fn assert_missing_tool(name: &str) -> (Json, Capture) {
     let probe = Probe::new();
     let ws = workspace(&probe);
     probe.write_settings(&case["settings"].to_text());
-    fs::write(ws.join("old.txt"), fixture["workspaceFiles"]["old.txt"].str()).unwrap();
+    fs::write(
+        ws.join("old.txt"),
+        fixture["workspaceFiles"]["old.txt"].str(),
+    )
+    .unwrap();
     let workspace = ws.display().to_string().replace('\\', "\\\\");
     let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
     for (index, script) in case["scripts"].array().iter().enumerate() {
