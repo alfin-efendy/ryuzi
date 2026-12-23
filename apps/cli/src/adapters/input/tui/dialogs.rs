@@ -185,6 +185,7 @@ fn declined(code: u8) -> Answer {
         code,
         message: view::declined().into(),
         spare_row: code == 1,
+        block: None,
     })
 }
 

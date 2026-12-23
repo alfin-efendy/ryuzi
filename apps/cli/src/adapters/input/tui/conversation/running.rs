@@ -468,6 +468,33 @@ impl Running {
             self.call = None;
             return;
         }
+        // A name that cannot name an agent leaves the row under the calls before it
+        // (fixtures/background/team-in-process-120x40.json, t-names `running`).
+        if call.agent.is_some() && content.starts_with("<tool_use_error>InputValidationError") {
+            transcript.push(Entry::Refusal("Invalid tool parameters".into()));
+            self.call = None;
+            return;
+        }
+        // A teammate's launch shows its call alone
+        // (fixtures/background/team-in-process-120x40.json, t-life `go`).
+        if call.agent.is_some() && !failed && content.starts_with(tools::team::SPAWNED) {
+            transcript.push(Entry::Rows(vec![format!("● {}", call.agent_title())]));
+            self.call = None;
+            return;
+        }
+        // A teammate TaskStop stopped (fixtures/background/team-in-process-120x40.json, t-stop).
+        let teammate = (call.tool == "TaskStop" && !failed)
+            .then(|| tools::team::stopped_teammate(content))
+            .flatten();
+        if let Some(description) = teammate {
+            let description = web_permission_text(&description, false);
+            transcript.push(Entry::Rows(vec![
+                "\u{25cf} Stop Task".into(),
+                format!("  \u{23bf} \u{a0}{description} \u{b7} stopped"),
+            ]));
+            self.call = None;
+            return;
+        }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
                 Some(web_permission_text(content, false).into_owned())
@@ -483,6 +510,21 @@ impl Running {
             });
             self.call = None;
             return;
+        }
+        // A Workflow call leaves its own rows at once, which then follow its run
+        // (workflow-shell-120x40.json), and the words added to its Yes as a prompt row.
+        if let Some(titles) = call.workflow.clone() {
+            if let Some(entry) = super::workflows::entry(titles, report, content) {
+                transcript.push(entry);
+                self.call = None;
+                if let Some(line) = self.said.take() {
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: Vec::new(),
+                    });
+                }
+                return;
+            }
         }
         if call.tool == "AskUserQuestion" {
             super::super::question::error(report, content, transcript);
@@ -646,8 +688,8 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool and no Workflow yet; such a call would show as
-            // any other.
+            // The shell offers no worktree tool yet; such a call would show as any other. A
+            // Workflow call left its rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
@@ -822,6 +864,8 @@ pub(super) struct Call {
     timeout: Option<String>,
     /// A Cron call's row, as it shows once it ran.
     scheduling: Option<String>,
+    /// A Workflow call's row, compact and as the detailed transcript shows it.
+    workflow: Option<(String, String)>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -943,6 +987,7 @@ impl Call {
             web_target: None,
             timeout: None,
             scheduling: None,
+            workflow: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -957,6 +1002,11 @@ impl Call {
         }
     }
 
+    /// A Workflow call's titles.
+    pub(super) fn workflow(&self) -> Option<(String, String)> {
+        self.workflow.clone()
+    }
+
     pub(super) fn begin_execution(&mut self, now: Instant) {
         self.phase = Phase::Running;
         self.execution_started = Some(now);
@@ -968,6 +1018,9 @@ impl Call {
         if self.tool.starts_with("mcp__") {
             // Even "command" and "description" are arbitrary arguments here.
             return;
+        }
+        if call.name == tools::workflow::SPEC.name {
+            self.workflow = Some(super::workflows::titles(call));
         }
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
@@ -1072,6 +1125,11 @@ impl Call {
             return rows.into();
         }
         let blink = super::bullet(shown, still);
+        // Its row alone, while it is reviewed and until it is answered
+        // (workflow-shell-120x40.json, r-rich).
+        if let Some((title, _)) = &self.workflow {
+            return view::call_rows(blink, title, width);
+        }
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
                 return Entry::Answered {

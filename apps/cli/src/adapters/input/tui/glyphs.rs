@@ -17,7 +17,6 @@ pub struct Glyphs {
     pub circle_double: &'static str,
     #[cfg(test)]
     pub circle_filled: &'static str,
-    #[cfg(test)]
     pub cross: &'static str,
     #[cfg(test)]
     pub info: &'static str,
@@ -52,7 +51,6 @@ pub const UNICODE: Glyphs = Glyphs {
     circle_double: "◎",
     #[cfg(test)]
     circle_filled: "◉",
-    #[cfg(test)]
     cross: "✘",
     #[cfg(test)]
     info: "ℹ",
@@ -87,7 +85,6 @@ pub const FALLBACK: Glyphs = Glyphs {
     circle_double: "( )",
     #[cfg(test)]
     circle_filled: "(*)",
-    #[cfg(test)]
     cross: "×",
     #[cfg(test)]
     info: "i",

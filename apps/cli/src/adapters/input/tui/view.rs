@@ -783,6 +783,13 @@ pub enum Entry {
     /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
     /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
     Cut(String),
+    /// A message another Session sent, under the name it gives: its first line, drawn dim, and
+    /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    PeerMessage {
+        name: String,
+        body: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -810,6 +817,22 @@ pub enum Entry {
         title: String,
         result: Vec<String>,
         loaded: Vec<String>,
+    },
+    /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
+    /// the Task whose run its result rows follow while that run is listed, and those rows.
+    Workflow {
+        title: String,
+        detail: String,
+        task: Option<String>,
+        result: Vec<String>,
+    },
+    /// The row of a Turn that ended with workflows still to be told: the waiting row, which the
+    /// detailed transcript shows as the Turn's completion row once they were
+    /// (fixtures/background/workflow-shell-120x40.json, t-inline, verbose and done-verbose).
+    Waiting {
+        row: String,
+        worked: String,
+        settled: bool,
     },
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
@@ -952,8 +975,69 @@ impl Entry {
                 laid
             }
             Entry::Row(row) => vec![row.clone()].into(),
+            Entry::Waiting {
+                row,
+                worked,
+                settled,
+            } => vec![if verbose && *settled { worked } else { row }.clone()].into(),
+            Entry::Workflow {
+                title,
+                detail,
+                result,
+                ..
+            } => {
+                let title = if verbose { detail } else { title };
+                let mut laid = Laid::from(call_rows("● ", title, width)).selectable_call();
+                laid.append(result_rows(result, width));
+                laid
+            }
             Entry::Cut(row) => vec![cut(row, width)].into(),
-            Entry::Wrapped(row) => wrapped_at_words(row, width),
+            Entry::PeerMessage { name, body } if verbose => {
+                let column = width.saturating_sub(2);
+                let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
+                let body = mermaid::shown(body, Some(width));
+                let code = markdown::Code {
+                    theme: Some("dark"),
+                    level: theme::Level::None,
+                };
+                let (body, _, soft) = markdown::layout(&body, column, prose, false, code);
+                let mut laid = Laid::from(vec![format!("@ {name}❯")]);
+                // The body's rows start after their two cells, as a reply's do.
+                laid.copying.append(soft, laid.rows.len(), 2);
+                laid.rows
+                    .extend(body.into_iter().map(|row| format!("  {row}")));
+                laid
+            }
+            Entry::PeerMessage { name, body } => {
+                let line = body.lines().find(|line| !line.trim().is_empty());
+                let line = line.unwrap_or_default().split_whitespace();
+                let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
+                let preview = match preview.is_empty() {
+                    true => preview,
+                    false => format!(": {preview}"),
+                };
+                let name = peer_handle(name);
+                let text = format!("Message from @{name}{preview} (ctrl+o to expand)");
+                Laid::wrapped(&text, width.saturating_sub(2), "› ", "  ")
+            }
+            Entry::Wrapped(row) => {
+                // Lines of its own after the first start two cells in: a teammate's result
+                // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
+                let (row, under) = (row.split_once('\n'))
+                    .map_or((row.as_str(), None), |(first, under)| (first, Some(under)));
+                let mut laid = wrapped_at_words(row, width);
+                for line in under.iter().flat_map(|under| under.lines()) {
+                    let pieces = wrap::words(line, width.saturating_sub(2));
+                    let left = wrap::left_out(line, &pieces);
+                    for (index, (piece, skipped)) in pieces.into_iter().zip(left).enumerate() {
+                        if index > 0 {
+                            laid.join(skipped, 2);
+                        }
+                        laid.push(format!("  {piece}"));
+                    }
+                }
+                laid
+            }
             Entry::FileChange {
                 rows, path, full, ..
             } => {
@@ -1100,6 +1184,29 @@ fn changed_lines(entry: &Entry) -> Option<(usize, usize)> {
     }
 }
 
+/// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
+const PEER_PREVIEW: usize = 120;
+
+/// The Session called `name` in a received message's row: each run of characters that are no
+/// letter, digit, dot, underscore or hyphen as one hyphen, at most 20 characters
+/// (chunk-sgwgm3b0.js `jPe`).
+fn peer_handle(name: &str) -> String {
+    let mut handle = String::new();
+    for c in name.chars() {
+        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            handle.push(c);
+        } else if !handle.ends_with('-') {
+            handle.push('-');
+        }
+    }
+    let handle = handle.trim_matches(['.', '_', '-']);
+    match handle.char_indices().nth(20) {
+        _ if handle.is_empty() => "peer".into(),
+        Some((end, _)) => format!("{}…", &handle[..end]),
+        None => handle.into(),
+    }
+}
+
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
 /// result's, a reply's first row, and the rows of tool calls and the completion row.
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
@@ -1127,6 +1234,8 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         Entry::Tool { .. }
         | Entry::Group(_)
         | Entry::Row(_)
+        | Entry::Waiting { .. }
+        | Entry::Workflow { .. }
         | Entry::Wrapped(_)
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1157,8 +1266,17 @@ pub fn export(
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Waiting { row, .. } => Entry::Row(redact(row)),
+            Entry::Workflow { title, result, .. } => Entry::Answered {
+                row: redact(&format!("● {title}")),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
             Entry::Wrapped(row) => Entry::Wrapped(redact(row)),
             Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+                name: redact(name),
+                body: redact(body),
+            },
             Entry::Rows(rows)
             | Entry::SuccessfulCall(rows)
             | Entry::FileError { rows, .. }
@@ -1996,6 +2114,22 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
     (rows.split_off(hidden), hidden)
 }
 
+/// A tool call's row whose title, `Name(arguments)`, is wider than the screen: the arguments
+/// broken at their words in a column that starts under their opening parenthesis, as their own
+/// lines are (fixtures/background/workflow-shell-120x40.json, r-rich and t-inline, verbose).
+pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Vec<String> {
+    let (name, arguments) = title.split_at(title.find('(').unwrap_or(title.len()));
+    let indent = wrap::cells(bullet) + wrap::cells(name);
+    wrap::hard(arguments, width.saturating_sub(indent))
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| match index {
+            0 => format!("{bullet}{name}{line}"),
+            _ => format!("{}{line}", " ".repeat(indent)),
+        })
+        .collect()
+}
+
 /// The rows above the composer, with what [`Frame::above`] knows of each.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Above {
@@ -2303,7 +2437,13 @@ impl Frame<'_> {
                         if opened && in_summary.is_none_or(|(_, last)| index == last) {
                             laid.push(String::new());
                         }
-                        let entry_roles = entry_roles(entry, laid.rows.len(), width);
+                        let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
+                        if matches!(entry, Entry::PeerMessage { .. }) {
+                            match verbose {
+                                true => entry_roles[0] = Role::Sender,
+                                false => entry_roles.fill(Role::Received),
+                            }
+                        }
                         (laid, entry_roles)
                     });
                     let rows = laid.rows;
@@ -3098,6 +3238,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
                     Entry::Submitted { .. }
                     | Entry::Reply { .. }
                     | Entry::Tool { .. }
+                    | Entry::Workflow { .. }
                     | Entry::Agent { .. } => 1,
                     _ => 0,
                 };

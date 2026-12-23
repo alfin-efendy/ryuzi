@@ -74,6 +74,7 @@ mod menu_recordings;
 mod mermaid;
 mod model_picker;
 mod panel;
+mod peer_messages;
 mod permission_recordings;
 mod pointer;
 mod powerup;

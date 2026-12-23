@@ -51,6 +51,8 @@ pub struct Judgement {
     /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
     /// agent types give it.
     pub(super) agent_spec: Option<ToolSpec>,
+    /// Workflow with the guidance the sub-agent variables give its agent() options.
+    pub(super) workflow_spec: Option<ToolSpec>,
     /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
     /// run_in_background, and a Bash call that names it is refused
     /// (fixtures/background/bg-switch-disable-print.json, disable).
@@ -63,6 +65,11 @@ pub struct Judgement {
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
     pub(super) foreground_child: bool,
+    /// The teammate whose calls these are, its own sub-agents' included ([`super::team`]).
+    pub(super) teammate: Option<String>,
+    /// Whether agent teams are on: the Agent tool then takes a name and its ignored members
+    /// (fixtures/background/team-in-process-print.json, on).
+    pub(super) teams: bool,
     /// Whether this is an observer's judgement, which is offered ObserverReport.
     pub(super) observer: bool,
     task_tools: tasks::TaskTools,
@@ -305,13 +312,11 @@ impl Judgement {
             || (cron::is_tool(name)
                 && (self.no_cron
                     || (matches!(self.agents, agent::Scope::Child(_)) && !self.foreground_child)))
-            // Workflow is print mode's main conversation's, where the build runs scripts: the
-            // shell's is ticket 53's, and a sub-agent is offered none
-            // (fixtures/background/subagent-run-print.json, the sub-agent's toolsOffered).
+            // Workflow is the main conversation's, where the build runs scripts: a sub-agent is
+            // offered none (fixtures/background/subagent-run-print.json, the sub-agent's
+            // toolsOffered).
             || (name == workflow::SPEC.name
-                && (!self.workflows
-                    || self.entrypoint == Entrypoint::Shell
-                    || matches!(self.agents, agent::Scope::Child(_))))
+                && (!self.workflows || matches!(self.agents, agent::Scope::Child(_))))
             // The shell's child inherits the Client's capabilities, but both ListAgents and
             // AskUserQuestion are absent from its offer (list-agents-command-120x40.json,
             // expected.requests.subagentTools and subagent-run-120x40.json, request 4). A
@@ -423,13 +428,23 @@ impl Judgement {
                     .filter(|_| !self.structured_for_agent()),
             )
             .collect::<Vec<_>>();
-        let spec = match self.background_agents {
+        let mut spec = match self.background_agents {
+            // A teammate's sub-agents run within their calls, and theirs too.
+            _ if self.teammate.is_some() => Some(agent::WITHIN),
             true => Some(agent::SHELL),
             false => self.agent_spec,
         };
+        if self.teams {
+            spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
+        }
         if let Some(spec) = spec {
             if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
                 *agent = spec;
+            }
+        }
+        if let Some(spec) = self.workflow_spec {
+            if let Some(tool) = tools.iter_mut().find(|tool| tool.name == spec.name) {
+                *tool = spec;
             }
         }
         if let Some(bash) = tools
@@ -674,10 +689,13 @@ impl<E: Effects> Actions<E> {
                 background_agents: false,
                 agent_list: String::new(),
                 agent_spec: None,
+                workflow_spec: None,
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 foreground_child: false,
+                teammate: None,
+                teams: false,
                 observer: false,
                 task_tools: Default::default(),
                 launch_model: None,
@@ -728,6 +746,7 @@ impl<E: Effects> Actions<E> {
             taken: Default::default(),
             untold: Vec::new(),
             starter: None,
+            mate_starter: None,
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
@@ -735,6 +754,7 @@ impl<E: Effects> Actions<E> {
             mcp_tasks: Default::default(),
             workflow_agents: None,
             workflow_records: None,
+            goes_on_after_no: false,
         }
     }
 
@@ -952,6 +972,9 @@ impl<E: Effects> Actions<E> {
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
         self.agents.listed.clear();
+        // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
+        self.agents.team.stop_all();
+        self.agents.names = Default::default();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

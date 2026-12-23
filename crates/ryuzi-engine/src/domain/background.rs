@@ -1,9 +1,11 @@
 //! The decisions of a background Session's launch that need no I/O (ADR 0089): how a cold
 //! background service starts, a Session's short id, the launch request a Client hands the service
-//! and the durable job record the service keeps for it, and what `agents --json` and `stop` make of
-//! the profile's jobs and registrations.
+//! and the durable job record the service keeps for it, what a crashed worker's Session is
+//! restarted with, and what `agents --json` and `stop` make of the profile's jobs and
+//! registrations.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -49,6 +51,10 @@ pub enum Source {
     /// A prompt the agent view dispatches: the view stays open, the Session runs at once and its
     /// job's detail is the prompt (fixtures/background/agent-view-dispatch-120x40.json).
     View,
+    /// `/background` in a shell: the shell hands its conversation over as a copy, with its own
+    /// launch options, and ends before the Session's first request
+    /// (fixtures/background/slash-background-120x40.json).
+    Slash,
 }
 
 impl Source {
@@ -57,6 +63,7 @@ impl Source {
         match self {
             Source::Shell => "shell",
             Source::View => "fleet",
+            Source::Slash => "slash",
         }
     }
 }
@@ -82,7 +89,21 @@ pub struct Launch {
     pub created_at: u64,
     pub source: Source,
     pub resumed: Option<Resumed>,
+    /// What a shell says of the conversation it hands over.
+    pub handed: Option<Handed>,
 }
+
+/// What a shell says of the conversation it hands over with `/background`: the prompt its job is
+/// named after and the last reply, which is its job's detail while it waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handed {
+    pub intent: String,
+    pub reply: Option<String>,
+}
+
+/// The option of a handed-over Session whose Turn the shell left unanswered: its process asks
+/// again (a `respawnFlags` entry of the reference's job).
+pub const REPLY_ON_RESUME: &str = "--reply-on-resume";
 
 impl Launch {
     pub fn short(&self) -> &str {
@@ -113,7 +134,8 @@ impl Launch {
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
             let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
-            if prompt.starts_with('-') || unnamed {
+            // A shell's options can take any words, so its prompt is always marked off.
+            if prompt.starts_with('-') || unnamed || self.source == Source::Slash {
                 arguments.push("--".to_owned());
             }
             arguments.push(prompt.clone());
@@ -148,13 +170,43 @@ impl Launch {
                 "from": resumed.from,
                 "fork": resumed.copy,
             })),
+            "handed": self.handed.as_ref().map(|handed| json!({
+                "intent": handed.intent,
+                "reply": handed.reply,
+            })),
         })
     }
 
-    /// Whether the service holds the acknowledged Session until the Client has exited: only a
-    /// `--bg` Client exits before the first request; the agent view stays open.
+    /// The arguments a crashed Session's process starts again with (chunk-dmyq58fg.js `gt`): with
+    /// a journal, its conversation is resumed under the launch's permission mode and nothing is
+    /// submitted again; without one, it starts as it was launched. `in_worktree` says that its
+    /// worktree is made already, so it is not asked for again.
+    pub fn restart_arguments(&self, journaled: bool, in_worktree: bool) -> Vec<String> {
+        let mode = (self.options.iter())
+            .rposition(|word| word == "--permission-mode")
+            .and_then(|at| self.options.get(at..at + 2))
+            .map(<[String]>::to_vec)
+            .unwrap_or_default();
+        if journaled {
+            let mut arguments = vec!["--resume".to_owned(), self.session_id.clone()];
+            arguments.extend(mode);
+            return arguments;
+        }
+        if !in_worktree {
+            return self.arguments();
+        }
+        let launched = Launch {
+            options: mode,
+            ..self.clone()
+        };
+        launched.arguments()
+    }
+
+    /// Whether the service holds the acknowledged Session until the Client has exited: a `--bg`
+    /// Client and a shell that hands its Session over exit before the first request; the agent
+    /// view stays open.
     pub fn waits_for_client(&self) -> bool {
-        self.source == Source::Shell
+        matches!(self.source, Source::Shell | Source::Slash)
     }
 
     /// The request `value` carries, or why the service refuses it.
@@ -185,6 +237,7 @@ impl Launch {
         };
         let source = match value["source"].as_str() {
             Some("fleet") => Source::View,
+            Some("slash") => Source::Slash,
             _ => Source::Shell,
         };
         let resumed = match &value["resume"] {
@@ -194,7 +247,8 @@ impl Launch {
                     .filter(|from| !from.is_empty() && !from.starts_with('-'));
                 match (from, resume["fork"].as_bool()) {
                     (Some(from), Some(copy))
-                        if options.is_empty() && (copy || from == session_id) =>
+                        if (options.is_empty() || source == Source::Slash)
+                            && (copy || from == session_id) =>
                     {
                         Some(Resumed {
                             from: from.to_owned(),
@@ -205,6 +259,10 @@ impl Launch {
                 }
             }
         };
+        let handed = value["handed"]["intent"].as_str().map(|intent| Handed {
+            intent: intent.to_owned(),
+            reply: value["handed"]["reply"].as_str().map(str::to_owned),
+        });
         Ok(Launch {
             session_id,
             workspace,
@@ -213,6 +271,7 @@ impl Launch {
             created_at: value["createdAt"].as_u64().unwrap_or_default(),
             source,
             resumed,
+            handed,
         })
     }
 
@@ -220,13 +279,27 @@ impl Launch {
     /// Workspace, its times and its state. A job without a prompt waits idle for one; one the agent
     /// view dispatched shows its prompt as its detail.
     pub fn job(&self, now: u64) -> Value {
-        let idle = self.prompt.is_none();
-        let detail = match (&self.prompt, self.source) {
-            (None, _) => IDLE_DETAIL,
-            (Some(prompt), Source::View) => prompt.as_str(),
-            (Some(_), Source::Shell) => STARTING_DETAIL,
+        // The request to answer again is the last option: a value before it may read like it.
+        let kept = match &self.options[..] {
+            [kept @ .., last] if last == REPLY_ON_RESUME => kept,
+            options => options,
         };
-        json!({
+        let asks = kept.len() < self.options.len();
+        let idle = self.prompt.is_none() && !asks;
+        let handed = self.handed.as_ref();
+        let detail = match (&self.prompt, self.source) {
+            (Some(prompt), Source::View) => prompt.clone(),
+            (None, _) if idle => match handed.and_then(|handed| handed.reply.as_deref()) {
+                Some(reply) => shown(reply),
+                None => IDLE_DETAIL.to_owned(),
+            },
+            _ => STARTING_DETAIL.to_owned(),
+        };
+        let intent = self
+            .prompt
+            .as_deref()
+            .or(handed.map(|handed| handed.intent.as_str()));
+        let mut job = json!({
             "short": self.short(),
             "sessionId": self.session_id,
             "resumeSessionId": self.session_id,
@@ -234,14 +307,23 @@ impl Launch {
             "cwd": self.workspace,
             "template": "bg",
             "backend": "daemon",
-            "intent": self.prompt.as_deref().unwrap_or_default(),
+            "intent": intent.unwrap_or_default(),
             "name": null,
             "state": "working",
             "detail": detail,
             "tempo": if idle { "blocked" } else { "active" },
             "createdAt": self.created_at,
             "updatedAt": now,
-        })
+        });
+        // A handed-over Session keeps the shell's options for when it is woken.
+        if self.source == Source::Slash {
+            job["interactiveLineage"] = true.into();
+            job["respawnFlags"] = kept.into();
+            if idle {
+                job["needs"] = "send a prompt to start".into();
+            }
+        }
+        job
     }
 }
 
@@ -619,17 +701,58 @@ pub fn settled(job: &Value) -> bool {
     matches!(job["state"].as_str(), Some("done" | "failed" | "stopped")) && job["tempo"] != "active"
 }
 
+/// `arguments` that start with `--resume <id>`, with the options the job `job` keeps between the
+/// id and the prompt: a Session that goes on or is woken takes them again. Other arguments are
+/// left as they are.
+pub fn with_kept_options(mut arguments: Vec<String>, job: &Value) -> Vec<String> {
+    if arguments.first().map(String::as_str) != Some("--resume") || arguments.len() < 2 {
+        return arguments;
+    }
+    let kept = job["respawnFlags"].as_array().into_iter().flatten();
+    let kept: Vec<String> = kept
+        .filter_map(|option| option.as_str().map(str::to_owned))
+        .collect();
+    arguments.splice(2..2, kept);
+    arguments
+}
+
 /// The job `job` once it is stopped at `now` (chunk-06334fgv.js, the stop handler's write, and
 /// chunk-fhsb242g.js `Usn`): stopped and idle, with nothing it waited for, its first terminal
 /// time kept and its last one `now`.
 pub fn stopped(job: &Value, now: u64) -> Value {
+    ended(job, "stopped", "stopped", now)
+}
+
+/// The job `job` once its Session is given up at `now` for `why` (chunk-ff125bag.js `ct`): failed
+/// and idle, with the times of [`stopped`].
+pub fn failed(job: &Value, why: &str, now: u64) -> Value {
+    ended(job, "failed", why, now)
+}
+
+/// Why a Session of an untrusted Workspace is not started. A Session given up for it is woken
+/// once the Workspace is trusted (chunk-06334fgv.js, the failed job whose reason is `hIs`).
+pub const UNTRUSTED: &str = "the Workspace is not trusted";
+
+/// The longest reason `attach` tells (chunk-06334fgv.js `Dt`).
+const REASON: usize = 200;
+
+/// Why the Session of `job` was given up, as `attach` tells it, when it was.
+pub fn failure(job: &Value) -> Option<String> {
+    let why = (job["state"] == "failed").then(|| shown(job["detail"].as_str().unwrap_or("")))?;
+    Some(match why.chars().count() > REASON {
+        true => why.chars().take(REASON - 1).chain(['…']).collect(),
+        false => why,
+    })
+}
+
+fn ended(job: &Value, state: &str, detail: &str, now: u64) -> Value {
     let mut job = job.clone();
     if let Some(record) = job.as_object_mut() {
         for key in ["needs", "block", "inFlight"] {
             record.remove(key);
         }
-        record.insert("state".into(), "stopped".into());
-        record.insert("detail".into(), "stopped".into());
+        record.insert("state".into(), state.into());
+        record.insert("detail".into(), detail.into());
         record.insert("tempo".into(), "idle".into());
         record.insert("updatedAt".into(), now.into());
         if record.get("firstTerminalAt").is_none_or(Value::is_null) {
@@ -726,8 +849,13 @@ fn job_directory(job: &Value) -> &str {
         return origin;
     }
     let cwd = job["cwd"].as_str().unwrap_or_default();
+    above_worktrees(cwd).unwrap_or(cwd)
+}
+
+/// The folder above the `.ryuzi\worktrees` folder that `path` lies in, if it lies in one.
+fn above_worktrees(path: &str) -> Option<&str> {
     let marker = |at: usize| {
-        let rest = &cwd.as_bytes()[at..];
+        let rest = &path.as_bytes()[at..];
         let separator = |c: u8| c == b'/' || c == b'\\';
         rest.len() > 17
             && separator(rest[0])
@@ -736,10 +864,9 @@ fn job_directory(job: &Value) -> &str {
             && &rest[8..17] == b"worktrees"
             && separator(rest[17])
     };
-    match (1..cwd.len()).find(|at| cwd.is_char_boundary(*at) && marker(*at)) {
-        Some(at) => &cwd[..at],
-        None => cwd,
-    }
+    (1..path.len())
+        .find(|at| path.is_char_boundary(*at) && marker(*at))
+        .map(|at| &path[..at])
 }
 
 /// A name as a listing shows it (chunk-wpg1dt0m.js `Sr`): without terminal escapes, with each run
@@ -913,6 +1040,147 @@ pub fn listed(
     let start = |entry: &Value| entry["startedAt"].as_f64().unwrap_or(0.0);
     entries.sort_by(|a, b| start(a).total_cmp(&start(b)));
     entries
+}
+
+/// How long the service waits before it starts a crashed worker again (chunk-dmyq58fg.js `kt`;
+/// agents-list-piped.json `expected.afterRestart.timeline`).
+pub const RESTART_DELAY: Duration = Duration::from_secs(10);
+/// The most workers in a row one Session gets (chunk-dmyq58fg.js `nt`).
+const ATTEMPTS: u32 = 20;
+/// A worker that ends sooner than this after its start ended at once (chunk-dmyq58fg.js `ct`).
+const AT_ONCE: Duration = Duration::from_secs(5);
+/// How many workers in a row may end at once before the Session is given up.
+const AT_ONCE_IN_A_ROW: u32 = 3;
+/// A Session that ran this long counts its attempts anew (chunk-dmyq58fg.js `si`).
+const SETTLED_IN: Duration = Duration::from_secs(300);
+
+/// How a Session's worker ended: its exit status, whether the Session's process had registered,
+/// the end of what it had printed, if anything, and how long it ran.
+#[derive(Debug, Clone)]
+pub struct Ending {
+    pub code: u32,
+    pub registered: bool,
+    pub printed: Option<String>,
+    pub ran: Duration,
+}
+
+/// What the service does once a worker has ended on its own.
+#[derive(Debug, PartialEq, Eq)]
+pub enum After {
+    /// It ended with status 0: there is nothing to restart.
+    Over,
+    /// It crashed, as the text says: another starts after [`RESTART_DELAY`].
+    Restart(String),
+    /// The Session is given up, for the text's reason.
+    GiveUp(String),
+}
+
+/// The attempts to run one Session since it was started.
+#[derive(Debug)]
+pub struct Attempts {
+    attempt: u32,
+    at_once: u32,
+}
+
+impl Default for Attempts {
+    fn default() -> Self {
+        Attempts {
+            attempt: 1,
+            at_once: 0,
+        }
+    }
+}
+
+impl Attempts {
+    /// The number of the running worker, as the roster gives it: 1, and one more per restart.
+    pub fn attempt(&self) -> u32 {
+        self.attempt
+    }
+
+    /// What follows the end of the running worker (chunk-dmyq58fg.js `onExit` and
+    /// `scheduleRespawn`); a restart counts the next attempt.
+    pub fn ended(&mut self, ending: Ending) -> After {
+        if ending.code == 0 {
+            return After::Over;
+        }
+        let exit = format!("exit {}", exit_byte(ending.code));
+        self.at_once = match ending.ran < AT_ONCE {
+            true => self.at_once + 1,
+            false => 0,
+        };
+        if !ending.registered && (self.attempt > 1 || ending.printed.is_some()) {
+            let printed = (ending.printed.map(|text| format!(" — {text}"))).unwrap_or_default();
+            return After::GiveUp(format!("{exit} before init{printed}"));
+        }
+        if self.at_once >= AT_ONCE_IN_A_ROW {
+            let (within, row) = (AT_ONCE.as_secs(), self.at_once);
+            return After::GiveUp(format!("{exit} within {within}s of spawn \u{d7}{row}"));
+        }
+        if ending.registered && ending.ran >= SETTLED_IN {
+            self.attempt = 1;
+        }
+        self.again(exit)
+    }
+
+    /// What follows a crash, or a replacement that did not start, for the reason `why`
+    /// (chunk-dmyq58fg.js `scheduleRespawn`); a restart counts the next attempt.
+    pub fn again(&mut self, why: String) -> After {
+        if self.attempt >= ATTEMPTS {
+            return After::GiveUp(why);
+        }
+        self.attempt += 1;
+        After::Restart(why)
+    }
+}
+
+/// A process's exit status as one byte, as the recording reports 0xC0DE as 222
+/// (agents-list-piped.json `expected.afterRestart`): its low byte, and never 0 for a failure.
+pub fn exit_byte(code: u32) -> u8 {
+    match (code, code.to_le_bytes()[0]) {
+        (0, _) => 0,
+        (_, 0) => 1,
+        (_, byte) => byte,
+    }
+}
+
+/// Where the restart of a crashed Session stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restarting<'a> {
+    /// Its worker ended as the text says, and another is due.
+    Crashed(&'a str),
+    /// Another worker runs.
+    Resuming,
+    /// Its Session's process waits at its prompt again.
+    Running,
+}
+
+/// The job `job` of a crashed Session at `now`, at `stage` of its restart
+/// (agents-list-piped.json `expected.afterRestart.jobStates`). The record of a Session that waits
+/// for its first prompt stays as it is (chunk-ff125bag.js `ct`).
+pub fn restarting(job: &Value, stage: Restarting<'_>, now: u64) -> Value {
+    let mut job = job.clone();
+    if job["tempo"] == "blocked" {
+        return job;
+    }
+    let (state, detail, tempo) = match stage {
+        Restarting::Crashed(exit) => ("crashed", format!("{exit}; respawning"), "idle"),
+        Restarting::Resuming => ("resuming", String::new(), "active"),
+        Restarting::Running => ("running", String::new(), "idle"),
+    };
+    job["state"] = state.into();
+    job["detail"] = detail.into();
+    job["tempo"] = tempo.into();
+    job["updatedAt"] = now.into();
+    job
+}
+
+/// The worktree a restarted Session of `workspace` runs in: the `worktreePath` of its `job`, when
+/// it lies under the `.ryuzi\worktrees` of the Workspace or of a folder above it, where `-w`
+/// makes it (ADR 0087).
+pub fn worktree<'a>(job: &'a Value, workspace: &str) -> Option<&'a str> {
+    let path = job["worktreePath"].as_str()?;
+    let inside = !path.split(['\\', '/']).any(|part| part == "..");
+    (inside && within(above_worktrees(path)?, workspace)).then_some(path)
 }
 
 /// Whether `value` is a Session id: a UUID in lowercase hexadecimal digits.
@@ -1121,7 +1389,71 @@ mod tests {
             created_at: 7,
             source: Source::Shell,
             resumed: None,
+            handed: None,
         }
+    }
+
+    /// slash-background-120x40.json: a handed-over Session forks its conversation with the
+    /// shell's options, its prompt always marked off, and its job keeps those options.
+    #[test]
+    fn a_shell_hands_its_session_over_as_a_copy_with_its_options() {
+        let options = ["--model", "anthropic::m", "--permission-mode", "plan"];
+        let handed = Launch {
+            options: options.map(str::to_owned).into(),
+            source: Source::Slash,
+            resumed: Some(Resumed {
+                from: ID.into(),
+                copy: true,
+            }),
+            handed: Some(Handed {
+                intent: "Say hello.".into(),
+                reply: Some("Hello.".into()),
+            }),
+            ..launch(None)
+        };
+        assert!(handed.waits_for_client());
+        assert_eq!(Launch::from_json(&handed.to_json()), Ok(handed.clone()));
+        let session = handed.session_id.clone();
+        let mut arguments = vec!["--session-id", &session, "--fork-session", "--resume", ID];
+        arguments.extend(options);
+        assert_eq!(handed.arguments(), arguments);
+        let job = handed.job(9);
+        assert_eq!(job["intent"], "Say hello.");
+        assert_eq!(job["detail"], "Hello.");
+        assert_eq!(job["needs"], "send a prompt to start");
+        assert_eq!(job["tempo"], "blocked");
+        assert_eq!(job["interactiveLineage"], true);
+        assert_eq!(job["respawnFlags"], json!(options));
+        // With a prompt the job is busy with it.
+        let prompted = Launch {
+            prompt: Some("Go on.".into()),
+            ..handed.clone()
+        };
+        assert_eq!(prompted.arguments()[arguments.len()..], ["--", "Go on."]);
+        assert_eq!(prompted.job(9)["intent"], "Go on.");
+        assert_eq!(prompted.job(9)["tempo"], "active");
+        // Asking again is busy too, and is not kept for a wake.
+        let mut asking = handed.clone();
+        asking.options.push(REPLY_ON_RESUME.into());
+        let job = asking.job(9);
+        assert_eq!(job["tempo"], "active");
+        assert_eq!(job["respawnFlags"], json!(options));
+        let woken = vec!["--resume".to_owned(), ID.to_owned()];
+        assert_eq!(
+            with_kept_options(woken.clone(), &job)[2..],
+            options.map(str::to_owned)
+        );
+        assert_eq!(with_kept_options(woken.clone(), &json!({})), woken);
+        // Only the last option asks: a system prompt may read like it.
+        let mut quoting = handed.clone();
+        quoting.options = ["--append-system-prompt", REPLY_ON_RESUME]
+            .into_iter()
+            .chain(options)
+            .map(str::to_owned)
+            .collect();
+        let job = quoting.job(9);
+        assert_eq!(job["tempo"], "blocked");
+        assert_eq!(job["respawnFlags"], json!(quoting.options));
     }
 
     /// agent-view-dispatch-120x40.json: the job the view dispatches is `working` with its prompt
@@ -1714,6 +2046,208 @@ mod tests {
                 Some("Session 0c12c12c · probe one\nThe task text of 1 finished session has 'probe' too:\n  abcdef01  a probe task\n")
             )
         );
+    }
+
+    /// chunk-dmyq58fg.js `onExit` and `scheduleRespawn`: status 0 ends the Session and another
+    /// restarts it. A worker that never registered is restarted only when it is the first and
+    /// printed nothing; three in a row within 5 s of their start, or the twentieth, give the
+    /// Session up, and one that ran for 300 s counts its attempts anew.
+    #[test]
+    fn a_crashed_worker_is_restarted_until_the_recorded_limits() {
+        let crash = |registered, printed: bool, ran| Ending {
+            code: 0xC0DE,
+            registered,
+            printed: printed.then(|| "Error: no such model".to_owned()),
+            ran,
+        };
+        let long = Duration::from_secs(60);
+        let soon = Duration::from_millis(4_999);
+        let restart = || After::Restart("exit 222".into());
+        let given_up = |why: &str| After::GiveUp(why.into());
+
+        let mut attempts = Attempts::default();
+        assert_eq!(attempts.attempt(), 1);
+        let clean = Ending {
+            code: 0,
+            registered: true,
+            printed: None,
+            ran: soon,
+        };
+        assert_eq!(attempts.ended(clean), After::Over);
+        assert_eq!(attempts.ended(crash(true, true, long)), restart());
+        assert_eq!(attempts.attempt(), 2);
+
+        let mut attempts = Attempts::default();
+        assert_eq!(attempts.ended(crash(false, false, long)), restart());
+        assert_eq!(
+            attempts.ended(crash(false, false, long)),
+            given_up("exit 222 before init")
+        );
+        assert_eq!(
+            Attempts::default().ended(crash(false, true, long)),
+            given_up("exit 222 before init \u{2014} Error: no such model")
+        );
+
+        let mut attempts = Attempts::default();
+        let mut ran = |ran| attempts.ended(crash(true, true, ran));
+        assert_eq!(ran(soon), restart());
+        assert_eq!(ran(soon), restart());
+        assert_eq!(ran(Duration::from_secs(5)), restart(), "breaks the row");
+        assert_eq!(ran(soon), restart());
+        assert_eq!(ran(soon), restart());
+        assert_eq!(ran(soon), given_up("exit 222 within 5s of spawn \u{d7}3"));
+
+        let twentieth = || {
+            let mut attempts = Attempts::default();
+            for attempt in 2..=20 {
+                assert_eq!(attempts.ended(crash(true, true, long)), restart());
+                assert_eq!(attempts.attempt(), attempt);
+            }
+            attempts
+        };
+        let almost = Duration::from_millis(299_999);
+        assert_eq!(
+            twentieth().ended(crash(true, true, almost)),
+            given_up("exit 222")
+        );
+        // A replacement that does not start counts as an attempt too.
+        assert_eq!(twentieth().again("no pipe".into()), given_up("no pipe"));
+        let mut attempts = Attempts::default();
+        assert_eq!(
+            attempts.again("no pipe".into()),
+            After::Restart("no pipe".into())
+        );
+        assert_eq!(attempts.attempt(), 2);
+        let mut attempts = twentieth();
+        let settled = Duration::from_secs(300);
+        assert_eq!(attempts.ended(crash(true, true, settled)), restart());
+        assert_eq!(attempts.attempt(), 2);
+    }
+
+    #[test]
+    fn an_exit_status_keeps_its_low_byte_and_stays_a_failure() {
+        for (code, byte) in [
+            (0, 0),
+            (1, 1),
+            (0xC0DE, 222),
+            (0x100, 1),
+            (0xC000_013A, 0x3A),
+        ] {
+            assert_eq!(exit_byte(code), byte, "{code:#x}");
+        }
+    }
+
+    /// agents-list-piped.json `expected.afterRestart.jobStates`; the record of a job that waits
+    /// for its first prompt is left as it is (chunk-ff125bag.js `ct`), and one given up is
+    /// settled as failed with why.
+    #[test]
+    fn a_crashed_job_goes_through_its_restart_and_ends_failed_when_given_up() {
+        let stages = [
+            (
+                Restarting::Crashed("exit 222"),
+                "crashed",
+                "exit 222; respawning",
+                "idle",
+            ),
+            (Restarting::Resuming, "resuming", "", "active"),
+            (Restarting::Running, "running", "", "idle"),
+        ];
+        let mut job = launch(Some("Say hello.")).job(9);
+        let waiting = launch(None).job(9);
+        for (stage, state, detail, tempo) in stages {
+            job = restarting(&job, stage, 20);
+            assert_eq!(
+                (&job["state"], &job["detail"], &job["tempo"]),
+                (&json!(state), &json!(detail), &json!(tempo)),
+                "{stage:?}"
+            );
+            assert_eq!(job["updatedAt"], 20);
+            assert_eq!(job["intent"], "Say hello.");
+            assert!(!settled(&job));
+            assert_eq!(restarting(&waiting, stage, 20), waiting, "{stage:?}");
+        }
+        let job = restarting(&launch(Some("x")).job(9), Restarting::Resuming, 20);
+        let failed = failed(&job, "exit 222 before init", 30);
+        assert!(settled(&failed));
+        for (key, value) in [
+            ("state", json!("failed")),
+            ("detail", json!("exit 222 before init")),
+            ("tempo", json!("idle")),
+            ("firstTerminalAt", json!(30)),
+            ("lastTerminalAt", json!(30)),
+        ] {
+            assert_eq!(failed[key], value, "{key}");
+        }
+    }
+
+    /// chunk-06334fgv.js `Dt`: why a job failed, on one line of 200 characters at most; another
+    /// job has not failed.
+    #[test]
+    fn a_failed_job_tells_why_on_one_line() {
+        let job = launch(Some("x")).job(9);
+        assert_eq!(failure(&job), None);
+        assert_eq!(failure(&stopped(&job, 20)), None);
+        let why = |detail: &str| failure(&failed(&job, detail, 20));
+        assert_eq!(
+            why("exit 1\r\n\x1b[2m before  init "),
+            Some("exit 1 before init".into())
+        );
+        assert_eq!(why(""), Some(String::new()));
+        assert_eq!(why(&"\u{e9}".repeat(200)), Some("\u{e9}".repeat(200)));
+        assert_eq!(
+            why(&"\u{e9}".repeat(201)),
+            Some("\u{e9}".repeat(199) + "\u{2026}")
+        );
+    }
+
+    /// chunk-dmyq58fg.js `gt`: a journaled Session is resumed, with its permission mode and
+    /// nothing submitted again; one without a journal starts as it was launched, without asking
+    /// again for a worktree it made already.
+    #[test]
+    fn a_restart_resumes_a_journaled_session_and_repeats_an_unwritten_one() {
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        let mut request = launch(Some("Say hello."));
+        assert_eq!(request.restart_arguments(true, false), ["--resume", id]);
+        assert_eq!(request.restart_arguments(false, false), request.arguments());
+        request.options = ["-w", "c12wt", "--permission-mode", "default"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            request.restart_arguments(true, true),
+            ["--resume", id, "--permission-mode", "default"]
+        );
+        assert_eq!(request.restart_arguments(false, false), request.arguments());
+        assert_eq!(
+            request.restart_arguments(false, true),
+            [
+                "--session-id",
+                id,
+                "--permission-mode",
+                "default",
+                "Say hello."
+            ]
+        );
+    }
+
+    /// The worktree of `-w` lies under the `.ryuzi\worktrees` of the Workspace or of a folder
+    /// above it (ADR 0087); no other folder a job names is run in.
+    #[test]
+    fn a_restart_runs_in_the_worktree_the_session_made() {
+        let path = r"D:\run\repo\.ryuzi\worktrees\c12wt";
+        let job = json!({"worktreePath": path});
+        for workspace in [r"D:\run\repo", r"D:\run\repo\sub\folder"] {
+            assert_eq!(worktree(&job, workspace), Some(path), "{workspace}");
+        }
+        assert_eq!(worktree(&job, r"D:\run\other"), None);
+        assert_eq!(worktree(&json!({}), r"D:\run\repo"), None);
+        for other in [
+            r"D:\run\repo\sub",
+            r"D:\elsewhere",
+            r"D:\run\repo\.ryuzi\worktrees\..\..\..\elsewhere",
+        ] {
+            let job = json!({"worktreePath": other});
+            assert_eq!(worktree(&job, r"D:\run\repo"), None, "{other}");
+        }
     }
 
     /// A woken job works again, idle at its prompt, with its record otherwise kept.

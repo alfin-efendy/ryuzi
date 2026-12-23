@@ -4,6 +4,8 @@ use super::*;
 use crate::application::tools::{self, search};
 use serde_json::Value;
 
+mod teammates;
+
 struct Offline {
     ran: Arc<Mutex<Vec<String>>>,
     files: Files,
@@ -73,6 +75,16 @@ impl Effects for Offline {
 }
 
 fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'_>, ToolRecord) {
+    agent_shell_with(boot, provider, policy, false)
+}
+
+/// [`agent_shell`] with agent teams on or off.
+fn agent_shell_with(
+    boot: &mut Boot,
+    provider: Recording,
+    policy: Policy,
+    teams: bool,
+) -> (Shell<'_>, ToolRecord) {
     let ran = Arc::default();
     let files = Files::default();
     let effects: Box<dyn Effects + Send> = Box::new(Offline {
@@ -81,7 +93,11 @@ fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'
     });
     let mut actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    actions.enable_agents(&Default::default(), Vec::new(), None);
+    let switches = tools::agent::Switches {
+        teams,
+        ..Default::default()
+    };
+    actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
     let record = ToolRecord {
         provider: provider.shared(),
         judgement: actions.judgement(),
@@ -142,7 +158,16 @@ fn opened<'a>(requests: &'a [Request], prompt: &str) -> &'a Request {
 }
 
 fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
-    let (mut shell, record) = agent_shell(boot, provider, Policy::default());
+    background_shell_with(boot, provider, false)
+}
+
+/// [`background_shell`] with agent teams on or off.
+fn background_shell_with(
+    boot: &mut Boot,
+    provider: Recording,
+    teams: bool,
+) -> (Shell<'_>, ToolRecord) {
+    let (mut shell, record) = agent_shell_with(boot, provider, Policy::default(), teams);
     let ran = record.ran.clone();
     let files = record.files.clone();
     shell.conversation.background_agents(move || {
@@ -1063,17 +1088,24 @@ fn a_session_reset_forgets_a_failed_background_agent() {
         message: "mock-provider: invalid request".into(),
         ..Answer::default()
     }));
-    let (provider, gate) = anthropic()
+    // The sub-agent's first request and the conversation's next one go out in either order, so
+    // the failure is the sub-agent's by its prompt.
+    let (mut provider, gate) = anthropic()
         .turns(vec![
             queued(&fixture["agent"]),
             text(fixture["mainReply"].as_str().unwrap()),
         ])
-        .scripted(Vec::new(), Some(failure));
+        .scripted(Vec::new(), None);
+    let prompt = fixture["agent"]["input"]["prompt"].as_str().unwrap();
+    provider.fail_prompt(prompt, failure);
     drop(gate);
     let mut boot = Boot::default();
     let (mut shell, record) = background_shell(&mut boot, provider);
     shell.enter(fixture["prompt"].as_str().unwrap());
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    let replied = fixture["mainReply"].as_str().unwrap();
+    let rows = shell.screen();
+    assert!(rows.iter().any(|row| row.contains(replied)), "{rows:#?}");
     let listed = |shell: &Shell| {
         shell
             .screen()

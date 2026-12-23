@@ -157,6 +157,10 @@ pub enum Invocation {
         /// The conversation a background copy takes (`--fork-session --resume <value>`).
         fork_of: Option<String>,
         options: crate::domain::background::SessionOptions,
+        /// The launch options of the shell that handed the Session over, when it did.
+        carried: Vec<String>,
+        /// Whether the Session answers the Turn that shell left unanswered.
+        reply: bool,
     },
     /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with
     /// `all`, only those under `cwd` when given.

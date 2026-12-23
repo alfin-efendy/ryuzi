@@ -185,15 +185,17 @@ impl Grid {
     }
 
     /// Writes the service's own line about the Session, dimmed, below the caret
-    /// (chunk-dmyq58fg.js `dimNotice`).
-    pub fn notice(&mut self, text: &str) {
+    /// (chunk-dmyq58fg.js `dimNotice`). Returns that line as a terminal takes it.
+    pub fn notice(&mut self, text: &str) -> String {
         (self.cursor.row, self.cursor.column) = self.caret();
         self.cursor.wrap = false;
         self.hidden = false;
         // The process may have ended within a sequence or a string.
         self.pending.clear();
         self.in_string = false;
-        self.feed(format!("\r\n\x1b[2m[{text}]\x1b[0m\r\n").as_bytes());
+        let line = format!("\r\n\x1b[2m[{text}]\x1b[0m\r\n");
+        self.feed(line.as_bytes());
+        line
     }
 
     /// What draws this screen on another terminal: it clears it, writes each row that shows

@@ -1,0 +1,1639 @@
+{
+ "case": "team-in-process-print",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "10480d8c-af4c-54d2-bee1-7f8068b59494",
+ "platform": "Windows",
+ "host": "print mode with separate stdout and stderr captures",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "f12-27 with the offline harness on the host (driver f12_27_team.py, mock f12_27_mock.py). Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory; {ws}\\note.txt is seeded (NOTE_CONTENT_27).",
+  "User settings {profile}\\settings.json hold teammateMode in-process, disableAutoMode disable and theme auto. Only 127.0.0.1 is reachable; no sign-in.",
+  "The mock answers the lead from one queue and each teammate or sub-agent from a queue of its own, chosen by a marker in the request's first message."
+ ],
+ "provider": {
+  "tool": "f12_27_mock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "Print mode has no team, whatever CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS says: a named Agent call starts an ordinary background sub-agent with the same result and listing. The variable changes the offer alone: the Agent schema gains name, team_name and mode and SendMessage's message gains the protocol forms. Names are checked either way.",
+ "cases": [
+  {
+   "name": "off",
+   "note": "Agent teams unset. An Agent call with name, team_name and run_in_background starts an ordinary background sub-agent; ListAgents lists it under Subagents.",
+   "env": {},
+   "queue": {
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage,TaskStop"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "team_name": "ignored-team",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_list",
+       "name": "ListAgents",
+       "input": {}
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ],
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 3000
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 857,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 865,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 937,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_ts",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:SendMessage,TaskStop"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_ts",
+          "content": [
+           "tool_reference",
+           "tool_reference"
+          ]
+         },
+         {
+          "type": "text",
+          "text": "Tool loaded."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 944,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       },
+       "SendMessage": {
+        "properties": {
+         "to": {
+          "type": "string"
+         },
+         "summary": {
+          "type": "string"
+         },
+         "message": {
+          "type": "string"
+         },
+         "notify_when_idle": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "to",
+         "message"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 1017,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "team_name": "ignored-team",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, includi...[1096]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1024
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 1045,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "heldMs": 3000,
+      "answeredMs": 4054,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 5,
+      "arrivalMs": 1072,
+      "conversation": "main",
+      "messages": 8,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_list",
+          "name": "ListAgents",
+          "input": {}
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_list",
+          "content": "This session is ws-{suffix} [{ref}] — the name other sessions use to message it (it is not listed below; a message to it would be a message to yourself).\n\nSubagents (1):\n  alpha [{ref}]  ·  general-purpose  ·  running  ·  started 0s ago"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1079
+     },
+     {
+      "seq": 6,
+      "arrivalMs": 4338,
+      "conversation": "main",
+      "messages": 10,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1251]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 4347
+     }
+    ],
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "system/background_tasks_changed",
+     {
+      "record": "system/task_started",
+      "task_type": "local_agent",
+      "subagent_type": "general-purpose"
+     },
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "assistant/",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant/",
+     "result/success",
+     "result/success"
+    ]
+   }
+  },
+  {
+   "name": "on",
+   "note": "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 and teammateMode in-process. The same launch result and listing as off: print mode has no team. The Agent schema gains name, team_name and mode and SendMessage's message gains its protocol forms. The lead's follow-up and last request go out while the sub-agent's reply is held.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "queue": {
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_ts",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:SendMessage,TaskStop"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_a",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Alpha",
+        "prompt": "MATE_ALPHA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "alpha",
+        "team_name": "ignored-team",
+        "run_in_background": true
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_list",
+       "name": "ListAgents",
+       "input": {}
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ],
+    "MATE_ALPHA": [
+     {
+      "text": "ALPHA-ONE",
+      "heldMs": 3000
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 1558,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1565,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+         },
+         "team_name": {
+          "type": "string"
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "acceptEdits",
+           "auto",
+           "bypassPermissions",
+           "default",
+           "dontAsk",
+           "plan"
+          ]
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 1671,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_ts",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:SendMessage,TaskStop"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_ts",
+          "content": [
+           "tool_reference",
+           "tool_reference"
+          ]
+         },
+         {
+          "type": "text",
+          "text": "Tool loaded."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1685,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+         },
+         "team_name": {
+          "type": "string"
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "acceptEdits",
+           "auto",
+           "bypassPermissions",
+           "default",
+           "dontAsk",
+           "plan"
+          ]
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       },
+       "SendMessage": {
+        "properties": {
+         "to": {
+          "type": "string"
+         },
+         "summary": {
+          "type": "string"
+         },
+         "message": {
+          "anyOf": true
+         },
+         "notify_when_idle": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "to",
+         "message"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 1771,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_a",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Alpha",
+           "prompt": "MATE_ALPHA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "alpha",
+           "team_name": "ignored-team",
+           "run_in_background": true
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_a",
+          "content": "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, includi...[1095]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1777
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 1799,
+      "conversation": "MATE_ALPHA",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "MATE_ALPHA: report ready."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "heldMs": 3000,
+      "answeredMs": 4808,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Skill",
+        "ToolSearch",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+         },
+         "team_name": {
+          "type": "string"
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "acceptEdits",
+           "auto",
+           "bypassPermissions",
+           "default",
+           "dontAsk",
+           "plan"
+          ]
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 5,
+      "arrivalMs": 1848,
+      "conversation": "main",
+      "messages": 8,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_list",
+          "name": "ListAgents",
+          "input": {}
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_list",
+          "content": "This session is ws-{suffix} [{ref}] — the name other sessions use to message it (it is not listed below; a message to it would be a message to yourself).\n\nSubagents (1):\n  alpha [{ref}]  ·  general-purpose  ·  running  ·  started 0s ago"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1855
+     },
+     {
+      "seq": 6,
+      "arrivalMs": 4938,
+      "conversation": "main",
+      "messages": 10,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "MAIN-DONE"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[1250]"
+         }
+        ]
+       }
+      ],
+      "answeredMs": 4947
+     }
+    ],
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "system/background_tasks_changed",
+     {
+      "record": "system/task_started",
+      "task_type": "local_agent",
+      "subagent_type": "general-purpose"
+     },
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "assistant/",
+     "system/task_updated",
+     "system/task_notification",
+     "system/background_tasks_changed",
+     "system/init",
+     "assistant/",
+     "result/success",
+     "result/success"
+    ]
+   }
+  },
+  {
+   "name": "names-on",
+   "note": "Teams on: three names the schema refuses.",
+   "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+   },
+   "queue": {
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_c",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Gamma",
+        "prompt": "MATE_GAMMA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "team-lead"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_d",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Delta",
+        "prompt": "MATE_DELTA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "Bad Name"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_e",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Beta",
+        "prompt": "MATE_BETA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "Main"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ],
+    "MATE_BETA": [
+     {
+      "text": "BETA-ONE"
+     }
+    ],
+    "MATE_DELTA": [
+     {
+      "text": "D"
+     }
+    ],
+    "MATE_GAMMA": [
+     {
+      "text": "G"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 909,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 917,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+         },
+         "team_name": {
+          "type": "string"
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "acceptEdits",
+           "auto",
+           "bypassPermissions",
+           "default",
+           "dontAsk",
+           "plan"
+          ]
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 962,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_c",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Gamma",
+           "prompt": "MATE_GAMMA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "team-lead"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_c",
+          "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [\n      \"name\"\n    ],\n    \"message\": \"name must not be a reserved name (\\\"main\\\", \\\"team-lead\\\", \\\"user\\\" or \\\"system\\\", in any spelling) or have the shape of an agent id or a session id — those already address a recipient directly\"\n  }\n]</tool_use_error>",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 968
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 994,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_d",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Delta",
+           "prompt": "MATE_DELTA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "Bad Name"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_d",
+          "content": "<tool_use_error>InputValidationError: [\n  {\n    \"origin\": \"string\",\n    \"code\": \"invalid_format\",\n    \"format\": \"regex\",\n    \"pattern\": \"/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/\",\n    \"path\": [\n      \"name\"\n    ],\n    \"message\": \"name must start with a letter or digit and contain only letters, digits, underscores, or hyphens (max 64 chars)\"\n  }\n]</tool_use_error>",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1000
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 1037,
+      "conversation": "main",
+      "messages": 8,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_e",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Beta",
+           "prompt": "MATE_BETA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "Main"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_e",
+          "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [\n      \"name\"\n    ],\n    \"message\": \"name must not be a reserved name (\\\"main\\\", \\\"team-lead\\\", \\\"user\\\" or \\\"system\\\", in any spelling) or have the shape of an agent id or a session id — those already address a recipient directly\"\n  }\n]</tool_use_error>",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 1046
+     }
+    ],
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ]
+   }
+  },
+  {
+   "name": "names-off",
+   "note": "Teams unset: the same three names are refused the same way, though the offered schema has no name member.",
+   "env": {},
+   "queue": {
+    "main": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_c",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Gamma",
+        "prompt": "MATE_GAMMA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "team-lead"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_d",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Delta",
+        "prompt": "MATE_DELTA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "Bad Name"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_f27_e",
+       "name": "Agent",
+       "input": {
+        "description": "Worker Beta",
+        "prompt": "MATE_BETA: report ready.",
+        "subagent_type": "general-purpose",
+        "name": "Main"
+       }
+      }
+     },
+     {
+      "text": "MAIN-DONE"
+     }
+    ],
+    "MATE_BETA": [
+     {
+      "text": "BETA-ONE"
+     }
+    ],
+    "MATE_DELTA": [
+     {
+      "text": "D"
+     }
+    ],
+    "MATE_GAMMA": [
+     {
+      "text": "G"
+     }
+    ]
+   },
+   "expect": {
+    "exitCode": 0,
+    "requests": [
+     {
+      "seq": 1,
+      "arrivalMs": 793,
+      "conversation": "main",
+      "messages": 2,
+      "newMessages": [
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "<system-reminder>...[580]"
+         },
+         {
+          "type": "text",
+          "text": "Run the team probe."
+         }
+        ]
+       },
+       {
+        "role": "system",
+        "blocks": [
+         {
+          "type": "text",
+          "text": "..."
+         }
+        ]
+       }
+      ],
+      "answeredMs": 800,
+      "offered": {
+       "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder",
+        "Write"
+       ],
+       "Agent": {
+        "properties": {
+         "description": {
+          "type": "string"
+         },
+         "prompt": {
+          "type": "string"
+         },
+         "subagent_type": {
+          "type": "string"
+         },
+         "model": {
+          "type": "string",
+          "enum": [
+           "sonnet",
+           "opus",
+           "haiku",
+           "fable"
+          ]
+         },
+         "effort": {
+          "type": "string",
+          "enum": [
+           "low",
+           "medium",
+           "high",
+           "xhigh",
+           "max"
+          ]
+         },
+         "run_in_background": {
+          "type": "boolean"
+         },
+         "isolation": {
+          "type": "string",
+          "enum": [
+           "worktree",
+           "remote"
+          ]
+         }
+        },
+        "required": [
+         "description",
+         "prompt"
+        ]
+       }
+      }
+     },
+     {
+      "seq": 2,
+      "arrivalMs": 841,
+      "conversation": "main",
+      "messages": 4,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_c",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Gamma",
+           "prompt": "MATE_GAMMA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "team-lead"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_c",
+          "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [\n      \"name\"\n    ],\n    \"message\": \"name must not be a reserved name (\\\"main\\\", \\\"team-lead\\\", \\\"user\\\" or \\\"system\\\", in any spelling) or have the shape of an agent id or a session id — those already address a recipient directly\"\n  }\n]</tool_use_error>",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 848
+     },
+     {
+      "seq": 3,
+      "arrivalMs": 871,
+      "conversation": "main",
+      "messages": 6,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_d",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Delta",
+           "prompt": "MATE_DELTA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "Bad Name"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_d",
+          "content": "<tool_use_error>InputValidationError: [\n  {\n    \"origin\": \"string\",\n    \"code\": \"invalid_format\",\n    \"format\": \"regex\",\n    \"pattern\": \"/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/\",\n    \"path\": [\n      \"name\"\n    ],\n    \"message\": \"name must start with a letter or digit and contain only letters, digits, underscores, or hyphens (max 64 chars)\"\n  }\n]</tool_use_error>",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 878
+     },
+     {
+      "seq": 4,
+      "arrivalMs": 903,
+      "conversation": "main",
+      "messages": 8,
+      "newMessages": [
+       {
+        "role": "assistant",
+        "blocks": [
+         {
+          "type": "tool_use",
+          "id": "toolu_f27_e",
+          "name": "Agent",
+          "input": {
+           "description": "Worker Beta",
+           "prompt": "MATE_BETA: report ready.",
+           "subagent_type": "general-purpose",
+           "name": "Main"
+          }
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "blocks": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_f27_e",
+          "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [\n      \"name\"\n    ],\n    \"message\": \"name must not be a reserved name (\\\"main\\\", \\\"team-lead\\\", \\\"user\\\" or \\\"system\\\", in any spelling) or have the shape of an agent id or a session id — those already address a recipient directly\"\n  }\n]</tool_use_error>",
+          "is_error": true
+         }
+        ]
+       }
+      ],
+      "answeredMs": 910
+     }
+    ],
+    "stdout": [
+     "system/init",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "user/",
+     "assistant/",
+     "result/success"
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name, the header and the peer note.",
+   "paths": "The temporary folder claude and the .claude settings folder."
+  }
+ },
+ "normalizations": [
+  "{ws} is the run's workspace and <run> the run folder. {hex16} closes an agent ID, {uuid} a message ID, {taskId} a teammate's Task ID, {suffix} the session name, {ref} a listing's short ref, {time} a timestamp and {clock} a clock time.",
+  "A request's newMessages are the messages it has beyond the conversation's request before; a system message's text is left out (...); a long text keeps its first 120 characters and its length. offered is given when it changes."
+ ],
+ "coverage": "One run per case. Teammates are not reachable in print mode: the comparator opens its session team only when it is interactive (chunk-8wnzpmd9.js, initializeSessionTeam), so no print case has a roster, an idle notification, a wake or a teammate's own call; team-in-process-120x40.json records those."
+}

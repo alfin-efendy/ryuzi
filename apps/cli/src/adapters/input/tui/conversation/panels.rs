@@ -89,6 +89,7 @@ impl Conversation {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
+            Panel::PeerReview(review) => Some(review.rows(width, height)),
             Panel::Status {
                 picker: Some(picker),
                 plans,
@@ -119,6 +120,7 @@ impl Conversation {
             Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Backgrounding(handoff) => Some(handoff.rows(width, self.reduced_motion)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
@@ -156,17 +158,14 @@ impl Conversation {
                 " Enter to select · Esc to cancel".into(),
             ]),
             Panel::Permission(prompt) => {
-                let agent = self
-                    .agents
-                    .asking_name()
-                    .map(str::to_owned)
-                    .or_else(|| tools::judged(&self.judgement).active_agent.clone());
-                Some(permission_rows_from(
-                    prompt,
-                    width,
-                    height,
-                    agent.as_deref(),
-                ))
+                let from = self.agents.asking_from().or_else(|| {
+                    let judged = tools::judged(&self.judgement);
+                    judged
+                        .active_agent
+                        .as_ref()
+                        .map(|name| format!("from the {name} agent"))
+                });
+                Some(permission_rows_from(prompt, width, height, from.as_deref()))
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,

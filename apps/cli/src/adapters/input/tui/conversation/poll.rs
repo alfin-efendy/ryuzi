@@ -44,7 +44,8 @@ impl Conversation {
         }
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = self.poll_user_shell(now, transcript);
+        let brought = self.receive_peers(transcript);
+        let mut took = self.poll_user_shell(now, transcript) || brought;
         took |= self.poll_catalogs();
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
@@ -59,6 +60,7 @@ impl Conversation {
             panel.advance(now);
         }
         took |= self.poll_agents(transcript);
+        took |= self.workflows.refresh(now, transcript);
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
@@ -91,7 +93,10 @@ impl Conversation {
             }
         }
         let Some(running) = &mut self.running else {
-            return self.notify(now, transcript) || took;
+            // Another Session's messages wait for the person's own queued input.
+            let sent = self.notify(now, transcript)
+                || queue.is_empty() && self.submit_peers(now, transcript);
+            return sent || took;
         };
         if let Some(title) = running.titles.as_ref().and_then(TitleRequests::take_title) {
             if self.session_name.is_none() || !self.title_from_rename {
@@ -224,6 +229,7 @@ impl Conversation {
                             shown.pattern = None;
                         }
                     }
+                    let workflow = workflow_review::Review::of(&question, self.places.as_ref());
                     let prompt = Box::new(Prompt {
                         mcp: self.mcp.get(&call.name).cloned(),
                         call,
@@ -236,6 +242,7 @@ impl Conversation {
                         drawn: false,
                         description_expanded: false,
                         amend: [None, None],
+                        workflow,
                         reply,
                     });
                     // A panel the user opened during the Turn, such as /login's, keeps what was
@@ -291,15 +298,21 @@ impl Conversation {
                             self.blocked_draft = Some(Draft::join(&blocked));
                         }
                     }
-                    if prompts.is_empty() {
+                    // Messages from other Sessions join the same request, after the
+                    // person's own words.
+                    let messages = self.peers.as_ref().map(peers::Desk::messages);
+                    let messages = messages.unwrap_or_default();
+                    if prompts.is_empty() && messages.is_empty() {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
                     }
                     let blocks = tools::waiting_blocks(
                         &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
                     );
-                    let recorded =
+                    let mut recorded =
                         tools::waiting_blocks(&prompts.iter().map(Draft::text).collect::<Vec<_>>());
+                    let received = peers::waiting_message_blocks(&messages);
+                    recorded.extend(received.iter().map(|prompt| prompt.block.clone()));
                     let written = running
                         .log
                         .lock()
@@ -318,6 +331,7 @@ impl Conversation {
                         block,
                         notes: notes.next().unwrap_or_default(),
                     });
+                    let batch = batch.chain(received);
                     if reply.send(Ok(batch.collect())).is_ok() {
                         if let Some(titles) = &mut running.titles {
                             for prompt in &prompts {
@@ -325,11 +339,16 @@ impl Conversation {
                             }
                         }
                         queue.drain(..prompts.len());
+                        if let Some(desk) = &mut self.peers {
+                            desk.handed_over(messages.len());
+                        }
                         running.collapse_call(transcript);
                         transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
                             line: line.echo(),
                             result: Vec::new(),
                         }));
+                        transcript
+                            .extend(messages.iter().map(|content| peers::message_entry(content)));
                     }
                 }
                 Event::Unrecorded(why) => {
@@ -351,19 +370,29 @@ impl Conversation {
                     launched = launch;
                     break (result, request_failed);
                 }
-                event => running.tool_event(
-                    event,
-                    now,
-                    CallContext {
-                        model: self.chat.model_id(),
-                        places: self.places.as_ref(),
-                        mcp: &self.mcp,
-                        flat: self.flat,
-                        preferences: &self.preferences,
-                    },
-                    transcript,
-                    &mut self.usage,
-                ),
+                event => {
+                    // The completion row that waited for a teammate this call stopped comes
+                    // under the call's rows (team-in-process-120x40.json, t-stop).
+                    let stop = matches!(&event, Event::Answered { content, .. }
+                        if tools::team::stopped_teammate(content).is_some());
+                    running.tool_event(
+                        event,
+                        now,
+                        CallContext {
+                            model: self.chat.model_id(),
+                            places: self.places.as_ref(),
+                            mcp: &self.mcp,
+                            flat: self.flat,
+                            preferences: &self.preferences,
+                        },
+                        transcript,
+                        &mut self.usage,
+                    );
+                    if stop {
+                        self.agents.refresh_mates(now);
+                        transcript.extend(self.agents.mates.completion(&self.preferences));
+                    }
+                }
             }
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
@@ -464,19 +493,39 @@ impl Conversation {
         if omitted {
             self.drop_failed_point();
         }
+        self.workflows.take_up();
         // A finished Turn's completion row, which the journal keeps for a reopened transcript.
-        let worked = |conversation: &Conversation| {
+        let worked = |conversation: &mut Conversation| {
             let clock = conversation.preferences.clock(false);
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
-            if let Some(waiting) = conversation.agents.waiting() {
-                return Entry::Row(waiting);
+            let (agents, runs) = (
+                conversation.agents.active.len(),
+                conversation.workflows.pending(),
+            );
+            match workflows::waiting_row(agents, runs) {
+                Some(row) if runs == 0 => return Some(Entry::Row(row)),
+                Some(row) => {
+                    return Some(Entry::Waiting {
+                        row,
+                        worked: worked_row(elapsed, &clock),
+                        settled: false,
+                    })
+                }
+                None => {}
+            }
+            // With teammates on the roster the row comes once they are gone
+            // (team-in-process-120x40.json, t-life and t-kill).
+            if !conversation.agents.mates.team.is_empty() {
+                let since = now.checked_sub(elapsed).unwrap_or(now);
+                conversation.agents.mates.worked_since.get_or_insert(since);
+                return None;
             }
             let mut row = worked_row(elapsed, &clock);
             if conversation.background_count() == Some(1) {
                 row.push_str(STILL_RUNNING);
             }
-            Entry::Row(row)
+            Some(Entry::Row(row))
         };
         match ended {
             // The interruption follows the rejection in the history, and the next prompt joins
@@ -534,11 +583,11 @@ impl Conversation {
                     .any(|m| matches!(m, Message::UserBlocks(_) | Message::System(_))) =>
             {
                 self.chat.finish_with(turn.messages);
-                transcript.push(worked(self));
+                transcript.extend(worked(self));
             }
             Ok(_) => {
                 self.chat.finish(&reply);
-                transcript.push(worked(self));
+                transcript.extend(worked(self));
             }
             Err(error) => {
                 self.check_go_access();

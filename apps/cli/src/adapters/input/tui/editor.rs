@@ -99,12 +99,31 @@ pub(super) fn edit_draft(console: &mut Console, text: &str) -> Result<String, St
     draft(&dir, text, |path| edit(console, path))
 }
 
+/// Opens a workflow script under review in the editor, in a file of its own.
+pub(super) fn edit_script(console: &mut Console, text: &str) -> Result<String, String> {
+    let dir = temporary::directory().ok_or("Couldn't open script: no temporary directory")?;
+    scratch(&dir, ("ryuzi-workflow", "js"), text, |path| {
+        edit(console, path)
+    })
+}
+
 fn draft(
     dir: &Path,
     text: &str,
     edit: impl FnOnce(&Path) -> Result<String, String>,
 ) -> Result<String, String> {
-    let path = dir.join(format!("ryuzi-prompt-{}.md", history::new_session_id()));
+    scratch(dir, ("ryuzi-prompt", "md"), text, edit)
+}
+
+/// Writes `text` to a new file of `dir` named for `stem` and `extension`, has `edit` change it,
+/// and removes it.
+fn scratch(
+    dir: &Path,
+    (stem, extension): (&str, &str),
+    text: &str,
+    edit: impl FnOnce(&Path) -> Result<String, String>,
+) -> Result<String, String> {
+    let path = dir.join(format!("{stem}-{}.{extension}", history::new_session_id()));
     let failed = |error| format!("Couldn't open draft: {error}");
     fs::create_dir_all(dir).map_err(failed)?;
     let mut options = fs::File::options();
