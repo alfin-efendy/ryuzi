@@ -1,0 +1,692 @@
+{
+ "case": "bg-mcp-check-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost), 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/f12-60/driver/f12_60_mcp.py",
+  "peerFile": "stock/f12-60/driver/f12_60_peer.py",
+  "fixtureFile": "stock/f12-60/driver/f12_60_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-60 -File driver/f12_60_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "runsPerCase": 1,
+  "date": "2026-12-23"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, every unscripted request answered 'ok'); proxy variables name a dead loopback port; telemetry and nonessential traffic off; no sign-in; one launch at a time.",
+  "The peer is a scripted stdio MCP server (f12_60_peer.py, the copy of f12-15's), named 'peer' in {ws}\\mcp.json, passed with --mcp-config mcp.json and started by the comparator as the absolute py314 python.exe with -I and the script as arguments, without a shell. It offers Tasks for tools/call; its one tool, slow, answers six seconds after the call.",
+  "The case's env is set under the reference's names (CLAUDE_CODE_*, CLAUDE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004).",
+  "Every queued McpTaskCheck call names the id kzzzzzzzz, which no task has: the mock cannot put a generated task ID in a later tool call."
+ ],
+ "summary": "The interactive shell is the same: McpTaskCheck is neither announced nor offered, ToolSearch finds nothing, and a call is refused as disabled for this session; the screen shows the error under no tool row. CLAUDE_CODE_DISABLE_MCP_TASKS=1 changes nothing. Control: with tengu_fuzzy_teapot seeded the tool is offered and its row reads 'Check MCP task(<id>)'.",
+ "coverage": "Recorded: the interactive shell, one run per case. Not recorded: any check of a live task.",
+ "normalizations": [
+  "{root} stands for the run's folder, {temp} for its temporary directory, {taskId} for a moved call's ID.",
+  "Request numbers start at 1. A tool definition with defer_loading true is written with \" (defer_loading)\" after its name. newToolResults holds the tool results a request adds to its conversation's previous one; a tool_result without the member is written \"is_error\": \"no is_error member\".",
+  "Prose the reference sends the Model (the moved call's result, the tool's description and announcement line, its schema's member description, the unknown-id answer of the controls) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079). {guidance} stands for the sentence of a sub-agent's refusal that tells it what to do instead; its facts are the case's expect.guidance.",
+  "Volatile record members (uuid, session_id, timestamp) are left out. The clientInfo of initialize names the comparator."
+ ],
+ "controls": {
+  "what": "As in bg-mcp-check-print.json: a seeded vendor flag. Ryuzi does not replay it.",
+  "cases": [
+   {
+    "name": "tty-seeded",
+    "argv": [
+     "--mcp-config",
+     "mcp.json"
+    ],
+    "env": {
+     "CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF": "1"
+    },
+    "queue": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_ts_search",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:McpTaskCheck"
+       }
+      }
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_ts_check",
+       "name": "McpTaskCheck",
+       "input": {
+        "task_id": "kzzzzzzzz"
+       }
+      }
+     },
+     {
+      "text": "Done."
+     },
+     {
+      "text": "Ack."
+     }
+    ],
+    "steps": [
+     {
+      "label": "done",
+      "input": "Check the task. and Enter",
+      "waitFor": "Done."
+     }
+    ],
+    "expect": {
+     "providerRequests": 4,
+     "requestOrder": "Request 1 is the title request.",
+     "deferredToolNames": [
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "EnterPlanMode",
+      "EnterWorktree",
+      "ExitPlanMode",
+      "ExitWorktree",
+      "McpTaskCheck",
+      "Monitor",
+      "NotebookEdit",
+      "SendMessage",
+      "TaskStop",
+      "WebFetch",
+      "WebSearch",
+      "mcp__peer__slow"
+     ],
+     "requests": [
+      {
+       "request": 2,
+       "conversation": "main",
+       "model": "claude-opus-5-5",
+       "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder (defer_loading)",
+        "Write"
+       ],
+       "offersMcpTaskCheck": false,
+       "announcesMcpTaskCheck": true,
+       "newToolResults": []
+      },
+      {
+       "request": 3,
+       "conversation": "main",
+       "model": "claude-opus-5-5",
+       "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "McpTaskCheck (defer_loading)",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder (defer_loading)",
+        "Write"
+       ],
+       "offersMcpTaskCheck": true,
+       "announcesMcpTaskCheck": true,
+       "newToolResults": [
+        {
+         "tool_use_id": "toolu_ts_search",
+         "is_error": "no is_error member",
+         "content": [
+          {
+           "type": "tool_reference",
+           "tool_name": "McpTaskCheck"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "request": 4,
+       "conversation": "main",
+       "model": "claude-opus-5-5",
+       "tools": [
+        "Agent",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "McpTaskCheck (defer_loading)",
+        "Read",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "Skill",
+        "ToolSearch",
+        "Workflow",
+        "DeferredToolPlaceholder (defer_loading)",
+        "Write"
+       ],
+       "offersMcpTaskCheck": true,
+       "announcesMcpTaskCheck": true,
+       "newToolResults": [
+        {
+         "tool_use_id": "toolu_ts_check",
+         "is_error": true,
+         "cannotCheck": {
+          "characters": 119,
+          "facts": {
+           "names the asked task id": true,
+           "says it cannot be checked": true,
+           "because this conversation holds no server id of a background MCP task with that id": true
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "peer": {
+      "methodsReceived": [
+       "server/discover",
+       "initialize",
+       "notifications/initialized",
+       "tools/list"
+      ],
+      "transcript": [
+       {
+        "tMs": 0,
+        "dir": "in",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}},\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}}}}}"
+       },
+       {
+        "tMs": 1,
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+       },
+       {
+        "tMs": 5,
+        "dir": "in",
+        "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+       },
+       {
+        "tMs": 5,
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"tasks\":{\"list\":{},\"cancel\":{},\"requests\":{\"tools\":{\"call\":{}}}}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+       },
+       {
+        "tMs": 6,
+        "dir": "in",
+        "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+       },
+       {
+        "tMs": 9,
+        "dir": "in",
+        "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+       },
+       {
+        "tMs": 9,
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"slow\",\"description\":\"Run a slow operation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to return\"}},\"required\":[\"text\"]},\"execution\":{\"taskSupport\":\"optional\"}}]}}"
+       }
+      ]
+     },
+     "rows": [
+      "❯ Check the task.",
+      "● Check MCP task(kzzzzzzzz)",
+      "● Done."
+     ],
+     "definition": {
+      "name": "McpTaskCheck",
+      "defer_loading": true,
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "task_id": {
+         "type": "string",
+         "descriptionCharacters": 56
+        }
+       },
+       "required": [
+        "task_id"
+       ],
+       "additionalProperties": false
+      },
+      "descriptionCharacters": 302
+     },
+     "announcementLine": {
+      "characters": 193,
+      "facts": {
+       "when a user asks how a background MCP task is going, whether it is done or whether a stop worked": true,
+       "use it and not TaskGet": true,
+       "never to wait for a task or to poll it": true
+      }
+     }
+    }
+   }
+  ]
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "cases": [
+  {
+   "name": "tty-offer",
+   "argv": [
+    "--mcp-config",
+    "mcp.json"
+   ],
+   "env": {},
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_to_search",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:McpTaskCheck"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_to_check",
+      "name": "McpTaskCheck",
+      "input": {
+       "task_id": "kzzzzzzzz"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "steps": [
+    {
+     "label": "done",
+     "input": "Check the task. and Enter",
+     "waitFor": "Done."
+    }
+   ],
+   "expect": {
+    "providerRequests": 4,
+    "requestOrder": "Request 1 is the title request.",
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterPlanMode",
+     "EnterWorktree",
+     "ExitPlanMode",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "requests": [
+     {
+      "request": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "offersMcpTaskCheck": false,
+      "announcesMcpTaskCheck": false,
+      "newToolResults": []
+     },
+     {
+      "request": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "offersMcpTaskCheck": false,
+      "announcesMcpTaskCheck": false,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_to_search",
+        "is_error": "no is_error member",
+        "content": "No matching deferred tools found"
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "offersMcpTaskCheck": false,
+      "announcesMcpTaskCheck": false,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_to_check",
+        "is_error": true,
+        "content": "<tool_use_error>Error: No such tool available: McpTaskCheck. McpTaskCheck is disabled for this session, in subagents as well as here.</tool_use_error>"
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "transcript": [
+      {
+       "tMs": 0,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}},\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}}}}}"
+      },
+      {
+       "tMs": 1,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+       "tMs": 5,
+       "dir": "in",
+       "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+      },
+      {
+       "tMs": 6,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"tasks\":{\"list\":{},\"cancel\":{},\"requests\":{\"tools\":{\"call\":{}}}}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+      },
+      {
+       "tMs": 6,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+      },
+      {
+       "tMs": 9,
+       "dir": "in",
+       "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 10,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"slow\",\"description\":\"Run a slow operation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to return\"}},\"required\":[\"text\"]},\"execution\":{\"taskSupport\":\"optional\"}}]}}"
+      }
+     ]
+    },
+    "rows": [
+     "❯ Check the task.",
+     "  ⎿  Error: No such tool available: McpTaskCheck. McpTaskCheck is disabled for this session, in subagents as well as",
+     "     here.",
+     "",
+     "● Done."
+    ]
+   }
+  },
+  {
+   "name": "tty-disabled",
+   "argv": [
+    "--mcp-config",
+    "mcp.json"
+   ],
+   "env": {
+    "CLAUDE_CODE_DISABLE_MCP_TASKS": "1"
+   },
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_td_search",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:McpTaskCheck"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_td_check",
+      "name": "McpTaskCheck",
+      "input": {
+       "task_id": "kzzzzzzzz"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "steps": [
+    {
+     "label": "done",
+     "input": "Check the task. and Enter",
+     "waitFor": "Done."
+    }
+   ],
+   "expect": {
+    "providerRequests": 4,
+    "requestOrder": "Request 1 is the title request.",
+    "deferredToolNames": [
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "EnterPlanMode",
+     "EnterWorktree",
+     "ExitPlanMode",
+     "ExitWorktree",
+     "Monitor",
+     "NotebookEdit",
+     "SendMessage",
+     "TaskStop",
+     "WebFetch",
+     "WebSearch",
+     "mcp__peer__slow"
+    ],
+    "requests": [
+     {
+      "request": 2,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "offersMcpTaskCheck": false,
+      "announcesMcpTaskCheck": false,
+      "newToolResults": []
+     },
+     {
+      "request": 3,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "offersMcpTaskCheck": false,
+      "announcesMcpTaskCheck": false,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_td_search",
+        "is_error": "no is_error member",
+        "content": "No matching deferred tools found"
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "conversation": "main",
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder (defer_loading)",
+       "Write"
+      ],
+      "offersMcpTaskCheck": false,
+      "announcesMcpTaskCheck": false,
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_td_check",
+        "is_error": true,
+        "content": "<tool_use_error>Error: No such tool available: McpTaskCheck. McpTaskCheck is disabled for this session, in subagents as well as here.</tool_use_error>"
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "methodsReceived": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "transcript": [
+      {
+       "tMs": 0,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}"
+      },
+      {
+       "tMs": 1,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+       "tMs": 5,
+       "dir": "in",
+       "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+      },
+      {
+       "tMs": 6,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"tasks\":{\"list\":{},\"cancel\":{},\"requests\":{\"tools\":{\"call\":{}}}}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+      },
+      {
+       "tMs": 7,
+       "dir": "in",
+       "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+      },
+      {
+       "tMs": 10,
+       "dir": "in",
+       "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+       "tMs": 10,
+       "dir": "out",
+       "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"slow\",\"description\":\"Run a slow operation.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to return\"}},\"required\":[\"text\"]},\"execution\":{\"taskSupport\":\"optional\"}}]}}"
+      }
+     ]
+    },
+    "rows": [
+     "❯ Check the task.",
+     "  ⎿  Error: No such tool available: McpTaskCheck. McpTaskCheck is disabled for this session, in subagents as well as",
+     "     here.",
+     "",
+     "● Done."
+    ]
+   }
+  }
+ ]
+}

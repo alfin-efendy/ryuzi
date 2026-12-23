@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/60
 type: story
 title: "Check a background MCP Task without excessive polling"
-status: ready-for-agent
+status: done
 blocked_by: [15]
 covers: [R36]
 areas: [mcp-task-check]

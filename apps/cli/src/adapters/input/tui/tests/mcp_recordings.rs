@@ -600,3 +600,71 @@ fn ms_untrusted_local_yes_120x40() {
         "../../../../../../../tests/fixtures/protocols/ms-untrusted-local-yes-120x40.json"
     ));
 }
+
+/// fixtures/background/bg-mcp-question-120x40.json, tty-offer: the shell offers neither
+/// McpTaskShowQuestion nor McpTaskResumePolling; a call of either draws its refusal under the
+/// prompt without a row of its own, and the Model gets the recorded results.
+#[test]
+fn mcp_question_tools_are_refused_120x40() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/bg-mcp-question-120x40.json"
+    ))
+    .unwrap();
+    let case = &fixture["cases"][0];
+    assert_eq!(case["name"], "tty-offer");
+    let queued = case["queue"].as_array().unwrap().iter();
+    let turns = queued
+        .map(|entry| match entry.get("queuedToolUse") {
+            Some(call) => vec![Content::ToolUse(ToolUse {
+                id: call["id"].as_str().unwrap().into(),
+                name: call["name"].as_str().unwrap().into(),
+                input: call["input"].as_object().unwrap().clone(),
+            })],
+            None => text(entry["text"].as_str().unwrap()),
+        })
+        .collect();
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(turns).shared();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider,
+        Policy::default(),
+        None,
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    let recorded = case["expect"]["screensFromThePrompt"]["look"]
+        .as_array()
+        .unwrap();
+    let prompt = recorded[0].as_str().unwrap();
+    shell.prompt(prompt.strip_prefix("❯ ").unwrap());
+    let screen = shell.screen();
+    let top = screen.iter().position(|row| row == prompt).unwrap();
+    // Up to the reply: below it the two programs differ in what a finished Turn shows.
+    let rows = 1 + recorded.iter().position(|row| row == "● Looked.").unwrap();
+    assert_eq!(screen[top..top + rows], recorded[..rows], "{screen:#?}");
+    let requests = record.provider.requests();
+    let results: Vec<(&str, &str)> = requests
+        .iter()
+        .filter_map(|request| match request.messages.last() {
+            Some(Message::UserBlocks(blocks)) => match &blocks[..] {
+                [Content::ToolResult(result)] => {
+                    Some((result.tool_use_id.as_str(), result.content.as_str()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let recorded: Vec<(&str, &str)> = case["expect"]["toolResults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|result| {
+            let id = result["tool_use_id"].as_str().unwrap();
+            (id, result["content"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(results, recorded);
+}

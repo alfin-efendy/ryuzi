@@ -1252,6 +1252,28 @@ pub fn max_prose_width(workspace: &Path) -> Option<usize> {
     .find_map(|settings| prose_width(&settings["maxProseWidth"]))
 }
 
+/// Whether a background Session of `workspace` keeps its file tools off the shared checkout until
+/// it works in a worktree (F12 R54): `worktree.bgIsolation` of the `--settings` source, else of
+/// the local, project and user files, the first that says `"worktree"` or `"none"`. Unset is
+/// `"worktree"`. Managed settings have no source yet.
+pub fn bg_isolation(workspace: &Path) -> bool {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let files = files.into_iter().map(|file| read_settings(file.as_deref()));
+    let said = |settings: &Value| match settings["worktree"]["bgIsolation"].as_str()? {
+        "worktree" => Some(true),
+        "none" => Some(false),
+        _ => None,
+    };
+    flag_settings()
+        .and_then(said)
+        .or_else(|| files.flatten().find_map(|settings| said(&settings)))
+        .unwrap_or(true)
+}
+
 /// The `worktree` settings `symlinkDirectories`, `sparsePaths` and `baseRef`, each from the
 /// first of the local, project and user settings files that sets it as the comparator's schema
 /// allows: a list of strings, or `fresh` or `head` (chunk-w5hzhzjk.js, `worktree`;
@@ -1334,6 +1356,24 @@ pub fn workflow_settings(workspace: &Path) -> crate::domain::orchestration::Sett
         keyword_trigger: flag("workflowKeywordTriggerEnabled"),
         ultracode: flag("ultracode"),
     }
+}
+
+/// Whether `disableAgentView` turns the agent view off for `workspace`, as the first of `flag`,
+/// the value of `--settings`, and the local, project and user settings files that sets it to a
+/// boolean says, whether or not the Workspace is trusted
+/// (fixtures/background/bg-disabled-piped.json). Managed settings have no source yet.
+pub fn agent_view_disabled(workspace: &Path, flag: Option<&str>) -> bool {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let files = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()));
+    (flag.and_then(flag_settings_value).into_iter().chain(files))
+        .find_map(|settings| settings["disableAgentView"].as_bool())
+        .unwrap_or(false)
 }
 
 /// The `daemonColdStart` setting, from the first of the local, project and user settings files

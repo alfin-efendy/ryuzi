@@ -97,6 +97,13 @@ impl Browser {
         changed
     }
 
+    /// Opens the view of the run `id`, chosen in the list too, so that Esc goes back to its row.
+    pub(super) fn view(&mut self, id: &str) {
+        self.selected = Some(id.to_owned());
+        self.viewed = Some(id.to_owned());
+        self.phase = 0;
+    }
+
     /// Whether Esc goes back to the list and not out of the panel.
     pub(super) fn goes_back(&self, live: &[Seen]) -> bool {
         self.viewed.is_some() && listed(live, &self.recorded).len() > 1
