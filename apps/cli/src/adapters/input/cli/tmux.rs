@@ -48,9 +48,9 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         return None;
     }
     Some(match super::parse_words(&rest) {
-        Ok(
-            Invocation::Interactive { .. } | Invocation::Print(_) | Invocation::RootPrompt(_),
-        ) => refused("Error: --tmux requires --worktree"),
+        Ok(Invocation::Interactive { .. } | Invocation::Print(_) | Invocation::RootPrompt(_)) => {
+            refused("Error: --tmux requires --worktree")
+        }
         other => other,
     })
 }
