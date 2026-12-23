@@ -59,7 +59,8 @@ pub struct Composer {
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
-    bypass_notice: Option<Instant>,
+    /// What the launch says about its permission mode, until that time.
+    mode_notice: Option<(Instant, &'static str)>,
     /// The chord waiting for its next key.
     chords: Chords,
     pub(super) keybindings: Option<keybindings::file::Profile>,
@@ -82,6 +83,8 @@ pub struct Composer {
     catalog: Catalog,
     /// A background Session's shell, whose catalogs offer `/stop` too.
     background_session: bool,
+    /// Workflows are off: no `/workflows`.
+    no_workflows: bool,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,
     /// The launch configured at least one MCP server.
@@ -1153,6 +1156,7 @@ mod tests {
                 skill,
                 user_invocable: true,
                 model_invocable: true,
+                workflow: None,
             }),
         }
     }
@@ -1375,10 +1379,16 @@ mod tests {
             .collect();
         let config = names.iter().position(|name| *name == "/config").unwrap();
         names.insert(config + 1, "/connect");
-        // The bundled /debug skill, the one Ryuzi ships, sorts first among the prompt commands
+        // The bundled /debug skill, which Ryuzi ships, sorts first among the prompt commands
         // (fixtures/terminal/debug-command-120x40.json).
         let init = names.iter().position(|name| *name == "/init").unwrap();
         names.insert(init, "/debug");
+        // So does /loop, after /insights (fixtures/discovery/menu-window-and-long-names-120x40.json).
+        let statusline = names
+            .iter()
+            .position(|name| *name == "/statusline")
+            .unwrap();
+        names.insert(statusline, "/loop");
         assert!(items
             .iter()
             .map(|item| item.label.as_str())

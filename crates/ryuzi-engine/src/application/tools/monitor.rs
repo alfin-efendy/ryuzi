@@ -179,7 +179,7 @@ pub fn input(
 
 /// Whether `text` is a number as the comparator's schema takes one written as a string: digits,
 /// with an optional sign before and an optional fraction after.
-fn holds_number(text: &str) -> bool {
+pub(super) fn holds_number(text: &str) -> bool {
     let digits = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
     let text = text.strip_prefix('-').unwrap_or(text);
     match text.split_once('.') {

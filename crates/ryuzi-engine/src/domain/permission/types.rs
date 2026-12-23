@@ -1,4 +1,5 @@
 use super::{policy::start_mode, wildcard};
+use crate::domain::proactivity;
 use std::path::{Path, PathBuf};
 
 /// A permission mode. Ryuzi offers these five, and no auto mode (ADR 0025).
@@ -35,6 +36,17 @@ impl Mode {
             Mode::DontAsk => "dontAsk",
             Mode::BypassPermissions => "bypassPermissions",
         }
+    }
+
+    /// Whether the mode allows more than `other` (chunk-4z78tg5j.js `W_`).
+    pub fn widens(self, other: Mode) -> bool {
+        let rank = |mode| match mode {
+            Mode::Plan => 0,
+            Mode::Default | Mode::DontAsk => 1,
+            Mode::AcceptEdits => 2,
+            Mode::BypassPermissions => 3,
+        };
+        rank(self) > rank(other)
     }
 }
 
@@ -164,6 +176,11 @@ pub struct Launch {
     pub bypass_confirmed: bool,
     /// `--permission-mode`.
     pub mode: Option<Mode>,
+    /// `--proactivity`.
+    pub proactivity: Option<proactivity::Level>,
+    /// The mode the agent view carried to a Session it dispatched
+    /// (`--inherit-permission-mode`), used only when nothing else names one.
+    pub inherited: Option<Mode>,
     /// `--allowedTools` and `--disallowedTools`.
     pub allow: Vec<Rule>,
     pub deny: Vec<Rule>,
@@ -174,6 +191,28 @@ pub struct Launch {
 impl Launch {
     pub fn bypass_disabled(&self, sources: &[(Source, &SourceSettings)]) -> bool {
         self.disable_bypass || sources.iter().any(|(_, s)| s.disable_bypass)
+    }
+
+    /// The mode `--proactivity` starts the Session in where the launch names none. It stands over
+    /// the settings' default mode and a reopened journal's saved mode.
+    pub fn level_mode(&self) -> Option<Mode> {
+        let named = self.skip || self.mode.is_some();
+        self.proactivity.filter(|_| !named)?.start_mode()
+    }
+
+    /// Drops the level where the variables `var` turn the levels off, and says whether the launch
+    /// then starts in the default mode in the place of `ask`, as if it named that mode
+    /// (chunk-8wnzpmd9.js `wl`; proactivity-120x40.json, tty-disable).
+    pub fn settle_proactivity(&mut self, var: impl Fn(&str) -> Option<String>) -> bool {
+        if !proactivity::turned_off(var) {
+            return false;
+        }
+        let asked = self.level_mode() == Some(Mode::Default);
+        self.proactivity = None;
+        if asked {
+            self.mode = Some(Mode::Default);
+        }
+        asked
     }
 
     pub fn requests_bypass(&self, sources: &[(Source, &SourceSettings)]) -> bool {
@@ -224,6 +263,8 @@ pub enum Call<'a> {
         name: &'a str,
         description: &'a str,
         declares_tools: bool,
+        /// A named workflow's command, whose description the dialog draws behind a rule.
+        workflow: bool,
     },
     /// A fetch of the named host.
     WebFetch(&'a str),
@@ -304,6 +345,7 @@ pub enum Ask {
         description: String,
         workspace: PathBuf,
         declares_tools: bool,
+        workflow: bool,
     },
     ToolSearch {
         rule: Rule,

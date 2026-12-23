@@ -69,8 +69,10 @@ pub(super) struct Running {
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
     pub(super) keep_prompt: bool,
-    /// Whether a Cron job's prompt started the Turn, which the user did not type.
+    /// Whether a Cron job's prompt or a wake-up started the Turn, which the user did not type.
     pub(super) scheduled: bool,
+    /// The prompt of the wake-up that started the Turn, which the keepalive gives again.
+    pub(super) wake: Option<String>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -500,7 +502,13 @@ impl Running {
         }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
-                Some(web_permission_text(content, false).into_owned())
+                let shown = web_permission_text(content, false);
+                // A teammate that wanted a pane shows as the error it is
+                // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
+                Some(match tools::team::pane_refused(content) {
+                    true => format!("Error: {shown}"),
+                    false => shown.into_owned(),
+                })
             } else {
                 call.result.take()
             };
@@ -565,6 +573,11 @@ impl Running {
         }
         if call.tool == "ToolSearch" {
             search_error(content, transcript);
+            self.call = None;
+            return;
+        }
+        // ScheduleWakeup shows no row (fixtures/background/loop-120x40.json, tty-noop).
+        if call.tool == tools::wakeup::NAME {
             self.call = None;
             return;
         }

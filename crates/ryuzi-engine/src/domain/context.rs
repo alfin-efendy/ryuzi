@@ -340,6 +340,18 @@ pub struct Context {
 }
 
 impl Context {
+    /// Adds `text` after the main prompt as a print mode append option does, the identity line
+    /// switched with it (ADR 0081): a teammate launched alone has both
+    /// (fixtures/background/teammate-alone-print.json, a-all).
+    pub fn append_to_system(&mut self, text: &str) {
+        if let [_, identity, main] = self.system.as_mut_slice() {
+            if identity.text == IDENTITY {
+                IDENTITY_APPENDED.clone_into(&mut identity.text);
+            }
+            main.text = format!("{}\n\n{text}", main.text);
+        }
+    }
+
     /// The context of a Session: the system field, the instructions reminder when a source
     /// loads, the git context reminder in a repository, the attribution reminder when the Session
     /// offers the Bash tool that makes commits (`offers_bash`), as the comparator sends it only

@@ -45,6 +45,7 @@ pub mod repository;
 mod search;
 pub mod settings;
 mod sse;
+pub mod team_files;
 pub mod temporary;
 pub mod themes;
 pub mod tools;

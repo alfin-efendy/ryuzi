@@ -861,6 +861,8 @@ fn tool_search_disabled() {
                 "Monitor",
                 "NotebookEdit",
                 "Read",
+                // fixtures/background/wakeup-print.json offers ScheduleWakeup eagerly.
+                "ScheduleWakeup",
                 "SendMessage",
                 // fixtures/extensions/skill-tool-print.json offers Skill eagerly.
                 "Skill",
@@ -908,6 +910,7 @@ fn tool_search_disabled_for_a_model_without_it() {
         "Monitor",
         "NotebookEdit",
         "Read",
+        "ScheduleWakeup",
         "SendMessage",
         "Skill",
         "TaskCreate",
@@ -934,7 +937,7 @@ fn tool_search_disabled_for_a_model_without_it() {
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
         // The five Task tools, after the Cron tools, ListAgents and SendMessage.
-        for tool in body["tools"].array()[16..21]
+        for tool in body["tools"].array()[17..22]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {
@@ -983,8 +986,9 @@ fn tool_search_reopens_in_print() {
         // fixtures/extensions/skill-tool-print.json adds Skill to the eager definitions.
         // fixtures/background/subagent-offer-print.json adds the eager Agent,
         // fixtures/background/list-agents-command-120x40.json ListAgents, and
-        // fixtures/background/workflow-inline-print.json the eager Workflow.
-        assert_eq!(body["tools"].array().len(), 14);
+        // fixtures/background/workflow-inline-print.json the eager Workflow and
+        // fixtures/background/wakeup-print.json the eager ScheduleWakeup.
+        assert_eq!(body["tools"].array().len(), 15);
         assert_eq!(
             body["messages"]
                 .to_text()

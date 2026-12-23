@@ -5,6 +5,7 @@ use std::time::Duration;
 use super::retry::Interrupt;
 use super::tools::{conform, Change, Check, Offer, Report, RunningShell, ShellRun, TOOLS};
 use crate::domain::action::{Content, ToolResult, ToolUse};
+use crate::domain::orchestration;
 use crate::domain::permission::{Ask, Mode};
 use crate::domain::session::Message;
 use crate::domain::turn::{is_whitespace, reminder};
@@ -498,6 +499,20 @@ pub fn in_environment(messages: &mut Vec<Message>, environment: &mut String) {
             environment.push_str("\n\n");
             environment.push_str(text);
             messages.remove(first + 1);
+        }
+    }
+    // The orchestration texts of that prompt follow (fixtures/background/ultracode-print.json,
+    // placement), past the message of its images.
+    let mut at = first + 1;
+    while let Some(message @ (Message::System(_) | Message::UserBlocks(_))) = messages.get(at) {
+        match message {
+            Message::System(text) if orchestration::is_note(text) => {
+                environment.push_str("\n\n");
+                environment.push_str(text);
+                messages.remove(at);
+            }
+            message if orchestration::is_prompt(message) => break,
+            _ => at += 1,
         }
     }
 }

@@ -3702,6 +3702,43 @@ fn rewind_instructions_end_like_compaction_with_or_without_context() {
     }
 }
 
+/// /subtask's fork and a summary send the conversation as its own requests do, so that they share
+/// its cached start: the first prompt's texts are in the environment message there too.
+#[test]
+fn a_fork_and_a_summary_keep_the_first_prompts_texts_in_the_environment_message() {
+    use crate::domain::orchestration::{Settings, Switches};
+    let mut chat = fixture().chat;
+    chat.login("anthropic").unwrap();
+    chat.set_environment(&context::Environment {
+        working: "D:/work".into(),
+        repository: false,
+        additional: Vec::new(),
+        platform: "win32".into(),
+    });
+    let settings = Settings {
+        ultracode: Some(true),
+        ..Settings::default()
+    };
+    let mut history = vec![user("Earlier.")];
+    let switches = Switches::new(settings, |_| None);
+    history.extend(switches.notes(&history, None, None, "claude-opus-5-5"));
+    assert_eq!(history.len(), 2);
+    history.push(assistant("Previous reply."));
+    chat.restore(history);
+    let fork = chat.fork_request().unwrap();
+    let compaction = chat.compaction("").unwrap().unwrap();
+    let summary = chat.summarize("", Some(3)).unwrap();
+    let main = chat.submit("Next.").unwrap();
+    assert_eq!(main.messages().len(), 3);
+    for request in [&fork, &compaction, &summary] {
+        assert_eq!(request.messages()[..2], main.messages()[..2]);
+        assert_eq!(
+            request.request.context.environment,
+            main.request.context.environment
+        );
+    }
+}
+
 #[test]
 fn automatic_compaction_counts_the_pending_file_at_the_window() {
     let mut chat = fixture().chat;

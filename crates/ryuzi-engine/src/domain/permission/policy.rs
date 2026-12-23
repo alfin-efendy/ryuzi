@@ -286,6 +286,7 @@ impl Policy {
                 name,
                 description,
                 declares_tools,
+                workflow,
             } => {
                 if self.skill_rule(Kind::Deny, name).is_some() {
                     return Decision::Deny(Denial::SkillRule);
@@ -305,6 +306,7 @@ impl Policy {
                     description: description.to_owned(),
                     workspace: places.root().map(Path::to_owned).unwrap_or_default(),
                     declares_tools,
+                    workflow,
                 })
             }
             Call::WebFetch(host) => self.decide_web_fetch(host),
@@ -1166,10 +1168,13 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
 }
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
-/// `--permission-mode` and the merged settings' `defaultMode`, a later source winning; else the
-/// default mode. bypassPermissions is not acceptable when any source disables it, nor as a
-/// project or local default (fixtures/settings/permission-default-mode-print.json and
-/// disable-bypass-permissions-mode-print.json).
+/// `--permission-mode`, the mode of `--proactivity` (proactivity-print.json, the noauto-* cases),
+/// the merged settings' `defaultMode`, a later source winning, and the mode the launch inherited;
+/// else the default mode. bypassPermissions is not acceptable when any source disables it, nor as
+/// a project or local default (fixtures/settings/permission-default-mode-print.json and
+/// disable-bypass-permissions-mode-print.json). Nor is a project or local default that allows more
+/// than an inherited mode and that the user's own file does not name; a user default that allows
+/// less then comes before the inherited one (chunk-7n4mfxe1.js `Kbo` and `yEi`).
 pub(super) fn start_mode(
     launch: &Launch,
     sources: &[(Source, &SourceSettings)],
@@ -1179,15 +1184,32 @@ pub(super) fn start_mode(
         .iter()
         .rev()
         .find_map(|(source, settings)| Some((*source, settings.default_mode?)));
+    let user = (sources.iter())
+        .find(|(source, _)| *source == Source::User)
+        .and_then(|(_, settings)| settings.default_mode?);
+    let widens = |mode: Mode| (launch.inherited).is_some_and(|inherited| mode.widens(inherited));
     let configured = match merged {
-        Some((Source::Project | Source::Local, Some(Mode::BypassPermissions))) => None,
+        // The user's own file grants it to a Session of the agent view.
+        Some((Source::Project | Source::Local, Some(Mode::BypassPermissions)))
+            if launch.inherited.is_none() || user != Some(Mode::BypassPermissions) =>
+        {
+            None
+        }
+        Some((Source::Project | Source::Local, Some(mode)))
+            if widens(mode) && user != Some(mode) =>
+        {
+            None
+        }
         Some((_, mode)) => mode,
         None => None,
     };
     let candidates = [
         launch.skip.then_some(Mode::BypassPermissions),
         launch.mode,
+        launch.level_mode(),
         configured,
+        user.filter(|user| (launch.inherited).is_some_and(|inherited| inherited.widens(*user))),
+        launch.inherited,
     ];
     candidates
         .into_iter()
@@ -3612,6 +3634,69 @@ mod tests {
             assert_eq!(policy.rules(Kind::Deny), [(rule("Write"), Source::Local)]);
             assert_eq!(policy.mode, Mode::AcceptEdits);
         }
+    }
+
+    /// agent-view-options-120x40.json `inherit` and `inherit-cli`: a mode carried from the agent
+    /// view counts only when neither a flag nor a setting names one.
+    #[test]
+    fn an_inherited_mode_counts_only_when_nothing_else_names_one() {
+        let start = |launch: Launch, sources: &[(Source, SourceSettings)]| {
+            policy(launch, sources, true).mode
+        };
+        let inherit = Launch {
+            inherited: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        assert_eq!(start(inherit.clone(), &[]), Mode::AcceptEdits);
+        let flag = Launch {
+            mode: Some(Mode::Plan),
+            ..inherit.clone()
+        };
+        assert_eq!(start(flag, &[]), Mode::Plan);
+        let setting = SourceSettings {
+            default_mode: Some(Some(Mode::Default)),
+            ..SourceSettings::default()
+        };
+        assert_eq!(start(inherit, &[(Source::User, setting)]), Mode::Default);
+    }
+
+    /// chunk-7n4mfxe1.js `Kbo` and `yEi`: a shared settings file never gives a Session more than
+    /// the mode it inherited; the user's own file may, and a narrower mode always counts.
+    #[test]
+    fn a_shared_settings_file_does_not_widen_an_inherited_mode() {
+        let start = |inherited, sources: &[(Source, Mode)]| {
+            let launch = Launch {
+                inherited: Some(inherited),
+                ..Launch::default()
+            };
+            let sources: Vec<_> = (sources.iter())
+                .map(|(source, mode)| {
+                    let settings = SourceSettings {
+                        default_mode: Some(Some(*mode)),
+                        ..SourceSettings::default()
+                    };
+                    (*source, settings)
+                })
+                .collect();
+            policy(launch, &sources, true).mode
+        };
+        use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
+        for source in [Source::Project, Source::Local] {
+            assert_eq!(start(Plan, &[(source, AcceptEdits)]), Plan);
+            assert_eq!(start(Plan, &[(source, BypassPermissions)]), Plan);
+            let bypass = [
+                (Source::User, BypassPermissions),
+                (source, BypassPermissions),
+            ];
+            assert_eq!(start(Plan, &bypass), BypassPermissions);
+            assert_eq!(start(AcceptEdits, &[(source, Plan)]), Plan);
+            assert_eq!(start(Default, &[(source, DontAsk)]), DontAsk);
+            let both = [(Source::User, AcceptEdits), (source, AcceptEdits)];
+            assert_eq!(start(Plan, &both), AcceptEdits);
+            let narrower = [(Source::User, Plan), (source, AcceptEdits)];
+            assert_eq!(start(Default, &narrower), Plan);
+        }
+        assert_eq!(start(Plan, &[(Source::User, AcceptEdits)]), AcceptEdits);
     }
 
     /// fixtures/settings/permission-default-mode-print.json and

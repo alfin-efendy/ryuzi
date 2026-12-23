@@ -1,0 +1,130 @@
+{
+ "case": "workflow-size-warning-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/31, case files driver/f12_31_print.py and driver/f12_31_tty.py of the comparator harness, normalized by driver/f12_31_fixture.py",
+ "summary": "While a workflow runs, its footer row ends with a warning when it has more agents than the cap, or has used or is projected to use more tokens than the cap. The agent cap is CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS, else the configured guideline's count, else 25; the token cap is CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS, else 1500000. A value below 1 or not a number is as unset. With ultracode on there is no warning. The launch row names the size and /config only while no guideline is configured.",
+ "cases": [
+  {
+   "case": "warn-agents",
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS": "2"
+   },
+   "agents": 3,
+   "firstRepliesAtOnce": 0,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/3 · 15s · ⚠ Large workflow · /workflows to stop"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"
+    }
+   }
+  },
+  {
+   "case": "warn-agents-at",
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS": "3"
+   },
+   "agents": 3,
+   "firstRepliesAtOnce": 0,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/3 · 15s"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"
+    }
+   }
+  },
+  {
+   "case": "warn-agents-zero",
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS": "0",
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS": "0"
+   },
+   "agents": 3,
+   "firstRepliesAtOnce": 0,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/3 · 15s"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"
+    }
+   }
+  },
+  {
+   "case": "warn-agents-word",
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS": "two",
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS": "-5"
+   },
+   "agents": 3,
+   "firstRepliesAtOnce": 0,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/3 · 18s"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"
+    }
+   }
+  },
+  {
+   "case": "warn-tokens",
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS": "1"
+   },
+   "agents": 3,
+   "firstRepliesAtOnce": 2,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱  1/3 · 9s · ↓ 13 tokens · ⚠ Large workflow · /workflows to stop"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"
+    }
+   }
+  },
+  {
+   "case": "warn-small",
+   "env": {},
+   "userSettings": {
+    "workflowSizeGuideline": "small"
+   },
+   "agents": 6,
+   "firstRepliesAtOnce": 0,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/6 · 18s · ⚠ Large workflow · /workflows to stop"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save"
+    }
+   }
+  },
+  {
+   "case": "warn-ultracode",
+   "env": {
+    "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS": "1"
+   },
+   "userSettings": {
+    "ultracode": true
+   },
+   "agents": 3,
+   "firstRepliesAtOnce": 0,
+   "expect": {
+    "row": {
+     "39": "  ◯ size-probe  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/3 · 12s"
+    },
+    "launch": {
+     "13": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"
+    }
+   }
+  }
+ ],
+ "coverage": "Recorded: the agent cap below and at the count, zero, negative and non-numeric values, the token cap, the guideline's cap, ultracode. Not covered: the defaults 25 and 1500000 and the projection before the first reply (source, chunk-7efwbsvy.js uQ), the phone and agent views."
+}

@@ -199,14 +199,32 @@ impl Conversation {
         // The roster the rows speak of is the one the footer shows with them.
         self.agents.refresh_mates(now);
         let at = transcript.len();
-        for row in team::mail_rows(&prompt).into_iter().flatten() {
-            transcript.push(Entry::Wrapped(web_permission_text(&row, true).into_owned()));
-        }
+        transcript.extend(mail_entries(&prompt).into_iter().flatten());
         let hooks = self.turn_hooks();
         self.settle_waiting(transcript);
         self.send_unprompted(vec![prompt], at, hooks, now);
         true
     }
+}
+
+/// What the team's mail of `prompt` draws in the lead's transcript, when it is such a prompt.
+pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
+    let shown = |text: &str| web_permission_text(text, true).into_owned();
+    let entry = |told| match told {
+        team::Told::Row(row) => Entry::Wrapped(shown(&row)),
+        team::Told::Framed { title, parts } => Entry::Framed {
+            title: shown(&title),
+            parts: parts
+                .into_iter()
+                .map(|part| match part {
+                    team::Part::Text(text) => team::Part::Text(shown(&text)),
+                    team::Part::Ruled(text) => team::Part::Ruled(shown(&text)),
+                    team::Part::Gap => team::Part::Gap,
+                })
+                .collect(),
+        },
+    };
+    Some(team::mail_rows(prompt)?.into_iter().map(entry).collect())
 }
 
 /// The rows of a teammate's view, above the composer: its name, its task and what was said to it

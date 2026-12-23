@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/69
 type: story
 title: "Bound the print shutdown wait for a team"
-status: ready-for-agent
+status: done
 blocked_by: [27]
 covers: [R62]
 areas: [team-shutdown]

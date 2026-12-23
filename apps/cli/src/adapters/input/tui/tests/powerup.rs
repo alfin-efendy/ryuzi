@@ -147,6 +147,53 @@ fn powerup_banner_is_a_hidden_notice_until_ctrl_o() {
     assert_eq!(shell.screen(), screen);
 }
 
+/// The comparator's order of the information notices (chunk-95501bc6.js, `nM` and `KO`): the
+/// company announcement, the Model's origin, the tmux session, then the offer of the lessons. The
+/// ones without a place are counted, and the detailed transcript shows them in that order.
+#[test]
+fn tmux_notice_ranks_between_the_models_origin_and_the_powerup_banner() {
+    const TMUX: &str = "tmux session: c12tmux · detach with C-b d";
+    let launch = || {
+        let mut chat = chat(&[listing_haiku_and_sonnet().shared()]);
+        chat.login("anthropic").unwrap();
+        chat.choose("claude-haiku-4-5").unwrap();
+        talk(chat).0.with_powerup_banner(true).with_tmux(|name| {
+            let value = match name {
+                "RYUZI_TMUX_SESSION" => "c12tmux",
+                "RYUZI_TMUX_PREFIX" => "C-b",
+                _ => return None,
+            };
+            Some(value.to_owned())
+        })
+    };
+    let mut boot = Boot::default();
+    let screen = shell(&mut boot, launch()).screen();
+    assert_eq!(screen[5], format!("▎ {TMUX}"));
+    assert_eq!(screen[6], "  1 more notice hidden (ctrl+o to expand)");
+    let announcement = "Ship on Friday.".to_owned();
+    for (behind, holder) in [
+        (
+            launch().with_announcement(&[announcement]),
+            "▎ Ship on Friday.",
+        ),
+        (
+            launch().with_origin("settings.json"),
+            "▎ Using claude-haiku-4-5 (from settings.json) · /model",
+        ),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, behind);
+        let folded = shell.screen();
+        assert_eq!(folded[5], holder);
+        assert_eq!(folded[6], "  2 more notices hidden (ctrl+o to expand)");
+        shell.key(Key::CtrlO);
+        let detailed = shell.screen();
+        assert_eq!(detailed[6..8], ["".to_owned(), format!("  {TMUX}")]);
+        assert_eq!(detailed[8], "");
+        assert!(detailed[9].starts_with("  New here? Type /powerup"));
+    }
+}
+
 /// The profile of list-bindings-120x40.json named `name`, as the shell reads it.
 fn bound_shell<'a>(boot: &'a mut Boot, name: &str) -> (Shell<'a>, Scratch) {
     let fx: serde_json::Value = serde_json::from_str(include_str!(

@@ -1,0 +1,315 @@
+{
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_35_proactivity.py of the stock harness; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/f12-35 -File driver/f12_35_proactivity.py -Case <case>",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from the driver's replies in order and any other request with 'ok'.",
+  "Cases named noauto-* and the terminal cases hold userSettings.disableAutoMode \"disable\" (tty cases also {\"theme\":\"auto\"}): the comparator without auto mode, which is Ryuzi's case (ADR 0025). The other print cases have auto mode available."
+ ],
+ "normalizations": [
+  "{ws} is the run's workspace.",
+  "{sid} is the Session's id.",
+  "The text the level adds is the comparator's prose: it is given by its place, its heading, which of the four tool names it holds and which limits it states (ADR 0025, ADR 0079)."
+ ],
+ "case": "proactivity-120x40",
+ "host": "conhost pseudo console, 120x40, through tools/conpty-capture",
+ "summary": "--proactivity in the shell: the footer's mode, the notice of a level that is turned off, the resume command at exit and the text the request carries.",
+ "expected": {
+  "mode": "proactive starts in 'accept edits on' unless --permission-mode is given.",
+  "text": "as in print mode, with AskUserQuestion and EnterPlanMode named.",
+  "notice": "ask with CLAUDE_CODE_DISABLE_PROACTIVITY true says on row 35 that it started in manual mode; seen first 2.5 s after the launch, it still stood at 8.2 s and was gone once the second prompt was sent.",
+  "resume": "the resume command repeats --proactivity as typed."
+ },
+ "coverage": "Covered: the launch. Not covered: the level changed during a Session (keys and /proactivity are F02's).",
+ "cases": [
+  {
+   "name": "tty-plain",
+   "argv": [],
+   "environment": {},
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "resumeCommand": "claude --resume {sid}",
+    "requests": [
+     {
+      "attachment": []
+     },
+     {
+      "attachment": []
+     }
+    ],
+    "fileWritten": false
+   }
+  },
+  {
+   "name": "tty-ask",
+   "argv": [
+    "--proactivity",
+    "ask"
+   ],
+   "environment": {},
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "resumeCommand": "claude --proactivity ask --resume {sid}",
+    "requests": [
+     {
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [
+         "AskUserQuestion",
+         "EnterPlanMode"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [
+         "AskUserQuestion",
+         "EnterPlanMode"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": false
+   }
+  },
+  {
+   "name": "tty-env-proactive",
+   "argv": [],
+   "environment": {
+    "CLAUDE_CODE_PROACTIVE": "1"
+   },
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "resumeCommand": "claude --resume {sid}",
+    "requests": [
+     {
+      "attachment": []
+     },
+     {
+      "attachment": []
+     }
+    ],
+    "fileWritten": false
+   }
+  },
+  {
+   "name": "tty-disable",
+   "argv": [
+    "--proactivity",
+    "ask"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_PROACTIVITY": "1"
+   },
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "noticeRow35": "                                                       --proactivity ask isn't available here · Started in manual mode",
+    "resumeCommand": "claude --proactivity ask --resume {sid}",
+    "requests": [
+     {
+      "attachment": []
+     },
+     {
+      "attachment": []
+     }
+    ],
+    "fileWritten": false
+   }
+  },
+  {
+   "name": "tty-proactive",
+   "argv": [
+    "--proactivity",
+    "proactive"
+   ],
+   "environment": {},
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏵⏵ accept edits on (shift+tab to cycle) · ← for agents",
+     "first": "⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+    },
+    "resumeCommand": "claude --proactivity proactive --resume {sid}",
+    "requests": [
+     {
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "AskUserQuestion",
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": false
+   }
+  },
+  {
+   "name": "tty-proactive-mode",
+   "argv": [
+    "--proactivity",
+    "proactive",
+    "--permission-mode",
+    "manual"
+   ],
+   "environment": {},
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏸ manual mode on · ? for shortcuts · ← for agents",
+     "first": "⏸ manual mode on · ? for shortcuts · ← for agents"
+    },
+    "resumeCommand": "claude --proactivity proactive --permission-mode manual --resume {sid}",
+    "requests": [
+     {
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: high",
+        "names": [
+         "AskUserQuestion",
+         "ScheduleWakeup",
+         "CronCreate"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": false
+   }
+  },
+  {
+   "name": "tty-ask-accept-write",
+   "argv": [
+    "--proactivity",
+    "ask",
+    "--permission-mode",
+    "acceptEdits"
+   ],
+   "environment": {},
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "observed": {
+    "footers": {
+     "start": "⏵⏵ accept edits on (shift+tab to cycle) · ← for agents",
+     "first": "⏵⏵ accept edits on (shift+tab to cycle)"
+    },
+    "resumeCommand": "claude --proactivity ask --permission-mode acceptEdits --resume {sid}",
+    "requests": [
+     {
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [
+         "AskUserQuestion",
+         "EnterPlanMode"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     },
+     {
+      "attachment": [
+       {
+        "message": 1,
+        "role": "system",
+        "heading": "## Proactivity: low",
+        "names": [
+         "AskUserQuestion",
+         "EnterPlanMode"
+        ],
+        "statesLimits": [
+         "plan mode",
+         "permission mode",
+         "destructive"
+        ]
+       }
+      ]
+     }
+    ],
+    "fileWritten": true
+   }
+  }
+ ]
+}

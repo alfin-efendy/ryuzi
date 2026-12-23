@@ -98,6 +98,7 @@ fn held_agents(working: mpsc::Sender<std::path::PathBuf>) -> Spawner {
                 tool_uses: 0,
                 end: End::Stopped,
                 denials: Vec::new(),
+                retyped: None,
             }
         })
     });

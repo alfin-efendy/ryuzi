@@ -608,6 +608,12 @@ impl<E: Effects> Actions<E> {
         batch
     }
 
+    /// How many notifications wait to be taken, those of the tasks that ended by now included.
+    pub fn waiting_notifications(&mut self) -> usize {
+        self.taken = std::iter::from_fn(|| self.notification()).collect();
+        self.taken.len()
+    }
+
     /// Takes the next notification without blocking. Clients wait between
     /// polls after releasing the Session's Actions.
     pub fn notification(&mut self) -> Option<Notification> {
@@ -832,6 +838,13 @@ impl<E: Effects> Actions<E> {
                 .reading(self.effects.patterns());
             agents.warm_with(self.workflows.warmth.clone());
             agents.isolate_with(isolate);
+            let template = std::sync::Mutex::new(self.workflow_template(&call.id));
+            agents.refuse_with(Box::new(move |asked| {
+                let template = template.lock();
+                template
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .refusal(asked)
+            }));
             agents
         });
         if let (Some(agents), Some(keeping), Some(folder), Some(session)) =

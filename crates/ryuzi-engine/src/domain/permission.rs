@@ -5,6 +5,7 @@
 //! (fixtures/settings/permission-rule-forms-print.json).
 
 mod certain;
+mod clamp;
 mod command_class;
 mod globs;
 mod hook_paths;
@@ -14,6 +15,7 @@ mod places;
 mod policy;
 mod shell_lexing;
 mod types;
+pub use clamp::{parsed as parsed_entry, BadEntry as BadClampEntry, Clamp, Outside};
 pub use command_class::{command_class, CommandClass};
 pub(crate) use operands::action as bash_action;
 use operands::{

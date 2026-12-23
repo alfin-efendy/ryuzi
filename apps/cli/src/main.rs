@@ -20,7 +20,7 @@ use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
     commands, enrollment, files, git, git_ignore, instructions, mcp, plugins, process, repository,
-    settings, temporary,
+    settings, team_files, temporary, workflows,
 };
 use application::assembly;
 use application::chat::{
@@ -60,8 +60,16 @@ fn main() -> ExitCode {
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
+            let words: Vec<&str> = carried.iter().map(String::as_str).collect();
+            let view = cli::view_options::taken(&words);
             let shell = cli::background::shell(session_id, resume, fork_of, options, &carried);
-            let hosted = tui::Hosted { job, prompt, reply };
+            let hosted = tui::Hosted {
+                job,
+                prompt,
+                reply,
+                from_view: view.is_some(),
+                effort: view.and_then(|view| view.effort),
+            };
             (Ok(shell), Some(hosted))
         }
         invocation => (invocation, None),
@@ -76,6 +84,23 @@ fn main() -> ExitCode {
             worktree.as_ref()
         }
         Ok(Invocation::Print(options)) => options.worktree.as_ref(),
+        _ => None,
+    };
+    // A launch that gives half an identity ends before it makes a worktree.
+    let identity = match &invocation {
+        Ok(Invocation::Interactive { teammate, .. }) => match lone_teammate(teammate) {
+            Ok(None) => None,
+            // A shell launched as a teammate is not measured.
+            Ok(Some(_)) => return cli::unsupported(),
+            Err(message) => {
+                tui::name_console();
+                return cli::refuse(message, 1);
+            }
+        },
+        Ok(Invocation::Print(options)) => match lone_teammate(&options.teammate) {
+            Ok(identity) => identity,
+            Err(message) => return cli::refuse(message, 1),
+        },
         _ => None,
     };
     let launched = match worktree
@@ -121,6 +146,8 @@ fn main() -> ExitCode {
         },
         Ok(Invocation::Version { verbose }) => cli::answer(&cli::version(verbose)),
         Ok(Invocation::Help) => cli::answer(&cli::help()),
+        // Refused before any worktree is made (fixtures/background/tmux-launch-piped.json).
+        Ok(Invocation::TmuxWorktree) => cli::refuse(tmux_refusal(), 1),
         Ok(Invocation::Interactive {
             slash_commands,
             model,
@@ -136,6 +163,7 @@ fn main() -> ExitCode {
             worktree: _,
             agents,
             messaging,
+            teammate,
         }) => match open_workspace() {
             // Reopening a Session requires an onboarded profile, as before first-run setup.
             Some(opening)
@@ -164,13 +192,31 @@ fn main() -> ExitCode {
                         return cli::refuse(&format!("Error: --mcp-config: {message}"), 1)
                     }
                 };
-                let (agents, agent_model) = match launch_agents(&agents, opening.workspace()) {
-                    Ok(agents) => agents,
-                    Err(message) => {
-                        tui::name_console();
-                        return cli::refuse(&message, 1);
-                    }
-                };
+                let (mut agents, agent_model) =
+                    match launch_agents(&agents, None, opening.workspace()) {
+                        Ok(agents) => agents,
+                        Err(message) => {
+                            tui::name_console();
+                            return cli::refuse(&message, 1);
+                        }
+                    };
+                // An agent the view names and no definition has leaves the default agent
+                // (agent-view-options-120x40.json, `bad-agent`).
+                if hosted.as_ref().is_some_and(|hosted| hosted.from_view) {
+                    agents.main = match agents.main {
+                        Some(assembly::MainAgent::Option(name)) => {
+                            Some(assembly::MainAgent::Setting(name))
+                        }
+                        main => main,
+                    };
+                }
+                // The option goes before the setting, and both count with agent teams
+                // on alone (fixtures/background/teammate-mode-120x40.json).
+                if agent_teams() {
+                    agents.teammate_mode = (teammate.mode)
+                        .or_else(|| settings::teammate_mode(opening.workspace()))
+                        .unwrap_or_default();
+                }
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
                 // which is not measured, except for a background copy, which takes the one
                 // conversation of that title or else searches the picker for the value
@@ -307,10 +353,22 @@ fn main() -> ExitCode {
                 Err(message) => return cli::refuse(&message, 1),
             };
             let workspace = env::current_dir().unwrap_or_default();
-            let (agents, agent_model) = match launch_agents(&options.agents, &workspace) {
-                Ok(agents) => agents,
-                Err(message) => return cli::refuse(&message, 1),
-            };
+            // A teammate's agent type counts with its identity alone (a-type-only).
+            let agent_type = (identity.as_ref()).and(options.teammate.agent_type.as_deref());
+            let (mut agents, agent_model) =
+                match launch_agents(&options.agents, agent_type, &workspace) {
+                    Ok(agents) => agents,
+                    Err(message) => return cli::refuse(&message, 1),
+                };
+            if let Some(identity) = identity {
+                let Some(data) = profile::data_dir() else {
+                    return cli::refuse("Error: there is no profile folder for team files.", 1);
+                };
+                agents.alone = Some(application::tools::team::Alone {
+                    identity,
+                    files: Arc::new(team_files::TeamFiles::new(data)),
+                });
+            }
             let added: Vec<PathBuf> = options
                 .permissions
                 .directories
@@ -380,6 +438,7 @@ fn main() -> ExitCode {
                     commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);
                 assembly::Skills {
                     catalog: domain::command::Catalog::new(user, project, false)
+                        .with_workflows(workflows::commands(&workspace, true))
                         .with_plugins(plugins.commands()),
                     expand: commands::expand_skill,
                     find: commands::beside,
@@ -433,6 +492,7 @@ fn main() -> ExitCode {
                 added,
                 approved: Vec::new(),
                 sources: tool_sources,
+                workflows: settings::workflow_settings(&workspace),
                 trusted,
                 project_values,
                 web_search,
@@ -755,7 +815,12 @@ fn main() -> ExitCode {
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
-        Ok(Invocation::Agents { json, all, cwd }) => cli::background::agents(json, all, cwd),
+        Ok(Invocation::Agents {
+            json,
+            all,
+            cwd,
+            options,
+        }) => cli::background::agents(json, all, cwd, options),
         Ok(Invocation::Stop { words }) => cli::background::stop(&words),
         Ok(Invocation::Attach { words }) => cli::background::attach(&words),
         Ok(Invocation::Logs { words }) => cli::background::logs(&words),
@@ -858,20 +923,62 @@ fn main() -> ExitCode {
 /// (fixtures/background/agent-options-print.json, main-model); or the text the launch ends with.
 fn launch_agents(
     options: &cli::AgentOptions,
+    agent_type: Option<&str>,
     workspace: &Path,
 ) -> Result<(assembly::LaunchAgents, Option<String>), String> {
     let definitions = match &options.definitions {
         Some(value) => adapters::output::agents::from_option(value, workspace)?,
         None => Vec::new(),
     };
-    let main = (options.agent.clone().map(assembly::MainAgent::Option))
-        .or_else(|| settings::agent_setting(workspace).map(assembly::MainAgent::Setting));
+    // `--agent` goes before a teammate's `--agent-type`, and that before the setting: an unknown
+    // type is ignored (teammate-alone-print.json, a-unknown-type and a-type-and-agent).
+    let main = (options.agent.clone().map(assembly::MainAgent::Option)).or_else(|| {
+        let setting = settings::agent_setting(workspace);
+        match agent_type.filter(|name| !name.is_empty()) {
+            Some(agent_type) => Some(assembly::MainAgent::Teammate {
+                agent_type: agent_type.to_owned(),
+                setting,
+            }),
+            None => setting.map(assembly::MainAgent::Setting),
+        }
+    });
     let model = main.as_ref().and_then(|main| {
-        let (assembly::MainAgent::Option(name) | assembly::MainAgent::Setting(name)) = main;
+        let (assembly::MainAgent::Option(name)
+        | assembly::MainAgent::Setting(name)
+        | assembly::MainAgent::Teammate {
+            agent_type: name, ..
+        }) = main;
         let definition = definitions.iter().find(|agent| agent.name == *name)?;
         definition.definition.model.clone()
     });
-    Ok((assembly::LaunchAgents { definitions, main }, model))
+    let agents = assembly::LaunchAgents {
+        definitions,
+        main,
+        ..Default::default()
+    };
+    Ok((agents, model))
+}
+
+/// Whether the environment turns agent teams on for this launch.
+fn agent_teams() -> bool {
+    application::tools::agent::Switches::from_env(|name| env::var(name).ok()).teams
+}
+
+/// The teammate a launch with agent teams on says it is, if it does, or why the launch ends;
+/// with teams off the options are ignored (fixtures/background/teammate-alone-print.json,
+/// a-all-off and a-name-only-off).
+fn lone_teammate(
+    given: &cli::TeammateOptions,
+) -> Result<Option<domain::teammate::Identity>, &'static str> {
+    if !agent_teams() {
+        return Ok(None);
+    }
+    domain::teammate::Identity::given(
+        given.agent_id.as_deref(),
+        given.agent_name.as_deref(),
+        given.team_name.as_deref(),
+        given.color.as_deref(),
+    )
 }
 
 /// The system prompt options with their files read: a file's text as it is, joined to the text
@@ -1095,6 +1202,17 @@ fn enter_worktree(name: Option<&str>) -> Result<domain::worktree::Session, ExitC
             &format!("Error creating worktree: {detail}"),
             1,
         )),
+    }
+}
+
+/// Why `--tmux` with `--worktree` makes nothing on Windows: the Workspace's trust comes first.
+fn tmux_refusal() -> &'static str {
+    match workspace_trusted() {
+        true => "Error: --tmux is not supported on Windows",
+        false => {
+            "Workspace trust not yet accepted. Run `ryuzi` once in this directory and accept \
+             the trust dialog, then retry with --worktree."
+        }
     }
 }
 

@@ -38,7 +38,6 @@ pub struct Glyphs {
     pub triangle_left: &'static str,
     #[cfg(test)]
     pub triangle_right: &'static str,
-    #[cfg(test)]
     pub warning: &'static str,
 }
 
@@ -72,7 +71,6 @@ pub const UNICODE: Glyphs = Glyphs {
     triangle_left: "◀",
     #[cfg(test)]
     triangle_right: "▶",
-    #[cfg(test)]
     warning: "⚠",
 };
 
@@ -106,7 +104,6 @@ pub const FALLBACK: Glyphs = Glyphs {
     triangle_left: "◄",
     #[cfg(test)]
     triangle_right: "►",
-    #[cfg(test)]
     warning: "‼",
 };
 

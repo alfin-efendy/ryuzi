@@ -50,7 +50,13 @@ pub(super) fn confirm_bypass(
     ask: impl FnOnce() -> io::Result<Answer>,
 ) -> io::Result<Result<bool, Ending>> {
     let requested = launch.requests_bypass(sources);
-    let blocked = requested && launch.bypass_disabled(sources);
+    // The settings' own request, also where the mode of `--proactivity` stands over it: the notice
+    // is told all the same (chunk-7n4mfxe1.js `Kbo`).
+    let without_level = permission::Launch {
+        proactivity: None,
+        ..launch.clone()
+    };
+    let blocked = without_level.requests_bypass(sources) && launch.bypass_disabled(sources);
     if launch.allow_skip || (requested && !blocked) {
         let file = match consent {
             settings::BypassConsent::File(file) => Some(file),
@@ -356,6 +362,11 @@ pub(super) fn session<P: Profile>(
     let mut added = Vec::new();
     let mut left_out = Vec::new();
     for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
+        // The agent view's `--add-dir` is the answer (agent-view-options-120x40.json, `add-dir`).
+        if hosted.as_ref().is_some_and(|hosted| hosted.from_view) {
+            added.push(folder);
+            continue;
+        }
         match ask(console, &Dialog::AddDirectory(&folder))? {
             Answer::Approve(true) => added.push(folder),
             Answer::Approve(false) | Answer::Proceed => left_out.push(folder.display().to_string()),
@@ -387,6 +398,7 @@ pub(super) fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
+    let ask_is_off = permissions.settle_proactivity(|name| std::env::var(name).ok());
     view::set_max_prose_width(settings::max_prose_width(&workspace));
     super::hidden::set_shown(super::hidden::from_env());
     let user_file = settings::user_settings_file();
@@ -500,6 +512,7 @@ pub(super) fn session<P: Profile>(
         added: added.clone(),
         approved: added.clone(),
         sources,
+        workflows: settings::workflow_settings(&workspace),
         trusted: true,
         project_values: ProjectValues::default(),
         web_search,
@@ -581,6 +594,16 @@ pub(super) fn session<P: Profile>(
             return Ok(quit(1));
         }
     };
+    // The level the agent view's `--effort` names, for the Model the Session starts with
+    // (agent-view-options-120x40.json, `effort`); a Model without it keeps its own.
+    if let Some(level) = hosted.as_ref().and_then(|hosted| hosted.effort.as_deref()) {
+        if let Some(model) = chat.active() {
+            let _ = launch
+                .models
+                .effort
+                .select(&model.provider, &model.id, level);
+        }
+    }
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
@@ -593,6 +616,7 @@ pub(super) fn session<P: Profile>(
     .with_reduced_motion(settings::reduced_motion(&workspace))
     .with_announcement(&settings::company_announcements(&workspace))
     .with_powerup_banner(offer == Some(powerup::Offer::Banner))
+    .with_tmux(|name| std::env::var(name).ok())
     .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
@@ -703,9 +727,20 @@ pub(super) fn session<P: Profile>(
     if bypass_blocked {
         composer.bypass_disabled();
     }
+    if ask_is_off {
+        composer.ask_unavailable();
+    }
     composer.set_mcp_configured(has_mcp);
     if conversation.hosted {
         composer.offer_stop();
+    }
+    let workflows = startup_actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .orchestration()
+        .on;
+    if !workflows {
+        composer.withdraw_workflows();
     }
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
@@ -768,7 +803,7 @@ pub(super) fn session<P: Profile>(
         draft_press: None,
         right_press: None,
         clipboard_text: clipboard::text,
-        workflow_warning: None,
+        workflow_warnings: Vec::new(),
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

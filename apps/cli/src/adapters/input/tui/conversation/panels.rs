@@ -120,6 +120,11 @@ impl Conversation {
             Panel::Powerup(panel) => Some(panel.rows(width)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Workflows(panel) => {
+                let runs = self.workflows.seen();
+                let model = self.chat.model_id().unwrap_or_default();
+                Some(panel.rows(&runs, model, width, height))
+            }
             Panel::Backgrounding(handoff) => Some(handoff.rows(width, self.reduced_motion)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
@@ -301,6 +306,60 @@ impl Conversation {
 
     pub fn show_hooks(&mut self, panel: hooks_panel::Panel) {
         self.panel = Some(Panel::Hooks(panel));
+    }
+
+    /// /workflows: opens the panel of the Session's workflow runs, those this process launched
+    /// and those whose snapshots the Session's folder holds.
+    pub fn show_workflows(&mut self) {
+        self.workflows.take_up();
+        // The Session's folder stands beside its journal. The Actions are not asked: a running
+        // Turn holds them.
+        let folder = (self.journal.as_ref().and_then(transcript_path))
+            .map(|journal| journal.with_extension("").join("workflows"));
+        let runs = self.workflows.seen();
+        let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
+        panel.mid_turn = self.busy();
+        self.panel = Some(Panel::Workflows(panel));
+    }
+
+    /// Brings an open /workflows panel up to the runs, and to the notifications that wait for it
+    /// to close ([`Conversation::notify`]; fixtures/background/workflow-browser-120x40.json,
+    /// wb-w-live). Whether it changed.
+    pub(super) fn follow_workflows(&mut self) -> bool {
+        let Some(Panel::Workflows(panel)) = &mut self.panel else {
+            return false;
+        };
+        // While a Turn runs, the notifications wait for it and not for the panel
+        // (chunk-7efwbsvy.js `jF`). A sub-agent that holds the Actions for a moment changes
+        // nothing.
+        let waiting = match &self.actions {
+            Some((actions, _)) if self.running.is_none() => match actions.try_lock() {
+                Ok(mut actions) => actions.waiting_notifications(),
+                Err(_) => panel.waiting,
+            },
+            _ => 0,
+        };
+        panel.follow(&self.workflows.seen(), waiting)
+    }
+
+    pub(super) fn workflows_followed(&self) -> bool {
+        matches!(self.panel, Some(Panel::Workflows(_))) && self.workflows.pending() > 0
+    }
+
+    /// Takes `key` in the /workflows panel. A panel opened while a Turn ran leaves a notice.
+    pub(super) fn workflows_key(&mut self, key: Key) {
+        let runs = self.workflows.seen();
+        let Some(Panel::Workflows(panel)) = &mut self.panel else {
+            return;
+        };
+        if panel.key(key, &runs) {
+            let mid_turn = panel.mid_turn;
+            self.panel = None;
+            if mid_turn {
+                let until = Instant::now() + super::workflow_browser::DISMISSED;
+                self.workflows.dismissed_until = Some(until);
+            }
+        }
     }
 
     pub fn show_mcp(&mut self, workspace: &std::path::Path) {
@@ -515,6 +574,12 @@ impl Conversation {
             .dismissed_until
             .filter(|until| Instant::now() < *until)
             .map(|_| "Settings dialog dismissed".into())
+            .or_else(|| {
+                self.workflows
+                    .dismissed_until
+                    .filter(|until| Instant::now() < *until)
+                    .map(|_| "Dynamic workflows dialog dismissed".into())
+            })
     }
 
     /// The Session as the panel reads it, changing nothing.

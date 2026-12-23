@@ -75,6 +75,7 @@ mod menu_recordings;
 mod mermaid;
 mod model_picker;
 mod option_clicks;
+mod orchestration;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
@@ -509,7 +510,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         draft_press: None,
         right_press: None,
         clipboard_text: || None,
-        workflow_warning: None,
+        workflow_warnings: Vec::new(),
     }
 }
 
@@ -7974,6 +7975,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
                 "Grep",
                 "ListAgents",
                 "Read",
+                "ScheduleWakeup",
                 "ToolSearch",
                 "Write"
             ]

@@ -4,7 +4,7 @@
 //! dismissal and negative paths, user and project commands, the @ list outside and inside git,
 //! and both renderers.
 //!
-//! Ryuzi ships only /debug among the bundled skills (terminal/debug-command-120x40.json).
+//! Ryuzi ships only /debug (terminal/debug-command-120x40.json) and /loop among the bundled skills.
 //! Its lists omit the other bundled rows, and its description column follows the fixtures'
 //! rule from its own commands (23 cells,
 //! from /auto-mode-setup and /team-onboarding). Rows that depend on an Active Model are blank
@@ -89,7 +89,7 @@ fn composer_rows(size: (usize, usize), draft: &str) -> Vec<(usize, String)> {
 }
 
 /// Ryuzi's built-in rows as the menu lists them, with their descriptions.
-const BUILT_INS: [(&str, &str); 64] = [
+const BUILT_INS: [(&str, &str); 65] = [
     ("/add-dir", "Add a working directory"),
     ("/auto-mode-setup", "Teach auto mode about your environment"),
     (
@@ -198,6 +198,10 @@ const BUILT_INS: [(&str, &str); 64] = [
         "Initialize a new AGENTS.md file with codebase documentation",
     ),
     ("/insights", "Generate a report analyzing your Ryuzi sessions"),
+    (
+        "/loop",
+        "Run a task again and again, at an interval or at the model's pace",
+    ),
     ("/statusline", "Set up the status line"),
     (
         "/team-onboarding",
@@ -301,9 +305,9 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     let mut open = from(31, &entries(&first, Some(0), COLUMN));
     open.extend(composer_rows((120, 40), "/"));
     let last = [
-        "/debug",
         "/init",
         "/insights",
+        "/loop",
         "/statusline",
         "/team-onboarding",
     ];
@@ -367,13 +371,18 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     ));
     open.push((19, continued("terminal", COLUMN)));
     open.extend(composer_rows((80, 24), "/"));
-    // /init takes two rows; cut at the top of the window, it is left out.
+    // /loop takes two rows; /insights above it does not fit and is left out.
     let up = vec![
-        (15, String::new()),
         (
-            16,
-            entry(false, "/insights", described("/insights"), COLUMN),
+            15,
+            entry(
+                false,
+                "/loop",
+                "Run a task again and again, at an interval or at the",
+                COLUMN,
+            ),
         ),
+        (16, continued("model's pace", COLUMN)),
         (
             17,
             entry(false, "/statusline", described("/statusline"), COLUMN),

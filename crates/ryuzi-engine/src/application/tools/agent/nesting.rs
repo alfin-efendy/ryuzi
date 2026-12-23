@@ -227,6 +227,7 @@ impl Runner {
             limits: self.limits,
             running: self.running.clone(),
             team: self.team.clone(),
+            alone: self.alone.clone(),
             observers_on: self.observers_on,
             observing: self.observing.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),

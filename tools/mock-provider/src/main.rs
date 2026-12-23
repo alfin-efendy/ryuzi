@@ -578,6 +578,13 @@ fn stream_reply(
                         return event.replace("{{task_output}}", &escape(path));
                     }
                 }
+                // A queued shutdown approval names the request its conversation was sent.
+                if event.contains("{{shutdown_id}}") {
+                    if let Some((_, rest)) = stream.body.rsplit_once(r#"\"requestId\":\""#) {
+                        let id = rest.split_once('\\').map_or(rest, |(id, _)| id);
+                        return event.replace("{{shutdown_id}}", id);
+                    }
+                }
                 // A queued SendMessage can name the sub-agent a ListAgents result listed by ID.
                 if event.contains("{{listed_agent}}") {
                     if let Some(id) = listed_agent(stream.body) {

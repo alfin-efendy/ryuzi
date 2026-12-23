@@ -192,6 +192,7 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         },
         provider_access: Box::new(|| Ok(access(Vec::new()))),
         journal: None,
+        workflows: Default::default(),
     }
 }
 
@@ -798,6 +799,7 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
             None,
         ),
         journal: None,
+        workflows: Default::default(),
     }
 }
 
@@ -1457,4 +1459,155 @@ fn the_session_step_returns_the_notice_of_a_server_that_failed_to_start() {
         notices[0].starts_with("MCP server \"broken\" failed"),
         "{notices:?}"
     );
+}
+
+/// `--proactivity ask` and `proactive` set the mode a Session starts in where the launch names
+/// none: over the settings' default mode (proactivity-print.json, noauto-proactive-settings-*, and
+/// chunk-7n4mfxe1.js `Kbo` for ask) and over a reopened journal's saved mode (chunk-rh5zq3bb.js:
+/// a mode the level decided is pinned; not recorded).
+#[test]
+fn a_level_starts_in_its_own_mode_over_the_settings_and_a_saved_mode() {
+    use crate::application::assembly::permissions::policy;
+    use crate::domain::proactivity::Level;
+    use Mode::{AcceptEdits, BypassPermissions, DontAsk, Plan};
+    let level = |level| Launch {
+        proactivity: Some(level),
+        ..Launch::default()
+    };
+    let id = Reopen::Resume("0b2b2b2b-0000-4000-8000-b2b2b2b2b2b2".to_owned());
+    let resume = Opening::Launch(Entrypoint::Shell, &id);
+    let latest = Opening::Launch(Entrypoint::Shell, &Reopen::Continue);
+    let mode = |launch: &Launch, setting: Option<Mode>, saved: Option<Mode>, opening| {
+        let settings = SourceSettings {
+            default_mode: setting.map(Some),
+            ..SourceSettings::default()
+        };
+        let sources = [(Source::User, &settings)];
+        let saved = saved.map(SavedMode::PromptOrKey);
+        policy(Entrypoint::Shell, launch, &sources, true, saved, opening).mode
+    };
+    for (launch, started) in [
+        (level(Level::Ask), Mode::Default),
+        (level(Level::Proactive), AcceptEdits),
+    ] {
+        for setting in [AcceptEdits, Plan, DontAsk, BypassPermissions] {
+            assert_eq!(mode(&launch, Some(setting), None, resume), started);
+        }
+        for opening in [resume, latest, Opening::Picker] {
+            for saved in [Plan, AcceptEdits] {
+                assert_eq!(mode(&launch, None, Some(saved), opening), started);
+            }
+        }
+        // The bypass a level sets aside needs no consent.
+        let bypass = SourceSettings {
+            default_mode: Some(Some(BypassPermissions)),
+            ..SourceSettings::default()
+        };
+        assert!(!launch.requests_bypass(&[(Source::User, &bypass)]));
+        let named = Launch {
+            mode: Some(DontAsk),
+            ..launch
+        };
+        assert_eq!(mode(&named, Some(AcceptEdits), None, resume), DontAsk);
+    }
+    let default = level(Level::Default);
+    assert_eq!(mode(&default, Some(DontAsk), None, resume), DontAsk);
+    assert_eq!(mode(&default, None, Some(Plan), resume), Plan);
+}
+
+/// RYUZI_DISABLE_PROACTIVITY drops the level. `ask` then starts in the default mode as if
+/// --permission-mode named it (chunk-8wnzpmd9.js `wl`), `proactive` in the settings' mode.
+#[test]
+fn a_level_that_is_turned_off_leaves_ask_in_the_default_mode() {
+    use crate::domain::proactivity::Level;
+    let off = |name: &str| (name == "RYUZI_DISABLE_PROACTIVITY").then(|| "1".to_owned());
+    let accept = SourceSettings {
+        default_mode: Some(Some(Mode::AcceptEdits)),
+        ..SourceSettings::default()
+    };
+    let started = |level, mode| {
+        let launch = Launch {
+            proactivity: Some(level),
+            mode,
+            ..Launch::default()
+        };
+        let grants = Grants {
+            entrypoint: Entrypoint::Print,
+            workspace: Path::new(WORKSPACE),
+            launch: &launch,
+            approved: &[],
+            trusted: true,
+        };
+        let opening = Opening::Launch(Entrypoint::Print, &Reopen::New);
+        let sources = [(Source::User, accept.clone())];
+        let files = Files::default();
+        actions(&grants, &sources, None, opening, false, Bare, &files, &off).mode()
+    };
+    assert_eq!(started(Level::Ask, None), Mode::Default);
+    assert_eq!(started(Level::Ask, Some(Mode::Plan)), Mode::Plan);
+    assert_eq!(started(Level::Proactive, None), Mode::AcceptEdits);
+}
+
+/// A mode the user changed to is no longer the level's, also once the level's own mode is back:
+/// `/resume` then restores a saved plan mode, and else keeps the mode the user changed to over the
+/// settings' default mode (chunk-cw4tx8gp.js `s1`, chunk-rh5zq3bb.js `vQn`, chunk-7efwbsvy.js;
+/// not recorded).
+#[test]
+fn a_picked_session_restores_plan_mode_once_the_user_changed_the_mode() {
+    use crate::domain::proactivity::Level::{self, Ask, Proactive};
+    use Mode::{AcceptEdits, Default, Plan};
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let picked = |level: Level, changes: &[Mode], saved: Option<Mode>| {
+        let launch = Launch {
+            proactivity: Some(level),
+            ..Launch::default()
+        };
+        let mut inputs = shell_inputs(&plugins);
+        inputs.permissions = launch.clone();
+        let (session, _) = open(
+            inputs,
+            ClientCapabilities::all(),
+            Bare,
+            &mut files.ports(&mut Servers::default()),
+        )
+        .unwrap();
+        for mode in changes {
+            session.actions.lock().unwrap().set_shell_mode(*mode);
+        }
+        let grants = Grants {
+            entrypoint: Entrypoint::Shell,
+            workspace: Path::new(WORKSPACE),
+            launch: &launch,
+            approved: &[],
+            trusted: true,
+        };
+        let accept = SourceSettings {
+            default_mode: Some(Some(AcceptEdits)),
+            ..SourceSettings::default()
+        };
+        let settings = Settings(vec![(Source::User, accept)]);
+        let saved = saved.map(SavedMode::PromptOrKey);
+        (session.actions).resume_picked(&grants, saved, &settings, &files);
+        let mode = session.actions.lock().unwrap().mode();
+        mode
+    };
+    let mut failures = Vec::new();
+    for (level, changes, saved, expected) in [
+        // The shell sets the mode of the launch again as it takes the Session over.
+        (Proactive, &[AcceptEdits][..], Some(Plan), AcceptEdits),
+        (Ask, &[Default], Some(Plan), Default),
+        (Proactive, &[Default], Some(Plan), Plan),
+        (Proactive, &[Plan, Default, AcceptEdits], Some(Plan), Plan),
+        (Ask, &[AcceptEdits, Plan, Default], Some(Plan), Plan),
+        (Ask, &[Plan], None, Plan),
+        (Ask, &[AcceptEdits, Plan, Default], None, Default),
+        (Proactive, &[Default], None, Default),
+    ] {
+        let mode = picked(level, changes, saved);
+        if mode != expected {
+            failures.push((level, changes, saved, mode, expected));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
 }

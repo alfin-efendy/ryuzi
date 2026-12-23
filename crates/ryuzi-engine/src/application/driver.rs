@@ -17,10 +17,12 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::chat::{AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing};
+use super::chat::{
+    AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing, USER_INTERRUPT,
+};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
 use super::retry::{Interrupt, Retrying};
@@ -34,6 +36,7 @@ use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
 use crate::domain::journal::{self, Record};
 use crate::domain::model::ModelRef;
+use crate::domain::orchestration::Switches;
 use crate::domain::permission::Mode;
 use crate::domain::session::{ContextAnchor, Entrypoint, Message};
 use crate::domain::turn::{self, Event as Part, Reply, TurnError, Usage};
@@ -200,6 +203,8 @@ struct SessionState {
     spending: Mutex<Spending>,
     launching: Mutex<Option<launcher::Launching>>,
     workers: Mutex<launcher::Workers>,
+    /// The workflow switches of the Session ([`Handle::orchestrate`]).
+    orchestration: OnceLock<Switches>,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -895,6 +900,8 @@ pub struct Submission {
     pub options: Options,
     pub outgoing: Outgoing,
     pub prompt: Option<String>,
+    /// The user typed the prompt in the shell, so that the `ultracode` keyword in it counts.
+    pub typed: bool,
     pub prompt_hooks_ran: bool,
     pub interrupt: Option<Interrupt>,
     pub recorded: Message,
@@ -974,6 +981,7 @@ fn run<E: Effects>(
         attached,
         hooks,
         log: worker_log,
+        typed,
         ..
     } = turn.input;
     let mut actions = turn.actions.map(|actions| (actions, hooks));
@@ -994,6 +1002,26 @@ fn run<E: Effects>(
     let mut notice = |text| {
         let _ = send.send(Event::Notice(text));
     };
+    // A typed line asks by its words; an expanded command's line starts with `/` and asks for
+    // nothing. A Turn that answers a Session handed over added these already.
+    let orchestration = match (session.orchestration.get(), &recorded_before) {
+        (Some(switches), None) if actions.is_some() => {
+            let request = &outgoing.request;
+            let line = match &recorded {
+                Message::User(text) => Some(text.as_str()),
+                // The first of the prompts queued together (chunk-7efwbsvy.js, `ur`).
+                Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+                    Content::Text(text) if text != USER_INTERRUPT => Some(text.as_str()),
+                    _ => None,
+                }),
+                _ => None,
+            };
+            let environment = request.context.environment.as_deref();
+            let line = line.filter(|_| typed);
+            switches.notes(&request.messages, environment, line, &request.model)
+        }
+        _ => Vec::new(),
+    };
     let resumed = recorded_before.is_some();
     let prepare = || -> Result<_, PromptFailure> {
         if let Some(context) = recorded_before {
@@ -1012,7 +1040,7 @@ fn run<E: Effects>(
             journal
                 .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
                 .map_err(PromptFailure::Journal)?;
-            for note in &notes {
+            for note in notes.iter().chain(&orchestration) {
                 journal.message(note).map_err(PromptFailure::Journal)?;
             }
         }
@@ -1043,6 +1071,17 @@ fn run<E: Effects>(
     // The client put the context of the prompt hooks it ran into its request and its history.
     if prompt_hooks_ran {
         notes.clear();
+    }
+    if !orchestration.is_empty() {
+        let added = orchestration.iter().cloned();
+        let request = &mut outgoing.request;
+        request.messages.extend(added.clone());
+        if let Some(environment) = &mut Arc::make_mut(&mut request.context).environment {
+            hooks::in_environment(&mut request.messages, environment);
+        }
+        let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
+        log.records.extend(added.map(Record::Message));
+        notes.extend(orchestration);
     }
     let _ = ready.send(Ok(()));
     // Let the executable tests lose the Turn's event sender after prompt confirmation.
@@ -2366,6 +2405,12 @@ impl<E: Effects + Send + 'static> Handle<E> {
             Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }
+    }
+
+    /// Adds to each Turn what `switches` ask of the Model: the `ultracode` setting's standing
+    /// instruction and what the keyword in a prompt the user typed asks for.
+    pub fn orchestrate(&self, switches: Switches) {
+        let _ = self.owner.session.orchestration.set(switches);
     }
 
     /// Prices the Session's replies with the user's `modelPricing` table, `prices`, which the

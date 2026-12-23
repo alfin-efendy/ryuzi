@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use super::super::super::agent::Template;
 use super::super::super::tests::call;
 use super::super::super::{Actions, Check, Notification};
-use super::super::agents::{Attempt, End, Isolate, Spawned, Spawner, Start, Waiting};
+use super::super::agents::{Attempt, Began, End, Isolate, Spawned, Spawner, Start, Waiting, NAME};
 use super::super::records::Keeping;
 use super::super::{new_run, validation, Catalog, Globals, Offline, Origin, Runs, State, Wall};
 use super::{end_of, runner, WATCHDOG};
@@ -149,6 +149,18 @@ fn spawned(id: String, end: End, tokens: u64) -> Spawned {
         tool_uses: 0,
         end,
         denials: Vec::new(),
+        retyped: None,
+    }
+}
+
+/// The agent `id` of the default type, on the Turn's Model.
+fn began(id: &str) -> Began<'_> {
+    Began {
+        id,
+        kind: NAME,
+        built_in: true,
+        model: MODEL,
+        turn: MODEL,
     }
 }
 
@@ -176,7 +188,7 @@ fn as_recorded(journal: &[Value]) -> (Spawner, Arc<Mutex<Vec<String>>>) {
         let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
         let next = answers.get_mut(task).and_then(VecDeque::pop_front);
         let (id, end) = next.unwrap_or_else(|| panic!("no recorded agent left for {task}"));
-        (attempt.begin)(&id, MODEL, MODEL);
+        let _ = (attempt.begin)(began(&id));
         let tokens = if matches!(end, End::Completed(_)) {
             13
         } else {
@@ -315,7 +327,7 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
     let asked = Mutex::new(asked);
     let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
         let (end, ended) = mpsc::channel();
-        (attempt.begin)("a0000000000000001", MODEL, MODEL);
+        let _ = (attempt.begin)(began("a0000000000000001"));
         let asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = asked.send(Held { end });
         Box::new(move || {

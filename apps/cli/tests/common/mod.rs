@@ -26,7 +26,7 @@ use json::Json;
 /// fixtures/background/subagent-offer-print.json offers Agent first,
 /// fixtures/background/list-agents-command-120x40.json ListAgents directly, and Workflow between
 /// ToolSearch and Write (fixtures/background/workflow-inline-print.json, wf-quick).
-pub const OFFERED: [&str; 11] = [
+pub const OFFERED: [&str; 12] = [
     "Agent",
     "Bash",
     "Edit",
@@ -34,11 +34,20 @@ pub const OFFERED: [&str; 11] = [
     "Grep",
     "ListAgents",
     "Read",
+    "ScheduleWakeup",
     "Skill",
     "ToolSearch",
     "Workflow",
     "Write",
 ];
+/// The tools a Session and its sub-agents have besides Read, and besides Agent and Workflow,
+/// which start them: with these denied, a type whose own list takes Read and Agent is left none.
+pub const ALL_BUT_READ: &str = concat!(
+    "Bash,Edit,Glob,Grep,Skill,Write,EnterWorktree,ExitWorktree,NotebookEdit,TaskStop,",
+    "WebFetch,WebSearch,ListAgents,SendMessage,Monitor,",
+    "CronCreate,CronDelete,CronList"
+);
+
 /// A foreground sub-agent's offer in fixtures/background/subagent-run-print.json (run-2, request
 /// 2), restricted to Ryuzi: Agent too, below the spawn depth limit
 /// (f12-background-and-delegated-work/02), and ListAgents, but no Workflow, which only the main
@@ -61,7 +70,7 @@ pub const SUBAGENT_OFFERED: [&str; 10] = [
 /// fixtures/authorization/ask-user-question-single-and-other-120x40.json, restricted to Ryuzi,
 /// and Workflow between ToolSearch and Write, as workflow-shell-120x40.json's shell offers it
 /// (f12-background-and-delegated-work/53).
-pub const SHELL_OFFERED: [&str; 12] = [
+pub const SHELL_OFFERED: [&str; 13] = [
     "Agent",
     "AskUserQuestion",
     "Bash",
@@ -70,6 +79,7 @@ pub const SHELL_OFFERED: [&str; 12] = [
     "Grep",
     "ListAgents",
     "Read",
+    "ScheduleWakeup",
     "Skill",
     "ToolSearch",
     "Workflow",

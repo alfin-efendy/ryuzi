@@ -7,7 +7,7 @@
 - Deviates from reference: yes: the heading, the `general-purpose` line and the frame after an agent file's body are Ryuzi's own prose, a call with `run_in_background` true is refused, and the shell offers no Agent tool
 - Spec: f12/R13
 - Amends: none
-- Amended by: 0072, 0091
+- Amended by: 0072, 0091, 0094
 - Superseded by: none
 
 ## Context
@@ -23,6 +23,8 @@ Project agent files count in an untrusted Workspace, as in the comparator: they 
 **Amended 2026-12-17 — corrections to narrowing a sub-agent's tools.** A `disallowedTools` value that cannot be read is not ignored: the agent is still listed with `Tools: None`, and its sub-agent is refused before it starts with the zero-tools refusal, as for an unreadable `tools` list (`Tools::Invalid`; decided here, not measured); entries readable from a partly readable list stay withheld. Blanks around a tool name are trimmed in both lists, before any rule content and for a name without `(`: `"Read "` declares `Read`, which narrows, and `" Bash "` excludes `Bash`. A sub-agent keeps its parent's limits, exclusions and configured hooks: the file's exclusions are added to the ones the parent already held (never replacing them), a declared list is resolved through the inventory the parent's limits leave, and a tool the file withholds runs no PreToolUse or PostToolUse hook and gets the not-offered text (`file_exclusion_skips_hooks`); the file's `hooks` member stays ignored. The entries of `disallowedTools` stay exact tool names: a star there is no pattern (not measured).
 
 **Amended 2026-12-21 — the shell's Agent offer (ADR 0091).** The sentence above that the shell offers no Agent tool no longer holds: the shell offers the Agent tool (`agent::SHELL` in `crates/ryuzi-engine/src/application/tools/agent.rs`), and every call of it launches a background sub-agent, which the engine's launcher (`crates/ryuzi-engine/src/application/driver/launcher.rs`, ticket f12-background-and-delegated-work/38) runs once the Turn has ended. What this record decides about agent files and narrowing applies to it unchanged. Print mode's background sub-agents run from their calls on (ADR 0091), and since 2026-12-22 the shell's do too (ADR 0091's note of that date).
+
+**Amended 2026-12-22 — a type left without a tool (ADR 0094).** The sentences above that refuse a sub-agent whose offer ends empty hold no longer where `disallowedTools` names, without rule content, the tool of every entry of the `tools` list, or where the type has no `tools` list: that sub-agent runs without tools. An unreadable `tools` or `disallowedTools` value refuses as before.
 
 ## Options not chosen
 

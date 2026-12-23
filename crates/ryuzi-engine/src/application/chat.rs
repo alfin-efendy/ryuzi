@@ -1413,6 +1413,16 @@ impl Chat {
             .unwrap_or_default()
     }
 
+    /// The context of a request to `model` with the conversation's `messages`, whose environment
+    /// message takes the texts of the first prompt.
+    fn conversation_context(&self, model: &str, messages: &mut Vec<Message>) -> Arc<Context> {
+        let mut context = self.request_context(model);
+        if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+            super::hooks::in_environment(messages, environment);
+        }
+        context
+    }
+
     fn request_context(&self, model: &str) -> Arc<Context> {
         let mut context = self.context.clone();
         let judgement = self.inventory.as_ref().map(|i| tools::judged(&i.judgement));
@@ -2200,10 +2210,7 @@ impl Chat {
         }
         crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
-        let mut context = self.request_context(&model);
-        if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
-            super::hooks::in_environment(&mut messages, environment);
-        }
+        let mut context = self.conversation_context(&model, &mut messages);
         if !mentioned.notices.is_empty() {
             context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
         }
@@ -2256,7 +2263,8 @@ impl Chat {
         let mut outgoing = self.history_request(self.session.context_model()?)?;
         let model = outgoing.request.model.clone();
         outgoing.request.tools = self.offered_for(&model);
-        outgoing.request.context = self.request_context(&model);
+        outgoing.request.context =
+            self.conversation_context(&model, &mut outgoing.request.messages);
         Ok(outgoing)
     }
 
@@ -2330,8 +2338,6 @@ impl Chat {
         let model = outgoing.request.model.clone();
         let request = &mut outgoing.request;
         request.tools = self.offered_for(&model);
-        request.context = self.request_context(&model);
-        Arc::make_mut(&mut request.context).compacting = true;
         if let Some(end) = before {
             request.messages.truncate(end);
         } else if role == "compaction"
@@ -2339,6 +2345,8 @@ impl Chat {
         {
             request.messages.pop();
         }
+        request.context = self.conversation_context(&model, &mut request.messages);
+        Arc::make_mut(&mut request.context).compacting = true;
         request.messages.push(Message::User(prompt));
         Ok(outgoing)
     }

@@ -7,8 +7,10 @@ use std::thread;
 use std::time::Instant;
 
 use super::skill_panel::Skill;
-use crate::adapters::output::{commands, plugins};
+use crate::adapters::input::debug::truthy;
+use crate::adapters::output::{commands, plugins, workflows};
 use crate::domain::command::{Catalog, Command, Origin};
+use crate::domain::looping;
 
 use commands::watch::Watch;
 
@@ -247,8 +249,11 @@ impl Watcher {
         invocation: &Invocation,
         discovered: bool,
     ) -> Result<(String, String), Refusal> {
-        let mut fresh = if invocation.command.origin == Origin::Plugin {
-            // Plugin manifests can change the name, location or enablement of the selected file.
+        let file = invocation.command.file.as_ref();
+        let workflow = file.is_some_and(|file| file.workflow.is_some());
+        let mut fresh = if workflow || invocation.command.origin == Origin::Plugin {
+            // A name's workflow is decided by all the definitions, and plugin manifests can
+            // change the name, location or enablement of the selected file.
             self.catalog()
         } else {
             let (user, project) = commands::named(
@@ -280,5 +285,13 @@ fn catalog(
 ) -> Catalog {
     let (user, project) =
         commands::contributions(workspace, data_dir, |folder| watch.watches(folder));
-    Catalog::new(user, project, false).with_plugins(plugins)
+    let catalog = Catalog::new(user, project, false)
+        .with_workflows(workflows::commands(workspace, false))
+        .with_plugins(plugins);
+    // With the Cron tools off there is no /loop (fixtures/background/loop-print.json,
+    // loop-cron-off).
+    match truthy(std::env::var("RYUZI_DISABLE_CRON").ok()) {
+        true => catalog.without(looping::NAME),
+        false => catalog,
+    }
 }

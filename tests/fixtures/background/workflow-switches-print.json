@@ -1,0 +1,338 @@
+{
+ "case": "workflow-switches-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/31, case files driver/f12_31_print.py and driver/f12_31_tty.py of the comparator harness, normalized by driver/f12_31_fixture.py",
+ "summary": "Workflow is offered unless CLAUDE_CODE_DISABLE_WORKFLOWS is true, CLAUDE_CODE_WORKFLOWS is false, disableWorkflows is true or enableWorkflows is false; any one of the four turns it off, whatever the others say. A setting is read from the merged settings, the local file over the user's. The size guideline is in the Workflow description: medium (under 10 agents) as the default, the configured size with its count (small 5, medium 10, large 50), and no guideline for unrestricted; an unknown value is as unset. In print mode the size warning variables show nothing and add nothing to a request.",
+ "switches": [
+  {
+   "case": "base",
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "disable-var",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "disable-var-yes",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "yes"
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "disable-var-false",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "0"
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "var-false",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "0"
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "var-off",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "off"
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "var-true",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "1"
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "var-bogus",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "bogus"
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "var-empty",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": ""
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "set-disable",
+   "userSettings": {
+    "disableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "set-disable-false",
+   "userSettings": {
+    "disableWorkflows": false
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "set-enable-false",
+   "userSettings": {
+    "enableWorkflows": false
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "set-enable-true",
+   "userSettings": {
+    "enableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "var-true+disable-var",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "1",
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "var-true+set-disable",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "1"
+   },
+   "userSettings": {
+    "disableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "var-true+set-enable-false",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "1"
+   },
+   "userSettings": {
+    "enableWorkflows": false
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "var-false+set-enable-true",
+   "env": {
+    "CLAUDE_CODE_WORKFLOWS": "0"
+   },
+   "userSettings": {
+    "enableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "disable-var+set-enable-true",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "userSettings": {
+    "enableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "disable-var-false+set-disable",
+   "env": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "0"
+   },
+   "userSettings": {
+    "disableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "set-disable+set-enable-true",
+   "userSettings": {
+    "disableWorkflows": true,
+    "enableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "set-disable-false+set-enable-false",
+   "userSettings": {
+    "disableWorkflows": false,
+    "enableWorkflows": false
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "local-enable-false",
+   "localSettings": {
+    "enableWorkflows": false
+   },
+   "expect": {
+    "workflowOffered": false
+   }
+  },
+  {
+   "case": "local-true+user-false",
+   "userSettings": {
+    "enableWorkflows": false
+   },
+   "localSettings": {
+    "enableWorkflows": true
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  },
+  {
+   "case": "local-false+user-disable-true",
+   "userSettings": {
+    "disableWorkflows": true
+   },
+   "localSettings": {
+    "disableWorkflows": false
+   },
+   "expect": {
+    "workflowOffered": true
+   }
+  }
+ ],
+ "sizes": [
+  {
+   "case": "size-unset",
+   "expect": {
+    "guideline": {
+     "size": "medium",
+     "agents": 10,
+     "default": true,
+     "place": "Workflow description"
+    }
+   }
+  },
+  {
+   "case": "size-small",
+   "userSettings": {
+    "workflowSizeGuideline": "small"
+   },
+   "expect": {
+    "guideline": {
+     "size": "small",
+     "agents": 5,
+     "default": false,
+     "place": "Workflow description"
+    }
+   }
+  },
+  {
+   "case": "size-medium",
+   "userSettings": {
+    "workflowSizeGuideline": "medium"
+   },
+   "expect": {
+    "guideline": {
+     "size": "medium",
+     "agents": 10,
+     "default": false,
+     "place": "Workflow description"
+    }
+   }
+  },
+  {
+   "case": "size-large",
+   "userSettings": {
+    "workflowSizeGuideline": "large"
+   },
+   "expect": {
+    "guideline": {
+     "size": "large",
+     "agents": 50,
+     "default": false,
+     "place": "Workflow description"
+    }
+   }
+  },
+  {
+   "case": "size-unrestricted",
+   "userSettings": {
+    "workflowSizeGuideline": "unrestricted"
+   },
+   "expect": {
+    "guideline": null
+   }
+  },
+  {
+   "case": "size-bogus",
+   "userSettings": {
+    "workflowSizeGuideline": "huge"
+   },
+   "expect": {
+    "guideline": {
+     "size": "medium",
+     "agents": 10,
+     "default": true,
+     "place": "Workflow description"
+    }
+   }
+  }
+ ],
+ "warning": {
+  "env": {
+   "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS": "1",
+   "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS": "1",
+   "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+  },
+  "script": "export const meta = { name: 'size-probe', description: 'Size probe' };\nawait agent('PROBE-ONE');\nawait agent('PROBE-TWO');\nreturn 'done';",
+  "expect": {
+   "shown": false
+  }
+ },
+ "coverage": "Recorded: each variable and setting alone and in disagreeing pairs; the five guideline values and an unknown one; a two-agent run with both warning variables at 1. Not covered: managed settings and organization policy (F09), the Pro plan default."
+}

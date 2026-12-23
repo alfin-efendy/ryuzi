@@ -733,9 +733,8 @@ fn stop_and_daemon_are_unknown_in_a_shell_while_a_service_runs() {
     steps.extend(shell::exit_by_ctrl_c_twice());
     let capture = bench.launch(&[], &steps);
     let plain = recorded_rows(STOP, "notBackground", 1, "stop-after1");
-    // Ryuzi has no /loop, which the comparator suggests.
-    let unknown =
-        recorded_row(&plain, "∷ Unknown command: /stop").replace(". Did you mean /loop?", "");
+    // The row suggests /loop, the closest command this shell has.
+    let unknown = recorded_row(&plain, "∷ Unknown command: /stop");
     assert!(
         has_row(capture.screen("stopped"), &unknown),
         "{}",

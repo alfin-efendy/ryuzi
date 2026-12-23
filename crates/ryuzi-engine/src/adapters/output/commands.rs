@@ -180,6 +180,7 @@ fn read(name: String, path: PathBuf, origin: Origin, skill: bool) -> Option<Comm
         skill,
         user_invocable: front.get("user-invocable") != Some("false"),
         model_invocable: front.get("disable-model-invocation") != Some("true"),
+        workflow: None,
     });
     Some(command)
 }
@@ -209,6 +210,11 @@ fn read_text(path: &Path) -> Option<String> {
 /// The text blocks a selected Markdown contribution sends to the Active Model.
 pub fn expand(command: &Command, args: &str) -> Option<(String, String)> {
     let file = command.file.as_ref()?;
+    // A workflow's prompt is made from what its `meta` said at discovery, not from its file.
+    if let Some(workflow) = &file.workflow {
+        let args = args.trim();
+        return Some((tags(&command.name, args), workflow.prompt(args)));
+    }
     let text = read_text(&file.path)?;
     let front = front_matter::parse(&text);
     if front.get("user-invocable") == Some("false") {
@@ -233,6 +239,17 @@ pub fn tags(name: &str, args: &str) -> String {
 /// Check the same file snapshot that supplies the body, even if it changed after discovery.
 pub fn expand_skill(command: &Command, args: &str) -> Result<SkillPrompt, SkillError> {
     let file = command.file.as_ref().ok_or(SkillError::Unknown)?;
+    if let Some(workflow) = &file.workflow {
+        return match file.model_invocable {
+            // It loads only after a person's approval or under an allow rule, as a skill that
+            // declares tools does (workflow-commands-print.json, p-skill).
+            true => Ok(SkillPrompt {
+                body: workflow.prompt(args),
+                declares_tools: true,
+            }),
+            false => Err(SkillError::Disabled),
+        };
+    }
     let text = read_text(&file.path).ok_or(SkillError::Unknown)?;
     let front = front_matter::parse(&text);
     if front.get("disable-model-invocation") == Some("true") {

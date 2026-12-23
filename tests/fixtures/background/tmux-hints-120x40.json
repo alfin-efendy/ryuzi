@@ -1,0 +1,438 @@
+{
+ "case": "tmux-hints-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "6b15f237-c23d-5db4-aff6-7b03122ff5ca",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline harness on the host, driver f12_24_tmux.py. Each run has a fresh home, profile, app data and temporary directory; NO_COLOR is set.",
+  "Steps: the composer, Ctrl+O, Ctrl+O, exit. t-plain then sends one prompt and presses Ctrl+O twice more."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "summary": "CLAUDE_CODE_TMUX_SESSION adds one information notice. It takes the slot under the header when no other information notice holds it, and otherwise it is counted as a hidden notice that the detailed transcript shows.",
+ "cases": [
+  {
+   "name": "t-unset",
+   "note": "No variable.",
+   "env": {},
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    }
+   }
+  },
+  {
+   "name": "t-plain",
+   "note": "Session and prefix.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with C-b d"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "afterTurn": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)",
+     "11": "❯ Say hi.",
+     "13": "● tmux probe reply",
+     "15": "✻ Brewed for 0s · done 3:16 PM"
+    },
+    "afterTurnDetailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with C-b d",
+     "12": "❯ Say hi.",
+     "14": "                                                                                               03:16 PM claude-opus-5-5",
+     "15": "● tmux probe reply",
+     "17": "✻ Brewed for 0s · done 3:16 PM"
+    }
+   }
+  },
+  {
+   "name": "t-true",
+   "note": "Conflicts true.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b",
+    "CLAUDE_CODE_TMUX_PREFIX_CONFLICTS": "true"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with C-b C-b d (press prefix twice - Claude uses C-b)"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    }
+   }
+  },
+  {
+   "name": "t-false",
+   "note": "Conflicts false shows the plain hint.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b",
+    "CLAUDE_CODE_TMUX_PREFIX_CONFLICTS": "false"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with C-b d"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    }
+   }
+  },
+  {
+   "name": "t-one",
+   "note": "Conflicts 1.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b",
+    "CLAUDE_CODE_TMUX_PREFIX_CONFLICTS": "1"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with C-b C-b d (press prefix twice - Claude uses C-b)"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    }
+   }
+  },
+  {
+   "name": "t-zero",
+   "note": "Conflicts 0.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b",
+    "CLAUDE_CODE_TMUX_PREFIX_CONFLICTS": "0"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with C-b d"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    }
+   }
+  },
+  {
+   "name": "t-no-prefix",
+   "note": "A session without a prefix.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "10": "  tmux session: c12tmux · detach with undefined d"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes",
+     "9": "  1 more notice hidden (ctrl+o to expand)"
+    }
+   }
+  },
+  {
+   "name": "t-empty-session",
+   "note": "An empty session name.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    },
+    "detailed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    },
+    "closed": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ Auto mode is now Claude Code's default permission mode.",
+     "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+     "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+     "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    }
+   }
+  },
+  {
+   "name": "t-alone",
+   "note": "No other notice takes the one information slot: the default permission mode is set, so no announcement shows.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ tmux session: c12tmux · detach with C-b d"
+    }
+   },
+   "userSettings": {
+    "theme": "auto",
+    "permissions": {
+     "defaultMode": "default"
+    }
+   }
+  },
+  {
+   "name": "t-alone-true",
+   "note": "The same with conflicts true.",
+   "env": {
+    "CLAUDE_CODE_TMUX_SESSION": "c12tmux",
+    "CLAUDE_CODE_TMUX_PREFIX": "C-b",
+    "CLAUDE_CODE_TMUX_PREFIX_CONFLICTS": "true"
+   },
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws",
+     "5": "▎ tmux session: c12tmux · detach with C-b C-b d (press prefix twice - Claude uses C-b)"
+    }
+   },
+   "userSettings": {
+    "theme": "auto",
+    "permissions": {
+     "defaultMode": "default"
+    }
+   }
+  },
+  {
+   "name": "t-alone-unset",
+   "note": "The same without a variable.",
+   "env": {},
+   "snapshots": {
+    "start": {
+     "1": " ▐▛███▛█   Claude Code v2.1.337",
+     "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+     "3": " ▝▝   ▝▝   ~\\ws"
+    }
+   },
+   "userSettings": {
+    "theme": "auto",
+    "permissions": {
+     "defaultMode": "default"
+    }
+   }
+  }
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude in the conflict explanation and Claude Code in the header."
+  }
+ },
+ "normalizations": [
+  "Rows are numbered from 0, only non-empty rows above row 31 are kept, trailing blanks are cut."
+ ],
+ "coverage": "One run per case on Windows. Unmeasured: the notice inside a real tmux, cell styles (NO_COLOR), the order against other information notices than the auto mode announcement (read from chunk-95501bc6.js).",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ }
+}
