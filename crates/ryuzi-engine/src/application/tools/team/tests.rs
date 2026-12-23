@@ -216,6 +216,8 @@ fn a_message_cannot_close_the_wrapper_it_is_put_in() {
 fn a_second_teammate_of_a_name_is_numbered() {
     let (team, _) = team();
     assert_eq!(team.free_name("alpha"), "alpha-2");
+    // A send matches a name in any letter case, so the numbering does (chunk-8w67w3pp.js).
+    assert_eq!(team.free_name("Alpha"), "Alpha-2");
     assert_eq!(team.free_name("beta"), "beta");
 }
 
@@ -553,32 +555,53 @@ fn lead_sends(actions: &mut Actions<&mut Memory>, input: &str) -> String {
     actions.run_messaging(&send, Grant::Mode).0.content
 }
 
-/// A sub-agent of the conversation has a name before a teammate of the same one, also for a send
-/// it does not take.
+/// A call that names a folder starts a sub-agent, not a teammate, so that both can be called
+/// `name`.
+fn sub_agent(name: &str) -> String {
+    format!(r#"{{"description":"Check","prompt":"Check it.","name":"{name}","cwd":"."}}"#)
+}
+
+/// A teammate has a name before a sub-agent of the same one, also when messages to the name
+/// reached the sub-agent before, and the listings then name the teammate alone: the sub-agent
+/// goes by its agent ID (chunk-xs97k5af.js `me`, chunk-debmregp.js `h2l` and chunk-wyfs82a7.js
+/// `J`; read from source, unmeasured).
 #[test]
-fn a_sub_agent_takes_a_name_before_a_teammate_does() {
-    // A call that names a folder starts no teammate, so both can be called alpha.
-    let apart = r#"{"description":"Check","prompt":"Check it.","name":"alpha","cwd":"."}"#;
+fn a_teammate_takes_its_name_before_a_sub_agent_does() {
     let mut memory = Memory::default();
-    let mut actions = lead(&mut memory, Vec::new(), true);
-    let launched = launch(&mut actions, apart, Vec::new());
-    assert!(launched.contains("agentId: "), "{launched}");
+    let (mut actions, machine) = lead_beside(&mut memory, &["alpha"]);
+    let launched = launch(&mut actions, &sub_agent("alpha"), Vec::new());
+    let own = launched.split_once("agentId: ").expect("an agent ID").1;
+    let own = own.split_whitespace().next().unwrap().to_owned();
+    let queued = |answer: &Value| {
+        let message = answer["message"].as_str().unwrap();
+        message.starts_with("Message queued for delivery to ")
+    };
+    let before = send_to(&mut actions, "alpha", false);
+    assert!(queued(&before), "{before}");
+    assert_eq!(actions.listed_agents()[0].name.as_deref(), Some("alpha"));
+
     launch(&mut actions, SPAWN, Vec::new());
     let team = actions.agents.team.clone();
     let id = team.members()[0].id.clone();
-
-    let queued = lead_sends(&mut actions, r#"{"to":"alpha","message":"WHOSE"}"#);
-    assert!(
-        queued.contains("Message queued for delivery to alpha"),
-        "{queued}"
-    );
-    let idle = r#"{"to":"alpha","message":"WHOSE","notify_when_idle":true}"#;
-    let refused = lead_sends(&mut actions, idle);
-    assert!(
-        refused.contains("is a sub-agent of this session"),
-        "{refused}"
-    );
+    let sent = send_to(&mut actions, "alpha", false);
+    let message = sent["message"].as_str().unwrap();
+    assert!(message.contains("to alpha's inbox"), "{sent}");
+    assert!(matches!(team.next(&id), Next::Prompt(mail) if mail.contains("\nMARKER\n")));
+    let asked = send_to(&mut actions, "alpha", true);
+    let message = asked["message"].as_str().unwrap();
+    assert!(message.contains("is a teammate"), "{asked}");
+    let to_own = send_to(&mut actions, &own, false);
+    assert!(queued(&to_own), "{to_own}");
     assert_eq!(team.next(&id), Next::Wait);
+
+    let listed = actions.listed_agents();
+    let names: Vec<_> = listed.iter().map(|a| (&a.id, a.name.as_deref())).collect();
+    assert_eq!(names, [(&own, None), (&id, Some("alpha"))]);
+    team.stop("alpha");
+    assert_eq!(actions.listed_agents()[0].name.as_deref(), Some("alpha"));
+    let after = send_to(&mut actions, "alpha", false);
+    assert!(queued(&after), "{after}");
+    assert_eq!(machine.sent(), Vec::<String>::new());
 }
 
 /// The shell draws nothing for a send to the team (team-in-process-120x40.json, t-life `again`:
@@ -735,24 +758,23 @@ fn a_teammate_is_reached_before_the_session_of_its_name() {
     assert_eq!(machine.sent(), [pipe("beta"), pipe("alpha")]);
 }
 
-/// A sub-agent's name in another spelling still goes before a teammate's exact one: the
-/// sub-agents are looked at first.
+/// An exact name goes before one in another spelling, and a teammate's before a sub-agent's in
+/// each (chunk-xs97k5af.js `me`; read from source, unmeasured).
 #[test]
-fn a_sub_agents_name_in_another_spelling_goes_before_a_teammates() {
-    let apart = r#"{"description":"Check","prompt":"Check it.","name":"Alpha","cwd":"."}"#;
+fn an_exact_name_goes_before_one_in_another_spelling() {
     let mut memory = Memory::default();
     let (mut actions, machine) = lead_beside(&mut memory, &["alpha"]);
-    launch(&mut actions, apart, Vec::new());
+    launch(&mut actions, &sub_agent("Alpha"), Vec::new());
     launch(&mut actions, SPAWN, Vec::new());
-    let team = actions.agents.team.clone();
-    let id = team.members()[0].id.clone();
-    let answer = send_to(&mut actions, "alpha", false);
-    let message = answer["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("Message queued for delivery to Alpha"),
-        "{answer}"
-    );
-    assert_eq!(team.next(&id), Next::Wait);
+    for (to, first) in [
+        ("alpha", "Message sent to alpha's inbox"),
+        ("Alpha", "Message queued for delivery to Alpha"),
+        ("ALPHA", "Message sent to alpha's inbox"),
+    ] {
+        let answer = send_to(&mut actions, to, false);
+        let message = answer["message"].as_str().unwrap();
+        assert!(message.starts_with(first), "{to}: {answer}");
+    }
     assert_eq!(machine.sent(), Vec::<String>::new());
 }
 
@@ -817,42 +839,65 @@ fn a_send_that_asks_for_an_idle_notice_reaches_no_teammate() {
     assert_eq!(machine.sent(), Vec::<String>::new());
 }
 
-/// A teammate's send to a name a sub-agent of the conversation holds reaches neither the teammate
-/// of that name nor a Session: the sub-agents are looked at first, and Ryuzi delivers nothing
-/// from a teammate to one yet.
-#[test]
-fn a_teammate_leaves_a_sub_agents_name_to_the_sub_agent() {
-    let apart = r#"{"description":"Check","prompt":"Check it.","name":"beta","cwd":"."}"#;
-    let (mut main, mut own) = (Memory::default(), Memory::default());
-    let (mut actions, machine) = lead_beside(&mut main, &["beta"]);
-    launch(&mut actions, apart, Vec::new());
-    launch(&mut actions, SPAWN, Vec::new());
-    launch(
-        &mut actions,
-        &SPAWN.replace("\"alpha\"", "\"beta\""),
-        Vec::new(),
-    );
+/// The requests of the teammate `alpha`, which the lead started first, that sends `MARKER` to
+/// each of `to` in one Turn.
+fn alpha_sends<'a>(
+    actions: &mut Actions<&'a mut Memory>,
+    own: &'a mut Memory,
+    to: &[&str],
+) -> String {
     let team = actions.agents.team.clone();
-    let beta = team.members()[1].id.clone();
+    let mut sends = to.iter().enumerate().map(|(at, to)| {
+        let input = format!(r#"{{"to":"{to}","summary":"a note","message":"MARKER"}}"#);
+        uses(&format!("toolu_m{at}"), "SendMessage", &input)
+    });
     let mut last = Vec::new();
-    let mut sends = Some(uses(
-        "toolu_m",
-        "SendMessage",
-        r#"{"to":"beta","summary":"a note","message":"MARKER"}"#,
-    ));
-    work(&mut actions, &mut own, |request| {
+    work(actions, own, |request| {
         last = request.messages;
-        Ok(sends.take().unwrap_or_else(|| {
+        Ok(sends.next().unwrap_or_else(|| {
             team.stop("alpha");
             says("ALPHA-ONE")
         }))
     });
-    let answered = format!("{last:?}");
-    assert!(
-        answered.contains("is a sub-agent of this session"),
-        "{answered}"
-    );
-    assert_eq!(team.next(&beta), Next::Wait);
+    format!("{last:?}")
+}
+
+/// A teammate's send to a name a teammate and a sub-agent of the conversation have reaches the
+/// teammate, and one to a name a sub-agent alone has neither the sub-agent, as Ryuzi delivers
+/// nothing from a teammate to one yet, nor a Session.
+#[test]
+fn a_teammates_send_goes_to_the_teammate_before_a_sub_agent_of_its_name() {
+    let (mut main, mut own) = (Memory::default(), Memory::default());
+    let (mut actions, machine) = lead_beside(&mut main, &["beta", "gamma"]);
+    launch(&mut actions, &sub_agent("beta"), Vec::new());
+    launch(&mut actions, &sub_agent("gamma"), Vec::new());
+    launch(&mut actions, SPAWN, Vec::new());
+    let beta = SPAWN.replace("\"alpha\"", "\"beta\"");
+    launch(&mut actions, &beta, Vec::new());
+    let team = actions.agents.team.clone();
+    let beta = team.members()[1].id.clone();
+    let answered = alpha_sends(&mut actions, &mut own, &["beta", "gamma"]);
+    assert!(answered.contains("to beta's inbox"), "{answered}");
+    let refused = "gamma is a sub-agent of this session";
+    assert!(answered.contains(refused), "{answered}");
+    let Next::Prompt(mail) = team.next(&beta) else {
+        panic!("the message: {answered}")
+    };
+    assert_eq!(mail.matches("\nMARKER\n").count(), 1, "{mail}");
+    assert_eq!(machine.sent(), Vec::<String>::new());
+}
+
+/// The lead's two names reach it from a teammate in any letter case, as a teammate's does
+/// (chunk-xs97k5af.js `me`, `ge`; read from source, unmeasured).
+#[test]
+fn a_teammate_reaches_the_lead_by_its_names_in_another_spelling() {
+    let (mut main, mut own) = (Memory::default(), Memory::default());
+    let (mut actions, machine) = lead_beside(&mut main, &["team-lead", "main"]);
+    launch(&mut actions, SPAWN, Vec::new());
+    let team = actions.agents.team.clone();
+    let answered = alpha_sends(&mut actions, &mut own, &["Team-Lead", "Main"]);
+    let mail = team.take_mail().unwrap_or_else(|| panic!("{answered}"));
+    assert_eq!(mail.matches("\nMARKER\n").count(), 2, "{mail}");
     assert_eq!(machine.sent(), Vec::<String>::new());
 }
 

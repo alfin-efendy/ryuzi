@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use time::OffsetDateTime;
 
 use super::agent::Launched;
+use super::messaging::{exact, Spelling};
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
 use crate::domain::cross_session::same_name;
 
@@ -288,7 +289,12 @@ impl Teammate {
     }
 
     fn matches(&self, key: &str) -> bool {
-        self.name == key || self.id == key || self.task == key
+        self.called(key, exact) || self.task == key
+    }
+
+    /// Whether `to` is its name or its agent ID, compared by `is`.
+    fn called(&self, to: &str, is: Spelling) -> bool {
+        is(to, &self.name) || is(to, &self.id)
     }
 }
 
@@ -337,16 +343,18 @@ impl Roster {
 
     /// The name the agent `to` of this team goes by: the lead's, which only a sender that is or
     /// works for a teammate (`mate`) reaches, or a teammate's, found by its name, agent ID or
-    /// Task ID, else by its name or agent ID in another letter case or spacing, as a sub-agent is
-    /// (chunk-xs97k5af.js `me`; read from source, unmeasured).
+    /// Task ID. The lead's, and a teammate's name and agent ID, are also found in another letter
+    /// case or spacing, as a sub-agent's are (chunk-xs97k5af.js `me`; read from source,
+    /// unmeasured).
     fn reached(&self, mate: bool, to: &str) -> Option<String> {
-        if mate && (to == LEAD || to == MAIN) {
+        if mate && (same_name(to, LEAD) || same_name(to, MAIN)) {
             return Some(LEAD.to_owned());
         }
-        let find = |is: fn(&Teammate, &str) -> bool| self.members.iter().find(|m| is(&m.shown, to));
-        find(Teammate::matches)
-            .or_else(|| find(|it, to| same_name(to, &it.name) || same_name(to, &it.id)))
-            .map(|m| m.shown.name.clone())
+        let members = || self.members.iter().map(|m| &m.shown);
+        members()
+            .find(|it| it.matches(to))
+            .or_else(|| members().find(|it| it.called(to, same_name)))
+            .map(|it| it.name.clone())
     }
 }
 
@@ -370,10 +378,11 @@ impl Team {
     }
 
     /// The name a teammate asking for `name` gets: `name`, or with the first free number after
-    /// it (fixtures/background/team-in-process-120x40.json, t-names: `alpha-2`).
+    /// it (fixtures/background/team-in-process-120x40.json, t-names: `alpha-2`). A name in
+    /// another letter case is taken too (chunk-8w67w3pp.js; read from source, unmeasured).
     pub(super) fn free_name(&self, name: &str) -> String {
         let roster = self.lock();
-        let taken = |name: &str| roster.members.iter().any(|m| m.shown.name == name);
+        let taken = |name: &str| (roster.members.iter()).any(|m| same_name(name, &m.shown.name));
         if !taken(name) {
             return name.to_owned();
         }
@@ -444,6 +453,11 @@ impl Team {
     /// Whether `key`, a name, an agent ID or a Task ID, is a teammate's.
     pub(super) fn holds(&self, key: &str) -> bool {
         self.lock().members.iter().any(|m| m.shown.matches(key))
+    }
+
+    /// Whether `to` is the name or the agent ID of a teammate, compared by `is`.
+    pub(super) fn knows(&self, to: &str, is: Spelling) -> bool {
+        self.lock().members.iter().any(|m| m.shown.called(to, is))
     }
 
     /// Stops the teammate `key` names and takes it off the roster, with what waited for it. The

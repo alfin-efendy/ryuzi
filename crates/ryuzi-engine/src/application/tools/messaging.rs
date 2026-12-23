@@ -4,8 +4,9 @@
 //! list-agents-command-120x40.json and list-agents-command-print.json; the comparator's
 //! chunk-k56wtb0k.js, chunk-wyfs82a7.js `Mna` and `gxc`, and chunk-nkgzbsyw.js).
 //!
-//! A send looks for its recipient in this order: the sub-agents of the conversation, then its
-//! team ([`super::team`]), then a name the conversation holds and cannot deliver to, which is
+//! A send looks for its recipient in this order: the team ([`super::team`]) and then the
+//! sub-agents of the conversation by the exact name or ID, both again by it in another spelling
+//! ([`Actions::team_first`]), then a name the conversation holds and cannot deliver to, which is
 //! refused, and only then the other Sessions of this machine, which are [`local`]'s (R20).
 //!
 //! A message the main conversation sends to a sub-agent that runs waits in that sub-agent's
@@ -68,6 +69,14 @@ pub const SEND: ToolSpec = ToolSpec {
 /// Whether `name` is ListAgents or SendMessage.
 pub fn is_tool(name: &str) -> bool {
     name == LIST.name || name == SEND.name
+}
+
+/// How a recipient is compared with a name or an agent ID: [`exact`] or [`same_name`].
+pub(super) type Spelling = fn(&str, &str) -> bool;
+
+/// Whether `to` is `name` as it is written.
+pub(super) fn exact(to: &str, name: &str) -> bool {
+    to == name
 }
 
 /// How often a message that waits looks for a command to move (chunk-debmregp.js `te`).
@@ -633,12 +642,12 @@ pub(super) fn refusal(call: &ToolUse, child: bool) -> Option<String> {
 /// either in another letter case or spacing (chunk-xs97k5af.js `me`; read from source,
 /// unmeasured).
 pub fn lookup<'a>(agents: &'a [Listed], to: &str) -> Option<&'a Listed> {
-    let find = |is: fn(&str, &str) -> bool| {
+    let find = |is: Spelling| {
         (agents.iter().rev()).find(|agent| {
             is(to, &agent.id) || agent.name.as_deref().is_some_and(|name| is(to, name))
         })
     };
-    find(|to, name| to == name).or_else(|| find(same_name))
+    find(exact).or_else(|| find(same_name))
 }
 
 /// The first sentence of the answer to a send whose recipient is not reachable, which a program
@@ -897,6 +906,8 @@ pub fn shown(content: &str) -> Option<String> {
 }
 
 impl<E: Effects> Actions<E> {
+    /// The agents the listings show. A sub-agent has no name in them while a teammate has it,
+    /// which a message to the name reaches (chunk-wyfs82a7.js `J`; read from source, unmeasured).
     fn listed_agents_at(&mut self, now: Instant) -> Vec<Listed> {
         let observers = (self.agents.observing.iter())
             .flat_map(|observing| observing.listed())
@@ -904,8 +915,13 @@ impl<E: Effects> Actions<E> {
         let listed = self.agents.listed.iter();
         let shown = listed.filter(|agent| agent.shown && agent.retained(now));
         let members = self.agents.team.members();
+        let shown = shown.cloned().map(|mut agent| {
+            agent.name = (agent.name).filter(|name| !members.iter().any(|m| m.name == *name));
+            agent
+        });
+        let shown: Vec<Listed> = shown.chain(observers).collect();
         let members = members.into_iter().map(Listed::teammate);
-        shown.cloned().chain(observers).chain(members).collect()
+        shown.into_iter().chain(members).collect()
     }
 
     /// Delivers the SendMessage `call` to the teammate or, from a teammate or its sub-agent, the
@@ -1000,6 +1016,15 @@ impl<E: Effects> Actions<E> {
         same_name(name, MAIN) || led && same_name(name, team::LEAD) || self.agents.names.hold(name)
     }
 
+    /// Whether a message to `to` is a teammate's before a sub-agent's: a teammate's exact name goes
+    /// before a sub-agent's, that before a teammate's in another spelling, and that before a
+    /// sub-agent's in one. No name can be an agent ID (chunk-xs97k5af.js `me`; read from source,
+    /// unmeasured).
+    fn team_first(&self, to: &str) -> bool {
+        let (team, names) = (&self.agents.team, &self.agents.names);
+        team.knows(to, exact) || !names.hold_sub_agent(to, exact) && team.knows(to, same_name)
+    }
+
     /// SendMessage's answer to a `call` that queued nothing and resumed nothing: to the Session of
     /// this machine among `peers` that it names, else [`answer`]'s. A Session whose name is this
     /// conversation's own takes a message by its address alone (chunk-xs97k5af.js `be` after
@@ -1013,9 +1038,9 @@ impl<E: Effects> Actions<E> {
         if to_observer && !observer {
             return json!({"success": false, "message": UNREACHABLE_OBSERVER}).to_string();
         }
-        // Then the team, unless a sub-agent of the conversation has the name.
         let listed = lookup(&self.agents.listed, to).is_some();
-        if !observer && !listed && !self.agents.names.hold_sub_agent(to) {
+        let sub_agent = self.agents.names.hold_sub_agent(to, same_name);
+        if !observer && (!sub_agent || self.team_first(to)) {
             if let Some(answer) = self.deliver_to_team(call) {
                 return answer;
             }
@@ -1024,7 +1049,6 @@ impl<E: Effects> Actions<E> {
         let address = to.starts_with("uds:") || peer::pipe_name(to).is_some();
         let known = address || listed;
         if !observer && !known && self.agents.names.hold(to) {
-            let sub_agent = self.agents.names.hold_sub_agent(to);
             let what = if sub_agent { SUB_AGENT } else { TEAMMATE };
             return local::failed(&match (asks_of_idle(call), sub_agent) {
                 (true, _) => no_idle_notice(to, what),
@@ -1081,12 +1105,15 @@ impl<E: Effects> Actions<E> {
     /// `agents`: one that runs takes it at its next tool round, one that has ended is resumed
     /// with it, and one the person stopped is not. The answer, and whether it says what the send
     /// moved to the background. A name that reached another sub-agent before reaches neither, and
-    /// its answer says so. None for every other send.
+    /// its answer says so. None for every other send, one that is a teammate's among them.
     fn deliver(&mut self, agents: &[Listed], call: &ToolUse) -> Option<(String, bool)> {
         if self.agent_owner.is_some() || self.agents.watching.is_some() || asks_of_idle(call) {
             return None;
         }
         let to = call.text("to")?;
+        if self.team_first(to) {
+            return None;
+        }
         let agent = lookup(agents, to)?;
         // Another spelling of its name stands for the name (chunk-xs97k5af.js `ee`).
         let to = match agent.name.as_deref() {

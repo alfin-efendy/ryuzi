@@ -10,6 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use super::super::messaging::Spelling;
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
@@ -123,8 +124,8 @@ struct Named {
 }
 
 impl Named {
-    fn is(&self, to: &str) -> bool {
-        same_name(to, &self.id) || (self.name.as_deref()).is_some_and(|name| same_name(to, name))
+    fn called(&self, to: &str, is: Spelling) -> bool {
+        is(to, &self.id) || (self.name.as_deref()).is_some_and(|name| is(to, name))
     }
 }
 
@@ -156,14 +157,15 @@ impl Names {
 
     /// Whether `to` is the agent ID or the name of one.
     pub(in super::super) fn hold(&self, to: &str) -> bool {
-        self.all().iter().any(|named| named.is(to))
+        self.all().iter().any(|named| named.called(to, same_name))
     }
 
-    /// Whether `to` is the agent ID or the name of a sub-agent, the teammates apart.
-    pub(in super::super) fn hold_sub_agent(&self, to: &str) -> bool {
+    /// Whether `to` is the agent ID or the name of a sub-agent, the teammates apart, compared by
+    /// `is`.
+    pub(in super::super) fn hold_sub_agent(&self, to: &str, is: Spelling) -> bool {
         let all = self.all();
         let mut sub_agents = all.iter().filter(|named| !named.teammate);
-        sub_agents.any(|named| named.is(to))
+        sub_agents.any(|named| named.called(to, is))
     }
 }
 
