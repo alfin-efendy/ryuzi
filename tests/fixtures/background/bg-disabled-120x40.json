@@ -1,0 +1,201 @@
+{
+  "case": "bg-disabled-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "b475601c-45f8-5953-9da0-4b178230274c",
+  "platform": "Windows",
+  "host": "ConPTY 120x40 (conpty-capture), NO_COLOR=1",
+  "conditions": [
+    "the comparator, version 2.1.337 (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a), Windows, each case in a fresh probe folder that holds HOME, the workspace ws (the cwd), the profile (CLAUDE_CONFIG_DIR), AppData and temp",
+    "environment built from scratch as in bg-launch-piped.json, with a dummy key and a loopback mock Provider; the profile onboarded, the key's tail approved and the workspace trusted unless the case says otherwise",
+    "driver: driver/f12_21_cases.py of the ticket's probe folder (cases named below); record one case with `python -I driver/f12_21_cases.py <case>`, pin printed 22c67de30d21ccd5",
+    "cases tty-agents-env, tty-agents-setting (`agents` on a terminal), tty-shell-env, tty-shell-setting (a shell started with `--session-id {sid} --model claude-opus-5-5`, one prompt 'Say hello.' answered 'HELLO-DONE', then the menus and the commands) and tty-shell-on (the same shell with neither)"
+  ],
+  "argv": [
+    "agents"
+  ],
+  "stdinUtf8": "",
+  "summary": "With the agent view off, `agents` on a terminal prints one row and exits 1. A shell offers no /background (alias /bg) and no /stop, so entering either gets the unknown-command notice; the footer drops '← for agents'; /subtask is not offered and /fork takes its description of starting an agent with the conversation.",
+  "expected": {
+    "agents": {
+      "variable": {
+        "exitCode": 1,
+        "rows": [
+          "'claude agents' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW."
+        ]
+      },
+      "setting": {
+        "exitCode": 1,
+        "rows": [
+          "'claude agents' is disabled by the 'disableAgentView' setting."
+        ]
+      }
+    },
+    "shell": {
+      "variable": {
+        "footer": "⏵⏵ auto mode on (shift+tab to cycle)",
+        "menus": {
+          "/b": [
+            "/btw  Ask a side question without interrupting Claude",
+            "/bug  Report a bug or share your session",
+            "/batch  Plan a large change; background agents each open a PR",
+            "/branch  Create a branch of the current conversation at this point",
+            "/tasks (bashes)  View and manage this session's background work"
+          ],
+          "/s": [
+            "/skills  List available skills",
+            "/status  Show version, account, model, MCP servers, and setup warnings",
+            "/simplify  Clean up the changed code without changing behavior",
+            "/stickers  Check Claude Code sticker availability",
+            "/statusline  Set up the status line"
+          ],
+          "/fork": [
+            "/fork  Start a background agent with the full conversation",
+            "/workflow-authoring  Load the reference for writing Workflow tool scripts",
+            "/workflows  Browse running and completed workflows",
+            "/effort  Set the model's effort level"
+          ],
+          "/subtask": [
+            "No commands match \"/subtask\""
+          ],
+          "/daemon": [
+            "No commands match \"/daemon\""
+          ],
+          "/st": [
+            "/status  Show version, account, model, MCP servers, and setup warnings",
+            "/stickers  Check Claude Code sticker availability",
+            "/statusline  Set up the status line",
+            "/usage (stats)  Show session cost, plan usage, and activity stats",
+            "/list-agents  List subagents, teammates, and other Claude sessions you can message"
+          ]
+        },
+        "entered": [
+          "/background",
+          "/bg",
+          "/bg Follow up.",
+          "/stop",
+          "/daemon",
+          "/subtask Say hi."
+        ],
+        "noticesAfterThem": [
+          "Unknown command: /background",
+          "Unknown command: /bg. Did you mean /bug?",
+          "Unknown command: /bg. Did you mean /bug?",
+          "Args from unknown skill: Follow up.",
+          "Unknown command: /stop. Did you mean /loop?",
+          "Unknown command: /daemon",
+          "Unknown command: /subtask",
+          "Args from unknown skill: Say hi."
+        ],
+        "requests": [
+          "title",
+          "turn"
+        ]
+      },
+      "setting": {
+        "footer": "⏵⏵ auto mode on (shift+tab to cycle)",
+        "menus": {
+          "/b": [
+            "/btw  Ask a side question without interrupting Claude",
+            "/bug  Report a bug or share your session",
+            "/batch  Plan a large change; background agents each open a PR",
+            "/branch  Create a branch of the current conversation at this point",
+            "/tasks (bashes)  View and manage this session's background work"
+          ],
+          "/s": [
+            "/skills  List available skills",
+            "/status  Show version, account, model, MCP servers, and setup warnings",
+            "/simplify  Clean up the changed code without changing behavior",
+            "/stickers  Check Claude Code sticker availability",
+            "/statusline  Set up the status line"
+          ],
+          "/fork": [
+            "/fork  Start a background agent with the full conversation",
+            "/workflow-authoring  Load the reference for writing Workflow tool scripts",
+            "/workflows  Browse running and completed workflows",
+            "/effort  Set the model's effort level"
+          ],
+          "/subtask": [
+            "No commands match \"/subtask\""
+          ],
+          "/daemon": [
+            "No commands match \"/daemon\""
+          ],
+          "/st": [
+            "/status  Show version, account, model, MCP servers, and setup warnings",
+            "/stickers  Check Claude Code sticker availability",
+            "/statusline  Set up the status line",
+            "/usage (stats)  Show session cost, plan usage, and activity stats",
+            "/list-agents  List subagents, teammates, and other Claude sessions you can message"
+          ]
+        },
+        "entered": [
+          "/background",
+          "/bg",
+          "/bg Follow up.",
+          "/stop",
+          "/daemon",
+          "/subtask Say hi."
+        ],
+        "noticesAfterThem": [
+          "Unknown command: /background",
+          "Unknown command: /bg. Did you mean /bug?",
+          "Unknown command: /bg. Did you mean /bug?",
+          "Args from unknown skill: Follow up.",
+          "Unknown command: /stop. Did you mean /loop?",
+          "Unknown command: /daemon",
+          "Unknown command: /subtask",
+          "Args from unknown skill: Say hi."
+        ],
+        "requests": [
+          "title",
+          "turn"
+        ]
+      },
+      "on": {
+        "footer": "⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
+        "menus": {
+          "/b": [
+            "/btw  Ask a side question without interrupting Claude",
+            "/bug  Report a bug or share your session",
+            "/batch  Plan a large change; background agents each open a PR",
+            "/branch  Create a branch of the current conversation at this point",
+            "/background (bg)  Send this session to the background and free the terminal"
+          ],
+          "/s": [
+            "/skills  List available skills",
+            "/status  Show version, account, model, MCP servers, and setup warnings",
+            "/subtask  Send a subagent off with your full context; its result comes back here",
+            "/simplify  Clean up the changed code without changing behavior",
+            "/stickers  Check Claude Code sticker availability"
+          ],
+          "/fork": [
+            "/fork  Copy this conversation into a new background session and keep working here",
+            "/workflow-authoring  Load the reference for writing Workflow tool scripts",
+            "/workflows  Browse running and completed workflows",
+            "/effort  Set the model's effort level"
+          ],
+          "/subtask": [
+            "/subtask  Send a subagent off with your full context; its result comes back here"
+          ],
+          "/daemon": [
+            "No commands match \"/daemon\""
+          ],
+          "/st": [
+            "/status  Show version, account, model, MCP servers, and setup warnings",
+            "/stickers  Check Claude Code sticker availability",
+            "/statusline  Set up the status line",
+            "/usage (stats)  Show session cost, plan usage, and activity stats",
+            "/list-agents  List subagents, teammates, and other Claude sessions you can message"
+          ]
+        }
+      }
+    }
+  },
+  "negativePaths": [],
+  "static": "chunk-apeq4vjx.js registers the commands by the gate; chunk-2r1tn8qs (/background) and chunk-t1ea5qt1.js (/stop) are among those withdrawn.",
+  "normalizations": [
+    "{sid} is the --session-id the driver passed; <run> is the probe folder of the run; {short} is the job's 8-character id."
+  ],
+  "coverage": "One run per case. Menu rows are trimmed with runs of spaces cut to two. Not covered: a background Session's own shell with the view off (no such Session can start or be attached), and the left-arrow key."
+}

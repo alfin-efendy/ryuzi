@@ -359,6 +359,8 @@ impl Anthropic {
         // goes out streamed and is reassembled from the stream.
         let streaming = if self.free_session.is_some() {
             Streaming::On
+        } else if interrupt.turn().is_some_and(|turn| turn.whole) {
+            Streaming::Off
         } else {
             streaming
         };

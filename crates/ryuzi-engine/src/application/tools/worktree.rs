@@ -10,6 +10,7 @@
 //! worktree without it, nor any folder or branch but that worktree's own.
 
 use super::*;
+use crate::domain::isolation::{self, Isolation};
 use crate::domain::worktree::{self, Enter};
 use serde_json::json;
 
@@ -77,9 +78,77 @@ pub fn denial_reason(name: &str, question: &str) -> Option<(&'static str, String
 }
 
 impl<E: Effects> Actions<E> {
-    /// Print mode entered this worktree at launch, before the Workspace opened.
+    /// The launch entered this worktree with `-w`, before the Workspace opened.
     pub fn started_in_worktree(&mut self, session: worktree::Session) {
         self.worktree = Some(session);
+    }
+
+    /// This process runs the Session of the background job `job`: it is offered EnterWorktree and
+    /// ExitWorktree, and with `required` its file tools leave the shared checkout alone until it
+    /// works in a worktree (F12 R54). `named` is the worktree the job names, which a restarted
+    /// Session starts in.
+    pub fn run_in_background(&mut self, job: String, required: bool, named: Option<&Path>) {
+        let fence = match &self.worktree {
+            Some(entered) => Some((entered.path.clone(), entered.repository.clone())),
+            None => {
+                let named = named.map(|named| self.effects.place(named));
+                isolation::launched_in(&self.effects.place(&self.cwd()), named.as_ref())
+            }
+        };
+        self.judged().background = Some(Isolation {
+            job,
+            required,
+            fence,
+        });
+    }
+
+    /// Why a background Session's write to `target` is refused. A sub-agent with a worktree of its
+    /// own is held to that one.
+    pub(super) fn closed_to_write(&self, judged: &Judgement, target: &Path) -> Option<String> {
+        let background = judged.background.as_ref()?;
+        let cwd = self.effects.place(judged.places.root()?);
+        let target = self.effects.place(target);
+        let own = (self.agents.worktree_root.as_ref()).and_then(|_| isolation::fence_of(&cwd));
+        let held = own.as_ref().or(background.fence.as_ref());
+        let fence = held.map(|(tree, checkout)| {
+            (
+                self.effects.place(tree).path,
+                self.effects.place(checkout).path,
+            )
+        });
+        let fence = (fence.as_ref()).map(|(tree, checkout)| (tree.as_path(), checkout.as_path()));
+        let child = matches!(judged.agents, agent::Scope::Child(_));
+        let closed = isolation::closed(&cwd, &target, fence, background.required, child)?;
+        let tree = held.map(|(tree, _)| tree.as_path());
+        Some(isolation::refusal(closed, tree, own.is_some()))
+    }
+
+    /// A background Session's writes are fenced to the worktree it moved to, and its job names
+    /// that worktree when the Session made it, which is what `rm` removes. The error tells the
+    /// call's row and the Model that the job could not be written.
+    fn follow_worktree(&mut self) -> Result<(), String> {
+        let fence = (self.worktree.as_ref())
+            .map(|entered| (entered.path.clone(), entered.repository.clone()));
+        let job = {
+            let mut judged = self.judged();
+            let Some(background) = &mut judged.background else {
+                return Ok(());
+            };
+            background.fence = fence;
+            background.job.clone()
+        };
+        let Some((session, _)) = &self.session else {
+            return Ok(());
+        };
+        let made = (self.worktree.as_ref())
+            .filter(|entered| entered.owned())
+            .and_then(|entered| Some((entered.path.as_path(), entered.branch.as_deref()?)));
+        (self.effects.record_job_worktree(&job, session, made)).map_err(|error| {
+            format!(
+                "\nWarning: background job {job} could not record this move ({error}). `ryuzi rm \
+                 {job}` still goes by the worktree the job named before it."
+            )
+        })
     }
 
     /// The decision for a worktree call before any effect: its input checks and the refusals of
@@ -182,6 +251,17 @@ impl<E: Effects> Actions<E> {
     /// Runs a worktree call its check allowed under `grant`: the move, the result, what print
     /// mode's record reports and the environment update the next request carries.
     pub(super) fn run_worktree(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let before = self.worktree.as_ref().map(|entered| entered.path.clone());
+        let (mut result, report) = self.move_session(call, grant);
+        if self.worktree.as_ref().map(|entered| &entered.path) != before.as_ref() {
+            if let Err(error) = self.follow_worktree() {
+                result.content.push_str(&error);
+            }
+        }
+        (result, report)
+    }
+
+    fn move_session(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let report = |record: Value| Report::Worktree { grant, record };
         let failed = |text: String| {
             let record = Value::String(format!("Error: {text}"));
@@ -357,6 +437,35 @@ impl<E: Effects> Actions<E> {
 mod tests {
     use super::super::tests::{call, places, Memory};
     use super::*;
+
+    /// The Session left its worktree, but its background job still names it, so `rm` would remove
+    /// it: the call's result says so.
+    #[test]
+    fn a_move_the_background_job_does_not_record_is_said() {
+        let mut memory = Memory::default();
+        memory.unrecorded = Some("Access is denied.".into());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.session = Some(("session".into(), PathBuf::new()));
+        let original = actions.cwd();
+        let path = original.join(".ryuzi/worktrees/test");
+        actions.set_root(&path);
+        actions.started_in_worktree(worktree::Session {
+            repository: original.clone(),
+            original: original.clone(),
+            path,
+            branch: Some("worktree-test".into()),
+            lock: Some("lock".into()),
+            made_from: Some("base".into()),
+        });
+        actions.run_in_background("0c12c12c".into(), true, None);
+        let keep = call("exit", "ExitWorktree", r#"{"action":"keep"}"#);
+        let (result, _) = actions.run_worktree(&keep, Grant::Workspace);
+        assert_eq!(actions.cwd(), original);
+        assert!(
+            result.content.contains("0c12c12c") && result.content.contains("Access is denied."),
+            "{result:?}"
+        );
+    }
 
     /// Memory cannot inspect a Git worktree. An unknown status is not a clean checkout.
     #[test]

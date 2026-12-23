@@ -292,7 +292,7 @@ fn counted(n: usize, one: &str, many: &str) -> String {
 }
 
 /// The path or branch as the comparator quotes it in a result.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     format!("\u{201c}{text}\u{201d}")
 }
 

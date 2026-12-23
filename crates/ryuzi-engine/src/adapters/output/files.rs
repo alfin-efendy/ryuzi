@@ -17,11 +17,14 @@ use std::time::SystemTime;
 use super::instructions::normalize;
 use crate::application::tools::{numbered, past_the_end};
 use crate::domain::context::{self, Attachment, Count, Mentioned, Reading};
+use crate::domain::isolation::Place;
 use crate::domain::mention;
 
 /// The most entries the bare @ reads, and the most files a walk collects.
 const TOP_LEVEL_MOST: usize = 100;
 const WALK_MOST: usize = 100_000;
+/// The most links in a row that a path is followed through, more than Windows itself follows.
+const LINKS: usize = 64;
 /// Folders of version-control systems, never walked.
 const VERSION_CONTROL: [&str; 6] = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
 
@@ -159,6 +162,48 @@ pub fn repository_root(folder: &Path) -> Option<PathBuf> {
         .ancestors()
         .find(|dir| dir.join(".git").exists())
         .map(Path::to_path_buf)
+}
+
+/// Where `path` lies among git checkouts: with its links followed as far as it exists, and the
+/// nearest folder at or above it that is a checkout's root. A linked worktree's `.git` file
+/// leads to a git directory that names the common one; a submodule's does not, so its files
+/// belong to the checkout around it.
+pub fn place(path: &Path) -> Place {
+    let path = followed(path);
+    let checkout = path.ancestors().find_map(|root| {
+        let entry = root.join(".git");
+        if entry.is_dir() {
+            return Some((root.to_path_buf(), false));
+        }
+        let file = fs::read_to_string(entry).ok()?;
+        let directory = root.join(file.strip_prefix("gitdir:")?.trim());
+        (directory.join("commondir").is_file()).then(|| (root.to_path_buf(), true))
+    });
+    let (root, linked) = checkout.map_or((None, false), |(root, linked)| (Some(root), linked));
+    Place { path, root, linked }
+}
+
+/// `path` with its links followed as far as it exists, and those that lead nowhere yet too: a
+/// write to such a link makes the file it names, not one beside the link.
+fn followed(path: &Path) -> PathBuf {
+    let mut path = path.to_path_buf();
+    for _ in 0..LINKS {
+        let existing =
+            (path.ancestors()).find_map(|at| Some((at, super::tools::canonical_path(at)?)));
+        let Some((at, real)) = existing else {
+            return path;
+        };
+        let rest = path.strip_prefix(at).unwrap_or(Path::new(""));
+        let mut below = rest.components();
+        let Some(missing) = below.next() else {
+            return real;
+        };
+        match fs::read_link(real.join(missing)) {
+            Ok(target) => path = real.join(target).join(below.as_path()),
+            Err(_) => return real.join(rest),
+        }
+    }
+    path
 }
 
 /// The `.ryuzi/<name>` folders of `workspace` and of each folder above it up to the repository
@@ -904,5 +949,108 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["other:linked", "sub:deep", "top"]);
+    }
+
+    #[test]
+    fn a_submodules_files_belong_to_the_checkout_around_it() {
+        let scratch = super::super::profile::tests::Scratch::new("checkout-place");
+        let main = scratch.0.join("main");
+        let tree = main.join(".ryuzi").join("worktrees").join("w");
+        let module = main.join("module");
+        for (checkout, directory) in [(&tree, "worktrees/w"), (&module, "modules/module")] {
+            fs::create_dir_all(checkout).unwrap();
+            fs::create_dir_all(main.join(".git").join(directory)).unwrap();
+            let pointer = main.join(".git").join(directory);
+            fs::write(
+                checkout.join(".git"),
+                format!(
+                    "gitdir: {}
+",
+                    pointer.display()
+                ),
+            )
+            .unwrap();
+        }
+        fs::write(
+            main.join(".git/worktrees/w/commondir"),
+            "../..
+",
+        )
+        .unwrap();
+        let root = canonical(&main);
+        // A file that does not exist yet is placed by the folders that do.
+        let inside = place(&module.join("new").join("a.txt"));
+        assert_eq!(inside.path, root.join("module").join("new").join("a.txt"));
+        assert_eq!((inside.root, inside.linked), (Some(root.clone()), false));
+        let linked = place(&tree.join("a.txt"));
+        let at = root.join(".ryuzi").join("worktrees").join("w");
+        assert_eq!((linked.root, linked.linked), (Some(at), true));
+        assert!(!place(&scratch.0.join("a.txt")).linked);
+    }
+
+    /// The fence of a worktree (F12 R54) on real paths: a target that lies in the shared checkout
+    /// is closed however it is spelled, also through a link that leads nowhere yet, and one in the
+    /// worktree is open.
+    #[test]
+    #[cfg(windows)]
+    fn no_spelling_of_a_path_leaves_the_worktree() {
+        use crate::domain::isolation::{closed, fence_of, Closed};
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+        let scratch = super::super::profile::tests::Scratch::new("checkout-fence");
+        let main = scratch.0.join("main");
+        let tree = main.join(".ryuzi").join("worktrees").join("w");
+        let registration = main.join(".git").join("worktrees").join("w");
+        fs::create_dir_all(&registration).unwrap();
+        fs::create_dir_all(tree.join("sub")).unwrap();
+        fs::create_dir(main.join("src")).unwrap();
+        fs::write(registration.join("commondir"), "../..").unwrap();
+        let pointer = format!("gitdir: {}", registration.display());
+        fs::write(tree.join(".git"), pointer).unwrap();
+        junction(&tree.join("out"), &main.join("src"));
+        junction(&scratch.0.join("alias"), &main);
+        junction(&main.join("back"), &tree);
+        symlink_file(main.join("new.txt"), tree.join("file")).unwrap();
+        symlink_file(r"..\..\..\new.txt", tree.join("relative")).unwrap();
+        symlink_file(tree.join("file"), tree.join("twice")).unwrap();
+        symlink_dir(main.join("missing"), tree.join("folder")).unwrap();
+        symlink_file(tree.join("later.txt"), tree.join("own")).unwrap();
+
+        let at = place(&tree);
+        let (held, checkout) = fence_of(&at).unwrap();
+        let judged = |target: &Path| {
+            let fence = Some((held.as_path(), checkout.as_path()));
+            closed(&at, &place(target), fence, false, false)
+        };
+        let upper = |path: PathBuf| PathBuf::from(path.to_string_lossy().to_uppercase());
+        for target in [
+            tree.join(r"sub\..\..\..\..\new.txt"),
+            tree.join(r"none\..\..\..\..\new.txt"),
+            tree.join(r"none\deep\..\..\..\..\..\none\new.txt"),
+            tree.join(r"out\new.txt"),
+            tree.join(r"out\none\new.txt"),
+            scratch.0.join(r"alias\new.txt"),
+            upper(main.join("new.txt")),
+            upper(tree.join(r"out\new.txt")),
+            main.join(r".ryuzi\worktrees\w2\new.txt"),
+            tree.join("file"),
+            tree.join("relative"),
+            tree.join("twice"),
+            tree.join(r"folder\new.txt"),
+        ] {
+            assert_eq!(judged(&target), Some(Closed::Outside), "{target:?}");
+        }
+        for target in [
+            tree.join("new.txt"),
+            upper(tree.join("new.txt")),
+            tree.join(r"none\..\new.txt"),
+            main.join(r"back\new.txt"),
+            tree.join("own"),
+        ] {
+            assert_eq!(judged(&target), None, "{target:?}");
+        }
+    }
+
+    fn canonical(path: &Path) -> PathBuf {
+        super::super::tools::canonical_path(path).unwrap()
     }
 }

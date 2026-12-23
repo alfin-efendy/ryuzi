@@ -296,6 +296,8 @@ pub struct Launched {
     pub agents: crate::application::assembly::LaunchAgents,
     /// The background job this shell is the Session of, when its worker started it.
     pub hosted: Option<Hosted>,
+    /// The worktree this launch entered with `-w`.
+    pub worktree: Option<crate::domain::worktree::Session>,
     /// The Session's inbox for local peers, bound before the console opened.
     pub inbox: Option<daemon::Inbox>,
     /// The options of this launch that a Session it hands over with `/background` takes too.

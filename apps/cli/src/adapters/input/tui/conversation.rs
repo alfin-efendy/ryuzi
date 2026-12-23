@@ -8,6 +8,7 @@
 mod background;
 mod clicks;
 mod hand_over;
+mod job;
 mod key_handling;
 mod list_agents;
 mod login;
@@ -193,6 +194,8 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// What this background Session asks about itself after its Turns.
+    job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
     pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
@@ -1861,6 +1864,7 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
             memory: Default::default(),
@@ -1944,6 +1948,13 @@ impl Conversation {
     /// The permission mode the footer shows.
     pub fn mode(&self) -> Mode {
         tools::judged(&self.judgement).shell_mode()
+    }
+
+    /// The folder a background Session works in, which EnterWorktree and ExitWorktree move.
+    pub(super) fn moved_folder(&self) -> Option<std::path::PathBuf> {
+        let judged = tools::judged(&self.judgement);
+        let root = judged.places.root().filter(|_| self.hosted);
+        root.map(std::path::Path::to_path_buf)
     }
 
     pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {
@@ -2196,6 +2207,7 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
+        self.job_reports.hide_name();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
@@ -2433,6 +2445,11 @@ impl Conversation {
     /// A background Session's own screen has true colours (Theme::of_background_session).
     pub(super) fn draw_as_background_session(&mut self) {
         self.theme = std::mem::take(&mut self.theme).of_background_session();
+    }
+
+    /// Takes the way to the agent view out of the footer.
+    pub(super) fn turn_off_agent_view(&mut self) {
+        self.agents.view_off = true;
     }
 
     /// Draws the frame in `theme`.
@@ -2913,6 +2930,7 @@ impl Conversation {
         // A title request outlives its Turn, and its reply renames the terminal.
         if self.picker.reloading()
             || self.titles.is_open()
+            || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
             // A teammate's row, its messages and its questions come from its own thread.

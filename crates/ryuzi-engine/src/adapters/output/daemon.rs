@@ -17,6 +17,7 @@ mod modes;
 mod pipe;
 #[cfg(windows)]
 mod private;
+mod removal;
 #[cfg(windows)]
 mod terminal;
 #[cfg(windows)]
@@ -26,6 +27,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -36,12 +38,16 @@ use crate::domain::cross_session::{self, Inbound, PeerSession};
 use crate::domain::peer::Unsent;
 use crate::domain::{background, peer};
 
+pub use removal::{remove, Rm};
+
 #[cfg(windows)]
 pub use client::{attach, wake};
 #[cfg(windows)]
 pub use inbox::{pid_domain, send, Handle as InboxHandle, Inbox};
 #[cfg(windows)]
-pub use windows::{dispatch, host, leave, running, screen, start, stop_from_session, supervise};
+pub use windows::{
+    dispatch, host, leave, respawn, running, screen, start, stop_from_session, supervise,
+};
 #[cfg(windows)]
 use windows::{held, kill};
 
@@ -108,6 +114,11 @@ impl Profile {
         Some(Profile {
             root: super::profile::data_dir()?,
         })
+    }
+
+    /// The profile in the folder `root`.
+    pub fn at(root: impl Into<PathBuf>) -> Profile {
+        Profile { root: root.into() }
     }
 
     fn lock(&self) -> PathBuf {
@@ -375,10 +386,10 @@ fn peer_session(record: &Value) -> Option<PeerSession> {
 }
 
 /// The other Sessions of the current profile as this process reaches them, with this Session's
-/// own registered name and inbox when it has one.
+/// own registered name, which follows a rename, and inbox when it has one.
 #[derive(Default)]
 pub struct LocalPeers {
-    own: Option<(String, InboxHandle)>,
+    own: Option<(Arc<Mutex<String>>, InboxHandle)>,
 }
 
 impl Peers for LocalPeers {
@@ -393,7 +404,9 @@ impl Peers for LocalPeers {
 
     fn own(&self) -> Option<Own> {
         self.own.as_ref().map(|(name, inbox)| Own {
-            name: name.clone(),
+            name: (name.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             path: inbox.path().to_owned(),
         })
     }
@@ -470,6 +483,36 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
             }
         }
     }
+}
+
+/// The ids of the jobs that start with `id`, as `respawn <id>` looks them up.
+pub fn matching(profile: &Profile, id: &str) -> Vec<String> {
+    let names = profile.job_names();
+    background::matching(names.iter().map(String::as_str), id)
+}
+
+/// The jobs `respawn --all` restarts, in the order of their ids: each that a listing does not
+/// read as ended.
+pub fn unended(profile: &Profile) -> Vec<String> {
+    let live = held(profile).unwrap_or_else(|| profile.roster_workers());
+    let now = process::now_ms();
+    (profile.job_names().into_iter())
+        .filter(|short| {
+            (profile.job_record(short))
+                .is_some_and(|job| !background::read_as_ended(&job, live.contains(short), now))
+        })
+        .collect()
+}
+
+/// Why a Session was not restarted.
+#[derive(Debug)]
+pub enum Unrestarted {
+    /// No service takes requests now: none runs, or it is shutting down.
+    Unavailable,
+    /// The end of the process that runs for it could not be confirmed.
+    Unconfirmed,
+    /// For this reason.
+    Refused(String),
 }
 
 /// How an attached Client ended.
@@ -686,14 +729,33 @@ pub fn failure(profile: &Profile, short: &str) -> Option<String> {
     background::failure(&profile.job_record(short)?)
 }
 
-/// Records on the job `job` of the Session `session_id` the worktree that Session's process
-/// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
-/// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
-/// The process writes this once, at its start and before it registers: the service wrote the job
-/// before it let the process run, and writes it again only once a restarted Session has registered
-/// or the process has ended (ADR 0089, "One writer").
-/// A missing, invalid or unrelated job is left untouched.
-pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
+/// Records on the job `job` of the Session `session_id` the `worktree` that Session's process
+/// made and works in, its folder and its branch, or none once it left it: the job's `cwd` stays
+/// the Workspace it was started in (fixtures/background/bg-worktree-permission.json,
+/// `expected.launch.job`, and bg-isolation-piped.json, `jobIdle`). The process writes this
+/// for `-w` at its start, before it registers, and when EnterWorktree or ExitWorktree moves it
+/// (ADR 0089, "One writer"). A missing, invalid or unrelated job is left untouched.
+pub fn record_worktree(
+    job: &str,
+    session_id: &str,
+    worktree: Option<(&Path, &str)>,
+) -> io::Result<()> {
+    update_job(job, session_id, |record, _| {
+        record["worktreePath"] =
+            serde_json::json!(worktree.map(|(path, _)| path.to_string_lossy()));
+        record["worktreeBranch"] = serde_json::json!(worktree.map(|(_, branch)| branch));
+    })
+}
+
+/// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
+/// the time it is given, which becomes the time of update. The Session's own process writes
+/// while it runs (ADR 0089, "One writer"). A missing, invalid or unrelated job is left
+/// untouched.
+pub fn update_job(
+    job: &str,
+    session_id: &str,
+    change: impl FnOnce(&mut Value, u64),
+) -> io::Result<()> {
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
     let mut record = profile
         .job_record(job)
@@ -701,10 +763,23 @@ pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -
     if record["sessionId"] != session_id {
         return Err(io::Error::other("job belongs to another Session"));
     }
-    record["worktreePath"] = path.to_string_lossy().into();
-    record["worktreeBranch"] = branch.into();
-    record["updatedAt"] = process::now_ms().into();
+    let now = process::now_ms();
+    change(&mut record, now);
+    record["updatedAt"] = now.into();
     write_json(&profile.job(job).join("state.json"), &record)
+}
+
+/// The names of the profile's jobs that have not ended, the job `own` left out.
+pub fn names_in_use(own: &str) -> Vec<String> {
+    let Some(profile) = Profile::current() else {
+        return Vec::new();
+    };
+    (profile.job_names().iter())
+        .filter(|short| *short != own)
+        .filter_map(|short| profile.job_record(short))
+        .filter(|record| !background::settled(record))
+        .filter_map(|record| record["name"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// A Session's own registration, `sessions/<pid>.json` in the profile: written by the Session's
@@ -718,6 +793,14 @@ pub struct Registration {
     path: PathBuf,
     record: Value,
     inbox: Option<Inbox>,
+    /// The name its peers list the Session under, which its [`LocalPeers`] share.
+    name: Arc<Mutex<String>>,
+}
+
+/// The name the peers of the registration `record` list its Session under.
+fn listed_name(record: &Value) -> String {
+    let text = |key: &str| record[key].as_str();
+    cross_session::listed_name(text("name"), text("cwd").unwrap_or_default())
 }
 
 impl Registration {
@@ -806,9 +889,21 @@ impl Registration {
         publish(&path, &record).ok()?;
         Some(Registration {
             path,
+            name: Arc::new(Mutex::new(listed_name(&record))),
             record,
             inbox,
         })
+    }
+
+    /// Publishes the name the Session has been given for itself.
+    pub fn rename(&mut self, name: &str) {
+        let mut next = self.record.clone();
+        next["name"] = name.into();
+        next["nameSource"] = "auto".into();
+        if publish(&self.path, &next).is_ok() {
+            *self.name.lock().unwrap_or_else(PoisonError::into_inner) = listed_name(&next);
+            self.record = next;
+        }
     }
 
     /// The Session's inbox for local peers, when it has one.
@@ -819,10 +914,23 @@ impl Registration {
     /// The profile's other Sessions as this Session reaches them, with the name they list it
     /// under.
     pub fn peers(&self) -> LocalPeers {
-        let text = |key: &str| self.record[key].as_str();
-        let name = cross_session::listed_name(text("name"), text("cwd").unwrap_or_default());
         LocalPeers {
-            own: (self.inbox.as_deref()).map(|inbox| (name, inbox.clone())),
+            own: (self.inbox.as_deref()).map(|inbox| (Arc::clone(&self.name), inbox.clone())),
+        }
+    }
+
+    /// Records the folder the Session works in, when it moved to another: a listing shows it, so a
+    /// background Session in a worktree is listed there
+    /// (fixtures/background/bg-isolation-piped.json, `agentsIdle`).
+    pub fn moved_to(&mut self, folder: &Path) {
+        let folder = folder.to_string_lossy();
+        if self.record["cwd"] == folder.as_ref() {
+            return;
+        }
+        let mut next = self.record.clone();
+        next["cwd"] = folder.as_ref().into();
+        if publish(&self.path, &next).is_ok() {
+            self.record = next;
         }
     }
 
@@ -996,6 +1104,10 @@ mod elsewhere {
         None
     }
 
+    pub fn respawn(_: &Profile, _: &str) -> Result<(), super::Unrestarted> {
+        Err(super::Unrestarted::Unavailable)
+    }
+
     pub fn start(_: &Profile, _: &Path, _: &str) -> Result<(), Failure> {
         Err(Failure::Unsupported)
     }
@@ -1035,8 +1147,8 @@ mod elsewhere {
 
 #[cfg(not(windows))]
 pub use elsewhere::{
-    attach, dispatch, host, pid_domain, running, screen, send, start, supervise, wake, Inbox,
-    InboxHandle,
+    attach, dispatch, host, pid_domain, respawn, running, screen, send, start, supervise, wake,
+    Inbox, InboxHandle,
 };
 #[cfg(not(windows))]
 use elsewhere::{held, kill};
@@ -1058,6 +1170,7 @@ mod tests {
             path: path.clone(),
             record,
             inbox: None,
+            name: Arc::default(),
         };
         let stage = path.with_extension(format!("{}.tmp", std::process::id()));
         fs::create_dir(&stage).unwrap();
@@ -1071,6 +1184,27 @@ mod tests {
         registration.update(false, false, "same");
         assert_eq!(read()["status"], "idle");
         assert!(read().get("waitingFor").is_none());
+    }
+
+    /// The Session's process and the service replace a job's record while the other has it open: a
+    /// reader keeps the record it opened, and the next one has the new record.
+    #[test]
+    fn a_record_is_replaced_while_a_reader_has_it_open() {
+        use crate::adapters::output::profile::tests::Scratch;
+        use std::io::Read;
+        let scratch = Scratch::new("open-record");
+        let path = scratch.0.join("state.json");
+        let record = |state: &str| serde_json::json!({"state": state});
+        write_json(&path, &record("working")).unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+        write_json(&path, &record("done")).unwrap();
+        let mut opened = String::new();
+        reader.read_to_string(&mut opened).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&opened).unwrap(),
+            record("working")
+        );
+        assert_eq!(read_record(&path, 1024), Some(record("done")));
     }
 
     /// chunk-48dbct1s.js `kd` and `WPi`: the folder name's first four words as a slug of at most
@@ -1193,17 +1327,23 @@ mod tests {
         use crate::adapters::output::profile::tests::Scratch;
         let scratch = Scratch::new("own-name");
         let sessions = scratch.0.join("sessions");
-        let registration = Registration {
+        let record = serde_json::json!({
+            "name": "Read @src/x\nand  fix it", "cwd": r"C:\w", "messagingSocketPath": "p",
+        });
+        let mut registration = Registration {
             path: sessions.join("1.json"),
-            record: serde_json::json!({
-                "name": "Read @src/x\nand  fix it", "cwd": r"C:\w", "messagingSocketPath": "p",
-            }),
+            name: Arc::new(Mutex::new(listed_name(&record))),
+            record,
             inbox: Inbox::bind_in(&sessions, None).unwrap(),
         };
         let own = registration.peers().own().unwrap();
         assert_eq!(own.name, "Read (at)src/x and fix it");
         let listed = peer_session(&registration.record).unwrap();
         assert_eq!(listed.name, own.name);
+        // So it does once it is renamed, also for who took its peers before.
+        let peers = registration.peers();
+        registration.rename("greeting reply probe");
+        assert_eq!(peers.own().unwrap().name, "greeting reply probe");
     }
 
     /// A listed kind and folder are one of the known kinds and plain text (chunk-xpddsh3c.js

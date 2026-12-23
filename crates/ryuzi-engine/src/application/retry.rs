@@ -101,6 +101,8 @@ pub struct RequestTurn {
     pub session_id: String,
     pub(crate) parent_session_id: Option<String>,
     pub(crate) helper: bool,
+    /// Its requests ask for their replies whole, not streamed, where the Provider can.
+    pub(crate) whole: bool,
     pub started: std::time::SystemTime,
     account: Mutex<Option<AccountTurn>>,
     /// The effort a sub-agent's requests ask for in place of the Model's level in force.
@@ -119,6 +121,7 @@ impl RequestTurn {
             session_id,
             parent_session_id: None,
             helper: false,
+            whole: false,
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
             effort: None,
