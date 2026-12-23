@@ -1,0 +1,3888 @@
+{
+ "case": "wakeup-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_34_wakeup.py of the stock harness, cases calls, ask-rule, deny-rule, dont-ask, plan, cron-off, print-fire, cron-list; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/f12-34 -File driver/f12_34_wakeup.py -Case <case>",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from scriptedReplies in order and any other request (a title) with 'ok'. Local time zone of the machine: UTC+7 without daylight saving."
+ ],
+ "summary": "ScheduleWakeup in print mode with stream-json output: every call form, a permission rule and mode, the cron switch, the wait for a pending wake-up and CronList while one is pending.",
+ "expected": {
+  "offer": "ScheduleWakeup is offered in every print request of the main conversation, sorted by name between ReportFindings and Skill, also with CLAUDE_CODE_DISABLE_CRON=1; a deny rule takes it out.",
+  "schema": "delaySeconds number, reason string, prompt string, stop boolean, noop boolean; none required; no other member.",
+  "scheduled": "'Next wakeup scheduled for {time} (in {wait}s)', then ' (clamped to 60s from your requested value)' or '3600s' when the bounds moved the value, then '. ' and guidance: give the user a status update as ordinary response text and end the turn; the harness re-invokes the Model when the wake-up fires or a task notification arrives. Record {scheduledFor, clampedDelaySeconds, wasClamped}.",
+  "bounds": "delaySeconds is rounded to a whole number and kept in [60, 3600]; 59.6 is not clamped, 59.4 is. A number written as a string is taken, and so are 'true' and 'false' for stop and noop.",
+  "time": "a wake-up runs at the first whole minute at or after now + wait, a minute earlier where the wait would outlast the prompt cache (rawSchedule keeps the numbers).",
+  "stop": "stop true ignores every other member; 'Loop stopped — cancelled {n} pending wakeup(s); no further dynamic-loop wakeups scheduled. ...' or, with none pending, 'Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. ...' which names CronDelete for a fixed-interval /loop. Record {scheduledFor: 0, clampedDelaySeconds: 0, wasClamped: false, stopped: true, cancelledWakeups: n}. A new wake-up replaces the pending one.",
+  "errors": "without stop true: '`delaySeconds` and `reason` are required when `stop` is not true.' (checked first), then '`prompt` is required when `stop` is not true.'; is_error true, record 'Error: ' and the text, permission accept. A wrong type or unknown member: <tool_use_error>InputValidationError: ScheduleWakeup failed due to the following issue: ... </tool_use_error> without a permission decision.",
+  "permission": "no question in default and dontAsk mode (accept, source config); an ask rule refuses it in print; a deny rule leaves it out of the offer; plan mode sends the schedule to auto mode's classifier, which loopback cannot reach, and lets stop through.",
+  "printWait": "a print run whose Turn ends with a wake-up pending waits, then runs its prompt as a new Turn (request: the prompt as a plain user text): result of the first Turn, command_lifecycle started, system/init, the reply, its result (no origin member), command_lifecycle completed.",
+  "cronList": "CronList lists the pending wake-up as a one-shot session-only job '{id} — Every day at {clock} (one-shot) [session-only], next run {fireTime}: {prompt}'."
+ },
+ "normalizations": [
+  "{home} is the run folder, {ws} its workspace, {profile} the configuration folder.",
+  "{time} masks a wake-up's local time 'HH:MM:SS' and {wait} the seconds to it; {scheduledFor} the same instant in milliseconds; {fireTime} a time 'Mon D h:mmam' and {clock} a time 'h:mm AM'; {id} a random ID.",
+  "A text block over 600 characters is an instruction of the comparator's own prose, given by its length and first line; system reminder blocks are marked and left out."
+ ],
+ "coverage": "Covered: the print cases above. Not covered: a loop 30 days old, the sdk-only early turn end, resume restoring a pending wake-up.",
+ "cases": [
+  {
+   "name": "calls",
+   "argv": [
+    "-p",
+    "Pace the loop.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_w_120",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_5",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 5,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_7200",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 7200,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_60",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_3600",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 3600,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_59_4",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 59.4,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_59_6",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 59.6,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_neg",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": -30,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_noop_true",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "noop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_noop_false",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "noop": false
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_false",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 90,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "stop": false
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_one",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_none",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_pending_again",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 600,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_members",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "stop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_after_members",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_no_delay",
+      "name": "ScheduleWakeup",
+      "input": {
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_no_reason",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_no_prompt",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build."
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_nothing",
+      "name": "ScheduleWakeup",
+      "input": {}
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_false_bare",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": false
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_only_noop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "noop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_only_prompt",
+      "name": "ScheduleWakeup",
+      "input": {
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_after_missing",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_delay_string",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": "120",
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_delay_words",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": "soon",
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_noop_string",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "noop": "true"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_string",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": "true"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_unknown",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "extra": "x"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_w_stop_last",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 1.37,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 9261,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace the loop."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_120",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_5",
+         "content": "Next wakeup scheduled for {time} (in {wait}s) (clamped to 60s from your requested value). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_7200",
+         "content": "Next wakeup scheduled for {time} (in {wait}s) (clamped to 3600s from your requested value). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_60",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 6,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_3600",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 7,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_59_4",
+         "content": "Next wakeup scheduled for {time} (in {wait}s) (clamped to 60s from your requested value). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 8,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_59_6",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 9,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_neg",
+         "content": "Next wakeup scheduled for {time} (in {wait}s) (clamped to 60s from your requested value). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 10,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_noop_true",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 11,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_noop_false",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 12,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_false",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 13,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_one",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     },
+     {
+      "n": 14,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_none",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     },
+     {
+      "n": 15,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_pending_again",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 16,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan."
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_members",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     },
+     {
+      "n": 17,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_after_members",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     },
+     {
+      "n": 18,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_no_delay",
+         "content": "`delaySeconds` and `reason` are required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 19,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_no_reason",
+         "content": "`delaySeconds` and `reason` are required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 20,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_no_prompt",
+         "content": "`prompt` is required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 21,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_nothing",
+         "content": "`delaySeconds` and `reason` are required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 22,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_false_bare",
+         "content": "`delaySeconds` and `reason` are required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 23,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_only_noop",
+         "content": "`delaySeconds` and `reason` are required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 24,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_only_prompt",
+         "content": "`delaySeconds` and `reason` are required when `stop` is not true.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 25,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_after_missing",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     },
+     {
+      "n": 26,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_delay_string",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 27,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_delay_words",
+         "content": "<tool_use_error>InputValidationError: ScheduleWakeup failed due to the following issue:\nThe parameter `delaySeconds` type is expected as `number` but provided as `string`</tool_use_error>",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 28,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_noop_string",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 29,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_string",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     },
+     {
+      "n": 30,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_unknown",
+         "content": "<tool_use_error>InputValidationError: ScheduleWakeup failed due to the following issue:\nAn unexpected parameter `extra` was provided</tool_use_error>",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 31,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_w_stop_last",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_w_120",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 120,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_120",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_5",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": true
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_5",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_7200",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 3600,
+       "wasClamped": true
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_7200",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_60",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_60",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_3600",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 3600,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_3600",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_59_4",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": true
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_59_4",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_59_6",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_59_6",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_neg",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": true
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_neg",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_noop_true",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_noop_true",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_noop_false",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_noop_false",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_false",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 90,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_false",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_one",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 1
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_one",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_none",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 0
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_none",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_pending_again",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 600,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_pending_again",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_members",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 1
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_members",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_after_members",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 0
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_after_members",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_no_delay",
+      "tool_use_result": "Error: `delaySeconds` and `reason` are required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_no_delay",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_no_reason",
+      "tool_use_result": "Error: `delaySeconds` and `reason` are required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_no_reason",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_no_prompt",
+      "tool_use_result": "Error: `prompt` is required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_no_prompt",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_nothing",
+      "tool_use_result": "Error: `delaySeconds` and `reason` are required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_nothing",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_false_bare",
+      "tool_use_result": "Error: `delaySeconds` and `reason` are required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_false_bare",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_only_noop",
+      "tool_use_result": "Error: `delaySeconds` and `reason` are required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_only_noop",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_only_prompt",
+      "tool_use_result": "Error: `delaySeconds` and `reason` are required when `stop` is not true.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_only_prompt",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_after_missing",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 0
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_after_missing",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_delay_string",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 120,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_delay_string",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_delay_words",
+      "tool_use_result": "InputValidationError: [\n  {\n    \"expected\": \"number\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"delaySeconds\"\n    ],\n    \"message\": \"Invalid input: expected number, received string\"\n  }\n]",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_delay_words",
+        "remedy": {
+         "kind": "advice_to_claude"
+        },
+        "input_invalid": true
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_noop_string",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_noop_string",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_string",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 1
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_string",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_unknown",
+      "tool_use_result": "InputValidationError: [\n  {\n    \"code\": \"unrecognized_keys\",\n    \"keys\": [\n      \"extra\"\n    ],\n    \"path\": [],\n    \"message\": \"Unrecognized key: \\\"extra\\\"\"\n  }\n]",
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_unknown",
+        "remedy": {
+         "kind": "advice_to_claude"
+        },
+        "input_invalid": true
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_w_stop_last",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 0
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_w_stop_last",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 31,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": []
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    },
+    "rawSchedule": [
+     {
+      "tool_use_id": "toolu_w_120",
+      "delaySeconds": 120,
+      "scheduledFor": 1797983640000,
+      "waitSeconds": 151
+     },
+     {
+      "tool_use_id": "toolu_w_5",
+      "delaySeconds": 5,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_7200",
+      "delaySeconds": 7200,
+      "scheduledFor": 1797987060000,
+      "waitSeconds": 3571
+     },
+     {
+      "tool_use_id": "toolu_w_60",
+      "delaySeconds": 60,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_3600",
+      "delaySeconds": 3600,
+      "scheduledFor": 1797987060000,
+      "waitSeconds": 3571
+     },
+     {
+      "tool_use_id": "toolu_w_59_4",
+      "delaySeconds": 59.4,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_59_6",
+      "delaySeconds": 59.6,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_neg",
+      "delaySeconds": -30,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_noop_true",
+      "delaySeconds": 60,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_noop_false",
+      "delaySeconds": 60,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_stop_false",
+      "delaySeconds": 90,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 91
+     },
+     {
+      "tool_use_id": "toolu_w_pending_again",
+      "delaySeconds": 600,
+      "scheduledFor": 1797984120000,
+      "waitSeconds": 631
+     },
+     {
+      "tool_use_id": "toolu_w_delay_string",
+      "delaySeconds": "120",
+      "scheduledFor": 1797983640000,
+      "waitSeconds": 151
+     },
+     {
+      "tool_use_id": "toolu_w_noop_string",
+      "delaySeconds": 60,
+      "scheduledFor": 1797983580000,
+      "waitSeconds": 90
+     }
+    ]
+   }
+  },
+  {
+   "name": "ask-rule",
+   "argv": [
+    "-p",
+    "Pace under a rule.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_p_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "ask": [
+      "ScheduleWakeup"
+     ]
+    }
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.56,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 9264,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace under a rule."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_call",
+         "content": "Claude requested permissions to use ScheduleWakeup, but you haven't granted it yet.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_stop",
+         "content": "Claude requested permissions to use ScheduleWakeup, but you haven't granted it yet.",
+         "is_error": true
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "tool_use_result": "Error: Claude requested permissions to use ScheduleWakeup, but you haven't granted it yet.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_call",
+        "non_execution_kind": "user-rejected",
+        "permission_decision": {
+         "decision": "reject",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_p_stop",
+      "tool_use_result": "Error: Claude requested permissions to use ScheduleWakeup, but you haven't granted it yet.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_stop",
+        "non_execution_kind": "user-rejected",
+        "permission_decision": {
+         "decision": "reject",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 3,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": [
+       "ScheduleWakeup",
+       "ScheduleWakeup"
+      ]
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    }
+   }
+  },
+  {
+   "name": "deny-rule",
+   "argv": [
+    "-p",
+    "Pace under a rule.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_p_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "deny": [
+      "ScheduleWakeup"
+     ]
+    }
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.57,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 9265,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace under a rule."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_call",
+         "content": "<tool_use_error>Error: No such tool available: ScheduleWakeup. ScheduleWakeup is disabled for this session, in subagents as well as here.</tool_use_error>",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_stop",
+         "content": "<tool_use_error>Error: No such tool available: ScheduleWakeup. ScheduleWakeup is disabled for this session, in subagents as well as here.</tool_use_error>",
+         "is_error": true
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "tool_use_result": "Error: No such tool available: ScheduleWakeup. ScheduleWakeup is disabled for this session, in subagents as well as here.",
+      "tool_result_meta": "no tool_result_meta member"
+     },
+     {
+      "tool_use_id": "toolu_p_stop",
+      "tool_use_result": "Error: No such tool available: ScheduleWakeup. ScheduleWakeup is disabled for this session, in subagents as well as here.",
+      "tool_result_meta": "no tool_result_meta member"
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 3,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "dont-ask",
+   "argv": [
+    "-p",
+    "Pace in a mode.",
+    "--permission-mode",
+    "dontAsk",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_p_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.58,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 9264,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace in a mode."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_call",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_stop",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 120,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_call",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_p_stop",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 1
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_stop",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 3,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": []
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    },
+    "rawSchedule": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "delaySeconds": 120,
+      "scheduledFor": 1797983640000,
+      "waitSeconds": 143
+     }
+    ]
+   }
+  },
+  {
+   "name": "plan",
+   "argv": [
+    "-p",
+    "Pace in a mode.",
+    "--permission-mode",
+    "plan",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_p_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 1,
+    "seconds": 0.68,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 14211,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace in a mode."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_call",
+         "content": "Auto mode is unavailable: its safety check does not run for this session, so ScheduleWakeup was not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without them, then tell the user what is blocked and that they can switch to another permission mode.",
+         "is_error": true
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_stop",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "tool_use_result": "Error: Auto mode is unavailable: its safety check does not run for this session, so ScheduleWakeup was not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without them, then tell the user what is blocked and that they can switch to another permission mode.",
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_call",
+        "non_execution_kind": "automode-unavailable",
+        "refused_by": "auto_mode",
+        "permission_decision": {
+         "decision": "reject",
+         "source": "config",
+         "reason_type": "classifier"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_p_stop",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 0
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_stop",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": true,
+      "num_turns": 3,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": [
+       "ScheduleWakeup"
+      ]
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    }
+   }
+  },
+  {
+   "name": "cron-off",
+   "argv": [
+    "-p",
+    "Pace with cron off.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_CRON": "1"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_p_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 120,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_p_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.7,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": false,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 8888,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace with cron off."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_call",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_p_stop",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 120,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_call",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_p_stop",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 1
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_p_stop",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 3,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": []
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    },
+    "rawSchedule": [
+     {
+      "tool_use_id": "toolu_p_call",
+      "delaySeconds": 120,
+      "scheduledFor": 1797983700000,
+      "waitSeconds": 176
+     }
+    ]
+   }
+  },
+  {
+   "name": "print-fire",
+   "argv": [
+    "-p",
+    "Pace once.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_pf_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-PRINT"
+    },
+    {
+     "text": "FIRED-IN-PRINT"
+    },
+    {
+     "text": "EXTRA-REPLY"
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 115.03,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 9266,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace once."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_pf_call",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "check the build"
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_pf_call",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 60,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_pf_call",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "SCHEDULED-PRINT",
+      "origin": "no origin member",
+      "permission_denials": []
+     },
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 1,
+      "result": "FIRED-IN-PRINT",
+      "origin": "no origin member",
+      "permission_denials": []
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    },
+    "commandLifecycle": [
+     {
+      "type": "command_lifecycle",
+      "command_uuid": "{id}",
+      "state": "started",
+      "wakeup_source": "loop_wakeup"
+     },
+     {
+      "type": "command_lifecycle",
+      "command_uuid": "{id}",
+      "state": "completed"
+     }
+    ],
+    "rawSchedule": [
+     {
+      "tool_use_id": "toolu_pf_call",
+      "delaySeconds": 60,
+      "scheduledFor": 1797983640000,
+      "waitSeconds": 113
+     }
+    ]
+   }
+  },
+  {
+   "name": "cron-list",
+   "argv": [
+    "-p",
+    "Pace and list.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_call",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 600,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronList"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_list",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.71,
+    "stderrUtf8": "",
+    "initTools": [
+     "Task",
+     "Bash",
+     "CronCreate",
+     "CronDelete",
+     "CronList",
+     "Edit",
+     "EnterWorktree",
+     "ExitWorktree",
+     "Glob",
+     "Grep",
+     "ListAgents",
+     "Monitor",
+     "NotebookEdit",
+     "Read",
+     "ReportFindings",
+     "ScheduleWakeup",
+     "SendMessage",
+     "Skill",
+     "TaskStop",
+     "ToolSearch",
+     "WebFetch",
+     "WebSearch",
+     "Workflow",
+     "Write"
+    ],
+    "loopSlashCommand": true,
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 9265,
+         "headline": "# Environment"
+        }
+       ]
+      },
+      "userMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "systemReminder": true
+        },
+        {
+         "type": "text",
+         "text": "Pace and list."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_c_call",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronList",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_c_select",
+         "content": [
+          {
+           "type": "tool_reference",
+           "tool_name": "CronList"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "Tool loaded."
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronList",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_c_list",
+         "content": "{id} — Every day at {clock} (one-shot) [session-only], next run {fireTime}: check the build"
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "tools": [
+       "Agent",
+       "Bash",
+       "CronList",
+       "Edit",
+       "Glob",
+       "Grep",
+       "ListAgents",
+       "Read",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "Skill",
+       "ToolSearch",
+       "Workflow",
+       "DeferredToolPlaceholder",
+       "Write"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_c_stop",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "userRecords": [
+     {
+      "tool_use_id": "toolu_c_call",
+      "tool_use_result": {
+       "scheduledFor": "{scheduledFor}",
+       "clampedDelaySeconds": 600,
+       "wasClamped": false
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_call",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_select",
+      "tool_use_result": {
+       "matches": [
+        "CronList"
+       ],
+       "query": "select:CronList",
+       "total_deferred_tools": 11
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_select",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_list",
+      "tool_use_result": {
+       "jobs": [
+        {
+         "id": "{id}",
+         "cron": "{cron}",
+         "humanSchedule": "Every day at 7:11 AM",
+         "prompt": "check the build",
+         "durable": false,
+         "nextFireAt": "{nextFireAt}"
+        }
+       ]
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_list",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     },
+     {
+      "tool_use_id": "toolu_c_stop",
+      "tool_use_result": {
+       "scheduledFor": 0,
+       "clampedDelaySeconds": 0,
+       "wasClamped": false,
+       "stopped": true,
+       "cancelledWakeups": 1
+      },
+      "tool_result_meta": [
+       {
+        "id": "toolu_c_stop",
+        "permission_decision": {
+         "decision": "accept",
+         "source": "config"
+        }
+       }
+      ]
+     }
+    ],
+    "results": [
+     {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 5,
+      "result": "Done.",
+      "origin": "no origin member",
+      "permission_denials": []
+     }
+    ],
+    "definitions": {
+     "ScheduleWakeup": {
+      "name": "ScheduleWakeup",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "delaySeconds": {
+         "description": "Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true.",
+         "type": "number"
+        },
+        "reason": {
+         "description": "One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true.",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.",
+         "type": "string"
+        },
+        "stop": {
+         "description": "Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire.",
+         "type": "boolean"
+        },
+        "noop": {
+         "description": "true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true.",
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "descriptionChars": 3396
+     }
+    },
+    "rawSchedule": [
+     {
+      "tool_use_id": "toolu_c_call",
+      "delaySeconds": 600,
+      "scheduledFor": 1797984660000,
+      "waitSeconds": 607
+     }
+    ]
+   }
+  }
+ ]
+}

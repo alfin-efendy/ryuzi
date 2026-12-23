@@ -263,6 +263,8 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             .map(str::to_owned)
             .collect(),
         Entry::Summary(_) => Vec::new(),
+        // A folded /loop tick is read only with the detailed transcript, as it is drawn.
+        Entry::Folded(folded) if detailed => entry_lines(folded, width, code, detailed),
         Entry::ToolError(error) if detailed => error.clone(),
         Entry::ToolError(_) => vec!["Invalid tool parameters".into()],
         Entry::Shell { line, result } => format!("!  {line}")
@@ -1601,6 +1603,24 @@ mod tests {
         let detailed = read(&transcript, true);
         assert_eq!(detailed[1..21], numbers[..]);
         assert_eq!(detailed[21..], ["!  echo tail", "tail", DETAILED]);
+    }
+
+    /// A /loop tick that changed nothing is folded under the next tick's row: Ctrl+O reads it as
+    /// it was, and only then (fixtures/background/loop-120x40.json, tty-noop).
+    #[test]
+    fn a_folded_tick_is_read_only_with_the_detailed_transcript() {
+        let tick = [
+            Entry::Row("∷ Ryuzi resuming /loop wakeup (Dec 22 5:25am)".to_owned()),
+            Entry::reply("TICK-QUIET".to_owned()),
+        ];
+        let folded = tick.clone().map(|entry| Entry::Folded(Box::new(entry)));
+        assert_eq!(read(&folded, false), read(&[], false));
+        let detailed = read(&folded, true);
+        assert_eq!(detailed, read(&tick, true));
+        assert!(
+            detailed.iter().any(|line| line.contains("TICK-QUIET")),
+            "{detailed:?}"
+        );
     }
 
     /// fixtures/terminal/screen-reader-details-120x40.json, compact, invalid-search, missing and

@@ -1,4 +1,6 @@
+use super::loops::Scheduled;
 use super::*;
+use crate::domain::looping;
 
 impl Conversation {
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
@@ -121,7 +123,7 @@ impl Conversation {
         let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
         let debug_command = invocation
             .as_ref()
-            .is_some_and(|i| i.command.file.is_none());
+            .is_some_and(|i| i.command.file.is_none() && i.command.name == "debug");
         // The images whose chips the prompt holds follow its text in its message, then the paths
         // they are stored at, and a row under its echo shows each chip
         // (fixtures/terminal/image-paste-120x40.json, explore).
@@ -180,7 +182,7 @@ impl Conversation {
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
-                    (submission.recorded, mode),
+                    (submission.recorded, mode, true),
                     attached,
                     hooks,
                     now,
@@ -388,7 +390,7 @@ impl Conversation {
             outgoing,
             self.fallback.as_ref(),
             None,
-            (recorded, mode),
+            (recorded, mode, false),
             Vec::new(),
             hooks,
             now,
@@ -397,11 +399,12 @@ impl Conversation {
         self.running = Some(running);
     }
 
-    /// Runs the prompt of a Cron job whose time came while nothing runs and no dialog is open:
-    /// a row with when it ran, then the prompt sent as the user's text, which the transcript does
-    /// not echo (fixtures/background/cron-fire-120x40.json, fired: '∷ Running scheduled task
-    /// (Dec 22 5:25am)'; requests, the last message). A conversation that fills its window is
-    /// compacted first, as before a typed prompt.
+    /// Runs the prompt of a Cron job or a /loop wake-up whose time came while nothing runs and
+    /// no dialog is open: a row with when it ran, then the prompt sent as the user's text, which
+    /// the transcript does not echo (fixtures/background/cron-fire-120x40.json, fired: '∷ Running
+    /// scheduled task (Dec 22 5:25am)'; requests, the last message), a `/loop` prompt aside
+    /// ([`Conversation::scheduled`]). A conversation that fills its window is compacted first, as
+    /// before a typed prompt.
     pub(in super::super) fn fire_scheduled(
         &mut self,
         now: Instant,
@@ -414,44 +417,51 @@ impl Conversation {
             return false;
         };
         let at = process::now_ms() as i64;
-        let fired = match actions.try_lock() {
-            Ok(mut actions) => actions.due_scheduled(at),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().due_scheduled(at),
+        let mut actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        let Some(fired) = fired else {
+        let Some(fired) = actions.due_scheduled(at) else {
             return false;
         };
+        let loops = actions
+            .skill_catalog()
+            .is_some_and(|catalog| looping::offered(&catalog));
+        drop(actions);
         self.panel = None;
-        let when = crate::domain::cron::fire_time(fired.at, &process::local_offset_ms);
-        let row = transcript.len();
-        transcript.push(Entry::Row(format!("∷ Running scheduled task ({when})")));
+        let scheduled = self.scheduled(fired, loops, transcript);
         self.placeholder = None;
         let settings = crate::adapters::output::settings::auto_compact(
             self.places.as_ref().and_then(Places::root),
         );
-        let message = Message::User(fired.prompt.clone());
-        if let Some(compaction) = self.chat.automatic_compaction(&settings, &message, &[]) {
-            let prompt = fired.prompt;
-            self.compact_before(compaction, String::new(), Waiting::Job { prompt, row });
+        let compaction = self
+            .chat
+            .automatic_compaction(&settings, &scheduled.message, &[]);
+        if let Some(compaction) = compaction {
+            self.compact_before(compaction, String::new(), Waiting::Job(scheduled));
             return true;
         }
-        self.send_scheduled(fired.prompt, row, now, transcript);
+        self.send_scheduled(scheduled, now, transcript);
         true
     }
 
-    /// Sends the `prompt` of a Cron job that runs, whose row is the transcript's entry `row`, or
-    /// says under it why it cannot be sent. The Session's UserPromptSubmit and Stop hooks run as
-    /// for a typed prompt (chunk-nnhbb6n2.js `so`).
+    /// Sends what a Cron job or a wake-up runs, or says under its row why it cannot be sent. The
+    /// Session's UserPromptSubmit and Stop hooks run as for a typed prompt
+    /// (chunk-nnhbb6n2.js `so`).
     pub(super) fn send_scheduled(
         &mut self,
-        prompt: String,
-        row: usize,
+        scheduled: Scheduled,
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) {
+        let Scheduled {
+            prompt,
+            message: recorded,
+            row,
+            wake_up,
+        } = scheduled;
         let hooks = self.turn_hooks();
-        let recorded = Message::User(prompt.clone());
         let submitted = self
             .chat
             .submit_message(recorded.clone(), &Mentioned::default());
@@ -467,6 +477,7 @@ impl Conversation {
             }
         };
         let draft = Draft::from(prompt.as_str());
+        let wake = wake_up.then(|| prompt.clone());
         self.points.push(Point {
             line: prompt,
             sent: now,
@@ -482,7 +493,7 @@ impl Conversation {
             outgoing,
             self.fallback.as_ref(),
             Some(draft),
-            (recorded, mode),
+            (recorded, mode, false),
             Vec::new(),
             hooks,
             now,
@@ -490,6 +501,7 @@ impl Conversation {
         // The user typed no prompt to give back.
         running.prompt = None;
         running.scheduled = true;
+        running.wake = wake;
         running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         self.running = Some(running);
     }
@@ -551,7 +563,8 @@ impl Conversation {
     pub fn shell_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
         let footer = self.mode_footer(mode, empty, width, switching);
         // The workflow runs' rows stand under it, after a blank row or under the agents' own.
-        let runs = self.workflows.rows(width);
+        let model = self.chat.model_id().unwrap_or_default();
+        let runs = self.workflows.rows(width, model);
         if runs.is_empty() {
             return footer;
         }
@@ -790,7 +803,8 @@ impl Conversation {
                         transcript,
                         &mut self.usage,
                     );
-                } else if i != 0 || call.name != "ToolSearch" {
+                } else if call.name != tools::wakeup::NAME && (i != 0 || call.name != "ToolSearch")
+                {
                     let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
                     shown.describe(call, self.places.as_ref());
                     transcript.push(Entry::Rows(shown.not_run()));
@@ -1097,7 +1111,8 @@ pub(super) fn start(
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
-    (recorded, mode): (Message, Mode),
+    // The prompt as the journal records it, the mode, and whether the user typed it.
+    (recorded, mode, typed): (Message, Mode, bool),
     attached: Vec<Attachment>,
     hooks: Option<driver::TurnHooks>,
     now: Instant,
@@ -1117,6 +1132,7 @@ pub(super) fn start(
         },
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
+        typed,
         prompt_hooks_ran: false,
         interrupt: None,
         recorded,
@@ -1157,6 +1173,7 @@ pub(super) fn start(
         group_hint: None,
         keep_prompt: false,
         scheduled: false,
+        wake: None,
     }
 }
 

@@ -1308,6 +1308,34 @@ pub fn teammate_mode(workspace: &Path) -> Option<teammate::Mode> {
         .find_map(|settings| teammate::Mode::parse(settings["teammateMode"].as_str()?))
 }
 
+/// The workflow settings in force for `workspace`, each from the first of the local, project and
+/// user settings files that sets it as its type: `disableWorkflows`, `enableWorkflows`,
+/// `workflowSizeGuideline`, `workflowKeywordTriggerEnabled` and `ultracode`
+/// (fixtures/background/workflow-switches-print.json). Managed settings have no source yet.
+pub fn workflow_settings(workspace: &Path) -> crate::domain::orchestration::Settings {
+    use crate::domain::orchestration::{Settings, Size};
+
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let values: Vec<Value> = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()))
+        .collect();
+    let flag = |key: &str| values.iter().find_map(|settings| settings[key].as_bool());
+    Settings {
+        disable_workflows: flag("disableWorkflows"),
+        enable_workflows: flag("enableWorkflows"),
+        size_guideline: values
+            .iter()
+            .find_map(|settings| Size::parse(settings["workflowSizeGuideline"].as_str()?)),
+        keyword_trigger: flag("workflowKeywordTriggerEnabled"),
+        ultracode: flag("ultracode"),
+    }
+}
+
 /// The `daemonColdStart` setting, from the first of the local, project and user settings files
 /// that sets it to a string (chunk-5kmbjrwz.js `Psi`).
 pub fn daemon_cold_start(workspace: &Path) -> Option<String> {

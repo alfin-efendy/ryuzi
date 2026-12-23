@@ -211,7 +211,7 @@ impl Turn {
 
 /// `text` for the life of the process, as ToolSpec borrows static strings: each distinct schema
 /// is kept once, however many agents it is given to.
-fn interned(text: String) -> &'static str {
+pub(super) fn interned(text: String) -> &'static str {
     static KEPT: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(kept) = kept.get(text.as_str()) {

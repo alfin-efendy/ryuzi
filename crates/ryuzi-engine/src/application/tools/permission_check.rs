@@ -851,6 +851,13 @@ impl<E: Effects> Actions<E> {
                 Err(None) => return invalid(),
             }
         }
+        // ScheduleWakeup's input is checked before any permission decision as well
+        // (fixtures/background/wakeup-print.json, calls).
+        if name == wakeup::NAME {
+            if let Some(text) = wakeup::refusal(&call.input) {
+                return refused(text);
+            }
+        }
         let denied = |denial| {
             let result = ToolResult::not_run(&call.id, denial_text(name, &denial));
             match denial {
@@ -1175,7 +1182,11 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
-                (name, ..) if cron::is_tool(name) => cron::decision(&judged.policy, name),
+                // ScheduleWakeup is allowed as the Cron tools are (wakeup-print.json, dont-ask and
+                // ask-rule).
+                (name, ..) if cron::is_tool(name) || name == wakeup::NAME => {
+                    cron::decision(&judged.policy, name)
+                }
                 (name, ..)
                     if judged
                         .structured_spec()

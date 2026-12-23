@@ -355,6 +355,11 @@ pub(super) fn session<P: Profile>(
     let mut added = Vec::new();
     let mut left_out = Vec::new();
     for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
+        // The agent view's `--add-dir` is the answer (agent-view-options-120x40.json, `add-dir`).
+        if hosted.as_ref().is_some_and(|hosted| hosted.from_view) {
+            added.push(folder);
+            continue;
+        }
         match ask(console, &Dialog::AddDirectory(&folder))? {
             Answer::Approve(true) => added.push(folder),
             Answer::Approve(false) | Answer::Proceed => left_out.push(folder.display().to_string()),
@@ -499,6 +504,7 @@ pub(super) fn session<P: Profile>(
         added: added.clone(),
         approved: added.clone(),
         sources,
+        workflows: settings::workflow_settings(&workspace),
         trusted: true,
         project_values: ProjectValues::default(),
         web_search,
@@ -580,6 +586,16 @@ pub(super) fn session<P: Profile>(
             return Ok(quit(1));
         }
     };
+    // The level the agent view's `--effort` names, for the Model the Session starts with
+    // (agent-view-options-120x40.json, `effort`); a Model without it keeps its own.
+    if let Some(level) = hosted.as_ref().and_then(|hosted| hosted.effort.as_deref()) {
+        if let Some(model) = chat.active() {
+            let _ = launch
+                .models
+                .effort
+                .select(&model.provider, &model.id, level);
+        }
+    }
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
@@ -705,6 +721,14 @@ pub(super) fn session<P: Profile>(
     composer.set_mcp_configured(has_mcp);
     if conversation.hosted {
         composer.offer_stop();
+    }
+    let workflows = startup_actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .orchestration()
+        .on;
+    if !workflows {
+        composer.withdraw_workflows();
     }
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());

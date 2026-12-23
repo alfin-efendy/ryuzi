@@ -30,7 +30,7 @@ use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::commands as output_commands;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
-use crate::adapters::output::{daemon, files, journal, profile, temporary};
+use crate::adapters::output::{daemon, files, journal, process, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
@@ -41,12 +41,13 @@ use crate::application::session::Recorder;
 use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    agent, coordinator, messaging, monitor, Actions, Answer, Background, Effects, Told,
+    self, agent, coordinator, messaging, monitor, Actions, Answer, Background, Effects, Told,
 };
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::batch;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::journal::Reopened;
+use crate::domain::looping;
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
@@ -281,11 +282,17 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
         let coordinating = self.actions().coordinating();
+        let loops = {
+            let actions = self.actions();
+            let offered = (actions.skill_catalog()).is_some_and(|c| looping::offered(&c));
+            offered.then(|| tools::judged(&actions.judgement()).persistent_loops)
+        };
         let pending = command(
             prompt,
             root.as_deref(),
             options.slash_commands,
             coordinating,
+            loops,
         );
         if let Some(compaction) = self
             .session
@@ -452,6 +459,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             },
             outgoing,
             prompt: user.then(|| typed.to_owned()),
+            // The keyword adds nothing in print mode (ultracode-print.json).
+            typed: false,
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
             recorded: prompt.clone(),
@@ -641,8 +650,23 @@ const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.
 /// (fixtures/background/batch-command-print.json); any other prompt as it was typed. Without
 /// slash commands (`commands` false) every prompt is sent as typed. A coordinator
 /// (`coordinating`) cannot run `/batch`, so its prompt says so instead
-/// (fixtures/background/coordinator-print.json, coord-batch-slash).
-fn command(prompt: &str, cwd: Option<&Path>, commands: bool, coordinating: bool) -> Message {
+/// (fixtures/background/coordinator-print.json, coord-batch-slash). Where `/loop` is offered,
+/// `loops` says whether RYUZI_LOOP_PERSISTENT holds, and it is sent the same way
+/// (fixtures/background/loop-print.json).
+fn command(
+    prompt: &str,
+    cwd: Option<&Path>,
+    commands: bool,
+    coordinating: bool,
+    loops: Option<bool>,
+) -> Message {
+    if let (Some(persistent), Some(args)) = (loops, looping::invoked(prompt)) {
+        return Message::ExpandedPrompt {
+            line: prompt.to_owned(),
+            metadata: output_commands::tags(looping::NAME, args),
+            body: looping::expansion(args, persistent),
+        };
+    }
     match batch::invoked(prompt).filter(|_| commands) {
         Some(args) => Message::ExpandedPrompt {
             line: prompt.to_owned(),
@@ -998,32 +1022,16 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
-        let mut stopped = Vec::new();
         let outcome = notification_turns(
             (&mut run, &mut session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
-            Actions::running,
-            &mut stopped,
-            &mut |(run, session), outgoing, told, _| {
-                let prompt = told_prompt(told);
-                let mut init = |actions: &Actions<E>, key_source: &str| {
-                    for notification in told {
-                        records.ended(notification);
-                        let run = actions.workflow_run(&notification.ended.task.id);
-                        records.workflow_ended(notification, run);
-                    }
-                    records.init(actions, key_source);
-                };
-                let prompt = (&prompt, false);
-                let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, Instant::now(), told.last()))
+            running_or_waiting,
+            &mut |running, further, previous| {
+                stream_turn(running, &mut records, further, previous, &options)
             },
         );
-        for task in &stopped {
-            records.stopped(task);
-        }
         // A result still held when the wait ends, whatever ended it, is written now; then the
         // Session is idle.
         records.release(&run.session.turns, &run.actions().agents.stats);
@@ -1058,22 +1066,37 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // then is not measured).
     let mut earlier = Usage::default();
     let mut index = 0;
-    let mut origin = String::new();
+    // The origin of the last Turn: none for one a wake-up started.
+    let mut origin = None;
     let outcome = notification_turns(
         (&mut run, &mut session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
-        Actions::running,
-        &mut Vec::new(),
-        &mut |(run, session), outgoing, notifications, previous| {
-            let prompt = (&told_prompt(notifications), false);
-            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_, _| {})?;
+        running_or_waiting,
+        &mut |(run, session), further, previous| {
+            let (pending, from) = match further {
+                Further::Stopped(_) => return Ok(previous),
+                Further::Told(outgoing, told) => {
+                    let prompt = (&told_prompt(&told), false);
+                    let ready = &mut |_: &Actions<E>, _| {};
+                    let pending = run.start_turn(session, *outgoing, prompt, Vec::new(), ready)?;
+                    let last = told.last().expect("a notification");
+                    (pending, Some(notification_origin(last)))
+                }
+                Further::Woken(prompt) => {
+                    let prompted = (prompt.as_str(), &[][..]);
+                    let ready = &mut |_: &Actions<E>, _| {};
+                    let started = Instant::now();
+                    let pending = run.user_prompt(session, prompted, &options, started, ready)?;
+                    (pending, None)
+                }
+            };
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
             index += 1;
-            origin = notification_origin(notifications.last().expect("a notification"));
+            origin = from;
             Ok(print_turn(run, pending, (&mut notices, console)))
         },
     );
@@ -1222,11 +1245,23 @@ fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
 /// What a notification Turn runs with: the configured Model and the Session.
 type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 
-/// Runs a notification Turn with what it runs with, its checked request, the ends that started
-/// it, the last of which names its origin, and the last Turn's outcome, and gives its own, or the
-/// exit code of a prompt not recorded.
+/// What print mode's wait goes on with.
+enum Further {
+    /// The background work the wait's ceiling stopped, to be told; no Turn follows it.
+    Stopped(Vec<Background>),
+    /// Ends to tell, the last of which names the Turn's origin, with the request the dispatch
+    /// check passed for them.
+    Told(Box<Outgoing>, Vec<Notification>),
+    /// The prompt of a ScheduleWakeup wake-up that came due, which runs as a prompt of its own
+    /// (fixtures/background/wakeup-print.json, print-fire).
+    Woken(String),
+}
+
+/// Runs such a Turn with what it runs with, what started it and the last Turn's outcome, and
+/// gives its own (the last one's where no Turn follows), or the exit code of a prompt not
+/// recorded.
 type NotificationTurn<'a, P, E, T> =
-    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &[Notification], T) -> Result<T, ExitCode> + 'a;
+    dyn FnMut(Running<'_, '_, P, E>, Further, T) -> Result<T, ExitCode> + 'a;
 
 /// What print mode writes once a Turn's prompt is recorded and before the Turn runs, with the
 /// Actions the Turn takes next and the source of the key it is sent with.
@@ -1292,16 +1327,17 @@ fn listed(kind: &str, description: &str) -> String {
 /// next Turn, recorded as a prompt and run by `turn` with the end and the last outcome, until none
 /// runs or Ctrl+C ends the wait (then the commands still running end with the run). Gives the last
 /// Turn's outcome, or the exit code of a prompt refused or not recorded. `awaited` says whether
-/// the wait goes on: while anything runs ([`Actions::running`]), or, between the Turns of
-/// stream-json input, only while a background sub-agent's end is still to be told
-/// ([`Actions::awaits_agent_turn`]).
+/// the wait goes on: while anything runs ([`Actions::running`]) or a wake-up is pending, or,
+/// between the Turns of stream-json input, only while a background sub-agent's end is still to
+/// be told ([`Actions::awaits_agent_turn`]) or a wake-up is due. A wake-up that comes due starts
+/// a Turn as an end does, and is waited for also once the ceiling stopped what ran beside it
+/// (chunk-jweyq8hm.js `Hv.park`, `hasPendingSessionWakeup`).
 fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     (run, session): Running<'_, '_, P, E>,
     output: OutputFormat,
     mut outcome: T,
     completed: impl Fn(&T) -> bool,
     awaited: fn(&Actions<E>) -> bool,
-    stopped: &mut Vec<Background>,
     turn: &mut NotificationTurn<'_, P, E, T>,
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
@@ -1311,19 +1347,28 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
-        let told = loop {
+        let further = loop {
             if interrupt.is_set() {
                 return Ok(outcome);
             }
             let mut actions = run.actions();
             let told = actions.notification_batch();
             if !told.is_empty() {
-                break told;
+                drop(actions);
+                let outgoing = run
+                    .submit_told(&told)
+                    .map_err(|denied| refused(&denied, output))?;
+                break Further::Told(Box::new(outgoing), told);
+            }
+            if let Some(fired) = actions.due_wakeup(process::now_ms() as i64) {
+                let persistent = tools::judged(&actions.judgement()).persistent_loops;
+                let prompt = looping::tick(&fired.prompt, persistent).unwrap_or(fired.prompt);
+                break Further::Woken(prompt);
             }
             if !awaited(&actions) {
                 return Ok(outcome);
             }
-            if actions.only_observers() {
+            if actions.only_observers() && actions.next_wakeup().is_none() {
                 alone.get_or_insert_with(Instant::now);
                 actions.recheck_observers();
             } else {
@@ -1338,7 +1383,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 && (alone.is_none() || late)
             {
                 let observers = actions.stop_observers();
-                stopped.extend(actions.stop_monitors());
+                let mut stopped = actions.stop_monitors();
                 stopped.extend(actions.stop_agents());
                 // A workflow's task records are F01's shapes, not written yet: it is only listed.
                 let workflows = actions.stop_workflows();
@@ -1387,7 +1432,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                     let time = monitor::shown(ceiling.as_millis() as f64);
                     cli::report(format_args!("Background tasks still running {time} after the last turn ({tasks}); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely."));
                 }
-                return Ok(outcome);
+                break Further::Stopped(stopped);
             }
             if late {
                 actions.stop_observers();
@@ -1400,10 +1445,11 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             }
             std::thread::sleep(WAIT_STEP);
         };
-        let outgoing = run
-            .submit_told(&told)
-            .map_err(|denied| refused(&denied, output))?;
-        outcome = turn((&mut *run, &mut *session), outgoing, &told, outcome)?;
+        let stopped = matches!(further, Further::Stopped(_));
+        outcome = turn((&mut *run, &mut *session), further, outcome)?;
+        if stopped && run.actions().next_wakeup().is_none() {
+            return Ok(outcome);
+        }
     }
     Ok(outcome)
 }
@@ -1686,14 +1732,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
                     actions.take_up_ends();
                 }
             }
-            outcome = match told_turns(
-                &mut run,
-                session,
-                &mut records,
-                options.output,
-                outcome,
-                closed,
-            ) {
+            outcome = match told_turns(&mut run, session, &mut records, options, outcome, closed) {
                 Ok(end) => Ok(end),
                 Err(code) => return code,
             };
@@ -1702,7 +1741,10 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             }
             let beside = {
                 let actions = run.actions();
-                runs_beside(&actions) || actions.observing()
+                let wakes = actions.next_wakeup().is_some();
+                runs_beside(&actions)
+                    || actions.observing()
+                    || (wakes && matches!(outcome, Ok(End::Completed(_))))
             };
             if !beside {
                 next = input.next();
@@ -1721,36 +1763,33 @@ fn runs_beside<E: Effects>(actions: &Actions<E>) -> bool {
     actions.agents.active().next().is_some() || actions.awaits_workflow()
 }
 
-/// The notification Turns of stream-json input after the Turn whose `outcome` is given: those
-/// the background sub-agents' ends already taken up start; once stdin has ended (`last`), also
-/// those of the sub-agents still running, waited for. A result still held when the wait ends is
-/// written then. Gives the last Turn's outcome or the exit code that ends the run.
-fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
-    run: &mut Configured<P, E>,
-    session: &mut Held<'_>,
+/// Whether print mode's wait after a Turn goes on: while anything runs or a wake-up is pending.
+fn running_or_waiting<E: Effects>(actions: &Actions<E>) -> bool {
+    actions.running() || actions.next_wakeup().is_some()
+}
+
+/// The Turn of stream-json output that `further` starts, written as the first Turn is: its
+/// outcome, or the exit code of a prompt not recorded. Stopped work is told by its records alone,
+/// and the `previous` Turn's outcome stands.
+fn stream_turn<P: FnOnce(), E: Effects + Send + 'static>(
+    (run, session): Running<'_, '_, P, E>,
     records: &mut Records,
-    output: OutputFormat,
-    outcome: Result<End, ExitCode>,
-    last: bool,
-) -> Result<End, ExitCode> {
-    let awaited: fn(&Actions<E>) -> bool = match last {
-        true => {
-            |actions| actions.awaits_agent_turn() || runs_beside(actions) || actions.observing()
+    further: Further,
+    previous: Result<End, ExitCode>,
+    options: &PrintOptions,
+) -> Result<Result<End, ExitCode>, ExitCode> {
+    let started = Instant::now();
+    match further {
+        Further::Stopped(tasks) => {
+            for task in &tasks {
+                records.stopped(task);
+            }
+            Ok(previous)
         }
-        false => Actions::awaits_agent_turn,
-    };
-    let mut stopped = Vec::new();
-    let outcome = notification_turns(
-        (&mut *run, session),
-        output,
-        outcome,
-        |outcome| matches!(outcome, Ok(End::Completed(_))),
-        awaited,
-        &mut stopped,
-        &mut |(run, session), outgoing, told, _| {
-            let prompt = told_prompt(told);
+        Further::Told(outgoing, told) => {
+            let prompt = told_prompt(&told);
             let mut init = |actions: &Actions<E>, key_source: &str| {
-                for notification in told {
+                for notification in &told {
                     records.ended(notification);
                     let run = actions.workflow_run(&notification.ended.task.id);
                     records.workflow_ended(notification, run);
@@ -1758,13 +1797,53 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
                 records.init(actions, key_source);
             };
             let prompt = (&prompt, false);
-            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-            Ok(records.turn(run, pending, Instant::now(), told.last()))
-        },
-    );
-    for task in &stopped {
-        records.stopped(task);
+            let pending = run.start_turn(session, *outgoing, prompt, Vec::new(), &mut init)?;
+            Ok(records.turn(run, pending, started, told.last()))
+        }
+        Further::Woken(prompt) => {
+            let mut init = |actions: &Actions<E>, key_source: &str| {
+                records.init(actions, key_source);
+            };
+            let prompted = (prompt.as_str(), &[][..]);
+            let pending = run.user_prompt(session, prompted, options, started, &mut init)?;
+            Ok(records.turn(run, pending, started, None))
+        }
     }
+}
+
+/// The further Turns of stream-json input after the Turn whose `outcome` is given: those the
+/// background sub-agents' ends already taken up and a due wake-up start; once stdin has ended
+/// (`last`), also those of the sub-agents still running and of a pending wake-up, waited for. A
+/// result still held when the wait ends is written then. Gives the last Turn's outcome or the
+/// exit code that ends the run.
+fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
+    run: &mut Configured<P, E>,
+    session: &mut Held<'_>,
+    records: &mut Records,
+    options: &PrintOptions,
+    outcome: Result<End, ExitCode>,
+    last: bool,
+) -> Result<End, ExitCode> {
+    let awaited: fn(&Actions<E>) -> bool = match last {
+        true => |actions| {
+            actions.awaits_agent_turn()
+                || runs_beside(actions)
+                || actions.observing()
+                || actions.next_wakeup().is_some()
+        },
+        false => |actions| {
+            let now = process::now_ms() as f64;
+            actions.awaits_agent_turn() || actions.next_wakeup().is_some_and(|at| at <= now)
+        },
+    };
+    let outcome = notification_turns(
+        (&mut *run, session),
+        options.output,
+        outcome,
+        |outcome| matches!(outcome, Ok(End::Completed(_))),
+        awaited,
+        &mut |running, further, previous| stream_turn(running, records, further, previous, options),
+    );
     // A result still held when the wait ends, whatever ended it, is written now.
     records.release(&run.session.turns, &run.actions().agents.stats);
     match outcome {
@@ -2344,17 +2423,18 @@ fn result(
     object(&result.result(Ok(reply), turn.end))
 }
 
-/// The result of a Turn a background command's notification started after `earlier` Turns of
-/// the run, their count and usage: its index among them, the run's whole usage by model priced
-/// as the Session's `prices` price it, and its origin by what the notification `told`
-/// (fixtures/authorization/bash-process-control-print.json, the long sleeps).
+/// The result of a Turn a background command's notification or a wake-up started after
+/// `earlier` Turns of the run, their count and usage: its index among them, the run's whole usage
+/// by model priced as the Session's `prices` price it, and the origin a notification gives
+/// (fixtures/authorization/bash-process-control-print.json, the long sleeps;
+/// fixtures/background/wakeup-print.json, print-fire).
 fn notification_result(
     turn: &Printed,
     provider: &str,
     prices: &dyn Priced,
     started: Instant,
     session: &str,
-    (index, earlier, origin): (usize, &Usage, String),
+    (index, earlier, origin): (usize, &Usage, Option<String>),
 ) -> String {
     let reply = &turn.reply;
     let (model_usage, total) = run_totals(turn, provider, earlier.clone(), prices);
@@ -2367,7 +2447,7 @@ fn notification_result(
         index,
         started,
         denials: &turn.denials,
-        origin: Some(origin),
+        origin,
         structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))

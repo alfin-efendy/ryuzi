@@ -351,6 +351,7 @@ fn assert_like(
                         "Monitor",
                         "NotebookEdit",
                         "Read",
+                        "ScheduleWakeup",
                         "SendMessage",
                         "Skill",
                         "TaskStop",
@@ -362,6 +363,10 @@ fn assert_like(
                     ]
                     .map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
+                }
+                // The bundled /loop (fixtures/background/loop-print.json).
+                "{builtInInventory}" if path == "slash_commands" => {
+                    assert_eq!(actual.strings(), ["loop"], "{path}")
                 }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),
                 other => panic!("{path}: no rule for {other}"),

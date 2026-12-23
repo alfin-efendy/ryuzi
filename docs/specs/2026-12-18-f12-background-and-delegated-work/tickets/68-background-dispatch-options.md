@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/68
 type: story
 title: "Apply agent view options to dispatched Sessions"
-status: ready-for-agent
+status: done
 blocked_by: [05, 67]
 covers: [R42]
 areas: [background-dispatch-options]

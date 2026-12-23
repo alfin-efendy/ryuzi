@@ -105,6 +105,10 @@ pub struct Handed {
 /// again (a `respawnFlags` entry of the reference's job).
 pub const REPLY_ON_RESUME: &str = "--reply-on-resume";
 
+/// The first option of a Session the agent view dispatched with options of its own: the rest are
+/// the view's, which its process takes (agent-view-options-120x40.json, `forwardedFlags`).
+pub const DISPATCHED: &str = "--dispatched";
+
 impl Launch {
     pub fn short(&self) -> &str {
         short_id(&self.session_id)
@@ -134,8 +138,9 @@ impl Launch {
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
             let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
-            // A shell's options can take any words, so its prompt is always marked off.
-            if prompt.starts_with('-') || unnamed || self.source == Source::Slash {
+            // A shell's and the view's options can take any words, so the prompt after them is
+            // always marked off.
+            if prompt.starts_with('-') || unnamed || self.has_launch_options() {
                 arguments.push("--".to_owned());
             }
             arguments.push(prompt.clone());
@@ -143,11 +148,26 @@ impl Launch {
         arguments
     }
 
+    /// Whether its options are the agent view's.
+    pub fn dispatched(&self) -> bool {
+        self.options
+            .first()
+            .is_some_and(|first| first == DISPATCHED)
+    }
+
+    /// Whether its options are those of a shell's or the agent view's launch, which its job keeps.
+    fn has_launch_options(&self) -> bool {
+        self.source == Source::Slash || self.dispatched()
+    }
+
     /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
-    /// with: without a prompt of its own, with the one the job was started with and never sent
-    /// (chunk-jf5bp8cv.js `Aqi`, `intent`).
+    /// with: with the agent view's options that the job keeps, and without a prompt of its own,
+    /// with the one the job was started with and never sent (chunk-jf5bp8cv.js `Aqi`, `intent`).
     pub fn start_anew(&mut self, job: &Value) {
         self.resumed = None;
+        if job["respawnFlags"][0] == DISPATCHED {
+            self.options = kept_options(job);
+        }
         if self.prompt.is_none() {
             self.prompt = (job["intent"].as_str())
                 .filter(|intent| !intent.is_empty())
@@ -180,7 +200,7 @@ impl Launch {
     /// The arguments a crashed Session's process starts again with (chunk-dmyq58fg.js `gt`): with
     /// a journal, its conversation is resumed under the launch's permission mode and nothing is
     /// submitted again; without one, it starts as it was launched. `in_worktree` says that its
-    /// worktree is made already, so it is not asked for again.
+    /// worktree is made already, so it is not asked for again. The agent view's options stay.
     pub fn restart_arguments(&self, journaled: bool, in_worktree: bool) -> Vec<String> {
         let mode = (self.options.iter())
             .rposition(|word| word == "--permission-mode")
@@ -195,8 +215,12 @@ impl Launch {
         if !in_worktree {
             return self.arguments();
         }
+        let options = match self.dispatched() {
+            true => self.options.clone(),
+            false => mode,
+        };
         let launched = Launch {
-            options: mode,
+            options,
             ..self.clone()
         };
         launched.arguments()
@@ -315,10 +339,12 @@ impl Launch {
             "createdAt": self.created_at,
             "updatedAt": now,
         });
-        // A handed-over Session keeps the shell's options for when it is woken.
+        // A handed-over Session and one the view gave options keep them for when they are woken.
+        if self.has_launch_options() {
+            job["respawnFlags"] = kept.into();
+        }
         if self.source == Source::Slash {
             job["interactiveLineage"] = true.into();
-            job["respawnFlags"] = kept.into();
             if idle {
                 job["needs"] = "send a prompt to start".into();
             }
@@ -708,12 +734,15 @@ pub fn with_kept_options(mut arguments: Vec<String>, job: &Value) -> Vec<String>
     if arguments.first().map(String::as_str) != Some("--resume") || arguments.len() < 2 {
         return arguments;
     }
-    let kept = job["respawnFlags"].as_array().into_iter().flatten();
-    let kept: Vec<String> = kept
-        .filter_map(|option| option.as_str().map(str::to_owned))
-        .collect();
-    arguments.splice(2..2, kept);
+    arguments.splice(2..2, kept_options(job));
     arguments
+}
+
+/// The launch options the job `job` keeps.
+fn kept_options(job: &Value) -> Vec<String> {
+    let kept = job["respawnFlags"].as_array().into_iter().flatten();
+    kept.filter_map(|option| option.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The job `job` once it is stopped at `now` (chunk-06334fgv.js, the stop handler's write, and
@@ -1478,6 +1507,60 @@ mod tests {
         assert!(shell.waits_for_client());
         assert_eq!(shell.to_json()["source"], "shell");
         assert_eq!(Launch::from_json(&shell.to_json()).unwrap(), shell);
+    }
+
+    /// agent-view-options-120x40.json `forwardedFlags`: a Session the view dispatches with options
+    /// takes them before its prompt, which is marked off, its job keeps them, and a restart and a
+    /// wake take them again.
+    #[test]
+    fn a_dispatched_sessions_options_are_kept_by_its_job_and_its_restarts() {
+        let options = [
+            "--dispatched",
+            "--model",
+            "claude-sonnet-4-6",
+            "--permission-mode",
+            "plan",
+        ];
+        let view = Launch {
+            options: options.map(str::to_owned).into(),
+            source: Source::View,
+            ..launch(Some("AVO_PROMPT"))
+        };
+        assert_eq!(Launch::from_json(&view.to_json()), Ok(view.clone()));
+        let session = view.session_id.clone();
+        let mut arguments = vec!["--session-id", &session];
+        arguments.extend(options);
+        arguments.extend(["--", "AVO_PROMPT"]);
+        assert_eq!(view.arguments(), arguments);
+        let job = view.job(9);
+        assert_eq!(job["respawnFlags"], json!(options));
+        assert_eq!(job["detail"], "AVO_PROMPT");
+        assert!(job["interactiveLineage"].is_null());
+        assert_eq!(view.restart_arguments(false, true), arguments);
+        let woken = vec!["--resume".to_owned(), session.clone()];
+        assert_eq!(
+            with_kept_options(woken, &job)[2..],
+            options.map(str::to_owned)
+        );
+        // `--bg --resume` of one that has no conversation starts it anew, with them too
+        // (chunk-jf5bp8cv.js `Aqi`).
+        let mut anew = Launch {
+            resumed: Some(Resumed {
+                from: session.clone(),
+                copy: false,
+            }),
+            ..launch(None)
+        };
+        anew.start_anew(&job);
+        assert_eq!(anew.arguments(), arguments);
+        assert_eq!(anew.restart_arguments(false, true), arguments);
+        // Without options the view's launch is as before.
+        let plain = Launch {
+            source: Source::View,
+            ..launch(Some("Say hello."))
+        };
+        assert_eq!(plain.arguments()[2..], ["Say hello."]);
+        assert!(plain.job(9)["respawnFlags"].is_null());
     }
 
     #[test]
