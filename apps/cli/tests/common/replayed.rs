@@ -89,6 +89,14 @@ fn varies(row: &str) -> bool {
             .any(|part| row.contains(part))
 }
 
+/// What of a row that [`varies`] is compared: how many messages the focus view hides.
+fn hidden_count(row: &str) -> &str {
+    row.rsplit_once(" · ")
+        .map(|(_, end)| end)
+        .filter(|end| end.ends_with(" hidden (/focus to show)"))
+        .unwrap_or_default()
+}
+
 /// The rows a screen is compared by: from the file result's row, or the focus view's summary, to
 /// the rule above the composer or above the detailed transcript's footer, wherever the header and
 /// a renderer's notice put it. Of a screen scrolled past that row, every row up to there.
@@ -104,7 +112,7 @@ fn body(rows: &[String]) -> Vec<String> {
         .take_while(|row| !row.starts_with("────"))
         .take(if start.is_some() { 40 } else { 34 })
         .map(|row| match varies(row) {
-            true => String::new(),
+            true => hidden_count(row).to_owned(),
             false => row.clone(),
         })
         .collect();

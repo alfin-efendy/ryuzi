@@ -1611,10 +1611,11 @@ impl Frame<'_> {
                     continue;
                 };
                 *role = Role::Calls;
+                let opened = self.opened_by_click(self.clicked_entry(entry));
                 if last != Some(entry) {
                     let rows = self.transcript[entry].transcript_rows(
                         width,
-                        self.detailed || self.verbose || self.opened_by_click(entry),
+                        self.detailed || self.verbose || opened,
                         false,
                     );
                     if let Some(at) = cache[used..].iter().position(|edit| {
@@ -1646,7 +1647,7 @@ impl Frame<'_> {
                 }
                 let runs = &cache[used - 1].marks[offset];
                 if !runs.is_empty() {
-                    *role = if self.opened_by_click(self.clicked_entry(entry)) {
+                    *role = if opened {
                         Role::OpenedEdit(marks.len())
                     } else {
                         Role::Edit(marks.len())

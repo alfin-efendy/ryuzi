@@ -356,55 +356,48 @@ fn a_click_opens_what_the_focus_summary_stands_for() {
     }
 }
 
-/// A summary of two results opens both, and a click on a row of the second closes them. No
-/// recording shows a summary of more than one result opened.
+/// A summary of two results opens both, the second also when its diff was folded, and a click on a
+/// row of the second closes them. No recording shows a summary of more than one result opened.
 #[test]
 fn an_opened_summary_of_two_results_closes_from_either() {
-    let scratch = Scratch::new("focus-two");
-    let ws = &scratch.0;
-    let (one, two) = (ws.join("one.txt"), ws.join("two.txt"));
-    let files = [&one, &two]
-        .map(|path| {
-            (
-                path.clone(),
-                b"a
-"
-                .to_vec(),
-            )
-        })
-        .to_vec();
-    let mut boot = Boot::default();
-    let turns = vec![
-        vec![
-            edit_call("one", one.to_str().unwrap(), "a", "b", None),
-            edit_call("two", two.to_str().unwrap(), "a", "c", None),
-        ],
-        text("Done."),
-    ];
-    let (mut shell, _) = in_folder(&mut boot, ws, turns, files);
-    shell.enter("/focus");
-    shell.prompt("Run it.");
-    let folded = shell.screen();
-    let at = Instant::now();
-    let click = |shell: &mut Shell, row: &str, at: Instant| {
-        let row = shell
-            .screen()
-            .iter()
-            .position(|shown| shown.contains(row))
-            .unwrap_or_else(|| panic!("no {row}: {:#?}", shell.screen()));
-        let report = format!("[<0;10;{0}M[<0;10;{0}m", row + 1);
-        for input in keys::Parser::default().push(&report) {
-            shell.input(input, at, WIDTH, HEIGHT);
-        }
-    };
-    click(&mut shell, "Edited 2 files +2 -2", at);
-    let opened = shell.screen();
-    assert!(
-        opened.iter().any(|row| row.ends_with("+b"))
-            && opened.iter().any(|row| row.ends_with("+c")),
-        "{opened:#?}"
-    );
-    click(&mut shell, "+c", at + Duration::from_secs(1));
-    shell.expire_results(at + Duration::from_secs(2));
-    assert_eq!(summary(&shell.screen()), summary(&folded));
+    for (second, count, last) in [("c", 2, "+c"), (&fresh(4001), 4002, "+fresh 4000")] {
+        let scratch = Scratch::new("focus-two");
+        let ws = &scratch.0;
+        let (one, two) = (ws.join("one.txt"), ws.join("two.txt"));
+        let files = [&one, &two]
+            .map(|path| (path.clone(), b"a
+".to_vec()))
+            .to_vec();
+        let mut boot = Boot::default();
+        let turns = vec![
+            vec![
+                edit_call("one", one.to_str().unwrap(), "a", "b", None),
+                edit_call("two", two.to_str().unwrap(), "a", second, None),
+            ],
+            text("Done."),
+        ];
+        let (mut shell, _) = in_folder(&mut boot, ws, turns, files);
+        shell.enter("/focus");
+        shell.prompt("Run it.");
+        let folded = shell.screen();
+        let at = Instant::now();
+        let click = |shell: &mut Shell, row: &str, at: Instant| {
+            let row = shell
+                .screen()
+                .iter()
+                .position(|shown| shown.contains(row))
+                .unwrap_or_else(|| panic!("no {row}: {:#?}", shell.screen()));
+            let report = format!("[<0;10;{0}M[<0;10;{0}m", row + 1);
+            for input in keys::Parser::default().push(&report) {
+                shell.input(input, at, WIDTH, HEIGHT);
+            }
+        };
+        click(&mut shell, &format!("Edited 2 files +{count} -2"), at);
+        let opened = shell.screen();
+        assert_eq!(summary(&opened), "", "{opened:#?}");
+        assert!(opened.iter().any(|row| row.ends_with(last)), "{opened:#?}");
+        click(&mut shell, last, at + Duration::from_secs(1));
+        shell.expire_results(at + Duration::from_secs(2));
+        assert_eq!(summary(&shell.screen()), summary(&folded));
+    }
 }

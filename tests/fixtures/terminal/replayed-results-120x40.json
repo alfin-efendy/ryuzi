@@ -17515,7 +17515,7 @@
    "run": "f02-99/focus-over/run-2",
    "call": {
     "tool": "Write",
-    "file": "<workspace>\note.txt",
+    "file": "<workspace>\\note.txt",
     "input": {
      "content": "a\nNEW\nc\n"
     },
@@ -17863,7 +17863,7 @@
    "run": "f02-99/focus-shared/run-2",
    "call": {
     "tool": "Edit",
-    "file": "<workspace>\note.txt",
+    "file": "<workspace>\\note.txt",
     "input": {
      "old_string": "a\nb\nc",
      "new_string": "a\nB\nc\nd"
@@ -18220,7 +18220,7 @@
    "run": "f02-99/focus-refused/run-2",
    "call": {
     "tool": "Edit",
-    "file": "<workspace>\note.txt",
+    "file": "<workspace>\\note.txt",
     "input": {
      "old_string": "x\ny\nz",
      "new_string": "p\nq"
@@ -18566,7 +18566,7 @@
    "run": "f02-99/focus-removed/run-2",
    "call": {
     "tool": "Edit",
-    "file": "<workspace>\note.txt",
+    "file": "<workspace>\\note.txt",
     "input": {
      "old_string": "b\n",
      "new_string": ""

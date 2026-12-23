@@ -1344,7 +1344,7 @@ impl Call {
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
     /// made differs from it, as for a file that changed while its prompt was open. A line past
     /// 2,000 UTF-16 units is cut as the Edit renderer cuts it ([`cut_hunks`]).
-    pub(super) fn done(
+    fn done(
         &self,
         change: &tools::Change,
         usage: &mut SessionUsage,
