@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use crate::adapters::output::files;
+use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
 /// Why no worktree was made.
@@ -76,7 +76,9 @@ pub fn make_for_agent(
 /// agent's existing worktree again (chunk-dy1shxyf.js `ie?.isolation`; the worktree's
 /// `existed:!0`). A workflow's call names the same worktree when a resumed run makes it again.
 /// Only one of this name on its own branch that nobody holds, with the commit it was made from,
-/// is entered: anything else in that folder is left alone and refused as before.
+/// is entered: anything else in that folder is left alone and refused as before. The lock of a
+/// sub-agent whose process ended holds nothing any more, as print mode's wait ceiling leaves it:
+/// it is taken over (chunk-nxp9v23a.js `ctn`).
 fn enter_kept(working: &Path, name: &str, pid: u32) -> Option<worktree::Made> {
     if worktree::refusal(name).is_some() {
         return None;
@@ -89,14 +91,26 @@ fn enter_kept(working: &Path, name: &str, pid: u32) -> Option<worktree::Made> {
         .join(worktree::folder(name));
     let branch = worktree::branch(name);
     let entry = git.registered(&path).ok()??;
-    if !entry.managed || entry.lock.is_some() || entry.branch.as_deref() != Some(&branch) {
+    if !entry.managed || entry.branch.as_deref() != Some(&branch) {
         return None;
     }
+    let left = match &entry.lock {
+        None => false,
+        Some(reason) => {
+            if !worktree::agent_lock_owner(name, reason).is_some_and(process::gone) {
+                return None;
+            }
+            true
+        }
+    };
     let file = git.run(&path, &["rev-parse", "--git-path", worktree::BASE_FILE]);
     let base = fs::read_to_string(path.join(file.ok()?.trim())).ok()?;
     let base = base.trim().to_owned();
     if base.is_empty() {
         return None;
+    }
+    if left {
+        git.unlock(&path).ok()?;
     }
     let lock = worktree::agent_lock_reason(name, pid);
     let target = path.to_string_lossy();
@@ -633,6 +647,17 @@ mod tests {
     /// while nobody holds it and it is still on its own branch, with the commit it was made from.
     #[test]
     fn a_kept_agent_worktree_is_entered_only_unlocked_and_on_its_own_branch() {
+        /// The ID of a process that has ended.
+        fn ended_process() -> u32 {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .arg("--list")
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            child.wait().unwrap();
+            child.id()
+        }
+
         let scratch = crate::adapters::output::profile::tests::Scratch::new("kept-worktree");
         let root = scratch.0.join("repo");
         fs::create_dir_all(&root).unwrap();
@@ -645,7 +670,7 @@ mod tests {
         ] {
             git.run(&root, args).unwrap();
         }
-        let make = || make_for_agent(&root, "wf_1-1", &Settings::default(), 1);
+        let make = || make_for_agent(&root, "wf_1-1", &Settings::default(), std::process::id());
         let made = make().expect("a fresh worktree");
         fs::write(made.path.join("kept.txt"), "kept").unwrap();
         // Still held by its first owner.
@@ -657,6 +682,29 @@ mod tests {
             (&made.path, &made.branch, &made.base)
         );
         assert!(again.path.join("kept.txt").is_file());
+        git.unlock(&made.path).unwrap();
+        // The lock of a process that ended, as print mode's wait ceiling leaves it, holds it no
+        // more; another lock does, whoever took it.
+        let lock = |reason: &str| {
+            let target = made.path.to_string_lossy();
+            git.run(&root, &["worktree", "lock", "--reason", reason, &target])
+                .unwrap();
+        };
+        let ended = ended_process();
+        lock(&worktree::agent_lock_reason("wf_1-1", ended));
+        let again = make().expect("the worktree of an ended process");
+        assert_eq!((&again.path, &again.base), (&made.path, &made.base));
+        let entry = git.registered(&made.path).unwrap().unwrap();
+        assert_eq!(entry.lock.as_ref(), Some(&again.lock));
+        for held in [
+            worktree::agent_lock_reason("wf_1-1", std::process::id()),
+            worktree::lock_reason("wf_1-1", ended),
+            "mine".to_owned(),
+        ] {
+            git.unlock(&made.path).unwrap();
+            lock(&held);
+            assert!(make().is_err(), "{held}");
+        }
         git.unlock(&made.path).unwrap();
         git.run(&made.path, &["switch", "-q", "-c", "other"])
             .unwrap();

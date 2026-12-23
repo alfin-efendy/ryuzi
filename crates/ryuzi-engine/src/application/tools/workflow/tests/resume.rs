@@ -20,8 +20,8 @@ use super::super::super::tests::call;
 use super::super::super::{Actions, Check, Notification};
 use super::super::agents::{Attempt, End, Isolate, Spawned, Spawner, Start, Waiting};
 use super::super::records::Keeping;
-use super::super::State;
-use super::WATCHDOG;
+use super::super::{new_run, validation, Catalog, Globals, Offline, Origin, Runs, State, Wall};
+use super::{end_of, runner, WATCHDOG};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::tools::Local;
 use crate::adapters::output::workflow::records::Disk;
@@ -401,6 +401,71 @@ fn an_end_not_taken_up_yet_is_still_told_once_the_run_is_resumed() {
     assert!(told.notice.contains(r#"<result>"FIRST"</result>"#));
     assert!(asked.try_recv().is_err());
     assert!(session.actions.notification().is_none());
+}
+
+/// A run may exit just after the ends were taken up for its resume. Its end is then still in the
+/// channel when the resumed run takes its place in the list: it is told all the same, first.
+#[test]
+fn an_end_in_the_channel_is_told_after_its_run_was_replaced() {
+    let mut runs = Runs::default();
+    let mut tasks = Vec::new();
+    for value in [1, 2] {
+        let script =
+            format!("export const meta = {{ name: 'a', description: 'A' }};\nreturn {value};");
+        let runner = runner();
+        let validated = validation::validate(&script, Origin::Inline, runner.as_ref()).unwrap();
+        let callbacks = Offline {
+            catalog: Arc::new(Catalog::default()),
+            runner: runner.clone(),
+            reader: None,
+        };
+        let clock = Arc::new(Wall::default());
+        let host = Globals::new(Arc::new(callbacks), runner.clone(), clock, None);
+        let run = new_run(
+            &validated,
+            "c",
+            PathBuf::new(),
+            None,
+            Some("wf_00000000-000"),
+        );
+        tasks.push(run.task.clone());
+        runs.launch(runner, host, &validated, None, run).unwrap();
+        until("the run's exit", || runs.list()[0].exited());
+    }
+    assert_eq!(runs.list().len(), 1);
+    for (task, value) in tasks.iter().zip(["1", "2"]) {
+        let end = end_of(&mut runs);
+        assert_eq!(end.task, *task);
+        let result = format!("<result>{value}</result>");
+        assert!(end.notice.contains(&result), "{}", end.notice);
+    }
+}
+
+/// A call with isolation "remote" is refused before an agent starts, so the earlier run holds
+/// nothing of it: it ends the reuse as any call that never started, and the call after it runs
+/// anew (chunk-dy1shxyf.js: the refusal comes after the look into the journal; not measured).
+#[test]
+fn a_refused_remote_call_ends_the_reuse() {
+    let script = "export const meta = { name: 'far', description: 'Far' };\n\
+                  try { await agent('FAR', { isolation: 'remote' }); } catch {}\n\
+                  return await agent('NEAR');";
+    let (spawner, asked) = held_workers();
+    let mut session = Session::new("resume-remote", spawner);
+    assert!(session.workflow(&json!({"script": script})).1);
+    let held = asked.recv_timeout(WATCHDOG).unwrap();
+    held.end.send(End::Completed("FIRST".into())).unwrap();
+    session.told();
+
+    let again = json!({"script": script, "resumeFromRunId": session.id()});
+    assert!(session.workflow(&again).1);
+    let held = asked.recv_timeout(WATCHDOG).expect("the call runs again");
+    held.end.send(End::Completed("SECOND".into())).unwrap();
+    let told = session.told();
+    assert!(told.notice.contains(r#"<result>"SECOND"</result>"#));
+    let logs = session.snapshot()["logs"].to_string();
+    let line = "Resume matched nothing: 0 of the journal's 1 saved result served from cache. \
+                Call 1 and every call after it run fresh";
+    assert!(logs.contains(line), "{logs}");
 }
 
 /// A run whose journal is gone has nothing to resume, though the run list holds it; a run with a

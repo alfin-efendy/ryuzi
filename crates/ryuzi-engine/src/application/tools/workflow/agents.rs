@@ -656,7 +656,8 @@ impl Agents {
     }
 
     /// The run `run` was launched with `header`: its journal opens, or goes on for a resumed
-    /// run, and the phases its `meta` names are the first of its progress (chunk-dy1shxyf.js, `for(let P of _??[])Ho(P)`).
+    /// run, and the phases its `meta` names are the first of its progress (chunk-dy1shxyf.js,
+    /// `for(let P of _??[])Ho(P)`).
     pub fn launched(&self, run: &str, header: Header) {
         let Some((keeping, place)) = lock(&self.0.keeping).take() else {
             return;
@@ -988,6 +989,17 @@ impl Crew {
         if let Some(resumed) = self.resumed.get() {
             lock(resumed).ran(&call.key, agent);
         }
+    }
+
+    /// The saved result the call numbered `index` with the replay key `key` takes, and the agent
+    /// that gave it; none when it runs anew, as every call of a run that resumes no other. The
+    /// first call that ends the reuse is told in the run's log.
+    fn saved(&self, key: &str, index: usize) -> Option<(Value, String)> {
+        let (saved, line) = lock(self.resumed.get()?).take(key, index);
+        if let Some(line) = line {
+            self.log(line);
+        }
+        saved
     }
 
     /// Answers the call numbered `index` with `result`, which the agent `agent` of the run this
@@ -1327,12 +1339,15 @@ impl Callbacks for Agents {
         let isolation = isolation.and_then(Value::as_str);
         if isolation == Some("remote") {
             // The call takes its number, counts among the run's agents and names its phase,
-            // but starts none (workflow-isolation-print.json, remote).
+            // but starts none (workflow-isolation-print.json, remote). No run saved a result of
+            // it, so it ends the reuse of a resumed run's (chunk-dy1shxyf.js).
             let phase = text_option(options, "phase").or(call.phase).map(cut_middle);
             let mut tally = lock(&crew.tally);
             tally.counts.agents += 1;
+            let index = tally.counts.agents;
             tally.progressed.unlisted(phase.as_deref());
             drop(tally);
+            crew.saved(&call.key, index);
             return answer.error(
                 "agent() did not start an agent: isolation 'remote' is not available in this \
                  build.",
@@ -1378,14 +1393,8 @@ impl Callbacks for Agents {
             });
             index
         };
-        if let Some(resumed) = crew.resumed.get() {
-            let (saved, line) = lock(resumed).take(&call.key, index);
-            if let Some(line) = line {
-                crew.log(line);
-            }
-            if let Some((result, agent)) = saved {
-                return crew.give(index, agent, result, answer);
-            }
+        if let Some((result, agent)) = crew.saved(&call.key, index) {
+            return crew.give(index, agent, result, answer);
         }
         let schema = options.and_then(|options| options.get("schema"));
         let schema = schema.filter(|schema| !falsy(schema)).cloned();

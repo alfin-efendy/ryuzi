@@ -911,3 +911,50 @@ fn a_resumed_isolated_call_enters_its_kept_worktree() {
         assert!(worktree.join(file).is_file(), "{file}");
     }
 }
+
+/// An isolated agent that print mode's wait ceiling stopped leaves its worktree locked for the
+/// process that ended. The run resumed in the reopened Session enters that worktree again, so
+/// the call that only started runs to its end (read from the source, chunk-nxp9v23a.js: an
+/// existing worktree is entered, and a lock whose process ended is taken over; not measured).
+#[test]
+fn an_isolated_call_the_ceiling_stopped_runs_again_in_its_worktree() {
+    let script = "export const meta = { name: 'iso', description: 'Isolated' };\n\
+                  await new Promise((done) => setTimeout(done, 1500));\n\
+                  return await agent('WRITE', { isolation: 'worktree' });\n";
+    let call = |id: &str, name: &str, input: Value| json!({"toolUse": {"id": id, "name": name, "input": input}});
+    let queue = json!([
+        call("toolu_run", "Workflow", json!({"script": script})),
+        {"text": "LAUNCHED"},
+        {"heldMs": 60000, "text": "never"},
+        call(
+            "toolu_again",
+            "Workflow",
+            json!({"script": script, "description": "resume"}),
+        ),
+        {"text": "RESUMED"},
+        call("toolu_two", "Write", json!({"file_path": "two.txt", "content": "kept\n"})),
+        {"text": "b1"},
+        {"text": "END"},
+    ]);
+    let recorded = case("ceiling");
+    let mut stage = Stage::new(json!({
+        "case": "ceiling",
+        "launches": recorded["launches"],
+        "env": recorded["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow", "Write"]}},
+        "queue": queue,
+    }));
+    stage.envs = git_environment(&stage.dirs);
+    stage.envs.push(("PATH", path_with_git()));
+    let workspace = stage.dirs.workspace.clone();
+    git(&stage.dirs, &workspace, &["init", "-q", "-b", "main"]);
+    git(&stage.dirs, &workspace, &["add", "-A"]);
+    git(&stage.dirs, &workspace, &["commit", "-q", "-m", "first"]);
+
+    let played = stage.play();
+    let calls = played.calls();
+    let note = calls[1].note.as_deref().expect("the resumed run's end");
+    assert_eq!(tag(note, "result"), Some("\"b1\""), "{note}");
+    let worktree = (workspace.join(".ryuzi").join("worktrees")).join(format!("{}-1", played.run()));
+    assert!(worktree.join("two.txt").is_file());
+}

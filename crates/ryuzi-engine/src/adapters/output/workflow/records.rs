@@ -54,9 +54,7 @@ impl Records for Disk {
 }
 
 /// What closes off a torn line, before the next one.
-const RESUMED: &str = "
-{\"type\":\"resumed\"}
-";
+const RESUMED: &str = "\n{\"type\":\"resumed\"}\n";
 
 /// Whether the last line of `file` has no end.
 fn torn(file: &mut fs::File) -> io::Result<bool> {
@@ -66,9 +64,7 @@ fn torn(file: &mut fs::File) -> io::Result<bool> {
     file.seek(SeekFrom::End(-1))?;
     let mut last = [0];
     file.read_exact(&mut last)?;
-    Ok(last
-        != *b"
-")
+    Ok(last != *b"\n")
 }
 
 /// Makes the folder of the file at `path`.

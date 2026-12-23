@@ -732,15 +732,17 @@ impl Runs {
     }
 
     /// The next run that ended, with how it ended, or none yet. Its state changes in the list. A
-    /// stopped run's end is passed over.
+    /// stopped run's end is passed over. A run that exited just after the ends were taken up for
+    /// its resume is told too, though the resumed run already took its place in the list.
     fn ended(&mut self) -> Option<(&Run, Outcome, Duration)> {
-        let (run, ended) = loop {
+        let ended = loop {
             let ended = self.ends.try_recv().ok()?;
-            let at = self.list.iter().position(|run| run.task == ended.task)?;
-            if self.list[at].state == State::Running {
-                break (&mut self.list[at], ended);
+            if self.by_task(&ended.task)?.state == State::Running {
+                break ended;
             }
         };
+        let mut runs = self.list.iter_mut().chain(&mut self.replaced);
+        let run = runs.find(|run| run.task == ended.task)?;
         run.state = match ended.outcome {
             Outcome::Returned(_) => State::Completed,
             _ => State::Failed,
