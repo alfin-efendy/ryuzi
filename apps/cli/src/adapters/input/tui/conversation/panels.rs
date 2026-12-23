@@ -170,12 +170,20 @@ impl Conversation {
                         .as_ref()
                         .map(|name| format!("from the {name} agent"))
                 });
-                Some(permission_rows_from(prompt, width, height, from.as_deref()))
+                let options = &mut Options::default();
+                Some(permission_rows_from(
+                    prompt,
+                    width,
+                    height,
+                    from.as_deref(),
+                    options,
+                ))
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,
                 tools::judged(&self.judgement).plan_path(),
                 (!classic).then_some(height / 2),
+                &mut Options::default(),
             )),
             Panel::Plan(dialog) => {
                 let (rows, layout) = dialog.layout(width, height);
@@ -575,7 +583,7 @@ impl Conversation {
     }
 
     /// The Session as the panel reads it, changing nothing.
-    fn host(&self) -> &dyn View {
+    pub(super) fn host(&self) -> &dyn View {
         match &self.policy {
             Some(policy) => policy,
             None => &NoPolicy,
@@ -804,7 +812,7 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json).
-fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+pub(super) fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     let target = &panel.target;
     let (subtitle, explanation) = match &panel.reason {
         SwitchReason::Cache => (

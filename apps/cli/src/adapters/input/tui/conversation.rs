@@ -6,7 +6,9 @@
 //! Ryuzi's own.
 
 mod background;
+mod clicks;
 mod hand_over;
+mod job;
 mod key_handling;
 mod list_agents;
 mod login;
@@ -45,6 +47,7 @@ use super::grouped;
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
+use super::option_clicks::{Clicked, Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
@@ -191,6 +194,8 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// What this background Session asks about itself after its Turns.
+    job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
     pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
@@ -230,6 +235,10 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    /// When the frame that first showed the open prompt was published.
+    prompt_appeared: Option<Instant>,
+    /// The command's dialog with options to click, and when a frame first showed it.
+    dialog_shown: Option<(clicks::Dialogue, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -1855,6 +1864,7 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
             memory: Default::default(),
@@ -1874,6 +1884,8 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            prompt_appeared: None,
+            dialog_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -2195,6 +2207,7 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
+        self.job_reports.hide_name();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
@@ -2432,6 +2445,11 @@ impl Conversation {
     /// A background Session's own screen has true colours (Theme::of_background_session).
     pub(super) fn draw_as_background_session(&mut self) {
         self.theme = std::mem::take(&mut self.theme).of_background_session();
+    }
+
+    /// Takes the way to the agent view out of the footer.
+    pub(super) fn turn_off_agent_view(&mut self) {
+        self.agents.view_off = true;
     }
 
     /// Draws the frame in `theme`.
@@ -2779,7 +2797,10 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
-            Some(Panel::Plan(dialog)) => dialog.invalidate(),
+            Some(Panel::Plan(dialog)) => {
+                dialog.invalidate();
+                dialog.covered = true;
+            }
             Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
         }
@@ -2788,7 +2809,9 @@ impl Conversation {
     pub fn show_waiting_prompt(&mut self) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
-            // Once it closes, the question needs a new frame to take keys.
+            // Once it closes, the question needs a new frame to take keys, a background
+            // agent's too.
+            Self::set_drawn(self.agents.deferred.as_mut(), PromptFrame::Pending);
             Self::set_drawn(
                 self.running.as_mut().and_then(|r| r.waiting.as_mut()),
                 PromptFrame::Pending,
@@ -2822,11 +2845,22 @@ impl Conversation {
 
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1);
+        self.drawn_at(1, Instant::now());
     }
 
-    /// Record the publication that transferred input to this prompt.
-    pub fn drawn_at(&mut self, frame: u64) {
+    /// Record the publication that transferred input to this prompt at `now`.
+    pub fn drawn_at(&mut self, frame: u64, now: Instant) {
+        // The plan dialog is drawn anew when it scrolls; that is not the prompt appearing.
+        let appears = match &self.panel {
+            Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::Collect(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none() || dialog.covered,
+            _ => false,
+        };
+        if appears {
+            self.prompt_appeared = Some(now);
+        }
+        self.dialog_drawn(now);
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
@@ -2834,6 +2868,7 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
+                dialog.covered = false;
                 dialog.drawn = true;
             }
             Some(Panel::Status { first_frame, .. }) => {
@@ -2895,6 +2930,7 @@ impl Conversation {
         // A title request outlives its Turn, and its reply renames the terminal.
         if self.picker.reloading()
             || self.titles.is_open()
+            || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
             // A teammate's row, its messages and its questions come from its own thread.

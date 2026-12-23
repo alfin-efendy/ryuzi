@@ -2366,6 +2366,8 @@ fn a_second_paste_expands_the_last_placeholder() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn esc_on_a_typed_draft_after_an_armed_exit() {
     // esc-after-armed-exit-120x40.json. The effort notice on row 35 is omitted.
+    // The recorded 800 ms windows, with room for a busy machine.
+    const WINDOW: std::ops::RangeInclusive<i64> = 750..=1400;
     let fixture = common::fixture("terminal/esc-after-armed-exit-120x40.json");
     assert!(fixture["expected"]["escOnTypedDraft"]
         .str()
@@ -2379,22 +2381,20 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             let probe = Probe::new();
             let workspace = probe.dir("ws");
             probe.seed_profile(&[&workspace]);
+            // Each frame is read as soon as it is drawn, so that typing, Esc and the second
+            // key come inside the 800 ms exit window.
             let mut steps = vec![
                 composer(),
                 quick(keys("arm", &[arm])),
-                // escarm gaps put typing and Esc inside the 800 ms exit window.
-                sleep("armed", 100),
+                quick(wait_for("armed", &exit_hint)),
                 quick(text("typed", "abc")),
-                sleep("typed-w", 120),
+                quick(wait_for("typed-w", &draft("abc"))),
             ];
-            let mut labels = vec!["armed".to_owned(), "typed-w".to_owned()];
+            let mut labels = vec!["armed", "typed-w"];
             if second != "noesc" {
                 steps.push(quick(keys("esc", &["Esc"])));
-            }
-            // Sample both windows every 50 ms before and after the second key.
-            for n in 1..=4 {
-                steps.push(sleep(&format!("esc+{n}"), 50));
-                labels.push(format!("esc+{n}"));
+                steps.push(quick(wait_for("escaped", &esc_hint)));
+                labels.push("escaped");
             }
             match second {
                 "esc2" => steps.push(quick(keys("second", &["Esc"]))),
@@ -2405,13 +2405,20 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             if exits {
                 steps.push(wait_exit("exit"));
             } else {
-                for n in 1..=21 {
-                    steps.push(sleep(&format!("second+{n}"), 50));
-                    labels.push(format!("second+{n}"));
+                if second == "esc2" {
+                    steps.push(quick(wait_gone("cleared-draft", &esc_hint)));
+                    labels.push("cleared-draft");
                 }
-                // The settled snapshot is one full exit window after the samples.
+                // The exit window closes first, then the Esc window where no Esc ended it.
+                steps.push(quick(wait_gone("exit-gone", &exit_hint)));
+                labels.push("exit-gone");
+                if matches!(second, "again" | "none") {
+                    steps.push(quick(wait_gone("esc-gone", &esc_hint)));
+                    labels.push("esc-gone");
+                }
+                // Nothing else changes in one more exit window.
                 steps.push(sleep("settled", 800));
-                labels.push("settled".into());
+                labels.push("settled");
                 steps.extend(clear_draft("clear", "window"));
                 steps.extend(exit_steps());
             }
@@ -2441,7 +2448,31 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
                 "again" => vec![armed, typed, both],
                 _ => vec![armed, typed],
             };
+            let labels: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
             assert_eq!(states(&capture, &labels), expected, "{case}");
+            // Each window runs from its key to the last output of the frame that ends its hint.
+            let lasted = |key: &str, gone: &str| {
+                let seen = capture.snapshot_time(gone);
+                let drawn = capture
+                    .output_times()
+                    .into_iter()
+                    .take_while(|at| *at <= seen);
+                drawn.last().unwrap() - capture.input_times(key)[0]
+            };
+            if !exits {
+                let exit = lasted("arm", "exit-gone");
+                assert!(
+                    WINDOW.contains(&exit),
+                    "{case}: the exit hint lasted {exit} ms"
+                );
+                if matches!(second, "again" | "none") {
+                    let esc = lasted("esc", "esc-gone");
+                    assert!(
+                        WINDOW.contains(&esc),
+                        "{case}: the Esc hint lasted {esc} ms"
+                    );
+                }
+            }
             if second == "esc2" {
                 let kept: Vec<String> = probe
                     .history()

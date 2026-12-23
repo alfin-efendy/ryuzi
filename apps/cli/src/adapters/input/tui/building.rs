@@ -635,6 +635,9 @@ pub(super) fn session<P: Profile>(
         let profile = daemon::Profile::current()?;
         daemon::job(&profile, &hosted.job)
     });
+    if let Some(record) = &record {
+        conversation.found_job(&opened.id, record);
+    }
     let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
     // A background Session's process is offered the worktree tools, and its file tools leave the
     // shared checkout alone until it works in a worktree, unless a shell handed it over (F12 R54).
@@ -746,7 +749,10 @@ pub(super) fn session<P: Profile>(
         composer.ask_unavailable();
     }
     composer.set_mcp_configured(has_mcp);
-    if conversation.hosted {
+    if cli::background::view_off(&workspace, None).is_some() {
+        composer.withdraw_background();
+        conversation.turn_off_agent_view();
+    } else if conversation.hosted {
         composer.offer_stop();
     }
     let workflows = startup_actions

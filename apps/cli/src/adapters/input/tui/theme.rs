@@ -18,6 +18,7 @@ use super::highlight::edit;
 use super::javascript;
 use super::keys::Key;
 use super::markdown::{Mark, Marked};
+use super::option_clicks::Options;
 use crate::adapters::input::debug;
 use crate::adapters::output::themes::{self, Skipped};
 use crate::identity::{PRODUCT, VERSION};
@@ -1002,6 +1003,17 @@ impl Picker {
                 editor::Step::Close => Some(Decision::Choose(editor.theme.value())),
             },
         }
+    }
+
+    /// The cells of the list's rows, under the picker's title
+    /// (fixtures/terminal/dialog-option-clicks-120x40.json, the theme cases).
+    pub fn options(&self, width: usize) -> Options {
+        Options::list(4, self.count(), width, 2)
+    }
+
+    pub fn focus_on(&mut self, option: usize) {
+        self.highlight = option;
+        self.moved = true;
     }
 
     fn list_key(&mut self, key: Key) -> Option<Decision> {

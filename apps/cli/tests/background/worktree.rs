@@ -9,8 +9,8 @@
 //! (ADR 0003), the logo cells (ADR 0001), the `.ryuzi` project folder and the git lock reason
 //! (ADR 0005, ADR 0087). The dialog has no choice that switches to auto mode (ADR 0025), so the
 //! rows above that choice sit one row lower and `No` is choice 3. The Session's name, the job's
-//! detail and its tempo come from the label and state requests of ticket 21, which Ryuzi does not
-//! send yet: the Session keeps its prompt as its name, no name is drawn under the dialog (so the
+//! detail and its tempo come from the label and state requests, which Ryuzi sends after a Turn and
+//! with a helper Model only (report.rs): the Session keeps its prompt as its name, no name is drawn under the dialog (so the
 //! dialog sits one row lower again, as in attach-two-observers-120x40.json) and the title carries
 //! the product's name. `logs` is ticket 65's and is not compared here. The header names the
 //! mock Model by its id, as in terminal_context.rs.
@@ -246,7 +246,7 @@ fn wrapped_choice(label: &str) -> (String, String) {
 
 /// The rows of the attached dialog (`attach.steps[0].rows`) as Ryuzi draws them: rows 23 to 38
 /// without choice 3, which switches to auto mode (ADR 0025), and without the Session's name on
-/// row 39 (ticket 21), so each row lower by those missing below it, and `4. No` as `3. No`.
+/// row 39 (report.rs), so each row lower by those missing below it, and `4. No` as `3. No`.
 fn dialog_rows(rows: &Value, wt: &str) -> Vec<(usize, String)> {
     let label = format!("Yes, and always allow access to {wt} from this project");
     let (first, rest) = wrapped_choice(&label);
@@ -436,7 +436,7 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
                 ("{S}", json!(session_id)),
             ],
         );
-        // The label request that names the Session is ticket 21's: it keeps its prompt.
+        // Without a helper Model no label is asked for: the name stays the prompt.
         entry["name"] = PROMPT.into();
         entry
     };
@@ -600,7 +600,7 @@ fn a_worktree_session_waits_at_its_permission_prompt_for_an_attached_client() {
         done.starts_with("✻ ") && done.contains(" for ") && done.contains(" · done "),
         "{context}"
     );
-    // Ryuzi's title glyph (ADR 0082), and the product's name until ticket 21 names the Session.
+    // Ryuzi's title glyph (ADR 0082), and the product's name: no label is asked for.
     let title = s(&steps[1]["title"])
         .replace('✳', "▜")
         .replace("c12 probe greeting", PRODUCT);

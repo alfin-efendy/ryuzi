@@ -179,7 +179,7 @@ pub(super) fn decode_through(
         if records.is_empty() {
             common = recipient;
         } else if common != recipient {
-            common = None;
+            common = one_recipient(common, recipient);
         }
         positions.insert(uuid.clone(), records.len());
         records.push(record);
@@ -192,6 +192,17 @@ pub(super) fn decode_through(
         leaf,
         mode,
         last_mode,
+    }
+}
+
+/// The recipient two records share when one is the other with the shell's mark, which stays:
+/// print mode writes none. Any other difference leaves the history without a common one.
+fn one_recipient(one: Option<String>, other: Option<String>) -> Option<String> {
+    let (one, other) = (one?, other?);
+    if one.strip_prefix("shell:") == Some(other.as_str()) {
+        Some(one)
+    } else {
+        (other.strip_prefix("shell:") == Some(one.as_str())).then_some(other)
     }
 }
 

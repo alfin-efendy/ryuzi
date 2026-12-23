@@ -2,6 +2,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/prompt_clicks.rs"]
+mod prompt_clicks;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     clipboard_stand_in, exit_by_ctrl_c_twice, inverse_cells, inverse_runs, keys, keys_apart, raw,
@@ -1539,4 +1541,128 @@ fn question_bindings_default_profile() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn question_bindings_esc_ends_the_chord_and_the_dialog() {
     bindings("both-chord3");
+}
+
+/// prompt-option-clicks-120x40.json, the question of one choice (f02-terminal-interaction R65).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_one_choice() {
+    prompt_clicks::replay(&[
+        "single-o1-num",
+        "single-o1-label",
+        "single-o1-blank",
+        "single-o1-desc",
+        "single-o2-num",
+        "single-o2-label",
+        "single-o2-blank",
+        "single-o2-desc",
+        "single-other-num",
+        "single-other-label",
+        "single-other-blank",
+        "single-chat-num",
+        "single-chat-label",
+        "single-chat-blank",
+        "single-desc-blank",
+        "single-pointer",
+        "single-rule",
+        "single-question",
+        "single-footer",
+        "single-other-focused",
+        "single-chat-focused",
+        "single-other-typed",
+        "single-other-typed-o1",
+        "single-at100",
+        "single-at500",
+        "single-ctrl",
+        "single-col8",
+        "single-col9",
+        "single-col15",
+        "single-col16",
+        "single-col19",
+        "single-col20",
+        "single-col25",
+        "wide-col60",
+        "wide-col100",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the question of several choices.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_several_choices() {
+    prompt_clicks::replay(&[
+        "multi-o1-num",
+        "multi-o1-label",
+        "multi-o1-blank",
+        "multi-o1-desc",
+        "multi-o2-num",
+        "multi-o2-label",
+        "multi-o2-blank",
+        "multi-o2-desc",
+        "multi-o1-box",
+        "multi-o2-box",
+        "multi-o2-twice",
+        "multi-other",
+        "multi-other-typed",
+        "multi-other-typed-keys",
+        "multi-submit",
+        "multi-submit-chosen",
+        "multi-submit-blank",
+        "multi-submit-col9",
+        "multi-submit-col14",
+        "multi-submit-col22",
+        "multi-submit-col23",
+        "multi-chat",
+        "multi-rule",
+        "multi-ctrl",
+        "multi-col22",
+        "multi-col23",
+        "multi-col30",
+        "multi-at100",
+        "multi-at500",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, the review page, the second page and previews.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_on_review_and_previews() {
+    prompt_clicks::replay(&[
+        "review-o1-num",
+        "review-o1-label",
+        "review-o1-blank",
+        "review-o2-num",
+        "review-o2-label",
+        "review-o2-blank",
+        "review-summary",
+        "review-at100",
+        "review-at500",
+        "page2-at100",
+        "page2-at500",
+        "multi-next",
+        "preview-o1-num",
+        "preview-o1-label",
+        "preview-o1-blank",
+        "preview-o2-num",
+        "preview-o2-label",
+        "preview-o2-blank",
+        "preview-box",
+        "preview-notes",
+        "preview-chat",
+        "preview-chat-blank",
+        "preview-between",
+        "preview-at100",
+    ]);
+}
+
+/// prompt-option-clicks-120x40.json, drags, a double click, a selection and the ways mouse clicks are off.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_clicks_drags_and_modes() {
+    prompt_clicks::replay(&["single-double"]);
+    prompt_clicks::replay(&["single-drag"]);
+    prompt_clicks::replay(&["single-drag-across"]);
+    prompt_clicks::replay(&["single-selected-option"]);
+    prompt_clicks::replay(&["single-classic"]);
+    prompt_clicks::replay(&["single-clicks-off"]);
 }

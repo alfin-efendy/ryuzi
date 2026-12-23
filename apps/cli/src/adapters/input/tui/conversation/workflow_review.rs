@@ -428,19 +428,30 @@ fn choice_rows(
     (rows, cursor)
 }
 
-/// The dialog of `review` on a screen `width` columns wide and `height` rows high. One taller
-/// than the screen shows its end, and how many rows are above it.
-pub(super) fn rows(prompt: &Prompt, review: &Review, width: usize, height: usize) -> Vec<String> {
+/// The dialog of `review` on a screen `width` columns wide and `height` rows high, and the cells
+/// of each choice in `options`. One taller than the screen shows its end, and how many rows are
+/// above it.
+pub(super) fn rows(
+    prompt: &Prompt,
+    review: &Review,
+    width: usize,
+    height: usize,
+    options: &mut Options,
+) -> Vec<String> {
     let mut rows = review.head(width);
     for (index, (_, label)) in review.choices().iter().enumerate() {
+        let from = rows.len();
         rows.extend(choice_rows(prompt, index, label, width).0);
+        options.add_choice(from..rows.len(), width, index);
     }
     rows.extend([
         String::new(),
         format!(" {}", prompt.hint()),
         EDIT_HINT.to_owned(),
     ]);
-    view::fitted(rows, height).0
+    let (rows, hidden) = view::fitted(rows, height);
+    options.cut(hidden);
+    rows
 }
 
 /// The cursor cell of the focused choice's input, as its row from the dialog's first and its
@@ -455,7 +466,7 @@ pub(super) fn cursor(
     let (_, label) = choices.get(prompt.focus)?;
     let (row, column) = choice_rows(prompt, prompt.focus, label, width).1?;
     let first = format!("  ❯ {}. ", prompt.focus + 1);
-    let at = rows(prompt, review, width, height)
+    let at = rows(prompt, review, width, height, &mut Options::default())
         .iter()
         .position(|shown| shown.starts_with(&first))?;
     Some((at + row, column))

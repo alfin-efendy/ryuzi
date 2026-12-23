@@ -2,6 +2,7 @@
 use super::{
     combo_builder::{Action, Builder, Choices},
     keys::Key,
+    option_clicks::Options,
     wrap,
 };
 use crate::adapters::input::combos::{self, Stale};
@@ -289,7 +290,30 @@ impl Picker {
         None
     }
 
+    /// Whether the Combo builder stands in the list's place.
+    pub fn building(&self) -> bool {
+        self.builder.is_some()
+    }
+
+    /// Gives the Model at `index` of the picker's Models the focus.
+    pub fn focus_on(&mut self, index: usize) {
+        self.focus = index;
+    }
+
     pub fn rows(&self, width: usize, height: usize, plain_rule: bool) -> Vec<String> {
+        self.rows_in(width, height, plain_rule, &mut Options::default())
+    }
+
+    /// [`rows`](Self::rows), recording in `options` the cells of each shown Model, by its place
+    /// among the picker's Models: every row it wraps to
+    /// (fixtures/terminal/dialog-option-clicks-120x40.json, the model cases).
+    pub fn rows_in(
+        &self,
+        width: usize,
+        height: usize,
+        plain_rule: bool,
+        options: &mut Options,
+    ) -> Vec<String> {
         if let Some(builder) = &self.builder {
             return builder.rows(width, height);
         }
@@ -360,6 +384,7 @@ impl Picker {
         let mut heading = "";
         let mut number = 0;
         let mut entries = Vec::new();
+        let mut models = Vec::new();
         let mut focus = 0;
         for (i, model) in self
             .models
@@ -385,6 +410,7 @@ impl Picker {
             let tick = if self.active == Some(i) { " ✔" } else { "" };
             let label = format!("  {mark} {number}. {}{tick}", model.label);
             let column = wrap::cells(&label) + 2;
+            let start = entries.len();
             if column >= width || model.description.is_empty() {
                 entries.extend(wrap::graphemes(&label, width.max(1)));
                 if model.heading == "Combos" && !model.description.is_empty() {
@@ -397,6 +423,7 @@ impl Picker {
                     prefix = " ".repeat(column);
                 }
             }
+            models.push((start..entries.len(), i));
         }
         if entries.is_empty() {
             entries.push("  No matches.".into());
@@ -405,6 +432,13 @@ impl Picker {
         let first = focus
             .saturating_sub(room / 2)
             .min(entries.len().saturating_sub(room));
+        for (entry, model) in models {
+            let shown = entry.start.max(first)..entry.end.min(first.saturating_add(room));
+            if !shown.is_empty() {
+                let at = rows.len() + shown.start - first..rows.len() + shown.end - first;
+                options.add_padded(at, width, 2, model);
+            }
+        }
         rows.extend(entries.into_iter().skip(first).take(room));
         rows.extend(footer);
         rows

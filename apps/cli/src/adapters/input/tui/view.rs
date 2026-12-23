@@ -700,11 +700,7 @@ impl DraftView {
         let label = self.history.as_deref().or(above);
         if label.is_none() && width > 4 {
             if let Some(name) = &self.name {
-                let name = cut(name, width - 4);
-                return format!(
-                    "{} {name} ─",
-                    rule(width.saturating_sub(wrap::cells(&name) + 3))
-                );
+                return named_rule(width, name);
             }
         }
         labelled_rule(width, label)
@@ -1255,6 +1251,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Cut(_)
         | Entry::Rows(_)
         | Entry::Answered { .. } => roles.fill(Role::Calls),
+        Entry::Refusal(_) => roles.fill(Role::Result),
         _ => {}
     }
     roles
@@ -1368,6 +1365,13 @@ pub fn already_using(command: &str, renderer: &str) -> Entry {
         format!("{} {command}", super::glyphs::glyphs().pointer),
         format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
+}
+
+/// The composer's rule with the Session's `name` near its end, on a screen wider than 4 columns.
+pub(super) fn named_rule(width: usize, name: &str) -> String {
+    let name = cut(name, width.saturating_sub(4));
+    let left = rule(width.saturating_sub(wrap::cells(&name) + 3));
+    format!("{left} {name} ─")
 }
 
 /// A rule around the draft, as '─── {label} ' and the rest of the rule when it has a label: the
@@ -1808,6 +1812,24 @@ impl Frame<'_> {
         });
     }
 
+    /// The rows of `bottom`, which ends the screen, that a screen `height` rows tall shows, and
+    /// how many are above them: a panel scrolled up, or taller than the screen.
+    fn placed(&self, bottom: Vec<String>, height: usize) -> (Vec<String>, usize) {
+        if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
+            let start = bottom.len().saturating_sub(height + self.scroll);
+            (bottom.into_iter().skip(start).take(height).collect(), start)
+        } else {
+            fitted(bottom, height)
+        }
+    }
+
+    /// The panel's row, counted from its first, that a screen `height` rows tall shows on `row`.
+    pub(super) fn panel_row(&self, row: usize, height: usize) -> Option<usize> {
+        let (shown, hidden) = self.placed(self.panel.clone()?, height);
+        let top = height.saturating_sub(shown.len());
+        (top..height).contains(&row).then(|| row - top + hidden)
+    }
+
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
     fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
@@ -1839,13 +1861,7 @@ impl Frame<'_> {
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
-            let (bottom, hidden) =
-                if self.panel.is_some() && self.scroll > 0 && self.scroll_test.is_none() {
-                    let start = bottom.len().saturating_sub(height + self.scroll);
-                    (bottom.into_iter().skip(start).take(height).collect(), start)
-                } else {
-                    fitted(bottom, height)
-                };
+            let (bottom, hidden) = self.placed(bottom, height);
             if let Some(plan) = &self.plan {
                 plan.rendered(hidden, width, height);
             }

@@ -2,8 +2,8 @@
 //! profile, the service, its workers and the Sessions, and for the terminal case AS2, against
 //! tests/fixtures/background/logs-piped.json and logs-retention-piped.json, with Ryuzi's name
 //! (ADR 0001, ADR 0003) and the permission mode Ryuzi starts in (ADR 0025: manual mode, no
-//! `← for agents` until the agent view is delivered). The label request that names a Session is
-//! ticket 21's, so a name is seeded into the job and the composer's rule carries none.
+//! `← for agents` until the agent view is delivered). Without a helper Model no label is asked for
+//! (report.rs), so a name is seeded into the job and the composer's rule carries none.
 //!
 //! The replay a pipe receives is drawn by the capture tool's screen model at the recording's
 //! 200x50 and its cells are compared. The launches run under `NO_COLOR` in Windows Terminal, as

@@ -3,7 +3,6 @@
 //! ended first, its worktree and branch with it when nothing keeps them, and its conversation
 //! kept. Help is not built.
 
-use std::env;
 use std::process::ExitCode;
 
 use super::{answer, refuse, report, unsupported};
@@ -12,9 +11,6 @@ use crate::domain::removal::{self, Consent, Pin};
 
 /// The usage line of `rm` (rm-piped.json `negativePaths[1]`).
 const USAGE: &str = "Usage: ryuzi rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]";
-/// `rm` while the variable that turns the agent view off is set (rm-piped.json
-/// `negativePaths[2]`).
-const DISABLED: &str = "'rm' is disabled by RYUZI_DISABLE_AGENT_VIEW.";
 
 /// What the words after `rm` name.
 #[derive(Debug, PartialEq, Eq)]
@@ -88,9 +84,8 @@ fn parsed(words: &[String]) -> Result<Words<'_>, Option<String>> {
 
 /// `rm <id>`.
 pub fn rm(words: &[String]) -> ExitCode {
-    let disabled = env::var("RYUZI_DISABLE_AGENT_VIEW").ok();
-    if crate::adapters::input::debug::truthy(disabled) {
-        return refuse(DISABLED, 1);
+    if let Some(refused) = super::refused_off("rm", None) {
+        return refused;
     }
     let Words { id, consent, extra } = match parsed(words) {
         Ok(words) => words,
