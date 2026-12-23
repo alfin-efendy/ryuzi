@@ -802,8 +802,12 @@ impl<E: Effects> Actions<E> {
         // SendMessage refuses a broadcast and a team address before any lookup or question
         // (fixtures/background/list-agents-command-120x40.json, sends).
         if name == messaging::SEND.name {
-            if (call.input.get("message")).is_some_and(|message| !message.is_string()) {
-                return invalid();
+            // An object is one of a team's protocol messages, where the schema takes them.
+            let object = (call.input.get("message")).filter(|message| !message.is_string());
+            if let Some(object) = object {
+                if !judged.takes_protocol() || messaging::Protocol::parse(object).is_none() {
+                    return invalid();
+                }
             }
             let child = matches!(judged.agents, agent::Scope::Child(_));
             if let Some(text) = messaging::refusal(call, child) {

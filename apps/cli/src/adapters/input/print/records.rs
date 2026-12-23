@@ -1087,8 +1087,15 @@ impl Records {
                         ),
                     ]),
                     // A sub-agent that a failed request ended is an error
-                    // (fixtures/background/failed-subagent-request.json, comparatorPrint).
-                    None if result.content.starts_with(agent::TERMINATED) => {
+                    // (fixtures/background/failed-subagent-request.json, comparatorPrint), and
+                    // so is a refused protocol message (team-shutdown-print.json, p-forms).
+                    None if result.content.starts_with(agent::TERMINATED)
+                        || call.name == messaging::SEND.name
+                            && matches!(
+                                result.outcome,
+                                crate::domain::action::Outcome::Ran(Some(true))
+                            ) =>
+                    {
                         string(&format!("Error: {}", result.content))
                     }
                     // A queued send's is its answer with the flag: print mode says nothing was

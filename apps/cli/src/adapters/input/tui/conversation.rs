@@ -448,9 +448,8 @@ fn transcript(
             } => {
                 unrecorded(&mut calls, &mut entries);
                 // What a team sent the lead shows as its rows did when it came.
-                if let Some(rows) = tools::team::mail_rows(prompt) {
-                    let shown = rows.iter().map(|row| web_permission_text(row, true));
-                    entries.extend(shown.map(|row| Entry::Wrapped(row.into_owned())));
+                if let Some(shown) = teammates::mail_entries(prompt) {
+                    entries.extend(shown);
                     continue;
                 }
                 // The two marks are at the start of the text and exclude each other: another
