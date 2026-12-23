@@ -292,11 +292,15 @@ impl Conversation {
         let Some(Panel::Workflows(panel)) = &mut self.panel else {
             return false;
         };
-        // A running Turn holds the Actions; the ends of the runs wait for it too.
-        let actions = self.actions.as_ref().filter(|_| self.running.is_none());
-        let waiting = match actions.and_then(|(actions, _)| actions.try_lock().ok()) {
-            Some(mut actions) => actions.waiting_notifications(),
-            None => self.workflows.untold(),
+        // While a Turn runs, the notifications wait for it and not for the panel
+        // (chunk-7efwbsvy.js `jF`). A sub-agent that holds the Actions for a moment changes
+        // nothing.
+        let waiting = match &self.actions {
+            Some((actions, _)) if self.running.is_none() => match actions.try_lock() {
+                Ok(mut actions) => actions.waiting_notifications(),
+                Err(_) => panel.waiting,
+            },
+            _ => 0,
         };
         panel.follow(&self.workflows.seen(), waiting)
     }

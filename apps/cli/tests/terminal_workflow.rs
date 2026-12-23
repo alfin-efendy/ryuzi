@@ -1385,6 +1385,71 @@ fn workflows_opens_at_once_while_a_turn_runs() {
     case.assert_text(&capture, "answered", "opened-escape", 4..40);
 }
 
+/// While a Turn runs, the end of a run waits for it and not for the panel, which says nothing of it
+/// (chunk-7efwbsvy.js, `jF` shown while the queue is held and no Turn runs); once the Turn ended
+/// the panel holds it, as in wb-w-live, and Esc lets it start its Turn.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn an_end_waits_for_the_turn_and_then_for_the_open_panel() {
+    let case = Case::gated("wb-w-live", &[(1, "WF32-CHILD hold.")], Some(1));
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "0/1"));
+    steps.extend(browse("opened", "0/1 agent"));
+    steps.extend([
+        checkpoint(sleep("end", 100)),
+        checkpoint(wait_for("ended", "· done")),
+        wait_for("waiting", "waiting while this panel is open"),
+        press("escape", "Escape"),
+        wait_for("told", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    let mut asked = 0;
+    let capture = case.launch(steps, |label| match label {
+        "end" => case.open_gate(1),
+        "ended" => {
+            asked = case.main_requests().len();
+            case.open_gate(0);
+        }
+        _ => {}
+    });
+    assert_eq!(asked, 2, "the Turn waits for its reply");
+    let screen = capture.screen("ended");
+    let rows: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    assert!(
+        !rows.iter().any(|row| row.contains("waiting while")),
+        "{rows:?}"
+    );
+    case.assert_panel_after(&capture, "waiting", "live");
+    assert_eq!(case.main_requests().len(), 3);
+}
+
+/// wb-g-tools: the view of a run whose agent used a tool. While the agent waits for its second
+/// reply, its row tells the tokens of the first (chunk-s7w16ns0.js `ua`).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_running_agents_row_tells_its_tokens_so_far() {
+    let case = Case::held("wb-g-tools", &[(2, "WF32-CHILD read.")]);
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
+    steps.extend(browse("running", "13 tokens"));
+    steps.extend([
+        press("close", "Escape"),
+        checkpoint(sleep("end", 100)),
+        wait_for("told", "NOTIFIED-1-THIRTY-TWO"),
+    ]);
+    steps.extend(browse("done", "· done"));
+    steps.push(press("done-close", "Escape"));
+    let capture = case.launch(steps, |label| {
+        if label == "end" {
+            case.open_gate(2);
+        }
+    });
+    let screen = capture.screen("running");
+    let rows: Vec<String> = (0..40).map(|n| untimed(&row(screen, n))).collect();
+    let agent = |row: &String| row.contains("● reader       Opus 5.5 · 13 tokens {t} │");
+    assert!(rows.iter().any(agent), "{rows:?}");
+    case.assert_panel(&capture, "done");
+}
+
 /// wb-r-continue: a Session taken up again lists the runs an earlier process kept.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]

@@ -88,7 +88,6 @@ impl Watch {
             description: self.description.clone(),
             state,
             took: self.took(),
-            done: counts.done,
             total: counts.agents,
             tokens: counts.tokens,
             phases,
@@ -113,8 +112,7 @@ pub struct Seen {
     pub state: State,
     /// How long it has run, or ran.
     pub took: Duration,
-    /// How many of its agent() calls completed, how many it made, and their tokens.
-    pub done: usize,
+    /// How many agent() calls it made, and their tokens.
     pub total: usize,
     pub tokens: u64,
     /// Its phases, in the order of their numbers: those its meta names are the first.
@@ -141,11 +139,11 @@ pub struct SeenAgent {
     pub model: Option<String>,
     /// It works in a worktree of its own.
     pub isolated: bool,
-    /// Its tokens once it ended, and how long it has run, or ran. A call that got no agent of
-    /// its own has neither.
+    /// Its tokens, while it runs once a reply told some, and how long it has run, or ran. A call
+    /// that got no agent of its own has neither, nor has a stopped one.
     pub tokens: Option<u64>,
     pub time: Option<Duration>,
-    /// How long a running agent has given no sign.
+    /// How long ago a running agent started or last completed a block of a reply.
     pub idle: Duration,
 }
 

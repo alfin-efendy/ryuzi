@@ -202,7 +202,10 @@ pub struct Told {
     pub last_tool: Option<String>,
     /// A resumed run was given the call's result: no agent ran for it.
     pub cached: bool,
+    /// The tokens of its attempts that ended.
     pub tokens: u64,
+    /// The tokens of the last reply of the attempt that runs.
+    pub replying: u64,
     pub tool_calls: usize,
     /// The [`preview`] of what it answered.
     pub result: Option<String>,
@@ -347,8 +350,9 @@ impl Progressed {
                 _ if call.started.is_some() => Standing::Running,
                 _ => Standing::Queued,
             };
-            // As its entry in the snapshot: only a call that ended tells its tokens, and one
-            // given a saved result neither those nor a time.
+            // As its entry in the snapshot: a stopped call tells no tokens, and one given a saved
+            // result neither those nor a time. A running one tells those it has so far
+            // (chunk-dy1shxyf.js `Dt`).
             let settled = matches!(standing, Standing::Done | Standing::Failed);
             let until = match standing {
                 Standing::Running => Some(now),
@@ -361,7 +365,10 @@ impl Progressed {
                 standing,
                 model: call.model.clone(),
                 isolated: call.isolated,
-                tokens: time.filter(|_| settled).map(|_| call.tokens),
+                tokens: match standing {
+                    Standing::Running => Some(call.tokens + call.replying).filter(|&some| some > 0),
+                    _ => time.filter(|_| settled).map(|_| call.tokens),
+                },
                 time: time.map(Duration::from_millis),
                 idle: Duration::from_millis(match standing {
                     Standing::Running => now.saturating_sub(call.changed),
@@ -501,14 +508,12 @@ pub fn recorded(text: &str) -> Option<Seen> {
         });
     }
     phases.sort_by_key(|(index, _)| *index);
-    let done = agents.iter().filter(|a| a.standing == Standing::Done);
     Some(Seen {
         id: text(&snapshot["runId"])?,
         name: text(&snapshot["workflowName"])?,
         description: text(&snapshot["summary"])?,
         state,
         took: Duration::from_millis(number(&snapshot["durationMs"])),
-        done: done.count(),
         total: number(&snapshot["agentCount"]) as usize,
         tokens: number(&snapshot["totalTokens"]),
         phases: phases.into_iter().map(|(_, phase)| phase).collect(),

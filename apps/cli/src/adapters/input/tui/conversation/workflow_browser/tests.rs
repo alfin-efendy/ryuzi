@@ -51,7 +51,6 @@ fn run(name: &str, state: State, seconds: u64, agents: Vec<SeenAgent>) -> Seen {
         description: "Runs".into(),
         state,
         took: Duration::from_secs(seconds),
-        done: 0,
         total: agents.len(),
         tokens: 0,
         phases: vec![declared("Fan")],
@@ -149,7 +148,7 @@ fn the_list_and_a_view_tell_minutes_apart() {
     assert_eq!(rows[5], "    ✔ early   1h 2m 3s · 1 agent");
     panel.key(Key::Enter, &runs);
     let rows = panel.rows(&runs, "claude-opus-5-5", 120, 40);
-    assert!(rows[2].ends_with("0/1 agent · 1m05s · done"), "{}", rows[2]);
+    assert!(rows[2].ends_with("1/1 agent · 1m05s · done"), "{}", rows[2]);
 }
 
 /// Up and Down keep the chosen phase in sight: the phases scroll around it, and the lower
@@ -278,6 +277,10 @@ fn an_agents_row_tells_what_there_is_of_it() {
         told(silent(65)),
         "  ● held-agent   Opus 5.5 · worktree · idle 1m 5s [5s]"
     );
+    // Whole seconds, not rounded.
+    let mut cut = silent(65);
+    cut.idle = Duration::from_millis(65_600);
+    assert!(told(cut).contains(" · idle 1m 5s "));
     assert_eq!(told(bare(Standing::Done)), "  ✔ bare         Opus 5.5");
     assert_eq!(
         told(bare(Standing::Failed)),
@@ -300,4 +303,24 @@ fn updates_that_wait_are_counted_over_the_panel() {
         assert_eq!(rows[0], row);
         assert_eq!(rows[1..], empty);
     }
+}
+
+/// A view counts the agents of the phases it shows as they stand (chunk-fj0nb138.js `RVi`): a call
+/// that threw did not complete, and one outside the only phases, those of meta, is not among them.
+#[test]
+fn a_view_counts_the_completed_agents_it_shows() {
+    let status = |standing, phase: Option<&str>| {
+        let shown = SeenAgent {
+            phase: phase.map(str::to_owned),
+            ..agent("a", standing)
+        };
+        let one = run("one", State::Completed, 5, vec![shown]);
+        viewed(one)[2].rsplit("  ").next().unwrap().to_owned()
+    };
+    assert_eq!(status(Standing::Done, Some("Fan")), "1/1 agent · 5s · done");
+    assert_eq!(
+        status(Standing::Failed, Some("Fan")),
+        "0/1 agent · 5s · done"
+    );
+    assert_eq!(status(Standing::Done, None), "0/1 agent · 5s · done");
 }

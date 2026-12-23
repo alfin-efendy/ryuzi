@@ -113,12 +113,6 @@ impl Workflows {
         self.runs.iter().filter(|run| run.pending()).count()
     }
 
-    /// How many runs ended and are still to be told.
-    pub(super) fn untold(&self) -> usize {
-        let ended = |run: &&Shown| run.pending() && run.watch.state() != State::Running;
-        self.runs.iter().filter(ended).count()
-    }
-
     /// The name of the running run whose agent `id` is.
     pub(super) fn owner(&self, id: &str) -> Option<&str> {
         self.runs

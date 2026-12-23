@@ -34,7 +34,7 @@ pub(super) struct Browser {
     /// The chosen phase of the view.
     phase: usize,
     /// How many updates wait for the panel to close.
-    waiting: usize,
+    pub(super) waiting: usize,
     /// A Turn ran when the panel opened, so that closing it leaves a notice.
     pub(super) mid_turn: bool,
 }
@@ -311,10 +311,16 @@ fn view_rows(
         State::Failed => " · failed",
         State::Stopped => " · stopped",
     };
+    // The agents of the phases the view shows (chunk-fj0nb138.js `RVi`).
+    let completed = |group: &Group| {
+        let done = group.agents.iter().filter(|a| a.standing == Standing::Done);
+        done.count()
+    };
+    let shown = groups.iter().map(|group| group.agents.len()).sum();
     let status = format!(
         "{}/{} · {}{ended}",
-        run.done,
-        agents(run.total),
+        groups.iter().map(completed).sum::<usize>(),
+        agents(run.total.max(shown)),
         elapsed(run.took)
     );
     let room = inside.saturating_sub(2 + 2 + wrap::cells(&status));
@@ -326,12 +332,9 @@ fn view_rows(
 
     // The phases at the left, as wide as their titles need.
     let chosen = chosen.min(groups.len() - 1);
-    let count = |group: &Group| {
-        let done = group.agents.iter().filter(|a| a.standing == Standing::Done);
-        match group.agents.len() {
-            0 => String::new(),
-            all => format!("{}/{all}", done.count()),
-        }
+    let count = |group: &Group| match group.agents.len() {
+        0 => String::new(),
+        all => format!("{}/{all}", completed(group)),
     };
     // Each phase's title, and the cells its row needs beside it: the pointer, its mark and the
     // agents that completed.
@@ -432,10 +435,12 @@ fn agent_row(agent: &SeenAgent, column: usize, model: &str, room: usize) -> Stri
     let label = padded(&view::cut(&one_line(&agent.label), column), column);
     let model = model_name(agent.model.as_deref().unwrap_or(model));
     let mut row = format!("  {mark} {label} {model}");
+    // Whole seconds, not rounded.
+    let idle = Duration::from_secs(agent.idle.as_secs());
     let told = [
         agent.isolated.then(|| "worktree".to_owned()),
         agent.tokens.map(tokens),
-        (agent.idle >= IDLE).then(|| format!("idle {}", duration(agent.idle))),
+        (idle >= IDLE).then(|| format!("idle {}", duration(idle))),
         word.map(str::to_owned),
     ];
     for part in told.into_iter().flatten() {

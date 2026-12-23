@@ -12,7 +12,7 @@ use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
 use crate::application::tools::tests::call as tool_call;
 use crate::application::tools::workflow::records::{recorded, Header, Keeping, Place, Records};
-use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase};
+use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase, Standing};
 
 /// The files a run wrote, by path.
 #[derive(Default)]
@@ -799,4 +799,41 @@ fn a_call_that_never_started_is_told_under_the_model_it_chose() {
     assert_eq!(progress[0]["state"], "start");
     assert_eq!(progress[0]["model"], "probe-model");
     assert_eq!(progress[1]["model"], "model-0");
+}
+
+/// While an agent runs, each block of its replies is heard: its row tells the tokens of its last
+/// reply, after those of its stalled attempts, and its silence starts again (chunk-dy1shxyf.js
+/// `Dt("progress",{tokens:gt+Rt,...})`, whose `lastProgressAt` is the time of the block).
+#[test]
+fn a_running_agent_is_heard_at_each_block_of_its_replies() {
+    let (asked, attempts) = mpsc::channel();
+    let asked = Mutex::new(asked);
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        let (end, over) = mpsc::channel();
+        (attempt.begin)(default_agent("a1"));
+        lock(&asked).send((attempt.replied, end)).unwrap();
+        Box::new(move || over.recv().unwrap_or_else(|_| ended(End::Stopped, 0, 0)))
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let pending = call(&agents, "Work.", None, None);
+    let seen = || agents.progress_seen(false).1.remove(0);
+    let hour = Duration::from_secs(3_600);
+
+    let (replied, end) = attempts.recv_timeout(WAIT).unwrap();
+    lock(&agents.0.tally).progressed.of(1).unwrap().changed = 0;
+    assert_eq!((seen().standing, seen().tokens), (Standing::Running, None));
+    assert!(seen().idle > hour);
+    replied(7);
+    assert_eq!(seen().tokens, Some(7));
+    assert!(seen().idle < hour, "{:?}", seen().idle);
+    end.send(ended(End::Stalled, 7, 1)).unwrap();
+
+    let (replied, end) = attempts.recv_timeout(WAIT).unwrap();
+    assert_eq!(seen().tokens, Some(7));
+    replied(5);
+    replied(13);
+    assert_eq!(seen().tokens, Some(20));
+    end.send(completed("Done.", 13, 0)).unwrap();
+    pending.answer();
+    assert_eq!((seen().standing, seen().tokens), (Standing::Done, Some(20)));
 }

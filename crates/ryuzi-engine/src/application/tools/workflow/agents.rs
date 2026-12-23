@@ -300,6 +300,8 @@ pub struct Attempt {
     /// what the agent's calls of it did.
     pub structured: Option<Structured>,
     pub begin: Begin,
+    /// Hears the replies to the attempt's requests.
+    pub replied: Replied,
     /// Holds the attempt's agent before its first request.
     pub hold: Hold,
 }
@@ -352,6 +354,9 @@ pub struct Began<'a> {
 /// Told of an attempt's agent before its first request: what records its conversation, if
 /// anything does.
 pub type Begin = Box<dyn FnOnce(Began<'_>) -> Option<Recorder> + Send>;
+
+/// Told the tokens of an attempt's last reply as each block of it completes.
+pub type Replied = Arc<dyn Fn(u64) + Send + Sync>;
 
 /// How an attempt ended on the shared child runner: with the agent's final message; failed for
 /// this reason; failed for this reason once the Provider refused a request of it for a rate limit
@@ -1270,6 +1275,7 @@ impl Crew {
             let folder = worktree.as_ref().map(|made| made.folder().to_path_buf());
             // The attempt's time starts once its hold ended.
             let started = Arc::new(AtomicU64::new(asked));
+            let crew = self.clone();
             let waiting = (self.start)(Attempt {
                 folder: folder.clone(),
                 prompt: match worktree {
@@ -1286,6 +1292,7 @@ impl Crew {
                 narrowing: call.narrowing.clone(),
                 structured: structured.clone(),
                 begin: self.begin(index, key, label, call.named.clone(), folder),
+                replied: Arc::new(move |tokens| crew.tell(index, |told| told.replying = tokens)),
             });
             let spawned = waiting();
             if !spawned.id.is_empty() {
@@ -1303,6 +1310,7 @@ impl Crew {
             let took = records::now().saturating_sub(started.load(Ordering::SeqCst));
             self.tell(index, |told| {
                 told.tokens += spawned.tokens;
+                told.replying = 0;
                 told.tool_calls += spawned.tool_uses;
                 if let Some(tool) = spawned.tools.last() {
                     told.last_tool = Some(tool.clone());
