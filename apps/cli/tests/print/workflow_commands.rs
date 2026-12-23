@@ -6,9 +6,9 @@
 //! The comparator's prose is compared by the facts it carries, Ryuzi's words being its own
 //! (ADR 0025, ADR 0079): for a workflow's prompt its name, its description, when it applies,
 //! its phases' titles and details in order and the Workflow call's `name` and `args`; for a
-//! refusal the first sentence, `Execute skill: <name>`. Its `.claude` is `.ryuzi` here (ADR
-//! 0005). Its built-in `deep-research` is ticket 55's, so it is left out of every list; its
-//! `workflow-authoring` skill is one Ryuzi lacks, and so is left out of the listing.
+//! refusal the first sentence, `Execute skill: <name>`. Its `.claude` is `.ryuzi` and its
+//! `CLAUDE_CODE_` variables `RYUZI_` here (ADR 0004, 0005). Its `workflow-authoring` skill is one
+//! Ryuzi lacks, and so is left out of the listing.
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,17 +21,9 @@ use serde_json::{json, Value};
 
 const MODEL: &str = "claude-opus-5-5";
 
-/// Recorded cases that this replay leaves out, each for a reason the ledger's row names: the
-/// workflow switches are ticket 31's (`p-skill-off`, `p-flow-off`), the bundled workflow is
-/// ticket 55's (`p-skill-deep`), the Skill tool takes no leading slash (`p-skill-slash`,
-/// `p-skill-allow-slash`), and the rest only record what a command of that name does not reach.
-const LEFT_OUT: [&str; 5] = [
-    "p-skill-off",
-    "p-flow-off",
-    "p-skill-deep",
-    "p-skill-slash",
-    "p-skill-allow-slash",
-];
+/// Recorded cases that this replay leaves out, for the reason the ledger's row names: the Skill
+/// tool takes no leading slash.
+const LEFT_OUT: [&str; 2] = ["p-skill-slash", "p-skill-allow-slash"];
 
 fn recorded() -> Value {
     serde_json::from_str(include_str!(
@@ -90,6 +82,10 @@ fn replay(recorded: &Value, case: &Value) -> Replayed {
         .env("RYUZI_CONFIG_DIR", &profile)
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_BASE_URL", mock.base_url());
+    for (name, value) in case["environment"].as_object().into_iter().flatten() {
+        let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
+        command.env(name, value.as_str().unwrap());
+    }
     let output = feed(&mut command, "");
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
@@ -235,7 +231,6 @@ fn listing(requests: &[Value]) -> Vec<String> {
 fn strings(list: &Value) -> Vec<String> {
     (list.as_array().unwrap().iter())
         .map(|value| value.as_str().unwrap().to_owned())
-        .filter(|name| name != "deep-research")
         .collect()
 }
 
@@ -318,11 +313,16 @@ fn workflow_commands_replay_the_recording() {
                 assert_eq!(got["isError"], want["isError"], "{name}: {got}");
                 let theirs = want["content"].as_str().unwrap();
                 let ours = got["content"].as_str().unwrap();
-                if theirs.starts_with("Execute skill: ") {
-                    let sentence = |text: &str| {
-                        let text = text.split_once(". ").map_or(text, |(head, _)| head);
-                        text.to_owned()
-                    };
+                let sentence = |text: &str| {
+                    let text = text.split_once(". ").map_or(text, |(head, _)| head);
+                    text.to_owned()
+                };
+                if name == "p-skill-deep" {
+                    // The bundled workflow's own refusal, after the first sentence in Ryuzi's
+                    // words: the user can type the command.
+                    assert_eq!(sentence(ours), sentence(theirs), "{name}");
+                    assert!(ours.contains("/deep-research"), "{ours}");
+                } else if theirs.starts_with("Execute skill: ") {
                     assert_eq!(sentence(ours), sentence(theirs), "{name}");
                     // The rule that would let it load, where the recording offers one.
                     let rule = |text: &str| {
@@ -414,8 +414,9 @@ Body
         ("{ws}/plug58/skills/more58/SKILL.md", skill),
     ];
     let replayed = load("flow58", &["--plugin-dir", "./plug58"], &more);
+    // The bundled workflow comes first among the workflows.
     assert_eq!(
         strings(&replayed.init["skills"]),
-        ["own58", "flow58", "plug58:more58"]
+        ["own58", "deep-research", "flow58", "plug58:more58"]
     );
 }

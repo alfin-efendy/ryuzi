@@ -89,7 +89,7 @@ fn composer_rows(size: (usize, usize), draft: &str) -> Vec<(usize, String)> {
 }
 
 /// Ryuzi's built-in rows as the menu lists them, with their descriptions.
-const BUILT_INS: [(&str, &str); 65] = [
+const BUILT_INS: [(&str, &str); 66] = [
     ("/add-dir", "Add a working directory"),
     ("/auto-mode-setup", "Teach auto mode about your environment"),
     (
@@ -193,6 +193,11 @@ const BUILT_INS: [(&str, &str); 65] = [
     ("/usage", "Show session cost, plan usage, and activity stats"),
     ("/workflows", "Browse running and completed workflows"),
     ("/debug", "Turn on debug logging and investigate problems"),
+    // The bundled workflow (F12 R79), tagged as the recorded menus tag it.
+    (
+        "/deep-research",
+        "[dynamic workflow] Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.",
+    ),
     (
         "/init",
         "Initialize a new AGENTS.md file with codebase documentation",
@@ -2146,13 +2151,22 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
         wait_exit("exited"),
     ];
     let capture = probe.launch(&workspace, (120, 40), &steps);
+    // Each entry takes one row, a longer description cut, as /deep-research's is in the recording.
+    let listed = |names: &[&str], selected: usize| -> Vec<String> {
+        (names.iter().enumerate())
+            .map(|(index, name)| {
+                let shown = cut(described(name), 120 - 2 - COLUMN);
+                entry(index == selected, name, &shown, COLUMN)
+            })
+            .collect()
+    };
     let mut open = vec![(5, rule(120)), (6, "❯\u{a0}/".to_string()), (7, rule(120))];
-    open.extend(from(8, &entries(&classic[..19], Some(0), COLUMN)));
+    open.extend(from(8, &listed(&classic[..19], 0)));
     let hidden = classic.len() - 19;
     open.push((27, format!("    ↓ {hidden} more")));
     assert_rows(capture.screen("open"), &open, "classic open");
     assert_drawn_cursor(capture.screen("open"), 6, 3, "classic open");
-    let mut up = from(8, &entries(&classic[hidden..], Some(18), COLUMN));
+    let mut up = from(8, &listed(&classic[hidden..], 18));
     up.push((27, format!("    ↑ {hidden} more")));
     assert_rows(capture.screen("up"), &up, "classic up");
     assert_rows(capture.screen("down"), &open, "classic down");

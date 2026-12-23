@@ -28,6 +28,7 @@ const COMMANDS: &str =
     include_str!("../../../tests/fixtures/background/workflow-commands-120x40.json");
 const BROWSER: &str =
     include_str!("../../../tests/fixtures/background/workflow-browser-120x40.json");
+const RESEARCH: &str = include_str!("../../../tests/fixtures/background/deep-research-120x40.json");
 /// What only a workflow agent's request holds: the first sentence of its instructions.
 const AGENT: &str = "You are an agent that a workflow script started.";
 
@@ -122,10 +123,13 @@ impl Case {
             .to_vec();
         let mut queue = |file: String, head: String, reply: &Value| {
             let status = reply["status"].as_u64();
-            let head = match status {
+            let mut head = match status {
                 Some(status) => format!("{head}@status {status}\n"),
                 None => head,
             };
+            if let Some(ms) = reply["delayMs"].as_u64() {
+                head.push_str(&format!("@delay {ms}\n"));
+            }
             let script = match reply.get("tool") {
                 Some(tool) => tool_use_script(
                     &format!("msg_{file}"),
@@ -528,8 +532,7 @@ fn a_thrown_error_shows_the_failure_rows() {
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_call_that_cannot_run_shows_its_error_under_its_row() {
-    // Ryuzi words a script's failure its own way after the recorded first words (ticket 41),
-    // and has no built-in deep-research to list for an unknown name (ticket 55).
+    // Ryuzi words a script's failure its own way after the recorded first words (ticket 41).
     for (name, label, error) in [
         ("t-syntax", "done", "  ⎿  Error: Invalid workflow script: "),
         ("t-invalid", "done", "  ⎿  Error: Invalid workflow script: "),
@@ -1302,6 +1305,131 @@ fn help_lists_workflows_among_the_custom_commands() {
     case.assert_trimmed(&capture, "help3", 27..30);
     case.assert_trimmed(&capture, "help3", 31..36);
     assert!(case.requests().is_empty());
+}
+
+/// t-off-env and t-off-setting (F12 R67; ticket f12-background-and-delegated-work/55): with
+/// workflows off, no saved workflow is a command, a submitted name is unknown, and no warning of a
+/// kept name shows.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn workflows_off_take_the_named_commands_away() {
+    for name in ["t-off-env", "t-off-setting"] {
+        let case = Case::menu(name);
+        let settings = &case.recorded["userSettings"];
+        case.probe.write_settings(&format!("{settings}\n"));
+        let variables: Vec<(&'static str, String)> = (case.recorded["environment"].as_object())
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| {
+                let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
+                let name: &'static str = name.leak();
+                (name, value.as_str().unwrap().to_owned())
+            })
+            .collect();
+        let mut steps = query("q58", "/58", "Command side of a clash").to_vec();
+        steps.extend(query("flow", "/flow58", "No commands match"));
+        let typed = case.recorded["screens"].as_array().unwrap().len() > 2;
+        if typed {
+            steps.extend([
+                text("type-flow-off", "/flow58 x"),
+                press("submit-flow-off", "Enter"),
+                wait_for("flow-off", "Unknown command: /flow58"),
+            ]);
+        }
+        let capture = case.launch_with(steps, &variables, &mut |_| {});
+        case.assert_trimmed(&capture, "q58", 32..40);
+        case.assert_trimmed(&capture, "flow", 35..40);
+        if typed {
+            case.assert_trimmed(&capture, "flow-off", 4..12);
+        }
+        for label in ["q58", "flow"] {
+            let rows = shown(&capture, label);
+            let kept = rows.iter().any(|row| row.contains("No slash command for"));
+            assert!(!kept, "{name} {label}: {rows:?}");
+        }
+        assert!(case.requests().is_empty(), "{name}: the Model was asked");
+    }
+}
+
+/// deep-research-120x40.json, t-deep (F12 R79, R80; ticket f12-background-and-delegated-work/55):
+/// the bundled workflow's menu row; a submission without a question and one with it; the review of
+/// the launch, whose outline shows the start of Ryuzi's own prompts; the run, its end and the
+/// /workflows panel of it.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn the_bundled_deep_research_runs_from_its_command() {
+    let fixture: Value = serde_json::from_str(RESEARCH).unwrap();
+    let mut recorded = fixture["cases"][0].clone();
+    let queue = recorded["queue"].as_array().unwrap().clone();
+    let (main, agents): (Vec<Value>, Vec<Value>) =
+        queue.into_iter().partition(|reply| reply["to"] == "main");
+    recorded["queue"] = main.into();
+    recorded["agentQueue"] = agents.into();
+    // As `Case::menu`: a long name keeps the descriptions in the recorded column.
+    recorded["files"] = serde_json::json!([
+        {"path": "{ws}/.claude/commands/zzzzzzzzzzzzzzzzzzzzzzzz.md", "text": "Z\n"}
+    ]);
+    let case = Case::of(recorded, &[], None);
+    let mut steps = query("menu", "/deep", "adversarially verify claims").to_vec();
+    steps.extend(query(
+        "name",
+        "/deep-research",
+        "adversarially verify claims",
+    ));
+    steps.extend(submit("empty", "/deep-research"));
+    steps.extend([
+        wait_for("empty-reply", "DEEP-EMPTY"),
+        sleep("empty-running", 1500),
+    ]);
+    steps.extend(submit("asked", "/deep-research  why is the sky blue "));
+    steps.extend([
+        wait_for("dialog", "ctrl+g to edit script in $EDITOR"),
+        sleep("asked-running", 500),
+        press("accept", "Enter"),
+        wait_for("launched", "DEEP-LAUNCHED"),
+        wait_for("yes", "Waiting for 1 dynamic workflow"),
+        wait_for("notified", "DEEP-NOTIFIED"),
+        sleep("done", 1500),
+    ]);
+    steps.extend(submit("panel-command", "/workflows"));
+    steps.extend([
+        wait_for("panel", "Scope · 1 agent"),
+        press("escape", "Escape"),
+        sleep("panel-esc", 1000),
+    ]);
+    let capture = case.launch(steps, |_| {});
+
+    for label in ["menu", "name"] {
+        case.assert_entry(&capture, label, "  \u{276f} /deep-research ", 2);
+        case.assert_trimmed(&capture, label, 36..40);
+    }
+    case.assert_trimmed(&capture, "empty-running", 4..11);
+    // The review: every row but the outline's call prompts, which are each script's own words.
+    let want = case.screen("asked-running");
+    let from = want.iter().position(|row| row.starts_with('─')).unwrap();
+    let screen = capture.screen("asked-running");
+    let got: Vec<String> = (from..40)
+        .map(|n| {
+            let row = row(screen, n).trim_end().to_owned();
+            match row.starts_with("       · ") {
+                true => "       · {the outline's call prompts}".into(),
+                false => row,
+            }
+        })
+        .collect();
+    let want: Vec<String> = (from..40).map(|n| want[n].trim_end().to_owned()).collect();
+    assert_eq!(got, want, "asked-running");
+    case.assert_trimmed(&capture, "yes", 6..40);
+    case.assert_trimmed(&capture, "done", 6..40);
+    case.assert_panel(&capture, "panel");
+    case.assert_trimmed(&capture, "panel-esc", 6..40);
+
+    let requests = case.main_requests();
+    assert_eq!(requests.len(), 4);
+    assert_asks_to_run(&requests[0], "deep-research", None);
+    assert_asks_to_run(&requests[1], "deep-research", Some("why is the sky blue"));
+    assert!(last_texts(&requests[3]).contains("<status>completed</status>"));
+    assert_eq!(case.agent_requests().len(), 4);
 }
 
 // The workflow switches, the size warning and the ultracode texts in the shell (F12 R67, R68,
