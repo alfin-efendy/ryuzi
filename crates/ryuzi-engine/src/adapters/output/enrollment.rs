@@ -887,7 +887,7 @@ pub fn interactive_login(
 ) -> Result<Value, String> {
     login_with(&registration(provider)?, Login::Panel(panel), stop, |url| {
         // The CLI's no-browser hook prints to stdout. Keep the panel URL private.
-        if std::env::var_os("RYUZI_NO_BROWSER").is_some() {
+        if loopback::no_browser() {
             return Ok(());
         }
         loopback::browser(url)

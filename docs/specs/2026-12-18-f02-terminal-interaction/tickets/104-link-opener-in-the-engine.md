@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/104
 type: task
 title: "Move the link opener beside the engine's browser opener"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [engine/link-opener]
