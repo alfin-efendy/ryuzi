@@ -5739,6 +5739,184 @@ fn auto_compact_resume(anchor: usize) {
     assert!(boundary["compactMetadata"]["postTokens"].as_u64().unwrap() > 5);
 }
 
+/// The first Turn of a print run, all tool rounds, compacts once its context is past the threshold
+/// and a round lies before the last one: the summary request goes out after the second round, and
+/// the next main request starts with the summary and keeps that round's call and result (stock
+/// fix-compact-window, sonnet55-two-rounds and sonnet56-ladder). Dogfood finding 2026-12-23 02:36:
+/// a one-Turn run on `claude-sonnet-5-6` through a Combo grew to the Provider's limit uncompacted.
+#[test]
+fn auto_compact_print_compacts_inside_the_first_turn() {
+    first_turn_compaction(false, 2);
+}
+
+/// The same Turn on a Combo whose target is that Model.
+#[test]
+fn auto_compact_print_compacts_inside_the_first_turn_on_a_combo() {
+    first_turn_compaction(true, 2);
+}
+
+/// A first Turn with one round past the threshold has only its prompt before that round: nothing
+/// to summarize, no summary request (stock n112 ac2-midturn-print, `too_few_groups`).
+#[test]
+fn auto_compact_print_needs_a_round_before_the_last_one() {
+    first_turn_compaction(false, 1);
+}
+
+/// One print Turn of `rounds` Read calls on `claude-sonnet-5-6`, directly or through combo::team.
+/// The last round reports a context of 970k tokens, past both the comparator's measured trigger
+/// for this Model and Ryuzi's threshold; the earlier ones report 300k, below both.
+fn first_turn_compaction(combo: bool, rounds: usize) {
+    let dirs = FreshDirs::new();
+    let model = "claude-sonnet-5-6";
+    let mut scripts = Vec::new();
+    for round in 1..=rounds {
+        let file = dirs.workspace.join(format!("f{round}.txt"));
+        std::fs::write(&file, format!("Result {round}.")).unwrap();
+        let input = serde_json::json!({"file_path": file}).to_string();
+        let context = if round == rounds { 970_000 } else { 300_000 };
+        scripts.push(
+            common::mock::tool_use_script(
+                &format!("round_{round}"),
+                &format!("toolu_round_{round}"),
+                "Read",
+                &input,
+            )
+            .replace(
+                r#""input_tokens":12"#,
+                &format!(r#""input_tokens":12,"cache_read_input_tokens":{context}"#),
+            ),
+        );
+    }
+    scripts.push(common::mock::text_script(
+        "summary",
+        "<summary>SUMMARY_MARKER</summary>",
+    ));
+    scripts.push(common::mock::text_script("done", "Done."));
+    let paths: Vec<_> = scripts
+        .iter()
+        .enumerate()
+        .map(|(i, script)| {
+            let path = dirs.harness().join(format!("queue-{i}.sse"));
+            std::fs::write(&path, script).unwrap();
+            path
+        })
+        .collect();
+    let args: Vec<_> = paths
+        .iter()
+        .flat_map(|path| ["--queue-events", path.to_str().unwrap()])
+        .collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let prompt = ["-p", "Read the files.", "--output-format", "stream-json"];
+    let mut command = if combo {
+        for (args, input) in [
+            (
+                vec!["auth", "login", "anthropic", "--account", "first"],
+                DUMMY_KEY,
+            ),
+            (
+                vec!["auth", "login", "anthropic", "--account", "second"],
+                DUMMY_KEY,
+            ),
+            (
+                vec![
+                    "combo",
+                    "set",
+                    "team",
+                    "priority",
+                    "anthropic:first:claude-sonnet-5-6",
+                    "anthropic:second:claude-sonnet-5-6",
+                ],
+                "",
+            ),
+        ] {
+            let mut setup = dirs.command(&args);
+            setup.env("RYUZI_CONFIG_DIR", dirs.dir("config"));
+            let output = feed(&mut setup, format!("{input}\n"));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let mut command = dirs.command(&prompt);
+        command.args(["--verbose", "--model", "combo::team"]);
+        command
+    } else {
+        let mut command = dirs.command(&prompt);
+        command
+            .arg("--verbose")
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", model);
+        command
+    };
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(&mut command, "");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bodies: Vec<serde_json::Value> = mock
+        .finish()
+        .iter()
+        .map(|request| serde_json::from_str(request["bodyUtf8"].str()).unwrap())
+        .collect();
+    let kinds: Vec<_> = bodies
+        .iter()
+        .map(|body| {
+            assert_eq!(body["model"], model);
+            if body.to_string().contains("Return a concise <summary>") {
+                "summary"
+            } else {
+                "main"
+            }
+        })
+        .collect();
+    let result = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|record| record["type"] == "result")
+        .unwrap();
+    if rounds == 1 {
+        assert_eq!(
+            kinds,
+            ["main", "main"],
+            "no summary with nothing before the round"
+        );
+        assert_eq!(result["result"], "<summary>SUMMARY_MARKER</summary>");
+        return;
+    }
+    assert_eq!(
+        kinds,
+        ["main", "main", "summary", "main"],
+        "a summary after the second round, before the next main request"
+    );
+    assert_compaction_stream(&output.stdout, &dirs);
+    assert_eq!(result["result"], "Done.");
+    let after = bodies[3]["messages"].as_array().unwrap();
+    assert!(after[0]["content"].to_string().contains("SUMMARY_MARKER"));
+    let blocks: Vec<_> = after
+        .iter()
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .filter_map(|block| match block["type"].as_str() {
+            Some("tool_use") => Some(("tool_use", block["id"].as_str().unwrap())),
+            Some("tool_result") => Some(("tool_result", block["tool_use_id"].as_str().unwrap())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            ("tool_use", "toolu_round_2"),
+            ("tool_result", "toolu_round_2")
+        ],
+        "the last round stays, the first is in the summary"
+    );
+}
+
 fn assert_compaction_stream(stdout: &[u8], dirs: &FreshDirs) {
     let records: Vec<serde_json::Value> = String::from_utf8_lossy(stdout)
         .lines()

@@ -11,8 +11,13 @@ fn ctrl_c_clears_the_selection_behind_a_question() {
         let mut shell = question_shell(&mut boot);
         shell.conversation.drawn();
         // Recreate the selection carried into the dialog in terminal_selection.
+        let view = selection::View {
+            skipped: 0,
+            shown: 35,
+        };
         shell.selection.start(
             Cell { row: 8, column: 8 },
+            view,
             Instant::now(),
             (WIDTH, HEIGHT),
             0,
@@ -20,8 +25,8 @@ fn ctrl_c_clears_the_selection_behind_a_question() {
         );
         shell
             .selection
-            .motion(Cell { row: 8, column: 12 }, Default::default());
-        assert!(shell.selection.release());
+            .motion(Cell { row: 8, column: 12 }, view, Default::default());
+        assert!(shell.selection.release(view));
         shell.selection.copied = automatic.then(|| "bravo".into());
 
         assert!(shell.key(Key::CtrlC).is_empty());

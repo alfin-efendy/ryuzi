@@ -55,11 +55,14 @@ fn main() -> ExitCode {
             resume,
             fork_of,
             options,
+            carried,
+            reply,
         }) => {
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
             let job = domain::background::short_id(&session_id).to_owned();
-            let shell = cli::background::shell(session_id, resume, fork_of, options);
-            (Ok(shell), Some(tui::Hosted { job, prompt }))
+            let shell = cli::background::shell(session_id, resume, fork_of, options, &carried);
+            let hosted = tui::Hosted { job, prompt, reply };
+            (Ok(shell), Some(hosted))
         }
         invocation => (invocation, None),
     };
@@ -279,6 +282,12 @@ fn main() -> ExitCode {
                     agents,
                     hosted,
                     inbox,
+                    relaunch: cli::background::carried_flags(
+                        &args
+                            .iter()
+                            .map(|word| word.to_string_lossy().into_owned())
+                            .collect::<Vec<_>>(),
+                    ),
                 };
                 tui::run(opening, launched)
             }

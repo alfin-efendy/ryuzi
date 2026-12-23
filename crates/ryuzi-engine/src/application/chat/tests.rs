@@ -979,6 +979,38 @@ fn the_one_resolver_prefers_the_active_provider_and_names_providers_without_acce
     assert_eq!(f.openai.requests(), []);
 }
 
+/// Spec f12 R12: a sub-agent's Model family names a Model of the Provider of the Turn's Model.
+/// On a Provider that lists none, the family resolves as an ID and is refused as before, even
+/// where another connected Provider lists a member; any other selection resolves as an ID.
+#[test]
+fn a_sub_agents_family_resolves_on_the_provider_of_the_turns_model() {
+    let listing = Recording::new("listing", "Listing", &["main", "claude-haiku-4-5"], None);
+    let other = Recording::new("other", "Other", &["claude-sonnet-4-6"], None);
+    let store = Memory::default()
+        .with("listing", Credential::api_key(ANTHROPIC_KEY))
+        .with("other", Credential::api_key(OPENAI_KEY));
+    let providers = vec![listing.shared() as Arc<dyn Provider>, other.shared()];
+    let mut chat = Chat::new(providers, Box::new(store));
+    chat.login("listing").unwrap();
+    chat.login("other").unwrap();
+    let on_listing = chat.subagent_resolver(&model("listing", "main"));
+    assert_eq!(
+        on_listing("haiku"),
+        Ok(model("listing", "claude-haiku-4-5"))
+    );
+    assert_eq!(on_listing("sonnet"), chat.resolve("sonnet"));
+    assert_eq!(
+        on_listing("sonnet"),
+        Err(Unresolved::Unknown("sonnet".into()))
+    );
+    assert_eq!(
+        on_listing("claude-sonnet-4-6"),
+        Ok(model("other", "claude-sonnet-4-6"))
+    );
+    let on_other = chat.subagent_resolver(&model("other", "claude-sonnet-4-6"));
+    assert_eq!(on_other("sonnet"), Ok(model("other", "claude-sonnet-4-6")));
+}
+
 #[test]
 fn an_unavailable_model_is_unset_and_no_longer_resolves() {
     let mut f = fixture();

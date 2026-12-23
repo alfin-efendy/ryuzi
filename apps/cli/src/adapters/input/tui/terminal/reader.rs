@@ -144,7 +144,9 @@ mod windows {
             }
             let mut state = reader.lock().unwrap();
             let Ok(count) = available() else { return };
-            let (frame, mut remaining) = state.batch(count);
+            let Some((frame, mut remaining)) = state.next_batch(count) else {
+                return;
+            };
             if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
                 units.clear();
             }
@@ -299,7 +301,9 @@ mod other {
             if unsafe { libc::poll(&mut stdin, 1, 0) } <= 0 {
                 continue;
             }
-            let (frame, count) = state.batch(buffer.len());
+            let Some((frame, count)) = state.next_batch(buffer.len()) else {
+                return;
+            };
             // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
             // which would hide unread bytes from FIONREAD.
             let read = unsafe { libc::read(stdin.fd, buffer.as_mut_ptr().cast(), count) };

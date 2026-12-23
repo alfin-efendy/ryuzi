@@ -892,6 +892,10 @@ pub struct Submission {
     pub prompt_hooks_ran: bool,
     pub interrupt: Option<Interrupt>,
     pub recorded: Message,
+    /// The context the journal holds after the prompt, when it holds the prompt already: a
+    /// Session handed over in a Turn answers it. The prompt's hooks ran then and are not run
+    /// again; the Turn ends with its Stop hooks as a user's does.
+    pub recorded_before: Option<Vec<Message>>,
     pub mode: Mode,
     pub attached: Vec<Attachment>,
     pub hooks: Option<TurnHooks>,
@@ -959,6 +963,7 @@ fn run<E: Effects>(
         mut outgoing,
         prompt_hooks_ran,
         recorded,
+        recorded_before,
         mode,
         attached,
         hooks,
@@ -983,7 +988,11 @@ fn run<E: Effects>(
     let mut notice = |text| {
         let _ = send.send(Event::Notice(text));
     };
-    let mut prepare = || -> Result<_, PromptFailure> {
+    let resumed = recorded_before.is_some();
+    let prepare = || -> Result<_, PromptFailure> {
+        if let Some(context) = recorded_before {
+            return Ok(context);
+        }
         let mut notes = Vec::new();
         if let (Some((_, Some(hooks))), Some(prompt)) = (&actions, &submitted) {
             notes = match prompt_hooks_ran {
@@ -1682,7 +1691,7 @@ fn run<E: Effects>(
                 &stop,
                 &mut record,
                 hooks.as_ref(),
-                submitted.is_some(),
+                submitted.is_some() || resumed,
                 (environment.stop_block_cap)(),
                 &mut notice,
                 &limits,

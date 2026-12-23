@@ -176,6 +176,7 @@ impl Conversation {
                 let mode = self.mode();
                 let mut running = start(
                     &mut self.turns,
+                    None,
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
@@ -362,6 +363,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
+            None,
             outgoing,
             self.fallback.as_ref(),
             None,
@@ -455,6 +457,7 @@ impl Conversation {
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
+            None,
             outgoing,
             self.fallback.as_ref(),
             Some(draft),
@@ -1057,6 +1060,8 @@ impl Conversation {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn start(
     turns: &mut Turns,
+    // The context after the prompt, when the journal already holds them.
+    recorded_before: Option<Vec<Message>>,
     outgoing: Outgoing,
     fallback: Option<&ModelRef>,
     prompt: Option<Draft>,
@@ -1083,6 +1088,7 @@ pub(super) fn start(
         prompt_hooks_ran: false,
         interrupt: None,
         recorded,
+        recorded_before,
         mode,
         attached,
         hooks,
