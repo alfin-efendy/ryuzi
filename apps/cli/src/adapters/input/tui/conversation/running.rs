@@ -69,6 +69,8 @@ pub(super) struct Running {
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
     pub(super) keep_prompt: bool,
+    /// Whether a Cron job's prompt started the Turn, which the user did not type.
+    pub(super) scheduled: bool,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -310,7 +312,6 @@ impl McpTool {
 pub(super) struct CallContext<'a> {
     pub(super) model: Option<&'a str>,
     pub(super) places: Option<&'a Places>,
-    pub(super) mode: Mode,
     pub(super) mcp: &'a McpTools,
     /// The screen-reader mode draws the Turn ([`Call::flat`]).
     pub(super) flat: bool,
@@ -348,7 +349,7 @@ impl Running {
                     .call
                     .take_if(|call| call.phase == Phase::Streaming)
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
-                shown.describe(&call, context.places, context.mode);
+                shown.describe(&call, context.places);
                 shown.flat = context.flat;
                 if call.name == "Agent" {
                     let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
@@ -525,6 +526,38 @@ impl Running {
             self.call = None;
             return;
         }
+        // A Cron call that ran shows its call and what it did at once: CronCreate's job and next
+        // run, CronList's jobs (fixtures/background/cron-fire-120x40.json, schedule and list), or
+        // why it failed (not measured).
+        if let (Some(title), Report::Worktree { record, .. }) = (&call.scheduling, report) {
+            let title = format!("● {}", web_permission_text(title, false));
+            if let Some(error) = record.as_str() {
+                transcript.push(Entry::Answered {
+                    row: title,
+                    result: vec![error.to_owned()],
+                });
+            } else {
+                let now = process::now_ms() as i64;
+                let zone = &process::local_offset_ms;
+                let shown = tools::cron::shown_rows(&call.tool, record, now, zone);
+                let mut rows = vec![title];
+                for (index, row) in shown.iter().enumerate() {
+                    let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+                    rows.push(format!("{lead}{}", web_permission_text(row, false)));
+                }
+                transcript.push(Entry::SuccessfulCall(rows));
+            }
+            self.call = None;
+            // The words added to its Yes, where a rule asked, follow its rows as a prompt row, as
+            // under a search.
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
+            }
+            return;
+        }
         // A monitor that started shows its call and its task with the timeout in force at once
         // (fixtures/background/bg-monitor-tty-120x40.json, MON_T1: '● Monitor(m)' and '⎿  Monitor
         // started · task {taskId} · timeout 10s').
@@ -545,33 +578,17 @@ impl Running {
         let header = call.header();
         match (report, header) {
             (Report::Ran { change, grant, .. }, Some(header)) => {
-                let mut rows = vec![format!("● {header}")];
-                let (added, removed) = (usage.added, usage.removed);
-                if let Some(change) = change {
-                    if *grant == permission::Grant::PlanFile {
-                        rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
-                    } else {
-                        let (preview, full) = call.done(change, Some(usage));
-                        rows.extend(preview);
-                        if let Some(path) = call.tool_path.take().filter(|_| !failed) {
-                            // A new file counts its final empty line in the focus summary.
-                            let trailing = change.before.is_none() && change.after.ends_with(b"\n");
-                            transcript.push(Entry::FileChange {
-                                rows,
-                                full,
-                                path,
-                                added: usage.added - added + usize::from(trailing),
-                                removed: usage.removed - removed,
-                            });
-                            self.call = None;
-                            return;
+                transcript.push(match change {
+                    Some(_) if *grant == permission::Grant::PlanFile => {
+                        let rows =
+                            vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
+                        match failed {
+                            false => Entry::SuccessfulCall(rows),
+                            true => Entry::Rows(rows),
                         }
                     }
-                }
-                transcript.push(if !failed && change.is_some() {
-                    Entry::SuccessfulCall(rows)
-                } else {
-                    Entry::Rows(rows)
+                    Some(change) => call.changed(header, change, usage),
+                    None => Entry::Rows(vec![format!("● {header}")]),
                 });
                 self.call = None;
                 return;
@@ -595,25 +612,7 @@ impl Running {
             // applies shows its error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case
             // stale-write).
             (Report::Refused, Some(header)) => {
-                let row = format!("● {header}");
-                let failed = match call.tool.as_str() {
-                    "Write" => "Couldn't write file",
-                    "NotebookEdit" => "Couldn't edit notebook",
-                    _ if content.contains(tools::MISSING_FILE) => "File not found",
-                    _ if content.contains(tools::NOT_READ) => "File must be read first",
-                    _ => "Couldn't edit file",
-                };
-                transcript.push(match content.starts_with("<tool_use_error>") {
-                    true => Entry::FileError {
-                        rows: vec![row, format!("  ⎿ \u{a0}{failed}")],
-                        path: call.tool_path.clone().unwrap_or_default(),
-                        error: tool_error(content),
-                    },
-                    false => Entry::Answered {
-                        row,
-                        result: vec![format!("Error: {content}")],
-                    },
-                });
+                transcript.push(call.not_changed(header, content));
                 self.call = None;
                 return;
             }
@@ -818,10 +817,14 @@ pub(super) struct Call {
     file: Option<String>,
     detail_target: Option<String>,
     tool_path: Option<String>,
+    /// The lines a Write's or an Edit's input adds and removes, which the focus view counts.
+    named_lines: (usize, usize),
     cell_id: Option<String>,
     web_target: Option<String>,
     /// A Monitor call's timeout in force in the shell, as its start row shows it.
     timeout: Option<String>,
+    /// A Cron call's row, as it shows once it ran.
+    scheduling: Option<String>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -938,9 +941,11 @@ impl Call {
             file: None,
             detail_target: None,
             tool_path: None,
+            named_lines: (0, 0),
             cell_id: None,
             web_target: None,
             timeout: None,
+            scheduling: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -960,7 +965,7 @@ impl Call {
         self.execution_started = Some(now);
     }
 
-    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
+    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>) {
         self.id.clone_from(&call.id);
         self.tool.clone_from(&call.name);
         if self.tool.starts_with("mcp__") {
@@ -981,20 +986,35 @@ impl Call {
                 .file_path()
                 .map(|path| web_permission_text(path, false).into_owned());
         }
+        // The focus view counts the lines the input names, not those the file's diff comes to: a
+        // Write's content, none removed, and an Edit's two strings
+        // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
+        let lines = |key| match call.text(key) {
+            Some(text) if !text.is_empty() => text.split('\n').count(),
+            _ => 0,
+        };
+        self.named_lines = match call.name.as_str() {
+            "Write" => (lines("content"), 0),
+            "Edit" => (lines("new_string"), lines("old_string")),
+            _ => (0, 0),
+        };
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
+        self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
         self.timeout = (call.name == tools::monitor::SPEC.name)
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()
             .map(|input| tools::monitor::shown(input.timeout_ms));
-        self.pattern = match (mode, call.name.as_str()) {
-            (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
+        // A search shows its pattern, and groups as one, in every permission mode: the comparator
+        // groups calls by tool (chunk-xghz0rbr.js, `isSearchOrReadCommand`).
+        self.pattern = match call.name.as_str() {
+            "Grep" | "Glob" => call
                 .text("pattern")
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,
         };
-        if call.name == "Grep" {
-            self.detail_target = self.pattern.as_deref().map(|p| search_summary(call, p));
+        if let Some(pattern) = &self.pattern {
+            self.detail_target = Some(search_summary(call, pattern));
         }
     }
 
@@ -1327,10 +1347,10 @@ impl Call {
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
     /// made differs from it, as for a file that changed while its prompt was open. A line past
     /// 2,000 UTF-16 units is cut as the Edit renderer cuts it ([`cut_hunks`]).
-    pub(super) fn done(
+    fn done(
         &self,
         change: &tools::Change,
-        usage: Option<&mut SessionUsage>,
+        usage: &mut SessionUsage,
     ) -> (Vec<String>, Option<Vec<String>>) {
         // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
         // and every line of the call's new_source follows, for a deletion too
@@ -1356,11 +1376,6 @@ impl Call {
                 let (added, removed) = patch::counts(hunks);
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
                 let diff = diff_rows(&cut_hunks(hunks), DIFF_INDENT, None);
-                // Reopened entries keep their original static rows, including the whole diff.
-                let Some(usage) = usage else {
-                    rows.extend(diff);
-                    return (rows, None);
-                };
                 usage.added += added;
                 usage.removed += removed;
                 // chunk-2b7sfn90.js q counts the sign and caps each line at 2000 UTF-16 units.
@@ -1384,9 +1399,7 @@ impl Call {
             }
             None => {
                 let count = after.split_inclusive('\n').count();
-                if let Some(usage) = usage {
-                    usage.added += count;
-                }
+                usage.added += count;
                 let lines = if count == 1 { "line" } else { "lines" };
                 let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
                 rows.extend(written_rows(&after));
@@ -1394,6 +1407,61 @@ impl Call {
                     .then(|| content_rows(&after, DIFF_INDENT));
                 (rows, full)
             }
+        }
+    }
+
+    /// The entry of a file change that ran, under its call's row `header`, live and in a reopened
+    /// Session: its rows ([`Call::done`]) and, for a Write or an Edit that did not fail, what a
+    /// click and Ctrl+O open. Its lines are counted in `usage`.
+    pub(super) fn changed(
+        &mut self,
+        header: String,
+        change: &tools::Change,
+        usage: &mut SessionUsage,
+    ) -> Entry {
+        let mut rows = vec![format!("● {header}")];
+        let (preview, full) = self.done(change, usage);
+        rows.extend(preview);
+        if self.failed {
+            return Entry::Rows(rows);
+        }
+        let Some(path) = self.tool_path.take() else {
+            return Entry::SuccessfulCall(rows);
+        };
+        let (added, removed) = self.named_lines;
+        Entry::FileChange {
+            rows,
+            full,
+            path,
+            added,
+            removed,
+        }
+    }
+
+    /// The entry of a file change refused with `content`, under its call's row `header`, live and
+    /// in a reopened Session: what it could not do, which a click and Ctrl+O replace with the
+    /// error, or for a change that no longer applies the error as it is.
+    pub(super) fn not_changed(&self, header: String, content: &str) -> Entry {
+        let row = format!("● {header}");
+        let failed = match self.tool.as_str() {
+            "Write" => "Couldn't write file",
+            "NotebookEdit" => "Couldn't edit notebook",
+            _ if content.contains(tools::MISSING_FILE) => "File not found",
+            _ if content.contains(tools::NOT_READ) => "File must be read first",
+            _ => "Couldn't edit file",
+        };
+        match content.starts_with("<tool_use_error>") {
+            true => Entry::FileError {
+                rows: vec![row, format!("  ⎿ \u{a0}{failed}")],
+                path: self.tool_path.clone().unwrap_or_default(),
+                error: tool_error(content),
+                // No recording shows a failed Write under /focus, which keeps its rows there.
+                lines: (self.tool == "Edit").then_some(self.named_lines),
+            },
+            false => Entry::Answered {
+                row,
+                result: vec![format!("Error: {content}")],
+            },
         }
     }
 
@@ -1478,8 +1546,13 @@ impl Call {
 
     pub(super) fn keep_result(&mut self, content: &str) {
         // A failed command's error stays for the detailed transcript
-        // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1').
-        if self.failed && self.tool == "Read" && content.contains(tools::MISSING_FILE) {
+        // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1'). The
+        // screen reader reads the error of a failed read or search in its group, also one that
+        // failed its input check (screen-reader-details-120x40.json, missing and invalid-read).
+        let screen_read = self.flat && (self.tool == "Read" || self.pattern.is_some());
+        if self.failed && screen_read
+            || self.failed && self.tool == "Read" && content.contains(tools::MISSING_FILE)
+        {
             self.result = Some(tool_error(content));
             return;
         }
@@ -1493,6 +1566,25 @@ impl Call {
         }
         match self.tool.as_str() {
             "Bash" | "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
+            // The screen reader counts the files a Glob found over their names
+            // (screen-reader-details-120x40.json, missing). The notice of a timed-out search
+            // stands above them, a blank line between, and the one of a cut search below them.
+            "Glob" if self.flat => {
+                let listed = content
+                    .split_once("\n\n")
+                    .map_or(content, |(_, listed)| listed);
+                let files: Vec<&str> = listed
+                    .lines()
+                    .filter(|line| *line != "No files found" && !line.starts_with("(Showing "))
+                    .collect();
+                let noun = if files.len() == 1 { "file" } else { "files" };
+                let mut result = format!("Found {} {noun}", files.len());
+                for file in files {
+                    result.push('\n');
+                    result.push_str(file);
+                }
+                self.result = Some(web_permission_text(&result, true).into_owned());
+            }
             "Read" => {
                 // Read numbers a final empty line after a trailing newline.
                 let mut lines = content.lines();
@@ -1509,8 +1601,12 @@ impl Call {
     fn expanded_result(&self) -> Option<(String, Vec<String>)> {
         let result = self.result.as_ref()?;
         let title = match self.tool.as_str() {
-            "Read" => format!("● Read({})", self.detail_target.as_ref()?),
-            "Grep" => format!("● Search({})", self.detail_target.as_ref()?),
+            // A Read that failed its input check names no file.
+            "Read" => match &self.detail_target {
+                Some(target) => format!("● Read({target})"),
+                None => "● Read".to_owned(),
+            },
+            "Grep" | "Glob" => format!("● Search({})", self.detail_target.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
                 web_permission_text(self.command.as_ref()?, false)

@@ -1,0 +1,1550 @@
+{
+ "case": "double-click-url-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "de139017-4c1b-4328-9c87-c0b6b4e5ca27",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-102 (driver/f02_102_cases.py with the gestures driver/f02_102_gestures.py writes, label f02-102). Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"}, so the default renderer is fullscreen, NO_COLOR, copyOnSelect unset (on). The workspace's .claude/settings.local.json allows Bash. Loopback scripted Provider; a title request gets 'ok'.",
+  "A case's turns follow script in order, a toolUse being the first reply of its turn and reply the last. draft is typed with Ctrl+J between its lines and not submitted. In cut and cut_query the gesture is made while the command runs.",
+  "A gesture is one raw SGR 1006 write, then 900 ms. A double click is two presses and releases (button 0) at from. A drag after a double click is a click at from, a press there, a motion with the button held (32) at to and the release there. Rows and columns are one based on the wire and zero based in this file. open lists the click made before the gestures, which opens the grouped row.",
+  "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) logged the text of every clipboard write; no real clipboard was written. writes is the write the gesture made on release.",
+  "rows lists the rows before the first gesture that are not blank, trailing spaces removed: those above the notice row, and in draft every row. <run> is the run folder; {completion} is the completion row. inverse lists the cells drawn in inverse video after the gesture (above the notice row, in draft all) as row, first column and the column after the last."
+ ],
+ "cases": [
+  {
+   "name": "reply",
+   "run": "f02-102/reply/run-2",
+   "script": [
+    {
+     "prompt": [
+      "Show links."
+     ],
+     "reply": "See https://example.invalid/a?b=c, then stop.\n\nIn (https://example.invalid/br?x=1) brackets.\n\nBalanced (https://example.invalid/w_(c)?d=[1]{2}) inside.\n\nSquare [https://example.invalid/sq?s=1] and {https://example.invalid/cu?t=1} done.\n\nQuoted \"https://example.invalid/q?y=2\" marks.\n\nJoined https://one.invalid/a?b=1https://two.invalid/c?d=2 done.\n\nFile file:///C:/tmp/a.txt?z=1 here.\n\nReally https://example.invalid/why?! Yes https://example.invalid/end?e=1.\n\nUpper HTTPS://example.invalid/up?u=1 and ftp://example.invalid/f?g=1 none.\n\nREPLY-END"
+    }
+   ],
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Show links.",
+    "8": "● See https://example.invalid/a?b=c, then stop.",
+    "10": "  In (https://example.invalid/br?x=1) brackets.",
+    "12": "  Balanced (https://example.invalid/w_(c)?d=[1]{2}) inside.",
+    "14": "  Square [https://example.invalid/sq?s=1] and {https://example.invalid/cu?t=1} done.",
+    "16": "  Quoted \"https://example.invalid/q?y=2\" marks.",
+    "18": "  Joined https://one.invalid/a?b=1https://two.invalid/c?d=2 done.",
+    "20": "  File file:///C:/tmp/a.txt?z=1 here.",
+    "22": "  Really https://example.invalid/why?! Yes https://example.invalid/end?e=1.",
+    "24": "  Upper HTTPS://example.invalid/up?u=1 and ftp://example.invalid/f?g=1 none.",
+    "26": "  REPLY-END",
+    "28": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "scheme",
+     "from": [
+      8,
+      7
+     ],
+     "raw": "\u001b[<0;8;9M\u001b[<0;8;9m\u001b[<0;8;9M\u001b[<0;8;9m",
+     "inverse": [
+      [
+       8,
+       6,
+       35
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c"
+     ]
+    },
+    {
+     "label": "host",
+     "from": [
+      8,
+      16
+     ],
+     "raw": "\u001b[<0;17;9M\u001b[<0;17;9m\u001b[<0;17;9M\u001b[<0;17;9m",
+     "inverse": [
+      [
+       8,
+       6,
+       35
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c"
+     ]
+    },
+    {
+     "label": "path",
+     "from": [
+      8,
+      30
+     ],
+     "raw": "\u001b[<0;31;9M\u001b[<0;31;9m\u001b[<0;31;9M\u001b[<0;31;9m",
+     "inverse": [
+      [
+       8,
+       6,
+       35
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c"
+     ]
+    },
+    {
+     "label": "mark",
+     "from": [
+      8,
+      31
+     ],
+     "raw": "\u001b[<0;32;9M\u001b[<0;32;9m\u001b[<0;32;9M\u001b[<0;32;9m",
+     "inverse": [
+      [
+       8,
+       6,
+       35
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c"
+     ]
+    },
+    {
+     "label": "query",
+     "from": [
+      8,
+      32
+     ],
+     "raw": "\u001b[<0;33;9M\u001b[<0;33;9m\u001b[<0;33;9M\u001b[<0;33;9m",
+     "inverse": [
+      [
+       8,
+       6,
+       35
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c"
+     ]
+    },
+    {
+     "label": "comma",
+     "from": [
+      8,
+      35
+     ],
+     "raw": "\u001b[<0;36;9M\u001b[<0;36;9m\u001b[<0;36;9M\u001b[<0;36;9m",
+     "inverse": [
+      [
+       8,
+       35,
+       36
+      ]
+     ],
+     "writes": [
+      ","
+     ]
+    },
+    {
+     "label": "before",
+     "from": [
+      8,
+      3
+     ],
+     "raw": "\u001b[<0;4;9M\u001b[<0;4;9m\u001b[<0;4;9M\u001b[<0;4;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       5
+      ]
+     ],
+     "writes": [
+      "See"
+     ]
+    },
+    {
+     "label": "round",
+     "from": [
+      10,
+      16
+     ],
+     "raw": "\u001b[<0;17;11M\u001b[<0;17;11m\u001b[<0;17;11M\u001b[<0;17;11m",
+     "inverse": [
+      [
+       10,
+       6,
+       36
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/br?x=1"
+     ]
+    },
+    {
+     "label": "round-open",
+     "from": [
+      10,
+      5
+     ],
+     "raw": "\u001b[<0;6;11M\u001b[<0;6;11m\u001b[<0;6;11M\u001b[<0;6;11m",
+     "inverse": [
+      [
+       10,
+       5,
+       6
+      ]
+     ],
+     "writes": [
+      "("
+     ]
+    },
+    {
+     "label": "round-close",
+     "from": [
+      10,
+      36
+     ],
+     "raw": "\u001b[<0;37;11M\u001b[<0;37;11m\u001b[<0;37;11M\u001b[<0;37;11m",
+     "inverse": [
+      [
+       10,
+       36,
+       37
+      ]
+     ],
+     "writes": [
+      ")"
+     ]
+    },
+    {
+     "label": "balanced",
+     "from": [
+      12,
+      22
+     ],
+     "raw": "\u001b[<0;23;13M\u001b[<0;23;13m\u001b[<0;23;13M\u001b[<0;23;13m",
+     "inverse": [
+      [
+       12,
+       12,
+       50
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w_(c)?d=[1]{2}"
+     ]
+    },
+    {
+     "label": "balanced-brace",
+     "from": [
+      12,
+      49
+     ],
+     "raw": "\u001b[<0;50;13M\u001b[<0;50;13m\u001b[<0;50;13M\u001b[<0;50;13m",
+     "inverse": [
+      [
+       12,
+       12,
+       50
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w_(c)?d=[1]{2}"
+     ]
+    },
+    {
+     "label": "balanced-outer",
+     "from": [
+      12,
+      50
+     ],
+     "raw": "\u001b[<0;51;13M\u001b[<0;51;13m\u001b[<0;51;13M\u001b[<0;51;13m",
+     "inverse": [
+      [
+       12,
+       49,
+       51
+      ]
+     ],
+     "writes": [
+      "})"
+     ]
+    },
+    {
+     "label": "square",
+     "from": [
+      14,
+      33
+     ],
+     "raw": "\u001b[<0;34;15M\u001b[<0;34;15m\u001b[<0;34;15M\u001b[<0;34;15m",
+     "inverse": [
+      [
+       14,
+       10,
+       40
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/sq?s=1"
+     ]
+    },
+    {
+     "label": "square-close",
+     "from": [
+      14,
+      40
+     ],
+     "raw": "\u001b[<0;41;15M\u001b[<0;41;15m\u001b[<0;41;15M\u001b[<0;41;15m",
+     "inverse": [
+      [
+       14,
+       40,
+       41
+      ]
+     ],
+     "writes": [
+      "]"
+     ]
+    },
+    {
+     "label": "curly",
+     "from": [
+      14,
+      70
+     ],
+     "raw": "\u001b[<0;71;15M\u001b[<0;71;15m\u001b[<0;71;15M\u001b[<0;71;15m",
+     "inverse": [
+      [
+       14,
+       47,
+       77
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/cu?t=1"
+     ]
+    },
+    {
+     "label": "curly-close",
+     "from": [
+      14,
+      77
+     ],
+     "raw": "\u001b[<0;78;15M\u001b[<0;78;15m\u001b[<0;78;15M\u001b[<0;78;15m",
+     "inverse": [
+      [
+       14,
+       77,
+       78
+      ]
+     ],
+     "writes": [
+      "}"
+     ]
+    },
+    {
+     "label": "quoted",
+     "from": [
+      16,
+      20
+     ],
+     "raw": "\u001b[<0;21;17M\u001b[<0;21;17m\u001b[<0;21;17M\u001b[<0;21;17m",
+     "inverse": [
+      [
+       16,
+       10,
+       39
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/q?y=2"
+     ]
+    },
+    {
+     "label": "quote-close",
+     "from": [
+      16,
+      39
+     ],
+     "raw": "\u001b[<0;40;17M\u001b[<0;40;17m\u001b[<0;40;17M\u001b[<0;40;17m",
+     "inverse": [
+      [
+       16,
+       39,
+       40
+      ]
+     ],
+     "writes": [
+      "\""
+     ]
+    },
+    {
+     "label": "joined-first",
+     "from": [
+      18,
+      18
+     ],
+     "raw": "\u001b[<0;19;19M\u001b[<0;19;19m\u001b[<0;19;19M\u001b[<0;19;19m",
+     "inverse": [
+      [
+       18,
+       9,
+       34
+      ]
+     ],
+     "writes": [
+      "https://one.invalid/a?b=1"
+     ]
+    },
+    {
+     "label": "joined-second",
+     "from": [
+      18,
+      43
+     ],
+     "raw": "\u001b[<0;44;19M\u001b[<0;44;19m\u001b[<0;44;19M\u001b[<0;44;19m",
+     "inverse": [
+      [
+       18,
+       34,
+       59
+      ]
+     ],
+     "writes": [
+      "https://two.invalid/c?d=2"
+     ]
+    },
+    {
+     "label": "joined-second-scheme",
+     "from": [
+      18,
+      34
+     ],
+     "raw": "\u001b[<0;35;19M\u001b[<0;35;19m\u001b[<0;35;19M\u001b[<0;35;19m",
+     "inverse": [
+      [
+       18,
+       34,
+       59
+      ]
+     ],
+     "writes": [
+      "https://two.invalid/c?d=2"
+     ]
+    },
+    {
+     "label": "file",
+     "from": [
+      20,
+      19
+     ],
+     "raw": "\u001b[<0;20;21M\u001b[<0;20;21m\u001b[<0;20;21M\u001b[<0;20;21m",
+     "inverse": [
+      [
+       20,
+       7,
+       31
+      ]
+     ],
+     "writes": [
+      "file:///C:/tmp/a.txt?z=1"
+     ]
+    },
+    {
+     "label": "file-scheme",
+     "from": [
+      20,
+      8
+     ],
+     "raw": "\u001b[<0;9;21M\u001b[<0;9;21m\u001b[<0;9;21M\u001b[<0;9;21m",
+     "inverse": [
+      [
+       20,
+       7,
+       31
+      ]
+     ],
+     "writes": [
+      "file:///C:/tmp/a.txt?z=1"
+     ]
+    },
+    {
+     "label": "bang",
+     "from": [
+      22,
+      34
+     ],
+     "raw": "\u001b[<0;35;23M\u001b[<0;35;23m\u001b[<0;35;23M\u001b[<0;35;23m",
+     "inverse": [
+      [
+       22,
+       9,
+       36
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/why"
+     ]
+    },
+    {
+     "label": "bang-mark",
+     "from": [
+      22,
+      37
+     ],
+     "raw": "\u001b[<0;38;23M\u001b[<0;38;23m\u001b[<0;38;23M\u001b[<0;38;23m",
+     "inverse": [
+      [
+       22,
+       36,
+       38
+      ]
+     ],
+     "writes": [
+      "?!"
+     ]
+    },
+    {
+     "label": "end",
+     "from": [
+      22,
+      67
+     ],
+     "raw": "\u001b[<0;68;23M\u001b[<0;68;23m\u001b[<0;68;23M\u001b[<0;68;23m",
+     "inverse": [
+      [
+       22,
+       43,
+       74
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/end?e=1"
+     ]
+    },
+    {
+     "label": "end-period",
+     "from": [
+      22,
+      74
+     ],
+     "raw": "\u001b[<0;75;23M\u001b[<0;75;23m\u001b[<0;75;23M\u001b[<0;75;23m",
+     "inverse": [
+      [
+       22,
+       73,
+       75
+      ]
+     ],
+     "writes": [
+      "1."
+     ]
+    },
+    {
+     "label": "upper",
+     "from": [
+      24,
+      18
+     ],
+     "raw": "\u001b[<0;19;25M\u001b[<0;19;25m\u001b[<0;19;25M\u001b[<0;19;25m",
+     "inverse": [
+      [
+       24,
+       14,
+       34
+      ]
+     ],
+     "writes": [
+      "//example.invalid/up"
+     ]
+    },
+    {
+     "label": "ftp",
+     "from": [
+      24,
+      51
+     ],
+     "raw": "\u001b[<0;52;25M\u001b[<0;52;25m\u001b[<0;52;25M\u001b[<0;52;25m",
+     "inverse": [
+      [
+       24,
+       47,
+       66
+      ]
+     ],
+     "writes": [
+      "//example.invalid/f"
+     ]
+    },
+    {
+     "label": "drag-next",
+     "from": [
+      8,
+      16
+     ],
+     "to": [
+      8,
+      38
+     ],
+     "raw": "\u001b[<0;17;9M\u001b[<0;17;9m\u001b[<0;17;9M\u001b[<32;39;9M\u001b[<0;39;9m",
+     "inverse": [
+      [
+       8,
+       6,
+       41
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c, then"
+     ]
+    },
+    {
+     "label": "drag-back",
+     "from": [
+      8,
+      16
+     ],
+     "to": [
+      8,
+      3
+     ],
+     "raw": "\u001b[<0;17;9M\u001b[<0;17;9m\u001b[<0;17;9M\u001b[<32;4;9M\u001b[<0;4;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       35
+      ]
+     ],
+     "writes": [
+      "See https://example.invalid/a?b=c"
+     ]
+    },
+    {
+     "label": "drag-onto",
+     "from": [
+      22,
+      40
+     ],
+     "to": [
+      22,
+      67
+     ],
+     "raw": "\u001b[<0;41;23M\u001b[<0;41;23m\u001b[<0;41;23M\u001b[<32;68;23M\u001b[<0;68;23m",
+     "inverse": [
+      [
+       22,
+       39,
+       74
+      ]
+     ],
+     "writes": [
+      "Yes https://example.invalid/end?e=1"
+     ]
+    },
+    {
+     "label": "drag-down",
+     "from": [
+      8,
+      16
+     ],
+     "to": [
+      10,
+      40
+     ],
+     "raw": "\u001b[<0;17;9M\u001b[<0;17;9m\u001b[<0;17;9M\u001b[<32;41;11M\u001b[<0;41;11m",
+     "inverse": [
+      [
+       8,
+       6,
+       120
+      ],
+      [
+       9,
+       2,
+       120
+      ],
+      [
+       10,
+       2,
+       47
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/a?b=c, then stop.\n\nIn (https://example.invalid/br?x=1) brackets."
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wrapped",
+   "run": "f02-102/wrapped/run-2",
+   "script": [
+    {
+     "prompt": [
+      "Show a long link."
+     ],
+     "reply": "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, tail.\n\nWRAP-END"
+    }
+   ],
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Show a long link.",
+    "8": "● https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.",
+    "9": "  c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, tail.",
+    "11": "  WRAP-END",
+    "13": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "first-scheme",
+     "from": [
+      8,
+      3
+     ],
+     "raw": "\u001b[<0;4;9M\u001b[<0;4;9m\u001b[<0;4;9M\u001b[<0;4;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
+     ]
+    },
+    {
+     "label": "first-host",
+     "from": [
+      8,
+      12
+     ],
+     "raw": "\u001b[<0;13;9M\u001b[<0;13;9m\u001b[<0;13;9M\u001b[<0;13;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
+     ]
+    },
+    {
+     "label": "first-query",
+     "from": [
+      8,
+      31
+     ],
+     "raw": "\u001b[<0;32;9M\u001b[<0;32;9m\u001b[<0;32;9M\u001b[<0;32;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
+     ]
+    },
+    {
+     "label": "first-period",
+     "from": [
+      8,
+      119
+     ],
+     "raw": "\u001b[<0;120;9M\u001b[<0;120;9m\u001b[<0;120;9M\u001b[<0;120;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
+     ]
+    },
+    {
+     "label": "second-start",
+     "from": [
+      9,
+      2
+     ],
+     "raw": "\u001b[<0;3;10M\u001b[<0;3;10m\u001b[<0;3;10M\u001b[<0;3;10m",
+     "inverse": [
+      [
+       9,
+       2,
+       40
+      ]
+     ],
+     "writes": [
+      "c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    },
+    {
+     "label": "second-mark",
+     "from": [
+      9,
+      3
+     ],
+     "raw": "\u001b[<0;4;10M\u001b[<0;4;10m\u001b[<0;4;10M\u001b[<0;4;10m",
+     "inverse": [
+      [
+       9,
+       2,
+       40
+      ]
+     ],
+     "writes": [
+      "c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    },
+    {
+     "label": "second-b",
+     "from": [
+      9,
+      12
+     ],
+     "raw": "\u001b[<0;13;10M\u001b[<0;13;10m\u001b[<0;13;10M\u001b[<0;13;10m",
+     "inverse": [
+      [
+       9,
+       2,
+       40
+      ]
+     ],
+     "writes": [
+      "c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    },
+    {
+     "label": "second-comma",
+     "from": [
+      9,
+      40
+     ],
+     "raw": "\u001b[<0;41;10M\u001b[<0;41;10m\u001b[<0;41;10M\u001b[<0;41;10m",
+     "inverse": [
+      [
+       9,
+       40,
+       41
+      ]
+     ],
+     "writes": [
+      ","
+     ]
+    },
+    {
+     "label": "drag-wrap",
+     "from": [
+      8,
+      12
+     ],
+     "to": [
+      9,
+      43
+     ],
+     "raw": "\u001b[<0;13;9M\u001b[<0;13;9m\u001b[<0;13;9M\u001b[<32;44;10M\u001b[<0;44;10m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       47
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, tail."
+     ]
+    },
+    {
+     "label": "drag-up",
+     "from": [
+      9,
+      12
+     ],
+     "to": [
+      8,
+      12
+     ],
+     "raw": "\u001b[<0;13;10M\u001b[<0;13;10m\u001b[<0;13;10M\u001b[<32;13;9M\u001b[<0;13;9m",
+     "inverse": [
+      [
+       8,
+       2,
+       120
+      ],
+      [
+       9,
+       2,
+       40
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/w?one=1&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.c?two=2&bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "prompt",
+   "run": "f02-102/prompt/run-2",
+   "script": [
+    {
+     "prompt": [
+      "Open <https://example.invalid/angle?a=1> `https://example.invalid/tick?b=1` 'https://example.invalid/single?c=1' https://example.invalid/café?d=1 now."
+     ],
+     "reply": "PROMPT-DONE"
+    },
+    {
+     "prompt": [
+      "Then https://example.invalid/prompt?x=1, please."
+     ],
+     "reply": "SECOND-DONE"
+    }
+   ],
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Open <https://example.invalid/angle?a=1> https://example.invalid/tick?b=1 'https://example.invalid/single?c=1'",
+    "7": "  https://example.invalid/café?d=1 now.",
+    "9": "● PROMPT-DONE",
+    "11": "{completion}",
+    "13": "❯ Then https://example.invalid/prompt?x=1, please.",
+    "15": "● SECOND-DONE",
+    "17": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "angle",
+     "from": [
+      6,
+      32
+     ],
+     "raw": "\u001b[<0;33;7M\u001b[<0;33;7m\u001b[<0;33;7M\u001b[<0;33;7m",
+     "inverse": [
+      [
+       6,
+       8,
+       41
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/angle?a=1"
+     ]
+    },
+    {
+     "label": "angle-open",
+     "from": [
+      6,
+      7
+     ],
+     "raw": "\u001b[<0;8;7M\u001b[<0;8;7m\u001b[<0;8;7M\u001b[<0;8;7m",
+     "inverse": [
+      [
+       6,
+       7,
+       8
+      ]
+     ],
+     "writes": [
+      "<"
+     ]
+    },
+    {
+     "label": "tick",
+     "from": [
+      6,
+      67
+     ],
+     "raw": "\u001b[<0;68;7M\u001b[<0;68;7m\u001b[<0;68;7M\u001b[<0;68;7m",
+     "inverse": [
+      [
+       6,
+       43,
+       75
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/tick?b=1"
+     ]
+    },
+    {
+     "label": "single",
+     "from": [
+      6,
+      101
+     ],
+     "raw": "\u001b[<0;102;7M\u001b[<0;102;7m\u001b[<0;102;7M\u001b[<0;102;7m",
+     "inverse": [
+      [
+       6,
+       77,
+       111
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/single?c=1"
+     ]
+    },
+    {
+     "label": "accent-before",
+     "from": [
+      7,
+      12
+     ],
+     "raw": "\u001b[<0;13;8M\u001b[<0;13;8m\u001b[<0;13;8M\u001b[<0;13;8m",
+     "inverse": [
+      [
+       7,
+       2,
+       29
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/caf"
+     ]
+    },
+    {
+     "label": "accent",
+     "from": [
+      7,
+      24
+     ],
+     "raw": "\u001b[<0;25;8M\u001b[<0;25;8m\u001b[<0;25;8M\u001b[<0;25;8m",
+     "inverse": [
+      [
+       7,
+       2,
+       29
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/caf"
+     ]
+    },
+    {
+     "label": "accent-after",
+     "from": [
+      7,
+      31
+     ],
+     "raw": "\u001b[<0;32;8M\u001b[<0;32;8m\u001b[<0;32;8M\u001b[<0;32;8m",
+     "inverse": [
+      [
+       7,
+       31,
+       32
+      ]
+     ],
+     "writes": [
+      "d"
+     ]
+    },
+    {
+     "label": "second",
+     "from": [
+      13,
+      31
+     ],
+     "raw": "\u001b[<0;32;14M\u001b[<0;32;14m\u001b[<0;32;14M\u001b[<0;32;14m",
+     "inverse": [
+      [
+       13,
+       7,
+       41
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/prompt?x=1"
+     ]
+    },
+    {
+     "label": "second-comma",
+     "from": [
+      13,
+      41
+     ],
+     "raw": "\u001b[<0;42;14M\u001b[<0;42;14m\u001b[<0;42;14M\u001b[<0;42;14m",
+     "inverse": [
+      [
+       13,
+       41,
+       42
+      ]
+     ],
+     "writes": [
+      ","
+     ]
+    }
+   ]
+  },
+  {
+   "name": "draft",
+   "run": "f02-102/draft/run-2",
+   "script": [
+    {
+     "draft": [
+      "Draft (https://example.invalid/draft?y=2). more words",
+      " https://example.invalid/long?one=1&eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee?two=2&ffffffffffffffffffff end"
+     ]
+    }
+   ],
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "33": "                                                          copied 33 chars to clipboard · turn off auto-copy in /config",
+    "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "35": "❯ Draft (https://example.invalid/draft?y=2). more words",
+    "36": "   https://example.invalid/long?one=1&eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "37": "  eeeeeeeeee?two=2&ffffffffffffffffffff end",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on"
+   },
+   "steps": [
+    {
+     "label": "draft",
+     "from": [
+      35,
+      19
+     ],
+     "raw": "\u001b[<0;20;36M\u001b[<0;20;36m\u001b[<0;20;36M\u001b[<0;20;36m",
+     "inverse": [
+      [
+       35,
+       9,
+       42
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/draft?y=2"
+     ]
+    },
+    {
+     "label": "draft-close",
+     "from": [
+      35,
+      42
+     ],
+     "raw": "\u001b[<0;43;36M\u001b[<0;43;36m\u001b[<0;43;36M\u001b[<0;43;36m",
+     "inverse": [
+      [
+       35,
+       42,
+       43
+      ]
+     ],
+     "writes": [
+      ")"
+     ]
+    },
+    {
+     "label": "draft-period",
+     "from": [
+      35,
+      43
+     ],
+     "raw": "\u001b[<0;44;36M\u001b[<0;44;36m\u001b[<0;44;36M\u001b[<0;44;36m",
+     "inverse": [
+      [
+       35,
+       43,
+       44
+      ]
+     ],
+     "writes": [
+      "."
+     ]
+    },
+    {
+     "label": "draft-before",
+     "from": [
+      35,
+      3
+     ],
+     "raw": "\u001b[<0;4;36M\u001b[<0;4;36m\u001b[<0;4;36M\u001b[<0;4;36m",
+     "inverse": [
+      [
+       35,
+       2,
+       7
+      ]
+     ],
+     "writes": [
+      "Draft"
+     ]
+    },
+    {
+     "label": "first-row",
+     "from": [
+      36,
+      13
+     ],
+     "raw": "\u001b[<0;14;37M\u001b[<0;14;37m\u001b[<0;14;37M\u001b[<0;14;37m",
+     "inverse": [
+      [
+       36,
+       3,
+       118
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/long?one=1&eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     ]
+    },
+    {
+     "label": "first-row-query",
+     "from": [
+      36,
+      35
+     ],
+     "raw": "\u001b[<0;36;37M\u001b[<0;36;37m\u001b[<0;36;37M\u001b[<0;36;37m",
+     "inverse": [
+      [
+       36,
+       3,
+       118
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/long?one=1&eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     ]
+    },
+    {
+     "label": "second-row-mark",
+     "from": [
+      37,
+      12
+     ],
+     "raw": "\u001b[<0;13;38M\u001b[<0;13;38m\u001b[<0;13;38M\u001b[<0;13;38m",
+     "inverse": [
+      [
+       37,
+       12,
+       13
+      ]
+     ],
+     "writes": [
+      "?"
+     ]
+    },
+    {
+     "label": "second-row-f",
+     "from": [
+      37,
+      21
+     ],
+     "raw": "\u001b[<0;22;38M\u001b[<0;22;38m\u001b[<0;22;38M\u001b[<0;22;38m",
+     "inverse": [
+      [
+       37,
+       19,
+       39
+      ]
+     ],
+     "writes": [
+      "ffffffffffffffffffff"
+     ]
+    },
+    {
+     "label": "drag",
+     "from": [
+      35,
+      19
+     ],
+     "to": [
+      35,
+      51
+     ],
+     "raw": "\u001b[<0;20;36M\u001b[<0;20;36m\u001b[<0;20;36M\u001b[<32;52;36M\u001b[<0;52;36m",
+     "inverse": [
+      [
+       35,
+       9,
+       55
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/draft?y=2). more words"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "result",
+   "run": "f02-102/result/run-3",
+   "script": [
+    {
+     "prompt": [
+      "Run it."
+     ],
+     "toolUse": {
+      "name": "Bash",
+      "input": {
+       "command": "printf '%s\\n' 'see https://example.invalid/result?r=1, done' 'file:///C:/tmp/out?o=1.' line3 line4 line5 line6",
+       "description": "Print lines"
+      }
+     },
+     "reply": "RESULT-DONE"
+    }
+   ],
+   "open": [
+    "\u001b[<0;5;9M\u001b[<0;5;9m"
+   ],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run it.",
+    "8": "● Bash(printf '%s\\n' 'see https://example.invalid/result?r=1, done' 'file:///C:/tmp/out?o=1.' line3 line4 line5 line6)",
+    "9": "  ⎿  see https://example.invalid/result?r=1, done",
+    "10": "     file:///C:/tmp/out?o=1.",
+    "11": "     line3",
+    "12": "     line4",
+    "13": "     line5",
+    "14": "     line6",
+    "17": "● RESULT-DONE",
+    "19": "{completion}"
+   },
+   "steps": [
+    {
+     "label": "call",
+     "from": [
+      8,
+      50
+     ],
+     "raw": "\u001b[<0;51;9M\u001b[<0;51;9m\u001b[<0;51;9M\u001b[<0;51;9m",
+     "inverse": [
+      [
+       8,
+       26,
+       60
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/result?r=1"
+     ]
+    },
+    {
+     "label": "first",
+     "from": [
+      9,
+      33
+     ],
+     "raw": "\u001b[<0;34;10M\u001b[<0;34;10m\u001b[<0;34;10M\u001b[<0;34;10m",
+     "inverse": [
+      [
+       9,
+       9,
+       43
+      ]
+     ],
+     "writes": [
+      "https://example.invalid/result?r=1"
+     ]
+    },
+    {
+     "label": "first-comma",
+     "from": [
+      9,
+      43
+     ],
+     "raw": "\u001b[<0;44;10M\u001b[<0;44;10m\u001b[<0;44;10M\u001b[<0;44;10m",
+     "inverse": [
+      [
+       9,
+       43,
+       44
+      ]
+     ],
+     "writes": [
+      ","
+     ]
+    },
+    {
+     "label": "file",
+     "from": [
+      10,
+      17
+     ],
+     "raw": "\u001b[<0;18;11M\u001b[<0;18;11m\u001b[<0;18;11M\u001b[<0;18;11m",
+     "inverse": [
+      [
+       10,
+       5,
+       27
+      ]
+     ],
+     "writes": [
+      "file:///C:/tmp/out?o=1"
+     ]
+    },
+    {
+     "label": "file-period",
+     "from": [
+      10,
+      27
+     ],
+     "raw": "\u001b[<0;28;11M\u001b[<0;28;11m\u001b[<0;28;11M\u001b[<0;28;11m",
+     "inverse": [
+      [
+       10,
+       26,
+       28
+      ]
+     ],
+     "writes": [
+      "1."
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cut",
+   "run": "f02-102/cut/run-7",
+   "script": [
+    {
+     "prompt": [
+      "Run long."
+     ],
+     "toolUse": {
+      "name": "Bash",
+      "input": {
+       "command": "sleep 24 # https://example.invalid/cut?x=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+       "description": "Print lines"
+      }
+     },
+     "reply": "CUT-DONE"
+    }
+   ],
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run long.",
+    "8": "● Printing lines · 12s",
+    "9": "  ⎿  $ sleep 24 # https://example.invalid/cut?x=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "10": "     ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "11": "     ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd… (12s)",
+    "12": "     (ctrl+b to run in background)",
+    "34": "* Actioning… (13s · ↓ 5 tokens)"
+   },
+   "steps": [
+    {
+     "label": "cut-host",
+     "from": [
+      9,
+      28
+     ],
+     "raw": "\u001b[<0;29;10M\u001b[<0;29;10m\u001b[<0;29;10M\u001b[<0;29;10m",
+     "inverse": [
+      [
+       9,
+       24,
+       45
+      ]
+     ],
+     "writes": [
+      "//example.invalid/cut"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cut_query",
+   "run": "f02-102/cut_query/run-1",
+   "script": [
+    {
+     "prompt": [
+      "Run long."
+     ],
+     "toolUse": {
+      "name": "Bash",
+      "input": {
+       "command": "sleep 24 # https://example.invalid/cut?x=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+       "description": "Print lines"
+      }
+     },
+     "reply": "CUT-DONE"
+    }
+   ],
+   "open": [],
+   "rows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\ws",
+    "6": "❯ Run long.",
+    "8": "● Printing lines · 12s",
+    "9": "  ⎿  $ sleep 24 # https://example.invalid/cut?x=1&dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "10": "     ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "11": "     ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd… (11s)",
+    "12": "     (ctrl+b to run in background)",
+    "34": "✶ Beaming… (13s · ↓ 5 tokens)"
+   },
+   "steps": [
+    {
+     "label": "cut-query",
+     "from": [
+      9,
+      48
+     ],
+     "raw": "\u001b[<0;49;10M\u001b[<0;49;10m\u001b[<0;49;10M\u001b[<0;49;10m",
+     "inverse": [
+      [
+       9,
+       48,
+       49
+      ]
+     ],
+     "writes": [
+      "1"
+     ]
+    }
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 in the fullscreen renderer (the only one with a mouse selection), one launch per case.",
+  "On a URL a double click selects the URL without the punctuation around it: from each of its scheme, host, path, '?' and query; in a reply in round, square and curly brackets and in quotation marks; with the brackets inside it that have a partner kept; each of two URLs joined without a space; a file:/// URL; before '?!' and '.'; in a submitted prompt inside '<>', backticks and apostrophes, and up to its first character outside printable ASCII; in an opened call row and its result; in the draft.",
+  "On the punctuation or a bracket around a URL, on the word before it and after the first non-ASCII character, the word rule selects as before. 'HTTPS://' and 'ftp://' are not URLs: the word rule selects there.",
+  "A URL that wraps in a reply selects its part in the clicked row, on each row; the '.' the first row ends with is inside the URL and selected. In the draft the rows are not joined: the first row's part is a URL, the second row has no scheme and the word rule selects there.",
+  "A URL cut with '…' (the hint under a running command's row, the '…' two rows below the URL's start) is no URL: the word rule selects '//example.invalid/cut' and '1'. The first click of the double click also opens that row, so the inverse cells are drawn over the opened row; the write is the text the hint row showed.",
+  "A drag after a double click extends by whole words and keeps the URL, forwards, backwards, from a word onto a URL, onto the next row and across a wrap.",
+  "Every kept run left no process of its own and made no connection beyond 127.0.0.1.",
+  "Not recorded: a wide character beside a URL, a URL in a table cell, a list, a quote or a code block, a URL of a markdown link's label, a URL in a dialog or panel, a wrapped URL in a prompt or a tool result, a triple click on a URL, and the classic renderer (no mouse selection there)."
+ ]
+}

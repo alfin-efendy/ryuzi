@@ -611,6 +611,7 @@ pub(super) fn messages(transcript: &[super::view::Entry]) -> usize {
             Entry::Group(calls) => 2 * calls.len(),
             Entry::SuccessfulCall(_)
             | Entry::FileChange { .. }
+            | Entry::FileError { .. }
             | Entry::Tool { .. }
             | Entry::Agent { .. } => 2,
             _ => 0,

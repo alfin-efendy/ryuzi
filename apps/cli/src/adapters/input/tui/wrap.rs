@@ -143,6 +143,38 @@ fn push(rows: &mut [String], text: &str) {
     }
 }
 
+/// For each of `rows`, which one of the breakers above made of the line `text`, how many spaces of
+/// `text` the break before it left out: none before the first, and none where the row above ends
+/// with the space or a word was broken.
+pub fn left_out(text: &str, rows: &[String]) -> Vec<usize> {
+    let spaces = |text: &str| text.len() - text.trim_start_matches(' ').len();
+    let mut rest = text;
+    rows.iter()
+        .enumerate()
+        .map(|(index, row)| {
+            // A row that follows at once, as most do, spares the count of a long run of spaces.
+            let left = if rest.starts_with(row.as_str()) {
+                0
+            } else {
+                spaces(rest).saturating_sub(spaces(row))
+            };
+            rest = &rest[left..];
+            for c in row.chars() {
+                // `words` joins a row's words with one space, however many the text has.
+                rest = rest
+                    .strip_prefix(c)
+                    .or_else(|| rest.trim_start_matches(' ').strip_prefix(c))
+                    .unwrap_or(rest);
+            }
+            if index == 0 {
+                0
+            } else {
+                left
+            }
+        })
+        .collect()
+}
+
 /// The cells `text` takes, grapheme by grapheme.
 pub fn cells(text: &str) -> usize {
     text.graphemes(true).map(grapheme_cells).sum()
@@ -413,6 +445,35 @@ mod tests {
             hard(&format!("{} {}", "x".repeat(100), "y".repeat(30)), 118),
             [format!("{} ", "x".repeat(100)), "y".repeat(30)]
         );
+    }
+
+    /// A selection joins the rows of a wrap with what it left out
+    /// (fixtures/terminal/copy-soft-wraps-120x40.json, spaces): a space a row ends with stays in
+    /// it, and only the one after an exactly full row is left out.
+    #[test]
+    fn a_hard_wrap_leaves_out_only_the_space_after_a_full_row() {
+        let left = |text: &str, width| left_out(text, &hard(text, width));
+        assert_eq!(left("aaaa    bbbb", 9), [0, 0]);
+        assert_eq!(left("abcde fg", 5), [0, 1]);
+        assert_eq!(left("abcde  fg", 5), [0, 1]);
+        assert_eq!(left("abcde fghij", 5), [0, 0, 0]);
+        assert_eq!(left("abcdefgh", 3), [0, 0, 0]);
+        assert_eq!(left(&format!("{} \u{1f3fb} x", "r".repeat(5)), 5), [0, 1]);
+    }
+
+    /// [`words`] draws no space at a break and one between the words of a row.
+    #[test]
+    fn a_word_wrap_leaves_out_the_spaces_at_a_break() {
+        let left = |text: &str, width| left_out(text, &words(text, width));
+        assert_eq!(left("ab cd ef", 5), [0, 1]);
+        assert_eq!(left("ab   cd   efgh", 5), [0, 3]);
+        assert_eq!(left("ab abcdefg", 3), [0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn a_wrap_by_grapheme_leaves_nothing_out() {
+        assert_eq!(left_out("ab cd ef", &graphemes("ab cd ef", 3)), [0, 0, 0]);
+        assert_eq!(left_out("ab漢字", &graphemes("ab漢字", 3)), [0, 0, 0]);
     }
 
     #[test]

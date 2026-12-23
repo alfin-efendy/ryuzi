@@ -121,9 +121,16 @@ pub(super) struct Shell<'a> {
     pub(super) links: super::reply_links::Links,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
+    /// The message under the header of the last frame drawn, which a mouse report's rows are
+    /// read against.
+    pub(super) drawn_message: Option<&'static str>,
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
+    /// The screen cell, as row and column, of a press of the right button not yet released.
+    pub(super) right_press: Option<(usize, usize)>,
+    /// Reads the text a right click pastes; a test puts its own clipboard here.
+    pub(super) clipboard_text: fn() -> Option<String>,
     /// The warning of the workflow folders above the Workspace that were not read, under the
     /// composer for this launch ([`super::workflow_warning`]).
     pub(super) workflow_warning: Option<String>,
@@ -255,7 +262,7 @@ pub(super) struct Shown {
     bar: Option<String>,
     plain_code: bool,
     panel_styles: Vec<theme::Span>,
-    selection: Option<selection::Highlight>,
+    selection: Option<selection::Placement>,
     opened: Vec<usize>,
     hover: Hover,
 }
@@ -372,8 +379,14 @@ impl Shell<'_> {
             Err(effects) => return effects,
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
-            self.mouse(mouse, now, width, height);
-            return Vec::new();
+            // A right click enters the clipboard's text as a paste does.
+            match self.mouse(mouse, now, width, height) {
+                Some(paste) => {
+                    self.composer.cancel_chord();
+                    input = paste;
+                }
+                None => return Vec::new(),
+            }
         }
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
@@ -1097,40 +1110,59 @@ impl Shell<'_> {
 
     /// A plain click still belongs to the draft, a result or the jump pill.
     /// Text selection spans the entire fullscreen frame, even under a dialog.
-    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
+    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) -> Option<Input> {
+        // The right button acts in both renderers and under both mouse variables, which only
+        // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
+        // mouse-off and clicks-off).
+        match mouse.action {
+            MouseAction::RightPress => {
+                self.right_press = Some((mouse.row, mouse.column));
+                self.selection.other_press();
+                return None;
+            }
+            MouseAction::RightRelease => return self.right_release(mouse),
+            // The left button's press and release drop the right one's press
+            // (chunk-jejvrp4j.js `pendingPastePress`).
+            MouseAction::Press | MouseAction::Release => self.right_press = None,
+            _ => {}
+        }
         if self.composer.classic
             || terminal::mouse_mode() == terminal::MouseMode::Scroll
             || width == 0
             || height == 0
         {
-            return;
+            return None;
         }
         let frame = self.mouse_frame(width, height);
-        let Some(view) = frame.transcript_view(width, height) else {
-            return;
-        };
+        let view = frame.transcript_view(width, height)?;
         let target = frame.target(&view, width, height, mouse);
         if mouse.action == MouseAction::Move {
             self.expanded.hover.update(target);
-            return;
+            return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
         let link = frame.reply_link(&view, width, height, mouse);
         let (_, skipped, shown) = &view;
         let cell = Cell {
-            row: skipped + mouse.row.min(height - 1),
+            row: mouse.row.min(height - 1),
             column: mouse.column.min(width - 1),
         };
-        let fixed = mouse.row >= *shown;
+        let at = selection::View {
+            skipped: *skipped,
+            shown: *shown,
+        };
+        let below = mouse.row >= *shown;
         let screen = (width, height);
         let word = if self.selection.needs_word(mouse.action, cell, now) {
-            frame.word_row(&view, screen, mouse.row)
+            frame.word_row(&view, screen, mouse.row, cell.column)
         } else {
             Default::default()
         };
         self.draft_mouse(mouse, draft, width);
         match mouse.action {
-            MouseAction::Move => unreachable!(),
+            MouseAction::Move | MouseAction::RightPress | MouseAction::RightRelease => {
+                unreachable!()
+            }
             MouseAction::Press => {
                 self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
@@ -1140,16 +1172,12 @@ impl Shell<'_> {
                     width,
                     height - *shown,
                 );
-                self.selection.start(cell, now, screen, inset, word);
-                self.selection.fixed = fixed;
+                self.selection.start(cell, at, now, screen, inset, word);
             }
-            MouseAction::Drag => {
-                self.selection.motion(cell, word);
-                self.selection.fixed |= fixed;
-            }
+            MouseAction::Drag => self.selection.motion(cell, at, word),
             MouseAction::Release => {
                 let pressed = self.selection.held();
-                if self.selection.release() && self.selection.copy_on_select != Some(false) {
+                if self.selection.release(at) && self.selection.copy_on_select != Some(false) {
                     let text = self.selected_text();
                     if !text.trim().is_empty() {
                         self.copy_selected(&text, true, now);
@@ -1157,10 +1185,10 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !fixed {
+                if pressed && !self.selection.shown() && !below {
                     if let Some(url) = link {
                         self.links.click(url, now);
-                        return;
+                        return None;
                     }
                     match target {
                         Some(Target::Result(entry)) => {
@@ -1179,6 +1207,28 @@ impl Shell<'_> {
             self.links.cancel();
             self.expanded.cancel();
         }
+        None
+    }
+
+    /// The right button's release. Within one cell of its press it is a right click, which
+    /// clears a shown selection and otherwise gives the clipboard's text to paste, except in
+    /// VS Code's terminal (chunk-jejvrp4j.js `pasteOnButtonRelease`). Wherever it is released,
+    /// it ends a held drag (fixtures/terminal/right-click-120x40.json, held-after).
+    fn right_release(&mut self, mouse: Mouse) -> Option<Input> {
+        let pressed = self.right_press.take();
+        self.selection.stop_extending();
+        let (row, column) = pressed?;
+        if row.abs_diff(mouse.row) > 1 || column.abs_diff(mouse.column) > 1 {
+            return None;
+        }
+        if self.selection.shown() {
+            self.selection.clear();
+            return None;
+        }
+        if terminal::in_vscode() {
+            return None;
+        }
+        (self.clipboard_text)().map(Input::Paste)
     }
 
     /// A report on the draft's text, at the draft's row and text column `draft` (R81): a press
@@ -1190,7 +1240,10 @@ impl Shell<'_> {
         match mouse.action {
             MouseAction::Press => self.draft_press = cell.filter(|_| draft.is_some()),
             MouseAction::Drag if self.draft_press != cell => self.draft_press = None,
-            MouseAction::Move | MouseAction::Drag => {}
+            MouseAction::Move
+            | MouseAction::Drag
+            | MouseAction::RightPress
+            | MouseAction::RightRelease => {}
             MouseAction::Release => {
                 if let (true, Some((row, column))) = (self.draft_press.take() == cell, draft) {
                     self.composer
@@ -1453,6 +1506,7 @@ impl Shell<'_> {
                 .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
             keybindings.as_mut(),
+            None,
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -1850,11 +1904,26 @@ impl Shell<'_> {
         true
     }
 
-    /// Takes the running Turn's events at `now`, reporting whether any were taken.
+    /// Takes the running Turn's events at `now`, reporting whether any were taken. A Cron job that
+    /// came due runs once nothing the user sent waits.
     pub(super) fn tick(&mut self, now: Instant) -> bool {
         let took = self.poll(now, false);
         self.drain_queue(now);
-        took
+        self.fire_scheduled(now) || took
+    }
+
+    /// Runs a due Cron job, but not before what the user queued, unless that queue is paused, nor
+    /// while the skill the user named is still read, whose Turn starts when it was.
+    fn fire_scheduled(&mut self, now: Instant) -> bool {
+        let queued = !self.queue.is_empty() && !self.conversation.queue_paused;
+        if queued || self.checking_skills() {
+            return false;
+        }
+        let fired = self.conversation.fire_scheduled(now, &mut self.transcript);
+        if fired {
+            self.composer.cancel_chord();
+        }
+        fired
     }
 
     pub(super) fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
@@ -2904,7 +2973,7 @@ impl Shell<'_> {
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
             panel_styles,
-            selection: self.selection.highlight(),
+            selection: self.selection.placement(),
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
         };
@@ -3066,6 +3135,7 @@ impl Shell<'_> {
             self.conversation.decorate_agents(line.decorations());
             self.subagent_line = Some(line);
         }
+        self.drawn_message = drawing.message;
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         // The flat lines also show what the frame leaves out: the typed digits and the
         // announcements, which the writer compares itself.

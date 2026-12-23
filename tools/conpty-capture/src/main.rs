@@ -25,11 +25,18 @@ use screen::{Replies, Screen};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 3 {
-        eprintln!("usage: conpty-capture <scenario.json> <new-output-dir>");
-        return ExitCode::from(2);
-    }
-    match run(Path::new(&args[1]), Path::new(&args[2])) {
+    let ran = match args.as_slice() {
+        [_, mode, bytes, columns, rows] if mode == "--render" => {
+            render(Path::new(bytes), columns, rows)
+        }
+        [_, scenario, out_dir] => run(Path::new(scenario), Path::new(out_dir)),
+        _ => {
+            eprintln!("usage: conpty-capture <scenario.json> <new-output-dir>");
+            eprintln!("       conpty-capture --render <output-bytes> <columns> <rows>");
+            return ExitCode::from(2);
+        }
+    };
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("conpty-capture: {e}");
@@ -39,6 +46,23 @@ fn main() -> ExitCode {
 }
 
 type Result<T> = std::result::Result<T, String>;
+
+/// `--render <bytes> <columns> <rows>`: prints the screen a terminal of that size shows after the
+/// bytes of the file, as a step records a screen. No program runs.
+fn render(bytes: &Path, columns: &str, rows: &str) -> Result<()> {
+    let size = |text: &str| {
+        (text.parse::<usize>().ok())
+            .filter(|cells| *cells > 0)
+            .ok_or_else(|| format!("not a size: {text}"))
+    };
+    let mut screen = Screen::new(size(columns)?, size(rows)?, 0, Replies::None);
+    let mut parser: anstyle_parse::Parser = anstyle_parse::Parser::default();
+    for byte in fs::read(bytes).map_err(|e| format!("{}: {e}", bytes.display()))? {
+        parser.advance(&mut screen, byte);
+    }
+    println!("{}", screen.snapshot());
+    Ok(())
+}
 
 fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
@@ -133,7 +157,7 @@ struct Runner {
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 14] = [
+const ACTIONS: [&str; 15] = [
     "keys",
     "text",
     "paste",
@@ -143,6 +167,7 @@ const ACTIONS: [&str; 14] = [
     "sleepMs",
     "waitFor",
     "waitForInverse",
+    "waitForNotInverse",
     "waitForGone",
     "waitExit",
     "terminate",
@@ -456,6 +481,17 @@ impl Runner {
                 .map_err(|_| "waitForInverse needs [row, column]")?;
             let found = self.wait_until(timeout, |r| {
                 r.screen
+                    .visible()
+                    .get(row)
+                    .and_then(|line| line.cells.get(column))
+                    .is_some_and(|cell| cell.attrs.inverse)
+            })?;
+            outcome.insert("matched".into(), json!(found));
+        } else if let Some(cell) = step.get("waitForNotInverse") {
+            let [row, column]: [usize; 2] = serde_json::from_value(cell.clone())
+                .map_err(|_| "waitForNotInverse needs [row, column]")?;
+            let found = self.wait_until(timeout, |r| {
+                !r.screen
                     .visible()
                     .get(row)
                     .and_then(|line| line.cells.get(column))
@@ -853,6 +889,69 @@ mod tests {
         let raw = std::fs::read(out.join("raw.vt")).unwrap();
         assert!(super::contains(&raw[..chunk_end as usize], b"ready-marker"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Runs PowerShell, which draws an `X` in inverse video at the top left, redraws it plain
+    /// 1.5 s later and then waits, with `steps` after its first output, and returns the steps'
+    /// records.
+    fn inverse_cell_then_plain(name: &str, steps: serde_json::Value) -> Vec<serde_json::Value> {
+        let dir =
+            std::env::temp_dir().join(format!("conpty-capture-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+        let script = "$e=[char]27;[Console]::Write($e+'[7mX');Start-Sleep -Milliseconds 1500;\
+                      [Console]::Write($e+'[1;1H'+$e+'[0mX');Start-Sleep 10";
+        let scenario = serde_json::json!({
+            "executable": powershell,
+            "args": ["-NoProfile", "-NoLogo", "-Command", script],
+            "cwd": dir.to_string_lossy(),
+            "inheritEnv": ["SystemRoot"],
+            "size": { "columns": 80, "rows": 24 },
+            "steps": steps
+        });
+        let scenario_path = dir.join("scenario.json");
+        std::fs::write(&scenario_path, scenario.to_string()).unwrap();
+        let out = dir.join("out");
+        super::run(&scenario_path, &out).unwrap();
+        let records = lines(&out.join("steps.jsonl"));
+        let _ = std::fs::remove_dir_all(&dir);
+        records
+    }
+
+    #[test]
+    fn wait_for_not_inverse_waits_until_the_cell_is_drawn_plain() {
+        let records = inverse_cell_then_plain(
+            "not-inverse",
+            serde_json::json!([
+                { "label": "drawn", "waitForInverse": [0, 0], "timeoutMs": 20000, "required": true, "settle": false },
+                { "label": "plain", "waitForNotInverse": [0, 0], "timeoutMs": 20000, "required": true }
+            ]),
+        );
+        assert_eq!(records[0]["outcome"]["matched"], true);
+        assert_eq!(records[1]["outcome"]["matched"], true, "{}", records[1]);
+        // The redraw comes 1.5 s after the first draw, so the wait did not match at once.
+        let drawn = records[0]["atMs"].as_u64().unwrap();
+        let plain = records[1]["atMs"].as_u64().unwrap();
+        assert!(plain - drawn >= 1000, "{drawn} {plain}");
+        assert_eq!(
+            records[1]["screen"]["rows"][0].as_str().unwrap().trim(),
+            "X"
+        );
+    }
+
+    #[test]
+    fn wait_for_not_inverse_times_out_while_the_cell_stays_inverse() {
+        let records = inverse_cell_then_plain(
+            "still-inverse",
+            serde_json::json!([
+                { "label": "drawn", "waitForInverse": [0, 0], "timeoutMs": 20000, "required": true, "settle": false },
+                { "label": "still", "waitForNotInverse": [0, 0], "timeoutMs": 300 }
+            ]),
+        );
+        assert_eq!(records[0]["outcome"]["matched"], true);
+        assert_eq!(records[1]["outcome"]["matched"], false, "{}", records[1]);
     }
 
     /// Runs a program that exits at once, then two keys 300 ms apart after its exit, with

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/51
 type: story
 title: "Return validated objects from workflow agents"
-status: ready-for-agent
+status: done
 blocked_by: [44]
 covers: [R66]
 areas: [workflow-schema]

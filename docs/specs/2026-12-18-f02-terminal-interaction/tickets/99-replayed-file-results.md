@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/99
 type: story
 title: "Open a reopened Session's file results as they open live"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R17, R80]
 areas: [screen/replayed-file-results]

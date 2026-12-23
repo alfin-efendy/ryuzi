@@ -59,6 +59,8 @@ impl Conversation {
             panel.advance(now);
         }
         took |= self.poll_agents(transcript);
+        // A background agent runs from the call that launched it, beside the Turn.
+        took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
         }
@@ -219,11 +221,7 @@ impl Conversation {
                     // again.
                     let mut search = None;
                     if let Some(shown) = running.call.as_mut().filter(|_| !child) {
-                        shown.describe(
-                            &call,
-                            self.places.as_ref(),
-                            tools::judged(&self.judgement).shell_mode(),
-                        );
+                        shown.describe(&call, self.places.as_ref());
                         shown.flat = self.flat;
                         shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
@@ -365,7 +363,6 @@ impl Conversation {
                     CallContext {
                         model: self.chat.model_id(),
                         places: self.places.as_ref(),
-                        mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
                         flat: self.flat,
                         preferences: &self.preferences,
@@ -461,8 +458,11 @@ impl Conversation {
                 }
             }
         }
-        if let Some(outgoing) = launched {
-            self.launch_agents(outgoing, transcript);
+        // The agents the Turn handed over at its last calls, any it left queued, then their rows.
+        self.take_handed_agents();
+        match launched {
+            Some(outgoing) => self.launch_agents(outgoing, transcript),
+            None => self.draw_launches(transcript),
         }
         if omitted {
             self.drop_failed_point();

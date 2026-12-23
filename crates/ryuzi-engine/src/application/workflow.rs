@@ -17,7 +17,9 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub mod globals;
+pub mod journal;
 pub mod lookup;
+pub mod scripts;
 pub mod validation;
 
 /// The script limit (chunk-xs8qwraz.js `qP`), in bytes for a file and UTF-16 code units for text.
@@ -166,6 +168,10 @@ pub trait Host: Send {
 
     /// A script of the host's own, run as a script in the context once the body compiled and
     /// right before the body runs; it sees the host's functions and may build globals on them.
+    /// When it evaluates to a function, the runner calls that with each promise the context makes
+    /// from then on: `(promise, parent, false)` as it is made, `parent` being the promise whose
+    /// `then()` made it or `undefined`, and `(promise, undefined, true)` right before the job
+    /// that runs the `then()` of what `promise` was resolved with. What it throws is dropped.
     fn prelude(&self) -> Option<&str> {
         None
     }
@@ -184,6 +190,8 @@ pub enum Settlement {
     Value(Option<Value>),
     /// An `Error` with this message.
     Error(String),
+    /// An `Error` with this `name` and message.
+    Named(&'static str, String),
 }
 
 /// The answer to one host function call. It can be moved to another thread.
@@ -212,7 +220,8 @@ impl Answer {
         self.settle(Settlement::Error(message.into()));
     }
 
-    fn settle(self, settlement: Settlement) {
+    /// Ends the call as `settlement` says.
+    pub(crate) fn settle(self, settlement: Settlement) {
         drop(self.held);
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *slot {

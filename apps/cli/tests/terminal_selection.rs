@@ -19,8 +19,9 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, text, wait_for, wait_gone,
-    Capture, Probe, Step, PRODUCT, VERSION,
+    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row, sleep,
+    substitute, text, wait_for, wait_for_inverse, wait_for_rows, wait_gone, Capture, Probe, Step,
+    CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
@@ -836,7 +837,6 @@ fn assert_step(
 // Screen selection outside the transcript. Use a fresh launch for each
 // gesture so neither the exit keys nor an earlier click can supply its write.
 fn screen_case(name: &str, label: &str, open: &str, ready: &str, cell: (usize, usize)) {
-    use common::shell::wait_for_inverse;
     let fixture = common::fixture("terminal/screen-selection-120x40.json");
     let case = &fixture["cases"][name];
     let recorded = &case["steps"][label];
@@ -1106,7 +1106,6 @@ fn screen_selection_draft_across_the_rule() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn screen_selection_draft_up_into_the_reply() {
-    use common::shell::wait_for_inverse;
     let fixture = common::fixture("terminal/screen-selection-120x40.json");
     let case = &fixture["cases"]["finaldraft1"];
     let drag = &case["steps"]["draft-cross"];
@@ -1167,4 +1166,1088 @@ fn screen_selection_draft_double_and_triple() {
             (37, 2),
         );
     }
+}
+
+const SCROLLED: &str = "terminal/fixed-selection-scroll-120x40.json";
+const DRAFT: &str = "Alpha bravo charlie";
+/// The composer's upper rule, under the transcript's last row.
+const UPPER_RULE: usize = 36;
+
+/// The recorded reply as one message of text blocks: the message's start is one event and each
+/// block three, which the mock holds until a step releases them.
+fn blocks(fixture: &Json) -> String {
+    let mut events = vec![r#"{"type":"message_start","message":{"id":"msg_blocks","type":"message","role":"assistant","model":"{{model}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}"#.to_owned()];
+    for (index, block) in fixture["reply"]["blocks"].array().iter().enumerate() {
+        let lines: Vec<_> = (block[0].integer()..=block[1].integer())
+            .map(|n| format!("Line{n:03} sierra tango"))
+            .collect();
+        let text = Json::String(lines.join("\n")).to_text();
+        events.extend([
+            format!(
+                r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"text","text":""}}}}"#
+            ),
+            format!(
+                r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"text_delta","text":{text}}}}}"#
+            ),
+            format!(r#"{{"type":"content_block_stop","index":{index}}}"#),
+        ]);
+    }
+    events
+        .iter()
+        .map(|data| {
+            let kind = data.split('"').nth(3).expect("an event type");
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
+}
+
+/// The text of a copy with each spinner row, whose word and time vary, masked, and without the
+/// effort hint of the notice row, which goes on its own at another time than the recording's.
+fn masked(write: &str) -> String {
+    write
+        .split('\n')
+        .map(|line| {
+            // The recording's are masked in the fixture already.
+            if line.contains("Working…") {
+                "{spinner}"
+            } else if line.trim().ends_with(" · /effort") {
+                ""
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The inverse runs of a recorded step.
+fn scrolled_runs(step: &Json) -> Vec<(usize, usize, usize)> {
+    step["inverse"]
+        .array()
+        .iter()
+        .map(|run| {
+            (
+                run[0].integer() as usize,
+                run[1].integer() as usize,
+                run[2].integer() as usize,
+            )
+        })
+        .collect()
+}
+
+/// A cell of `step` that is not inverse in `before`, which shows that the step's input is drawn.
+fn newly_inverse(before: &Json, step: &Json) -> Option<(usize, usize)> {
+    let before = scrolled_runs(before);
+    scrolled_runs(step)
+        .into_iter()
+        .flat_map(|(row, from, to)| (from..to).map(move |column| (row, column)))
+        .find(|&(row, column)| {
+            !before
+                .iter()
+                .any(|&(at, from, to)| at == row && (from..to).contains(&column))
+        })
+}
+
+/// The lowest row of the transcript that shows a numbered line.
+fn last_line(screen: &Json) -> Option<(usize, String)> {
+    (0..UPPER_RULE).rev().find_map(|at| {
+        let line = row(screen, at);
+        (line.starts_with("  Line") || line.starts_with("● Line")).then_some((at, line))
+    })
+}
+
+/// Each recorded case of `scenario`, with `copyOnSelect` true and false: the reply's first block
+/// is released, then each recorded report, key and tick goes in. After each the inverse cells, the
+/// transcript's first and last row and the footer's copy hint are compared, and at the end the
+/// clipboard writes. The recording's `help` case is not replayed: Ryuzi queues /help while a Turn
+/// runs, so no reply scrolls under its panel (pointer.rs covers the selection there).
+fn scrolled(scenario: &str) {
+    let fixture = common::fixture(SCROLLED);
+    let cases: Vec<_> = fixture["cases"]
+        .array()
+        .iter()
+        .filter(|case| case["scenario"].str() == scenario)
+        .collect();
+    assert_eq!(cases.len(), 2, "{scenario}");
+    for case in cases {
+        scrolled_case(&fixture, case);
+    }
+}
+
+fn scrolled_case(fixture: &Json, case: &Json) {
+    let name = case["name"].str();
+    let probe = Probe::new();
+    probe.write_settings(r#"{"prefersReducedMotion":true,"spinnerTipsEnabled":false}"#);
+    let root = probe.dir("mock");
+    let script = root.join("blocks.sse");
+    fs::write(&script, blocks(fixture)).unwrap();
+    let script = script.display().to_string();
+    let mock = MockProvider::start_with(
+        &root,
+        &[
+            "--target-model",
+            "claude-opus-5-5",
+            "--manual-ticks",
+            "--queue-events",
+            &script,
+        ],
+    );
+    let url = mock.base_url();
+    let tick = |events: usize| format!("{url}/__mock/tick?n={events}");
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Say the words."),
+        quick(keys("submit", &["Enter"])),
+        wait_for("running", "esc to interrupt"),
+        post("first", &tick(4)),
+        wait_for("reply", "Line060 sierra tango"),
+    ];
+    steps.extend([text("type", DRAFT), wait_for("draft", DRAFT)]);
+    // The recorded steps after the composer's text.
+    let draft = case["steps"]
+        .array()
+        .iter()
+        .position(|step| step["label"].str() == "draft")
+        .expect("a draft step");
+    let recorded = &case["steps"].array()[draft + 1..];
+    let mut ticks = 0;
+    for (index, step) in recorded.iter().enumerate() {
+        let label = step["label"].str();
+        let before = &case["steps"].array()[draft + index];
+        // An input whose step selects a new cell is waited for at that cell; any other, until
+        // the screen is quiet.
+        let drawn = newly_inverse(before, step);
+        for input in step["inputs"].array() {
+            if let Some(Json::Number(_)) = input.get("tick") {
+                ticks += 1;
+                let last = format!("Line{:03} sierra tango", 60 + 3 * ticks);
+                steps.extend([post("tick", &tick(3)), wait_for(label, &last)]);
+                continue;
+            }
+            let send = |label: &str| {
+                if let Some(Json::String(report)) = input.get("raw") {
+                    return raw(label, report);
+                }
+                let names = input["keys"].strings();
+                let names: Vec<_> = names.iter().map(String::as_str).collect();
+                keys(label, &names)
+            };
+            match drawn {
+                Some((row, column)) => steps.extend([
+                    quick(send(&format!("{label}-input"))),
+                    wait_for_inverse(label, row, column),
+                ]),
+                None => steps.push(send(label)),
+            }
+        }
+    }
+    steps.extend([
+        keys("erase", &["Ctrl+U"]),
+        keys("interrupt", &["Esc"]),
+        wait_gone("stopped", "esc to interrupt"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let settings = Json::parse(&format!(
+        r#"{{"copyOnSelect":{},"env":null}}"#,
+        case["copyOnSelect"].bool()
+    ));
+    let (capture, writes) = run(&probe, mock, &steps, Some(&settings), None);
+
+    for step in recorded {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        assert_eq!(
+            inverse_runs(screen),
+            scrolled_runs(step),
+            "{name} {label}: {:#?}",
+            screen["rows"]
+        );
+        assert_eq!(row(screen, 0), step["first"][1].str(), "{name} {label}");
+        let last = &step["last"];
+        assert_eq!(
+            last_line(screen),
+            Some((last[0].integer() as usize, last[1].str().to_owned())),
+            "{name} {label}"
+        );
+        assert_eq!(
+            row(screen, FOOTER_ROW).ends_with(" · ctrl+c to copy"),
+            step["footer"].str().ends_with(" · ctrl+c to copy"),
+            "{name} {label}"
+        );
+    }
+    let expected: Vec<_> = recorded
+        .iter()
+        .flat_map(|step| step["writes"].strings())
+        .collect();
+    let writes: Vec<_> = writes.iter().map(|write| masked(write)).collect();
+    assert_eq!(writes, expected, "{name}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_draft_selection_stays_while_the_transcript_scrolls() {
+    scrolled("draft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_footer_selection_stays_while_the_transcript_scrolls() {
+    scrolled("footer");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_drag_held_in_the_draft_stays_while_the_transcript_scrolls() {
+    scrolled("draft-held");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_selection_from_the_draft_up_stays_while_the_transcript_scrolls() {
+    scrolled("up");
+    scrolled("up-held");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_selection_into_the_draft_keeps_its_cells_once_released() {
+    scrolled("down");
+    scrolled("down-held");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_anchor_scrolled_out_before_a_release_in_the_draft_is_copied() {
+    scrolled("down-held-out");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_transcript_selection_follows_its_text_out_of_view() {
+    scrolled("inside");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_drag_held_in_the_transcript_moves_its_anchor_with_the_text() {
+    scrolled("inside-held");
+    scrolled("inside-held-out");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wheel_notch_leaves_a_draft_selection_and_moves_a_transcript_one() {
+    scrolled("wheel-draft");
+    scrolled("wheel-inside");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_selection_from_row_zero_stays_while_the_transcript_scrolls() {
+    scrolled("top-row");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn word_selections_keep_their_unit_while_the_transcript_scrolls() {
+    scrolled("double-draft");
+    scrolled("double-inside-held");
+}
+
+/// The write Ryuzi makes where it draws a recorded row another way, which a copy does not
+/// change (the gap of R22 in the family's ledger).
+fn drawn_apart(name: &str, label: &str, recorded: &str) -> String {
+    match (name, label) {
+        // The row under an opened call row starts at the first column here, two cells in in
+        // the recording, so the drag takes two cells more of it.
+        ("bash", "call-wrap") => format!("{recorded}sh"),
+        ("error", "call-wrap") => format!("{recorded}rr"),
+        ("read", "call-wrap") => format!("{recorded}nn"),
+        ("missing", "call-wrap") => format!("{recorded}mm"),
+        // The row under a wrapped /effort echo starts two cells in here, at the first column
+        // there, so the drag takes two cells less of it.
+        ("command", "echo-wrap") => recorded[..recorded.len() - 2].to_owned(),
+        _ => recorded.to_owned(),
+    }
+}
+
+/// One recorded case of fixtures/terminal/copy-soft-wraps-120x40.json: the recorded turns, then
+/// each recorded drag, comparing the rows drawn under the header, the cells in inverse video above
+/// the notice row and the clipboard writes. The workspace's path is as long as the recording's, so
+/// a path wraps at the recorded cells.
+fn copy_soft_wraps(name: &str) {
+    let fixture = common::fixture("terminal/copy-soft-wraps-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::with_short_home();
+    let home = probe.dir("home").display().to_string().replace('/', "\\");
+    let run = case["runCells"].integer() as usize;
+    let folder = (run + 2)
+        .checked_sub(home.len())
+        .filter(|&length| length > 0)
+        .unwrap_or_else(|| panic!("{home} is too long for a workspace {} long", run + 3));
+    let ws = format!("{home}\\{}", "w".repeat(folder));
+    fs::create_dir_all(format!("{ws}\\.ryuzi")).unwrap();
+    fs::write(
+        format!("{ws}\\.ryuzi\\settings.local.json"),
+        r#"{"permissions":{"allow":["Bash","Write","Edit","Read"]}}"#,
+    )
+    .unwrap();
+    if let Some(Json::Object(files)) = case.get("files") {
+        for (file, text) in files {
+            fs::write(format!("{ws}\\{file}"), text.str()).unwrap();
+        }
+    }
+    probe.seed_profile(&[std::path::Path::new(&ws)]);
+    let mask = |text: &str| text.replace(&ws, "<run>\\ws");
+
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    let mut queued = 0;
+    let mut queue = |script: String| {
+        let path = root.join(format!("{queued}.sse"));
+        queued += 1;
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    };
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (turn, script) in case["script"].array().iter().enumerate() {
+        if let Some(call) = script.get("toolUse") {
+            let folder = Json::String(ws.clone()).to_text();
+            let input = call["input"]
+                .to_text()
+                .replace("{workspace}", folder.trim_matches('"'));
+            queue(tool_use_script(
+                &format!("msg_call{turn}"),
+                &format!("toolu_{turn}"),
+                call["name"].str(),
+                &input,
+            ));
+        }
+        let reply = script.get("reply").map(Json::str);
+        if let Some(reply) = reply {
+            queue(text_script(&format!("msg_reply{turn}"), reply));
+        }
+        for (i, line) in script["prompt"].strings().iter().enumerate() {
+            if i > 0 {
+                steps.push(keys(&format!("line-{turn}-{i}"), &["Ctrl+J"]));
+            }
+            steps.push(text(&format!("type-{turn}-{i}"), line));
+        }
+        steps.push(quick(keys(&format!("submit-{turn}"), &["Enter"])));
+        // A command without a reply shows its result or its notice.
+        let shown = match reply {
+            Some(reply) => reply.lines().last().unwrap(),
+            None if script["prompt"][0].str().starts_with("/effort") => "⎿",
+            None => "Args from",
+        };
+        let label = format!("shown-{turn}");
+        steps.push(wait_for(&label, shown));
+        if reply.is_some() {
+            steps.push(wait_for(&format!("done-{turn}"), " · done "));
+        }
+    }
+    for (i, click) in case["open"].array().iter().enumerate() {
+        steps.push(raw(&format!("open-{i}"), click.str()));
+        steps.push(wait_for(&format!("opened-{i}"), "⎿"));
+    }
+    // Ryuzi draws each row of a table on one screen row, cut at the screen's edge (the gap of
+    // R22): the recorded drags over its wrapped cell are not replayed, and the rows under the
+    // table are one higher.
+    let table = name == "table";
+    let up = |row: usize| if table && row >= 16 { row - 1 } else { row };
+    let drags: Vec<&Json> = case["steps"]
+        .array()
+        .iter()
+        .filter(|drag| !table || drag["from"][0].integer() >= 16)
+        .collect();
+    // A click on the blank row under the header, before each drag so that a press near the one
+    // before it is not the second of a double click, and before the exit keys so that they exit.
+    let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
+    for drag in &drags {
+        let report = |button: u8, end: char, at: &Json| {
+            let (row, column) = (up(at[0].integer() as usize), at[1].integer());
+            format!("[<{button};{};{}{end}", column + 1, row + 1)
+        };
+        let (from, to) = (&drag["from"], &drag["to"]);
+        let sent = [
+            report(0, 'M', from),
+            report(32, 'M', to),
+            report(0, 'm', to),
+        ]
+        .concat();
+        assert!(table || sent == drag["raw"].str(), "{name}: {sent:?}");
+        steps.push(raw(drag["label"].str(), &format!("{clear}{sent}")));
+    }
+    steps.push(raw("cleared", clear));
+    steps.extend(exit_by_ctrl_c_twice());
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let log = probe.dir("clipboard").join("writes.jsonl");
+    fs::write(&log, "").unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("CLIPBOARD_STAND_IN_LOG", log.to_string_lossy().into_owned()),
+    ];
+    let capture = probe.launch_with(&[], std::path::Path::new(&ws), (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    let writes: Vec<String> = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|line| mask(Json::parse(line)["stdin"].str()))
+        .collect();
+
+    let mut wrong = Vec::new();
+    let first = capture.screen(drags[0]["label"].str());
+    let Json::Object(rows) = &case["rows"] else {
+        panic!("no rows");
+    };
+    for (at, recorded) in rows {
+        let at: usize = at.parse().unwrap();
+        if table && (8..16).contains(&at) {
+            continue;
+        }
+        let drawn = mask(&row(first, up(at)));
+        // The rows of [`drawn_apart`] differ in their indent alone.
+        let indented = matches!(
+            (name, at),
+            ("bash" | "error" | "read" | "missing", 9) | ("command", 7)
+        );
+        // The header names the workspace and the product.
+        let same = match recorded.str() {
+            "{completion}" => drawn.starts_with("✻ "),
+            recorded if indented => drawn.trim_start() == recorded.trim_start(),
+            recorded => at < 4 || drawn == recorded,
+        };
+        if !same {
+            wrong.push(format!(
+                "row {at}: {drawn:?}, recorded {:?}",
+                recorded.str()
+            ));
+        }
+    }
+    for (index, drag) in drags.iter().enumerate() {
+        let label = drag["label"].str();
+        let drawn = selection(capture.screen(label));
+        let recorded: Vec<_> = recorded_selection(drag)
+            .into_iter()
+            .map(|(row, from, to)| (up(row), from, to))
+            .collect();
+        if drawn != recorded {
+            wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
+        }
+        let expected = drawn_apart(name, label, &drag["writes"].strings()[0]);
+        if writes.get(index) != Some(&expected) {
+            let wrote = writes.get(index);
+            wrong.push(format!("{label}: wrote {wrote:?}, expected {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    assert_eq!(writes.len(), drags.len(), "{name}: one write for each drag");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_prompt() {
+    copy_soft_wraps("prompt");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_spaces() {
+    copy_soft_wraps("spaces");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_shell() {
+    copy_soft_wraps("shell");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_bash() {
+    copy_soft_wraps("bash");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_read() {
+    copy_soft_wraps("read");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_write() {
+    copy_soft_wraps("write");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_error() {
+    copy_soft_wraps("error");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_missing() {
+    copy_soft_wraps("missing");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_command() {
+    copy_soft_wraps("command");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_lists_and_quotes() {
+    copy_soft_wraps("md");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_tables_and_code() {
+    copy_soft_wraps("table");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_row_ends_and_nested_quote() {
+    copy_soft_wraps("edges");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn copy_soft_wraps_second_lines() {
+    copy_soft_wraps("multi");
+}
+
+/// One recorded case of fixtures/terminal/double-click-url-120x40.json: the recorded turns or draft,
+/// then each recorded double click and drag after one, comparing the recorded rows under the header,
+/// the cells in inverse video and the clipboard writes.
+fn double_click_url(name: &str) {
+    let fixture = common::fixture("terminal/double-click-url-120x40.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::new();
+    let settings = probe.dir("home/workspace/.ryuzi");
+    fs::write(
+        settings.join("settings.local.json"),
+        r#"{"permissions":{"allow":["Bash"]}}"#,
+    )
+    .unwrap();
+    let root = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    let mut queued = 0;
+    let mut queue = |script: String| {
+        let path = root.join(format!("{queued}.sse"));
+        queued += 1;
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    };
+    let draft = name == "draft";
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (turn, script) in case["script"].array().iter().enumerate() {
+        if script.get("draft").is_some() {
+            let lines = script["draft"].strings();
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    steps.push(keys("line", &["Ctrl+J"]));
+                }
+                steps.push(text(&format!("type-{i}"), line));
+            }
+            // The last line wraps, so its end alone is on one row.
+            let last = lines[lines.len() - 1].split(' ').next_back().unwrap();
+            steps.push(wait_for("typed", last));
+            continue;
+        }
+        if let Some(call) = script.get("toolUse") {
+            queue(tool_use_script(
+                &format!("msg_call{turn}"),
+                &format!("toolu_{turn}"),
+                call["name"].str(),
+                &call["input"].to_text(),
+            ));
+        }
+        let reply = script["reply"].str();
+        queue(text_script(&format!("msg_reply{turn}"), reply));
+        for prompt in script["prompt"].strings() {
+            steps.push(text(&format!("type-{turn}"), &prompt));
+        }
+        steps.push(quick(keys(&format!("submit-{turn}"), &["Enter"])));
+        let last = reply.lines().last().unwrap();
+        steps.push(wait_for(&format!("shown-{turn}"), last));
+        steps.push(wait_for(&format!("done-{turn}"), " · done "));
+    }
+    for (i, click) in case["open"].array().iter().enumerate() {
+        steps.push(raw(&format!("open-{i}"), click.str()));
+        steps.push(wait_for(&format!("opened-{i}"), "⎿"));
+    }
+    // A click on a blank cell beside the header, before each gesture so that its first press is
+    // not one more click of the gesture before, and before the exit keys so that they exit.
+    let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
+    // Ryuzi draws the backticks of a submitted prompt, which the recording leaves out (the gap of
+    // R22 in the family's ledger): what follows one is as many cells further right.
+    let ticks = |gesture: &Json| match (name, gesture["label"].str()) {
+        ("prompt", "tick") => 1,
+        ("prompt", "single") => 2,
+        _ => 0,
+    };
+    let mut before: Option<&Json> = None;
+    for gesture in case["steps"].array() {
+        let label = gesture["label"].str();
+        let sent = format!("{clear}{}", gesture["raw"].str());
+        steps.push(raw(&format!("{label} input"), &sent));
+        // The snapshot waits for a cell the gesture before left alone, or else for the notice of
+        // its copy: a frame of the gesture before is not compared.
+        let new = match before {
+            Some(before) => newly_inverse(before, gesture),
+            None => scrolled_runs(gesture).first().map(|run| (run.0, run.1)),
+        };
+        steps.push(match new {
+            Some((row, column)) => wait_for_inverse(label, row, column + ticks(gesture)),
+            None => {
+                let count = gesture["writes"].strings()[0].chars().count();
+                wait_for(label, &format!("copied {count} char"))
+            }
+        });
+        before = Some(gesture);
+    }
+    steps.push(raw("cleared", clear));
+    if draft {
+        steps.push(keys("erase", &["Ctrl+U"]));
+        steps.push(keys("erase-first", &["Ctrl+U", "Ctrl+U"]));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let (capture, writes) = run(&probe, mock, &steps, None, None);
+
+    let steps = case["steps"].array();
+    let mut wrong = Vec::new();
+    {
+        let first = capture.screen(steps[0]["label"].str());
+        let Json::Object(rows) = &case["rows"] else {
+            panic!("no rows");
+        };
+        for (at, recorded) in rows {
+            let at: usize = at.parse().unwrap();
+            // The header names the workspace and the product; the footer is the draft case's
+            // ground for nothing.
+            if at < 4 || at == NOTICE_ROW || at == FOOTER_ROW || (draft && at == 33) {
+                continue;
+            }
+            let mut drawn = row(first, at);
+            // The same backticks.
+            if (name, at) == ("prompt", 6) {
+                drawn = drawn.replace('`', "");
+            }
+            let same = match recorded.str() {
+                "{completion}" => drawn.starts_with("✻ "),
+                recorded => drawn.trim_end() == recorded,
+            };
+            if !same {
+                wrong.push(format!(
+                    "row {at}: {drawn:?}, recorded {:?}",
+                    recorded.str()
+                ));
+            }
+        }
+    }
+    for (index, gesture) in steps.iter().enumerate() {
+        let label = gesture["label"].str();
+        let screen = capture.screen(label);
+        let drawn = if draft {
+            inverse_runs(screen)
+        } else {
+            selection(screen)
+        };
+        let ticks = ticks(gesture);
+        let recorded: Vec<_> = scrolled_runs(gesture)
+            .into_iter()
+            .map(|(row, from, to)| (row, from + ticks, to + ticks))
+            .collect();
+        if drawn != recorded {
+            wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
+        }
+        let expected = gesture["writes"].strings();
+        if writes.get(index) != Some(&expected[0]) {
+            let wrote = writes.get(index);
+            wrong.push(format!(
+                "{label}: wrote {wrote:?}, recorded {:?}",
+                expected[0]
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
+    assert_eq!(
+        writes.len(),
+        steps.len(),
+        "{name}: one write for each gesture"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_a_reply() {
+    double_click_url("reply");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_that_wraps() {
+    double_click_url("wrapped");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_a_submitted_prompt() {
+    double_click_url("prompt");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_the_draft() {
+    double_click_url("draft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn double_click_url_in_an_opened_tool_result() {
+    double_click_url("result");
+}
+
+// The right click (fixtures/terminal/right-click-120x40.json). Each recorded case is one launch
+// that sends the recorded reports and keys with the clipboard stand-in first on PATH, and compares
+// after each the rows the text goes into, the inverse cells, the copy notice and the footer, and at
+// the end the clipboard calls in order.
+
+const RIGHT_CLICK: &str = "terminal/right-click-120x40.json";
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_at_the_release_within_one_cell() {
+    replay_right_click("draft");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_reads_only_its_own_press_and_release() {
+    replay_right_click("gestures");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_clears_a_selection_with_copy_on_select_true() {
+    replay_right_click("select");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_clears_a_selection_with_copy_on_select_false() {
+    replay_right_click("select-false");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_several_lines() {
+    replay_right_click("lines");
+    replay_right_click("two-lines");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_over_the_threshold_as_a_placeholder() {
+    replay_right_click("long");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_with_an_empty_clipboard_shows_nothing() {
+    replay_right_click("empty");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_in_a_question_types_into_other() {
+    replay_right_click("question");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_on_a_permission_prompt_types_only_into_the_amend_field() {
+    replay_right_click("permission");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_while_a_turn_runs() {
+    replay_right_click("turn");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_in_the_detailed_transcript_and_the_history_search() {
+    replay_right_click("modes");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_in_vs_code_only_clears_a_selection() {
+    replay_right_click("vscode");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_over_ssh_reads_no_clipboard() {
+    replay_right_click("ssh-fullscreen");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_acts_with_the_mouse_disabled() {
+    replay_right_click("mouse-off");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_acts_with_mouse_clicks_disabled() {
+    replay_right_click("clicks-off");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_pastes_in_the_classic_renderer() {
+    replay_right_click("classic");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn right_click_ends_a_held_drag() {
+    replay_right_click("held-after");
+}
+
+/// The mock of a recorded case's `script` in `probe`, its replies held until a step releases
+/// them when one is recorded as delayed.
+fn scripted(probe: &Probe, case: &Json, workspace: &str) -> MockProvider {
+    let dir = probe.dir("mock");
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (at, reply) in case["script"].array().iter().enumerate() {
+        let message = format!("msg_right_{at}");
+        let script = match reply.get("tool") {
+            Some(tool) => {
+                let input = reply["input"]
+                    .to_text()
+                    .replace("{workspace}", &workspace.replace('\\', "\\\\"));
+                tool_use_script(&message, &format!("toolu_right_{at}"), tool.str(), &input)
+            }
+            None => text_script(&message, reply["text"].str()),
+        };
+        if reply.get("heldMs").is_some() {
+            args.push("--manual-ticks".to_owned());
+        }
+        let file = dir.join(format!("queue-{at}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend(["--queue-events".to_owned(), file.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(&dir, &args)
+}
+
+/// The rows a recorded step compares, as Ryuzi writes them.
+fn recorded_rows(step: &Json, workspace: &str) -> Vec<(usize, String)> {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("no rows");
+    };
+    rows.iter()
+        .map(|(at, text)| (at.parse().unwrap(), substitute(text.str(), 120, workspace)))
+        .collect()
+}
+
+fn replay_right_click(name: &str) {
+    let fixture = common::fixture(RIGHT_CLICK);
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let probe = Probe::new();
+    let workspace = probe.dir("home/workspace");
+    probe.seed_profile(&[&workspace]);
+    if let Json::Bool(copy) = case["copyOnSelect"] {
+        probe.edit_global_state(|members| members.push(("copyOnSelect".into(), Json::Bool(copy))));
+    }
+    if case["tui"].str() != "absent" {
+        probe.write_settings(&format!(r#"{{"tui":"{}"}}"#, case["tui"].str()));
+    }
+    let shown = workspace.display().to_string();
+    let mock = scripted(&probe, case, &shown);
+    let log = probe.dir("clipboard").join("calls.jsonl");
+    fs::write(&log, "").unwrap();
+    let path = format!(
+        r"{};C:\Windows\System32;C:\Windows",
+        clipboard_stand_in().display()
+    );
+    let mut extra = vec![
+        ("PATH", path),
+        ("CLIPBOARD_STAND_IN", case["clipboard"].str().to_owned()),
+        ("CLIPBOARD_STAND_IN_LOG", log.display().to_string()),
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let Json::Object(env) = &case["env"] else {
+        panic!("no env");
+    };
+    for (key, value) in env {
+        let key = match key.as_str() {
+            "CLAUDE_CODE_NO_FLICKER" => "RYUZI_NO_FLICKER",
+            "TERM_PROGRAM" => "TERM_PROGRAM",
+            "SSH_CONNECTION" => "SSH_CONNECTION",
+            other => ryuzi_name(other),
+        };
+        extra.push((key, value.str().to_owned()));
+    }
+
+    let release = format!("{}/__mock/tick?n=100", mock.base_url());
+    let held = case["script"]
+        .array()
+        .iter()
+        .any(|reply| reply.get("heldMs").is_some());
+    let mut steps: Vec<Step> = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    let mut before: Vec<(usize, String)> = Vec::new();
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        let rows = recorded_rows(step, &shown);
+        let mut actions = Vec::new();
+        for (at, input) in step["inputs"].array().iter().enumerate() {
+            let id = format!("{label}-{at}");
+            actions.push(if let Some(bytes) = input.get("raw") {
+                raw(&id, bytes.str())
+            } else if let Some(names) = input.get("keys") {
+                let names = names.strings();
+                keys(&id, &names.iter().map(String::as_str).collect::<Vec<_>>())
+            } else {
+                text(&id, input["text"].str())
+            });
+            // A held Turn's prompt is submitted before the click: wait for it to run.
+            if held && input.get("keys").is_some() {
+                actions.push(wait_for(&format!("{id} running"), "esc to interrupt"));
+            }
+        }
+        if let Some(waited) = step.get("waitFor") {
+            steps.extend(actions);
+            steps.push(wait_for(label, waited.str()));
+            // A dialog takes no key for a moment after its frame.
+            steps.push(sleep(&format!("{label} quiet"), CONSENT_QUIET_MS));
+        } else if let Some(last) = actions.pop() {
+            steps.extend(actions);
+            if rows != before && rows.iter().any(|(_, row)| !row.is_empty()) {
+                steps.push(quick(last));
+                steps.push(wait_for_rows(label, &rows, 40));
+            } else {
+                steps.push(last);
+                steps.push(sleep(label, 0));
+            }
+        } else if held {
+            steps.push(post("release", &release));
+            steps.push(wait_for(label, " · done "));
+        } else {
+            // The recording's own pause, after which nothing more was drawn.
+            steps.push(sleep(label, 1_500));
+        }
+        before = rows;
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    mock.finish();
+
+    let mut copied = false;
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        let context = format!("{name}, step {label}");
+        // Only spaces are cut: the no-break space after an empty composer's mark stays.
+        for (at, expected) in recorded_rows(step, &shown) {
+            let drawn = row(screen, at);
+            assert_eq!(drawn.trim_end_matches(' '), expected, "{context}: row {at}");
+        }
+        let inverse: Vec<_> = step["inverse"]
+            .array()
+            .iter()
+            .map(|run| {
+                (
+                    run[0].integer() as usize,
+                    run[1].integer() as usize,
+                    run[2].integer() as usize,
+                )
+            })
+            .collect();
+        assert_eq!(
+            inverse_runs(screen),
+            inverse,
+            "{context}: the inverse cells"
+        );
+        // A notice lasts seconds, so it is read on the step that writes and the next one.
+        let wrote = step["calls"]
+            .array()
+            .iter()
+            .any(|call| call.get("write").is_some());
+        if let Json::String(notice) = &step["notice"] {
+            if wrote || copied {
+                assert!(shows(screen, notice), "{context}: the notice {notice}");
+            }
+        }
+        copied = wrote;
+        let drawn = (0..40)
+            .rev()
+            .map(|at| row(screen, at))
+            .find(|row| !row.trim().is_empty())
+            .unwrap_or_default();
+        let footer = step["footer"].str();
+        for mark in ["ctrl+c to copy", "paste again to expand"] {
+            assert_eq!(
+                drawn.contains(mark),
+                footer.contains(mark),
+                "{context}: {mark:?} on the footer row {drawn:?}"
+            );
+        }
+    }
+
+    // Over SSH the reference sends a selection by OSC 52, where Ryuzi writes the clipboard of
+    // the machine it runs on: only the reads are the right click's.
+    let over_ssh = case["env"].get("SSH_CONNECTION").is_some();
+    let recorded: Vec<String> = case["steps"]
+        .array()
+        .iter()
+        .flat_map(|step| step["calls"].array())
+        .map(|call| match call.get("write") {
+            Some(text) => format!("write {}", text.str()),
+            None => call.str().to_owned(),
+        })
+        .collect();
+    let made: Vec<String> = fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .filter(|line| !(over_ssh && Json::parse(line).get("stdin").is_some()))
+        .map(|line| {
+            let call = Json::parse(line);
+            match call.get("stdin") {
+                Some(text) => format!("write {}", text.str()),
+                None if line.contains("Get-Clipboard") => "read".to_owned(),
+                None => format!("other {line}"),
+            }
+        })
+        .collect();
+    assert_eq!(made, recorded, "{name}: the clipboard calls, in order");
 }

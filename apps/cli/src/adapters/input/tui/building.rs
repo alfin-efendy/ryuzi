@@ -24,8 +24,8 @@ use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
-    agents, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers, plugins,
-    profile, settings, tools,
+    agents, clipboard, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers,
+    plugins, profile, settings, tools,
 };
 use crate::application::assembly::{self, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
@@ -405,15 +405,43 @@ pub(super) fn session<P: Profile>(
     let failures = chat.login_all();
     let opened = launch.opened.expect("refusal handled after trust");
     let picked = opened.is_none();
+    // A background copy's picker copies what it picks into the copy's id.
+    let copy = match &launch.reopen {
+        cli::Reopen::Fork {
+            source,
+            id: Some(id),
+        } => match source.as_ref() {
+            cli::Reopen::Resume(value) => Some((value.trim(), id.as_str())),
+            _ => None,
+        },
+        _ => None,
+    };
+    // A background Session that waits for a person before its shell opens is listed meanwhile.
+    let mut waiting = None;
     let opened = match opened {
         Some(opened) => opened,
         None => {
+            if let (Some(hosted), Some((_, id))) = (&hosted, copy) {
+                waiting = hosted.waiting(id, &workspace, false);
+            }
             let store = sessions::shell_store(&workspace);
-            let saved = resume::pick(console, &workspace, &launch.models, &chat, store.as_ref())?;
+            let query = copy.map(|(value, _)| value);
+            let saved = resume::pick(
+                console,
+                &workspace,
+                &launch.models,
+                &chat,
+                store.as_ref(),
+                query,
+            )?;
             let (Some(store), Some(saved)) = (store, saved) else {
                 return Ok(quit(1));
             };
-            match sessions::open_selected(&store, saved) {
+            let selected = match copy {
+                Some((_, id)) => sessions::fork_selected(&store, &saved, id),
+                None => sessions::open_selected(&store, saved),
+            };
+            match selected {
                 Ok(opened) => opened,
                 Err(refusal) => {
                     cli::report(refusal);
@@ -570,6 +598,9 @@ pub(super) fn session<P: Profile>(
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
+    if conversation.hosted {
+        conversation.draw_as_background_session();
+    }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
@@ -583,6 +614,11 @@ pub(super) fn session<P: Profile>(
     }
     conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {
+        if let Some(hosted) = &hosted {
+            // One registration per process: the earlier one goes before this one is written.
+            drop(waiting.take());
+            waiting = hosted.waiting(&opened.id, &workspace, true);
+        }
         match ask(console, &Dialog::Transfer(provider))? {
             Answer::Proceed => {}
             Answer::Erase(ending) | Answer::End(ending) => return Ok(ending),
@@ -640,9 +676,10 @@ pub(super) fn session<P: Profile>(
         composer.prefill(text, Instant::now());
     }
     let busy = initial_prompt.is_some();
+    drop(waiting);
     let registration = match hosted {
         Some(hosted) => {
-            let name = hosted.prompt.as_deref().unwrap_or(&hosted.job);
+            let name = hosted.name();
             daemon::Registration::start(&hosted.job, &opened.id, &workspace, name, busy, inbox)
         }
         None => daemon::Registration::interactive(&opened.id, &workspace, busy, inbox),
@@ -685,7 +722,10 @@ pub(super) fn session<P: Profile>(
         selection: Default::default(),
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
+        drawn_message: None,
         draft_press: None,
+        right_press: None,
+        clipboard_text: clipboard::text,
         workflow_warning: None,
     };
     if shell.reader.is_some() {

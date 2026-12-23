@@ -183,6 +183,11 @@ impl Level {
     }
 }
 
+/// Whether the launch's environment has colours drawn at all.
+pub fn takes_colours() -> bool {
+    Level::of(|name| env::var(name).ok()) != Level::None
+}
+
 /// Whether `~~text~~` is struck through at `level` (colour-levels-120x40.json): with colours, in
 /// Windows Terminal (`WT_SESSION`) or under `RYUZI_FORCE_STRIKETHROUGH`; otherwise the text keeps
 /// its tildes, as under `TERM=linux` and `TERM_PROGRAM=Apple_Terminal`.
@@ -216,6 +221,20 @@ impl Theme {
                 variable: syntax_variable(env::var(SYNTAX_VARIABLE).ok()),
             },
         }
+    }
+
+    /// In a background Session's own shell: the colours of `FORCE_COLOR=3`, which the reference
+    /// gives that process (chunk-dmyq58fg.js), so that its screen has true colours under
+    /// `NO_COLOR` too (fixtures/background/logs-piped.json). The processes it starts keep the
+    /// environment they were given.
+    pub fn of_background_session(mut self) -> Theme {
+        let var = |name: &str| match name {
+            "FORCE_COLOR" => Some("3".to_owned()),
+            name => env::var(name).ok(),
+        };
+        self.level = Level::of(var);
+        self.struck = struck(self.level, var);
+        self
     }
 
     /// With the `syntaxHighlightingDisabled` setting.

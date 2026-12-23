@@ -656,9 +656,11 @@ impl Inventory {
 /// fork-unset, request 2).
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
+/// A progress summary shares the turn even when it starts before the first response.
+#[derive(Clone)]
 pub struct AgentTurn {
     pub id: String,
-    turn: OnceLock<Arc<RequestTurn>>,
+    turn: Arc<OnceLock<Arc<RequestTurn>>>,
     fork: bool,
     model: Option<String>,
     effort: Option<String>,
@@ -668,7 +670,7 @@ impl AgentTurn {
     pub fn new(id: String) -> Self {
         Self {
             id,
-            turn: OnceLock::new(),
+            turn: Arc::default(),
             fork: false,
             model: None,
             effort: None,
@@ -695,6 +697,15 @@ impl AgentTurn {
     /// The Model ID chosen for its requests, if any ([`AgentTurn::chosen`]).
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
+    }
+
+    /// The same sub-agent for a run a message resumes: its next request is its first again, on
+    /// the Provider and account of the Turn that resumes it.
+    pub(super) fn fresh(&self) -> Self {
+        Self {
+            turn: Arc::default(),
+            ..self.clone()
+        }
     }
 }
 
@@ -838,7 +849,11 @@ impl Outgoing {
         let chosen = agent.and_then(|agent| agent.model.as_deref());
         chosen.unwrap_or(model).clone_into(&mut request.model);
         if agent.is_some_and(|agent| agent.fork) {
+            let summary = request.context.compacting;
             request.context = self.request.context.clone();
+            if summary {
+                Arc::make_mut(&mut request.context).compacting = true;
+            }
         }
         let turn = match agent {
             Some(agent) => {
@@ -939,9 +954,14 @@ impl Outgoing {
         interrupt: &Interrupt,
         compacting: impl Fn() + Sync,
     ) -> Option<Result<(Option<String>, Reply), TurnError>> {
+        // The summary keeps the last tool exchange, so it needs a reply before that one: the
+        // first Turn of a print run compacts after its second round, never after its first
+        // (stock fix-compact-window sonnet55-two-rounds; n112 ac2-midturn-print, too_few_groups).
+        let tail = crate::domain::journal::paired_tool_tail(messages)?;
         if settings.disabled
-            || !enough_history(messages)
-            || crate::domain::journal::paired_tool_tail(messages).is_none()
+            || !messages[..tail].iter().any(|message| {
+                matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
+            })
         {
             return None;
         }
@@ -1965,6 +1985,26 @@ impl Chat {
                 })
                 .collect();
             SelectedModel::parse(selected).resolve(active.as_deref(), &offers)
+        }
+    }
+
+    /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
+    /// (a Combo's target in use): a Model family the Agent tool offers names a Model of `main`'s
+    /// Provider ([`ModelRef::family_member`]); without one, the selection resolves as an ID and
+    /// gets the refusal it got before (spec f12-background-and-delegated-work R12).
+    pub fn subagent_resolver(
+        &self,
+        main: &ModelRef,
+    ) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
+        let resolve = self.resolver();
+        let main = main.clone();
+        let offers = self.offers();
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        let listed = offer.map(|offer| offer.models.map(<[String]>::to_vec));
+        move |selected| {
+            let member = (listed.as_ref())
+                .and_then(|models| main.family_member(selected, models.as_deref()));
+            member.map_or_else(|| resolve(selected), Ok)
         }
     }
 

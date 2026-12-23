@@ -18,6 +18,22 @@ fn group() -> Entry {
     )
 }
 
+/// The view of a transcript that fits the screen.
+const UNSCROLLED: selection::View = selection::View {
+    skipped: 0,
+    shown: 35,
+};
+
+/// The transcript's view of `shell` as drawn now.
+fn view_of(shell: &Shell) -> selection::View {
+    let (_, skipped, shown) = shell
+        .frame(None, 120, 40)
+        .1
+        .transcript_view(120, 40)
+        .expect("a transcript view");
+    selection::View { skipped, shown }
+}
+
 fn start(boot: &mut Boot) -> Shell<'_> {
     let mut shell = answering(boot, &[]);
     shell.conversation = shell.conversation.with_theme(theme::Theme::true_colour());
@@ -167,7 +183,7 @@ fn motion_reuses_the_drawn_transcript() {
         report(&mut shell, &format!("\x1b[<32;{x};11M"), now);
     }
     assert_eq!(shell.screen(), before);
-    assert_eq!(shell.selection.range().unwrap().1.column, 43);
+    assert_eq!(shell.selection.range(view_of(&shell)).unwrap().1.column, 43);
     assert_eq!(view::LAYOUTS.get() - layouts, 0);
     shell.transcript[3] = Entry::reply("changed".into());
     assert!(shell.screen().iter().any(|row| row.contains("changed")));
@@ -237,7 +253,7 @@ fn pointer_double_click_on_an_open_background_selects_the_blank_run() {
     shell.expire_results(now + Duration::from_secs(1));
     let (first, last) = shell
         .selection
-        .range()
+        .range(UNSCROLLED)
         .expect("second press selects the blank run");
     assert_eq!((first.column, last.column), (17, 119));
     assert_eq!(shell.screen()[8], "● Read(sample.txt)");
@@ -426,7 +442,7 @@ fn screen_selection_shift_arrow_extends_in_the_draft_but_a_shift_click_clears() 
     shell.selection.copy_on_select = Some(false);
     report(&mut shell, "\x1b[<0;13;38m\x1b[1;2C", now);
     assert_eq!(
-        shell.selection.range().unwrap().1,
+        shell.selection.range(UNSCROLLED).unwrap().1,
         selection::Cell {
             row: 37,
             column: 13
@@ -439,6 +455,607 @@ fn screen_selection_shift_arrow_extends_in_the_draft_but_a_shift_click_clears() 
     );
     assert!(!shell.selection.shown());
     assert_eq!(shell.composer.draft().cursor(), 4);
+}
+
+// fixed-selection-scroll-120x40.json. The releases run with copyOnSelect false, so the unit tests
+// never write a clipboard. The conhost replays compare the writes through the stand-in.
+
+/// A transcript long enough that the view follows it: `Line001` to `Line060`.
+fn followed(boot: &mut Boot) -> Shell<'_> {
+    let mut shell = start(boot);
+    let lines: Vec<_> = (1..=60).map(numbered).collect();
+    shell.transcript.push(Entry::reply(lines.join("\n")));
+    shell
+}
+
+fn numbered(line: usize) -> String {
+    format!("Line{line:03} sierra tango")
+}
+
+/// Append a reply of three lines from `first`, which scrolls the followed view four rows.
+fn grow(shell: &mut Shell, first: usize) {
+    let lines: Vec<_> = (first..first + 3).map(numbered).collect();
+    shell.transcript.push(Entry::reply(lines.join("\n")));
+}
+
+/// A report of `button` at the zero-based screen cell (`row`, `column`).
+fn pointer(shell: &mut Shell, button: u8, row: usize, column: usize, released: bool) {
+    let end = if released { 'm' } else { 'M' };
+    let raw = format!("\x1b[<{button};{};{}{end}", column + 1, row + 1);
+    report(shell, &raw, Instant::now());
+}
+
+fn press_at(shell: &mut Shell, row: usize, column: usize) {
+    pointer(shell, 0, row, column, false);
+    shell.selection.copy_on_select = Some(false);
+}
+
+fn move_to(shell: &mut Shell, row: usize, column: usize) {
+    pointer(shell, 32, row, column, false);
+}
+
+fn release_at(shell: &mut Shell, row: usize, column: usize) {
+    pointer(shell, 0, row, column, true);
+}
+
+/// The runs of cells drawn in inverse video, the composer's cursor left out where it stands alone.
+fn inverse(shell: &Shell) -> Vec<(usize, usize, usize)> {
+    let buf = painted(shell);
+    // The draft of these tests is one row of ASCII, after the pointer's two cells.
+    let cursor = shell.composer.draft().cursor() + 2;
+    let reversed = |row: usize, column: usize| {
+        buf[(column as u16, row as u16)]
+            .modifier
+            .contains(Modifier::REVERSED)
+    };
+    let alone = !reversed(37, cursor - 1) && !reversed(37, cursor + 1);
+    let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+    for row in 0..40 {
+        for column in 0..120 {
+            if !reversed(row, column) || (alone && (row, column) == (37, cursor)) {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(run) if run.0 == row && run.2 == column => run.2 += 1,
+                _ => runs.push((row, column, column + 1)),
+            }
+        }
+    }
+    runs
+}
+
+fn row_of(shell: &Shell, text: &str) -> usize {
+    let rows = shell.screen();
+    rows.iter()
+        .position(|row| row.contains(text))
+        .unwrap_or_else(|| panic!("no row with {text}: {rows:#?}"))
+}
+
+/// The text of the numbered lines `from` to `to`, from the first line's `sierra` up to the last
+/// one's.
+fn sierra_to_sierra(from: usize, to: usize) -> String {
+    let mut lines = vec!["sierra tango".to_owned()];
+    lines.extend((from + 1..to).map(numbered));
+    lines.push(format!("Line{to:03} sierra"));
+    lines.join("\n")
+}
+
+#[test]
+fn a_selection_below_the_transcript_stays_while_it_scrolls() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    // The draft, held across a scroll, moved and released.
+    press_at(&mut shell, 37, 8);
+    move_to(&mut shell, 37, 11);
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell), [(37, 8, 12)]);
+    move_to(&mut shell, 37, 12);
+    release_at(&mut shell, 37, 12);
+    grow(&mut shell, 64);
+    assert_eq!(inverse(&shell), [(37, 8, 13)]);
+    assert_eq!(shell.selected_text(), "bravo");
+    // The footer, by the wheel.
+    press_at(&mut shell, 39, 4);
+    move_to(&mut shell, 39, 12);
+    release_at(&mut shell, 39, 12);
+    let footer = shell.selected_text();
+    pointer(&mut shell, 64, 20, 30, false);
+    let rows = shell.screen();
+    assert!(
+        !rows.iter().any(|row| row.contains(&numbered(66))),
+        "{rows:#?}"
+    );
+    assert_eq!(inverse(&shell), [(39, 4, 13)]);
+    assert_eq!(shell.selected_text(), footer);
+}
+
+#[test]
+fn a_drag_in_the_transcript_moves_its_anchor_with_the_text_and_keeps_its_end_under_the_pointer() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    let row = row_of(&shell, &numbered(40));
+    press_at(&mut shell, row, 10);
+    move_to(&mut shell, row + 2, 15);
+    grow(&mut shell, 61);
+    let mut held = vec![(row - 4, 10, 120)];
+    held.extend((row - 3..row + 2).map(|row| (row, 2, 120)));
+    held.push((row + 2, 2, 16));
+    assert_eq!(inverse(&shell), held);
+    assert_eq!(shell.selected_text(), sierra_to_sierra(40, 46));
+    move_to(&mut shell, row + 4, 15);
+    release_at(&mut shell, row + 4, 15);
+    assert_eq!(shell.selected_text(), sierra_to_sierra(40, 48));
+    // Released inside the box: both ends go with the text, also out of view.
+    grow(&mut shell, 64);
+    assert_eq!(inverse(&shell)[0], (row - 8, 10, 120));
+    assert_eq!(inverse(&shell).last(), Some(&(row, 2, 16)));
+    for first in [67, 70, 73, 76, 79, 82, 85, 88] {
+        grow(&mut shell, first);
+    }
+    assert_eq!(inverse(&shell), []);
+    assert_eq!(shell.selected_text(), sierra_to_sierra(40, 48));
+}
+
+#[test]
+fn a_drag_from_the_draft_into_the_transcript_stays_on_its_cells() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    press_at(&mut shell, 37, 12);
+    move_to(&mut shell, 30, 9);
+    let cells = inverse(&shell);
+    // Scrolled four rows, row 31 shows a blank row between replies, which is selected from its
+    // first cell.
+    let mut moved = cells.clone();
+    assert_eq!(moved[1], (31, 2, 120));
+    moved[1].1 = 0;
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell), moved);
+    release_at(&mut shell, 30, 9);
+    grow(&mut shell, 64);
+    assert_eq!(inverse(&shell), moved);
+    // The copy reads what those cells show now.
+    let shown: String = shell.screen()[30].chars().skip(9).collect();
+    let text = shell.selected_text();
+    assert!(text.starts_with(shown.trim_end()), "{text}");
+    assert!(text.ends_with("❯\u{a0}Alpha bravo"), "{text}");
+}
+
+#[test]
+fn a_drag_into_the_draft_moves_its_anchor_while_held_and_nothing_after_its_release() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    let row = row_of(&shell, &numbered(56));
+    press_at(&mut shell, row, 10);
+    move_to(&mut shell, 37, 6);
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell)[0], (row - 4, 10, 120));
+    assert_eq!(inverse(&shell).last(), Some(&(37, 0, 7)));
+    release_at(&mut shell, 37, 6);
+    let cells = inverse(&shell);
+    grow(&mut shell, 64);
+    assert_eq!(inverse(&shell)[0], cells[0]);
+    assert_eq!(inverse(&shell).last(), cells.last());
+    let text = shell.selected_text();
+    let shown: String = shell.screen()[row - 4].chars().skip(10).collect();
+    assert!(
+        text.starts_with(&format!("{}\n", shown.trim_end())),
+        "{text}"
+    );
+    assert!(text.ends_with("❯\u{a0}Alpha"), "{text}");
+}
+
+#[test]
+fn an_anchor_scrolled_out_before_a_release_below_the_transcript_is_still_copied() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    let row = row_of(&shell, &numbered(29));
+    press_at(&mut shell, row, 10);
+    move_to(&mut shell, 37, 6);
+    grow(&mut shell, 61);
+    release_at(&mut shell, 37, 6);
+    grow(&mut shell, 64);
+    let runs = inverse(&shell);
+    assert_eq!((runs[0].0, runs[0].1), (1, 2), "{runs:?}");
+    // The rows the anchor scrolled through before the release, then the screen from row 1.
+    let text = shell.selected_text();
+    let first = shell.screen()[1].trim().to_owned();
+    assert!(text.starts_with("sierra tango\n"), "{text}");
+    assert!(text.contains(&format!("\n{first}\n")), "{text}");
+    assert!(text.ends_with("❯\u{a0}Alpha"), "{text}");
+}
+
+#[test]
+fn a_selection_from_row_zero_stays_on_its_cells() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    press_at(&mut shell, 0, 10);
+    move_to(&mut shell, 2, 15);
+    release_at(&mut shell, 2, 15);
+    let cells = inverse(&shell);
+    assert_eq!(cells, [(0, 10, 120), (1, 2, 120), (2, 2, 16)]);
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell), cells);
+}
+
+#[test]
+fn a_drag_up_to_row_zero_is_drawn_there_and_stays_once_released() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    press_at(&mut shell, 2, 15);
+    move_to(&mut shell, 0, 10);
+    let cells = [(0, 10, 120), (1, 2, 120), (2, 2, 16)];
+    assert_eq!(inverse(&shell), cells);
+    release_at(&mut shell, 0, 10);
+    // Only the anchor is inside the scroll box, so nothing moves (chunk-jejvrp4j.js
+    // `followScroll`).
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell), cells);
+    let shown: String = shell.screen()[0].chars().skip(10).collect();
+    let text = shell.selected_text();
+    assert!(
+        text.starts_with(&format!(
+            "{}
+",
+            shown.trim_end()
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_anchor_the_wheel_takes_below_the_transcript_is_held_on_its_last_row() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    let row = row_of(&shell, &numbered(56));
+    press_at(&mut shell, row, 10);
+    move_to(&mut shell, 37, 6);
+    for _ in 0..6 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    // The anchor keeps its column there (chunk-jejvrp4j.js `Sx`).
+    let held = [(34, 10, 120), (35, 0, 120), (36, 0, 120), (37, 0, 7)];
+    assert_eq!(inverse(&shell), held);
+    release_at(&mut shell, 37, 6);
+    assert_eq!(inverse(&shell), held);
+    pointer(&mut shell, 64, 20, 30, false);
+    assert_eq!(inverse(&shell), held);
+}
+
+/// What the copy of [`release_after_scroll`]'s selection starts with.
+fn scrolled_off() -> String {
+    let lines: Vec<_> = (30..=60).map(numbered).collect();
+    format!(
+        "sierra tango
+{}
+",
+        lines.join(
+            "
+"
+        )
+    )
+}
+
+/// A drag from `Line029` to the composer's upper rule, held until its first rows have scrolled out
+/// of view and released there.
+fn release_after_scroll(shell: &mut Shell) {
+    let row = row_of(shell, &numbered(29));
+    press_at(shell, row, 10);
+    move_to(shell, 36, 6);
+    for first in (61..97).step_by(3) {
+        grow(shell, first);
+    }
+    release_at(shell, 36, 6);
+    assert!(shell.selected_text().starts_with(&scrolled_off()));
+}
+
+#[test]
+fn rows_scrolled_out_before_a_release_are_copied_wherever_the_view_then_is() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    release_after_scroll(&mut shell);
+    // The view goes back above those rows.
+    for _ in 0..100 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    let text = shell.selected_text();
+    assert!(text.starts_with(&scrolled_off()), "{text}");
+}
+
+/// A prompt that wraps over several rows is copied as the line it was, also when its first and
+/// middle rows have scrolled out of view (fixtures/terminal/copy-soft-wraps-120x40.json, prompt).
+#[test]
+fn a_joined_text_is_copied_after_its_middle_row_scrolled_out_of_view() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let prompt = (1..=60)
+        .map(|n| format!("word{n:02}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    shell.transcript.push(Entry::Submitted {
+        line: prompt.clone(),
+        result: vec![],
+    });
+    shell.transcript.push(Entry::reply(
+        (1..=60).map(numbered).collect::<Vec<_>>().join("\n"),
+    ));
+    for _ in 0..100 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    let first = shell
+        .screen()
+        .iter()
+        .position(|row| row.starts_with("❯ word01"))
+        .unwrap();
+    press_at(&mut shell, first, 0);
+    move_to(&mut shell, first + 3, 119);
+    release_at(&mut shell, first + 3, 119);
+    for _ in 0..100 {
+        pointer(&mut shell, 65, 20, 30, false);
+        if !shell.screen().iter().any(|row| row.contains("word30")) {
+            break;
+        }
+    }
+    let shown = shell.screen();
+    assert!(!shown.iter().any(|row| row.contains("word30")), "{shown:?}");
+    assert_eq!(shell.selected_text(), format!("❯ {prompt}"));
+}
+
+/// The bullet of a call's row is selected with it (fixtures/terminal/copy-soft-wraps-120x40.json,
+/// bash and write). The bullet of a row that names no call is not: the reference draws it in a box
+/// that a selection leaves out (chunk-mkqsfv3s.js `Qi`, used by `OS`, `Ow`, `jw` and `fm` of
+/// chunk-d6s07s7y.js).
+#[test]
+fn only_a_calls_bullet_is_copied_with_its_row() {
+    let copied = |entry: Entry, title: &str| {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.transcript.push(entry);
+        let row = row_of(&shell, title);
+        press_at(&mut shell, row, 0);
+        move_to(&mut shell, row, 119);
+        release_at(&mut shell, row, 119);
+        shell.selected_text()
+    };
+    let answered = |row: &str| Entry::Answered {
+        row: row.into(),
+        result: vec!["done".into()],
+    };
+    let rows = |row: &str| Entry::Rows(vec![row.into(), "  ⎿ \u{a0}done".into()]);
+    for title in [
+        "Entered plan mode",
+        "Answered Ryuzi's questions:",
+        "Declined to answer Ryuzi's questions:",
+    ] {
+        assert_eq!(copied(answered(&format!("● {title}")), title), title);
+    }
+    let title = "Summarized conversation";
+    assert_eq!(copied(rows(&format!("● {title}")), title), title);
+    for title in [
+        "● Skill(review)",
+        "● Updated plan",
+        "● 2 background agents launched (↓ to manage)",
+    ] {
+        assert_eq!(copied(rows(title), title), title);
+    }
+    let title = "● Update(notes.txt)";
+    assert_eq!(copied(answered(title), title), title);
+}
+
+#[test]
+fn a_shift_key_back_into_the_transcript_keeps_the_rows_scrolled_out() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    release_after_scroll(&mut shell);
+    report(&mut shell, "[1;2A[1;2A", Instant::now());
+    assert_eq!(inverse(&shell).last(), Some(&(34, 2, 7)));
+    let text = shell.selected_text();
+    assert!(text.starts_with(&scrolled_off()), "{text}");
+}
+
+#[test]
+fn a_shift_key_back_into_a_transcript_that_grew_keeps_the_rows_scrolled_out() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    release_after_scroll(&mut shell);
+    grow(&mut shell, 97);
+    report(&mut shell, "[1;2A[1;2A", Instant::now());
+    assert_eq!(inverse(&shell).last(), Some(&(34, 2, 7)));
+    // The rows from before the release, then those shown now (chunk-jejvrp4j.js `wx`).
+    let first = shell.screen()[1].trim().to_owned();
+    let text = shell.selected_text();
+    assert!(text.starts_with(&scrolled_off()), "{text}");
+    assert!(
+        text.contains(&format!(
+            "
+{first}
+"
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn rows_scrolled_below_a_drag_to_row_zero_are_still_copied() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    let row = row_of(&shell, &numbered(56));
+    press_at(&mut shell, row, 13);
+    move_to(&mut shell, 0, 10);
+    for _ in 0..6 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    release_at(&mut shell, 0, 10);
+    let ends = |shell: &Shell| {
+        let cells = inverse(shell);
+        (cells[0], cells[cells.len() - 1])
+    };
+    assert_eq!(ends(&shell), ((0, 10, 120), (34, 2, 120)));
+    let end = "
+Line055 sierra tango
+Line056 sier";
+    let text = shell.selected_text();
+    assert!(text.ends_with(end), "{text}");
+    pointer(&mut shell, 64, 20, 30, false);
+    assert_eq!(ends(&shell), ((0, 10, 120), (34, 2, 120)));
+    let text = shell.selected_text();
+    assert!(text.ends_with(end), "{text}");
+}
+
+#[test]
+fn a_shift_key_leaves_a_selection_scrolled_out_of_view_alone() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    let row = row_of(&shell, &numbered(40));
+    press_at(&mut shell, row, 10);
+    move_to(&mut shell, row + 1, 15);
+    release_at(&mut shell, row + 1, 15);
+    for first in (61..97).step_by(3) {
+        grow(&mut shell, first);
+    }
+    assert_eq!(inverse(&shell), []);
+    report(&mut shell, "[1;2C[1;2B", Instant::now());
+    assert_eq!(inverse(&shell), []);
+    assert_eq!(shell.selected_text(), sierra_to_sierra(40, 41));
+}
+
+/// A double click on 'bravo' in the draft.
+fn double_click(shell: &mut Shell, row: usize, column: usize) {
+    press_at(shell, row, column);
+    release_at(shell, row, column);
+    press_at(shell, row, column);
+}
+
+#[test]
+fn a_double_click_in_the_draft_keeps_its_word_and_shift_extends_from_where_it_is_drawn() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    double_click(&mut shell, 37, 9);
+    release_at(&mut shell, 37, 9);
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell), [(37, 8, 13)]);
+    report(&mut shell, "\x1b[1;2C", Instant::now());
+    assert_eq!(inverse(&shell), [(37, 8, 14)]);
+    grow(&mut shell, 64);
+    assert_eq!(inverse(&shell), [(37, 8, 14)]);
+    assert_eq!(shell.selected_text(), "bravo");
+}
+
+#[test]
+fn a_word_drag_keeps_its_unit_while_the_transcript_scrolls() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    let row = row_of(&shell, &numbered(40));
+    double_click(&mut shell, row, 11);
+    grow(&mut shell, 61);
+    // The word goes with the text and the other end stays where the word ended on the screen.
+    let runs = inverse(&shell);
+    assert_eq!(runs[0], (row - 4, 10, 120));
+    assert_eq!(runs.last(), Some(&(row, 2, 16)));
+    move_to(&mut shell, row + 1, 18);
+    assert_eq!(inverse(&shell).last(), Some(&(row + 1, 2, 22)));
+    // Before the word, the drag starts from the word's end.
+    move_to(&mut shell, row - 8, 3);
+    assert_eq!(inverse(&shell)[0], (row - 8, 2, 120));
+    assert_eq!(inverse(&shell).last(), Some(&(row - 4, 2, 16)));
+}
+
+#[test]
+fn a_selection_in_the_help_panel_stays_while_the_reply_scrolls_under_it() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    shell.conversation.show_help(super::super::help::Panel::new(
+        Vec::new(),
+        [&["! for shell mode"], &[], &[]],
+        false,
+    ));
+    let row = row_of(&shell, "! for shell mode");
+    press_at(&mut shell, row, 4);
+    move_to(&mut shell, row, 12);
+    release_at(&mut shell, row, 12);
+    let cells = |shell: &Shell| -> Vec<_> {
+        let runs = inverse(shell);
+        runs.into_iter().filter(|run| run.0 == row).collect()
+    };
+    assert_eq!(cells(&shell), [(row, 4, 13)]);
+    grow(&mut shell, 61);
+    assert!(shell.screen().iter().any(|row| row.contains(&numbered(63))));
+    assert_eq!(cells(&shell), [(row, 4, 13)]);
+    assert_eq!(shell.selected_text(), "for shell");
+}
+
+#[test]
+fn a_copy_over_the_spinner_row_reads_the_spinner() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    shell.enter("Go on.");
+    type_text(&mut shell, "Alpha bravo charlie");
+    let spinner = row_of(&shell, "…");
+    let shown = shell.screen()[spinner].trim_end().to_owned();
+    // From the transcript into the draft, and inside the transcript's box alone.
+    for (end, column) in [(37, 6), (spinner, 40)] {
+        press_at(&mut shell, spinner - 4, 2);
+        move_to(&mut shell, end, column);
+        release_at(&mut shell, end, column);
+        let text = shell.selected_text();
+        assert!(text.contains(&shown), "{shown} not in {text}");
+        report(&mut shell, "\x1b[<0;60;20M\x1b[<0;60;20m", Instant::now());
+        report(&mut shell, "\x1b[<0;60;10M\x1b[<0;60;10m", Instant::now());
+    }
+}
+
+#[test]
+fn a_selection_scrolled_wholly_out_of_view_no_longer_hides_the_jump_hint() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    let row = row_of(&shell, &numbered(50));
+    press_at(&mut shell, row, 10);
+    move_to(&mut shell, row + 1, 15);
+    release_at(&mut shell, row + 1, 15);
+    let hint = |shell: &Shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("Jump to bottom"))
+    };
+    pointer(&mut shell, 64, 20, 30, false);
+    assert!(!inverse(&shell).is_empty(), "{:#?}", shell.screen());
+    assert!(!hint(&shell), "{:#?}", shell.screen());
+    for _ in 0..12 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    assert_eq!(inverse(&shell), []);
+    assert!(hint(&shell), "{:#?}", shell.screen());
+}
+
+#[test]
+fn a_triple_click_keeps_its_row_while_the_transcript_scrolls() {
+    let mut boot = Boot::default();
+    let mut shell = followed(&mut boot);
+    type_text(&mut shell, "Alpha bravo charlie");
+    // In the draft the row stays where it is.
+    double_click(&mut shell, 37, 9);
+    release_at(&mut shell, 37, 9);
+    press_at(&mut shell, 37, 9);
+    release_at(&mut shell, 37, 9);
+    grow(&mut shell, 61);
+    assert_eq!(inverse(&shell), [(37, 0, 120)]);
+    // In the transcript, held, the row goes with its text and the other end stays.
+    let row = row_of(&shell, &numbered(40));
+    double_click(&mut shell, row, 11);
+    release_at(&mut shell, row, 11);
+    press_at(&mut shell, row, 11);
+    grow(&mut shell, 64);
+    assert_eq!(inverse(&shell)[0], (row - 4, 2, 120));
+    assert_eq!(inverse(&shell).last(), Some(&(row, 2, 120)));
+    move_to(&mut shell, row + 1, 5);
+    assert_eq!(inverse(&shell)[0], (row - 4, 2, 120));
+    assert_eq!(inverse(&shell).last(), Some(&(row + 1, 2, 120)));
 }
 
 // result-kinds-120x40.json. Exercise the same completed calls in both renderers.
@@ -736,4 +1353,188 @@ mod result_kinds {
             detailed(&mut shell, &format!("     {n}"));
         }
     }
+}
+
+/// The reference reads a URL from the cells of the screen (chunk-jejvrp4j.js `yx`): the rows of
+/// one that scrolled out, or that the pinned prompt covers, are no part of it, so without its
+/// scheme the word rule selects.
+#[test]
+fn a_double_click_reads_only_the_rows_of_a_url_that_are_on_the_screen() {
+    let part = format!("{}?{}", "m".repeat(50), "n".repeat(67));
+    let url = format!("https://a.invalid/{}{part}{part}end", "a".repeat(100));
+    let word = "n".repeat(67);
+    // The screen row of the URL's first row (-1 above the screen), whether the transcript is
+    // scrolled up, which pins the prompt over row 0, and what a double click selects two rows on.
+    for (first, scrolled, expected) in [
+        (0, false, &part),
+        (-1, false, &word),
+        (1, true, &part),
+        (0, true, &word),
+        (-1, true, &word),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        let mut lay = |lines: usize| {
+            shell.transcript = vec![
+                Entry::Submitted {
+                    line: "Show it.".into(),
+                    result: vec![],
+                },
+                Entry::reply(url.clone()),
+                Entry::reply(vec!["filler"; lines].join("\n")),
+            ];
+            let (_, frame) = shell.frame(None, 120, 40);
+            let (above, skipped, _) = frame.transcript_view(120, 40).unwrap();
+            let at = above.rows.iter().position(|row| row.contains("https://"));
+            (at.unwrap().checked_add_signed(-first).unwrap(), skipped)
+        };
+        let (top, skipped) = lay(60);
+        if scrolled {
+            shell.scroll = skipped - top;
+        } else {
+            assert_eq!(lay(60 + top - skipped), (top, top));
+        }
+        let row = first + 3;
+        let click = format!("\x1b[<0;100;{row}M\x1b[<0;100;{row}m");
+        report(&mut shell, &format!("{click}{click}"), Instant::now());
+        assert_eq!(
+            &shell.selected_text(),
+            expected,
+            "first row {first}, scrolled {scrolled}"
+        );
+    }
+}
+
+// right-click-120x40.json. Each shell reads its own clipboard text, never the machine's.
+
+/// A press of the right button at the zero-based (row, column) `press` and its release at
+/// `release`.
+fn right_click(shell: &mut Shell, press: (usize, usize), release: (usize, usize)) {
+    report(
+        shell,
+        &format!(
+            "\x1b[<2;{};{}M\x1b[<2;{};{}m",
+            press.1 + 1,
+            press.0 + 1,
+            release.1 + 1,
+            release.0 + 1
+        ),
+        Instant::now(),
+    );
+}
+
+#[test]
+fn a_right_click_pastes_the_clipboard_text_into_the_draft() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab ");
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "ab QQ");
+}
+
+#[test]
+fn a_right_release_two_cells_from_the_press_pastes_nothing() {
+    for (release, draft) in [
+        ((20, 21), "QQ"),
+        ((21, 21), "QQ"),
+        ((19, 19), "QQ"),
+        ((20, 22), ""),
+        ((22, 20), ""),
+        ((18, 18), ""),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        right_click(&mut shell, (20, 20), release);
+        assert_eq!(
+            shell.composer.draft().text(),
+            draft,
+            "released at {release:?}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_clipboard_leaves_the_screen_as_it_was() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || None;
+    type_text(&mut shell, "abc");
+    let before = shell.screen();
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abc");
+    assert_eq!(shell.screen(), before);
+}
+
+#[test]
+fn a_right_click_clears_the_selection_and_reads_no_clipboard() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || panic!("a right click on a selection reads no clipboard");
+    type_text(&mut shell, "abc");
+    let now = Instant::now();
+    report(&mut shell, "\x1b[<0;3;2M", now);
+    shell.selection.copy_on_select = Some(false);
+    report(&mut shell, "\x1b[<32;20;2M\x1b[<0;20;2m", now);
+    assert!(shell.selection.shown());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert!(!shell.selection.shown());
+    assert_eq!(shell.composer.draft().text(), "abc");
+}
+
+#[test]
+fn a_right_click_between_two_presses_starts_the_click_count_over() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || None;
+    let row = shell
+        .screen()
+        .iter()
+        .position(|row| row.contains("READ-DONE"))
+        .unwrap();
+    let press = format!("\x1b[<0;4;{}M", row + 1);
+    let release = format!("\x1b[<0;4;{}m", row + 1);
+    let now = Instant::now();
+    report(&mut shell, &format!("{press}{release}"), now);
+    right_click(&mut shell, (20, 20), (20, 20));
+    let next = now + Duration::from_millis(100);
+    report(&mut shell, &press, next);
+    assert!(!shell.selection.shown(), "the second press is a first one");
+    report(&mut shell, &release, next);
+    report(&mut shell, &press, next + Duration::from_millis(100));
+    assert!(shell.selection.shown(), "the third press is the second");
+}
+
+/// chunk-jejvrp4j.js `pasteOnButtonRelease`: any button's release ends the right button's
+/// press, so with both held the left one's release leaves no right click.
+#[test]
+fn a_left_release_before_the_right_one_leaves_no_right_click() {
+    for held in [
+        "\x1b[<0;21;21M\x1b[<2;21;21M\x1b[<0;21;21m",
+        "\x1b[<2;21;21M\x1b[<0;21;21m",
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        report(&mut shell, held, Instant::now());
+        report(&mut shell, "\x1b[<2;21;21m", Instant::now());
+        assert_eq!(shell.composer.draft().text(), "", "{held:?}");
+        right_click(&mut shell, (20, 20), (20, 20));
+        assert_eq!(shell.composer.draft().text(), "QQ", "{held:?}");
+    }
+}
+
+/// A bracketed paste ends a chord that waits for its next key, and so does a right click's.
+#[test]
+fn a_right_click_paste_ends_a_waiting_chord() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab");
+    report(&mut shell, "\x18", Instant::now());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abQQ");
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.composer.draft().text(), "");
 }

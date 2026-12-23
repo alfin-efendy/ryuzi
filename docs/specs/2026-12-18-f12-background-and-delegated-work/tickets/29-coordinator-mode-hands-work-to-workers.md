@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/29
 type: story
 title: "Coordinator mode hands work to workers"
-status: ready-for-agent
+status: done
 blocked_by: [04, 09]
 covers: [R65]
 areas: [agent-coordinator]
