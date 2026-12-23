@@ -1186,21 +1186,25 @@ impl Records {
             // An input error is reported as it is, a refusal after "Error: ", neither with a
             // meta (name-space and already-and-switch; the Cron tools' refusals in
             // fixtures/background/cron-print.json, main; Workflow's in
-            // fixtures/background/workflow-paths-print.json, refused).
+            // fixtures/background/workflow-paths-print.json, refused; SendMessage's in
+            // fixtures/background/team-shutdown-print.json, p-forms).
             Report::Refused
                 if tools::worktree::is_tool(&call.name)
                     || tools::cron::is_tool(&call.name)
-                    || call.name == tools::workflow::SPEC.name =>
+                    || call.name == tools::workflow::SPEC.name
+                    || call.name == messaging::SEND.name =>
             {
                 let text = result
                     .content
                     .strip_prefix("<tool_use_error>")
                     .and_then(|s| s.strip_suffix("</tool_use_error>"))
                     .unwrap_or(&result.content);
-                let used = match text.starts_with("InputValidationError") {
-                    true => text.to_owned(),
-                    false => format!("Error: {text}"),
-                };
+                // A refusal for want of the tool says "Error: " itself.
+                let used =
+                    match text.starts_with("InputValidationError") || text.starts_with("Error: ") {
+                        true => text.to_owned(),
+                        false => format!("Error: {text}"),
+                    };
                 (string(&used), String::new())
             }
             // Print mode asks nobody, so a call is never declined there.

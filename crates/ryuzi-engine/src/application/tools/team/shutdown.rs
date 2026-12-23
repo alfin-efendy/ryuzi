@@ -35,7 +35,7 @@ fn how_to_answer(request: &str) -> String {
     format!(
         "Your team lead asks you to shut down. To agree, call SendMessage with this input, \
          `message` being an object and not a string: {approval} That ends you. A plain-text reply \
-         shuts nothing down. To refuse, send the same input with \"approve\": false and a \
+         shuts nothing down. To refuse, answer with \"approve\": false instead and say why in \
          \"reason\"."
     )
 }

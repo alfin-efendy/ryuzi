@@ -106,6 +106,8 @@ fn a_request_to_shut_down_is_read_alone_before_the_rest_of_the_mail() {
     ] {
         assert!(hint.contains(fact), "{fact}: {hint}");
     }
+    // The comparator's words on how to decline are not Ryuzi's (ADR 0025).
+    assert!(!hint.contains("send the same input with"), "{hint}");
     assert!(
         matches!(team.next(&id), Next::Prompt(rest) if rest.contains("\nFIRST_69\n")),
         "the message that waited"

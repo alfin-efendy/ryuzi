@@ -383,7 +383,8 @@ fn recorded_result(case: &str, id: &str) -> String {
 
 /// p-forms and p-forms-off: with teams on, the lead's request is answered as sent, its approval is
 /// an error and a plain string that reads as a protocol frame is refused; without teams the object
-/// is no input, and the frame is refused all the same.
+/// is no input, in the recorded words, and the frame is refused all the same. A refusal's record
+/// says it after `Error: ` and nothing else.
 #[test]
 fn print_mode_takes_the_shutdown_forms_with_teams_on() {
     let send = |id: &str, to: &str, message: Value| {
@@ -437,16 +438,25 @@ fn print_mode_takes_the_shutdown_forms_with_teams_on() {
         let theirs = recorded_result(recorded, "toolu_f69_frame");
         let first = theirs.split(" \u{2014} ").next().unwrap();
         assert!(error && frame.starts_with(first), "{recorded}: {frame}");
+        let record = |id: &str| {
+            let lines = ran.stdout.lines();
+            lines
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .find(|line| line["message"]["content"][0]["tool_use_id"] == id)
+                .expect("the result's record")
+        };
+        let kept = record("toolu_69_frame");
+        let text = frame.strip_prefix("<tool_use_error>").unwrap();
+        let text = text.strip_suffix("</tool_use_error>").unwrap();
+        assert_eq!(kept["tool_use_result"], format!("Error: {text}"));
+        assert_eq!(kept.get("tool_result_meta"), None, "{kept}");
 
         let (asked, error) = result(&ran.requests, "toolu_69_ask");
         let (approved, approval_error) = result(&ran.requests, "toolu_69_approve");
         if !teams {
-            let invalid = "<tool_use_error>InputValidationError: SendMessage";
-            assert!(error && asked.starts_with(invalid), "{asked}");
-            assert!(
-                approval_error && approved.starts_with(invalid),
-                "{approved}"
-            );
+            let theirs = recorded_result(recorded, "toolu_f69_ghost");
+            assert!(error && approval_error);
+            assert_eq!([&asked, &approved], [&theirs, &theirs]);
             continue;
         }
         assert!(!error, "{asked}");
@@ -464,15 +474,40 @@ fn print_mode_takes_the_shutdown_forms_with_teams_on() {
         let first = theirs.split(" To shut down").next().unwrap();
         assert!(approval_error && approved.starts_with(first), "{approved}");
         // The records keep the error as one, and the Model got it as a plain string.
-        let record = ran
-            .stdout
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .find(|line| line["message"]["content"][0]["tool_use_id"] == "toolu_69_approve")
-            .expect("the result's record");
-        assert_eq!(record["tool_use_result"], format!("Error: {approved}"));
-        assert!(record["message"]["content"][0]["content"].is_string());
+        let kept = record("toolu_69_approve");
+        assert_eq!(kept["tool_use_result"], format!("Error: {approved}"));
+        assert!(kept["message"]["content"][0]["content"].is_string());
     }
+}
+
+/// The record of a send whose tool a rule takes away says so after one `Error: `, as any tool's
+/// (fixtures/background/workflow-inline-print.json, the disabled Workflow call).
+#[test]
+fn a_send_without_its_tool_is_recorded_as_one_error() {
+    let input = json!({"to": "ghost", "summary": "note", "message": "HELLO_69"});
+    let queue = [
+        tool_use_script("msg_69", "toolu_69_send", "SendMessage", &input.to_string()),
+        text_script("msg_69_m", "MAIN-DONE"),
+    ];
+    let options = [
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--disallowedTools",
+        "SendMessage",
+    ];
+    let ran = run_with(&queue, true, |_| false, &options, &[]);
+    assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+    let kept = ran
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["message"]["content"][0]["tool_use_id"] == "toolu_69_send")
+        .expect("the result's record");
+    let used = kept["tool_use_result"].as_str().unwrap();
+    let first = "Error: No such tool available: SendMessage. SendMessage is ";
+    assert!(used.starts_with(first), "{used}");
+    assert!(!used.contains("tool_use_error"), "{used}");
 }
 
 /// p-held and p-held-1000: print mode has no team, so it sends its lead no shutdown prompt and

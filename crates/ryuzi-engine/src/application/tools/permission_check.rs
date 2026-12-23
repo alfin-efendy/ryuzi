@@ -805,7 +805,13 @@ impl<E: Effects> Actions<E> {
             // An object is one of a team's protocol messages, where the schema takes them.
             let object = (call.input.get("message")).filter(|message| !message.is_string());
             if let Some(object) = object {
-                if !judged.takes_protocol() || messaging::Protocol::parse(object).is_none() {
+                if !judged.takes_protocol() {
+                    let issue = tool_search::mistyped("message", "string", object);
+                    return refused(format!(
+                        "InputValidationError: {name} failed due to the following issue:\n{issue}"
+                    ));
+                }
+                if messaging::Protocol::parse(object).is_none() {
                     return invalid();
                 }
             }
