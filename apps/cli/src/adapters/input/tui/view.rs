@@ -797,6 +797,12 @@ pub enum Entry {
         name: String,
         body: String,
     },
+    /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
+    /// and its prompt (fixtures/background/subagent-view-activity-120x40.json).
+    AgentPrompt {
+        from_main: bool,
+        prompt: String,
+    },
     /// Consecutive calls of a Turn that ran, folded into one row ([`grouped`]).
     Group(Vec<grouped::Folded>),
     /// Rows drawn as they are, with no blank row between them.
@@ -1060,6 +1066,15 @@ impl Entry {
             Entry::FileError {
                 rows, path, error, ..
             } if verbose => results::error_rows(rows, path, error, width),
+            Entry::AgentPrompt { from_main, prompt } => {
+                let mut laid = Laid::from(match from_main {
+                    true => vec!["› From main".into()],
+                    false => Vec::new(),
+                });
+                let prompt = format!("{} {prompt}", super::glyphs::glyphs().pointer);
+                laid.append(Laid::wrapped(&prompt, width, "", ""));
+                laid
+            }
             Entry::Group(members) => grouped::laid(members, width, verbose, classic),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
                 let mut laid = Laid::default();
@@ -1331,6 +1346,10 @@ pub fn export(
                 result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),
+            Entry::AgentPrompt { from_main, prompt } => Entry::AgentPrompt {
+                from_main: *from_main,
+                prompt: redact(prompt),
+            },
         };
         // File and clipboard exports keep the redacted Markdown source of a diagram.
         let rendered = match &entry {
