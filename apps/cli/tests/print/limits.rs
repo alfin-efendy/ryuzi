@@ -20,11 +20,7 @@ const CHILD: &str = "You are a sub-agent:";
 /// The longest a case waits for what it holds a reply for, and for its run to end.
 const BOUND: Duration = Duration::from_secs(90);
 /// The tools the recording offers that this build does not have.
-const NOT_BUILT: [&str; 3] = [
-    "DeferredToolPlaceholder",
-    "ReportFindings",
-    "ScheduleWakeup",
-];
+const NOT_BUILT: [&str; 2] = ["DeferredToolPlaceholder", "ReportFindings"];
 const PROMPT: [&str; 7] = [
     "-p",
     "Run the sub-agent.",

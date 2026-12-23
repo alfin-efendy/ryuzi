@@ -8,6 +8,7 @@ const PROMPT: &str = "Say the fire word.";
 /// A one-shot job of the Session due at `next`, in milliseconds since the Unix epoch.
 fn job(prompt: &str, next: f64) -> Job {
     Job {
+        wake_up: None,
         id: "0123abcd".into(),
         cron: "7 * * * *".into(),
         prompt: prompt.into(),
@@ -27,6 +28,342 @@ fn rows_with<'a>(shell: &'a Shell<'_>, text: &str) -> Vec<&'a Entry> {
     let rows = shell.transcript.iter();
     rows.filter(|entry| matches!(entry, Entry::Row(row) if row.contains(text)))
         .collect()
+}
+
+const TICK: &str = "check the build";
+
+/// A reply that calls ScheduleWakeup with `input`.
+fn wake(id: &str, input: serde_json::Value) -> Vec<Content> {
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    vec![Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "ScheduleWakeup".into(),
+        input,
+    })]
+}
+
+/// A reply that schedules the next tick of `prompt`, marked as `noop` when given.
+fn pace(id: &str, prompt: &str, noop: Option<bool>) -> Vec<Content> {
+    let mut input =
+        serde_json::json!({"delaySeconds": 60, "reason": "Watching.", "prompt": prompt});
+    if let Some(noop) = noop {
+        input["noop"] = noop.into();
+    }
+    wake(id, input)
+}
+
+/// Makes the pending wake-up due, lets the shell take it up and waits until `requests` requests
+/// were answered.
+fn fire(shell: &mut Shell<'_>, record: &ToolRecord, requests: usize) {
+    crate::application::tools::judged(&record.judgement).due_wake_ups();
+    shell.tick(Instant::now());
+    shell.wait(|shell| record.provider.requests().len() == requests && !shell.conversation.busy());
+}
+
+/// The wake-up rows the screen shows.
+fn resumed(shell: &Shell<'_>) -> Vec<String> {
+    let rows = shell.screen().into_iter();
+    rows.filter(|row| row.starts_with("∷ Ryuzi resuming /loop wakeup ("))
+        .collect()
+}
+
+/// loop-120x40.json, tty-noop: a due wake-up shows its row and runs its prompt as the user's text;
+/// ticks marked unchanged are folded under the next tick's row, which counts them since the first,
+/// and the prompt is sent behind a note that counts them; after a changed tick the next row stands
+/// on its own; the detailed transcript shows every tick.
+#[test]
+fn a_wake_up_runs_its_prompt_and_unchanged_ticks_fold() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        pace("a", TICK, None),
+        text("SCHEDULED-LOOP"),
+        pace("b", TICK, Some(true)),
+        text("TICK-ONE-QUIET"),
+        pace("c", TICK, Some(true)),
+        text("TICK-TWO-QUIET"),
+        pace("d", TICK, Some(false)),
+        text("TICK-THREE-WORK"),
+        wake("e", serde_json::json!({"stop": true})),
+        text("LOOP-STOPPED"),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Watch the build.");
+    assert!(resumed(&shell).is_empty());
+
+    fire(&mut shell, &record, 4);
+    let first = resumed(&shell);
+    let [first] = first.as_slice() else {
+        panic!("{first:?}")
+    };
+    let when = first
+        .strip_prefix("∷ Ryuzi resuming /loop wakeup (")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{first}"));
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("● TICK-ONE-QUIET"), "{screen}");
+    assert!(!screen.contains("❯ check the build"), "{screen}");
+    let requests = record.provider.requests();
+    assert_eq!(requests[2].messages.last(), Some(&user(TICK)));
+
+    fire(&mut shell, &record, 6);
+    let rows = resumed(&shell);
+    let [second] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    let since = format!(" \u{b7} 1 no-op tick since {when}");
+    assert!(second.ends_with(&since), "{second}");
+    let screen = shell.screen().join("\n");
+    assert!(!screen.contains("TICK-ONE-QUIET"), "{screen}");
+    assert!(screen.contains("● SCHEDULED-LOOP"), "{screen}");
+    let requests = record.provider.requests();
+    let noted = |request: usize, start: &str| {
+        matches!(requests[request].messages.last(),
+            Some(Message::ExpandedPrompt { metadata, body, .. })
+                if metadata.starts_with(start) && body == TICK)
+    };
+    assert!(noted(4, "[1 earlier /loop wakeup "), "{:?}", requests[4]);
+
+    fire(&mut shell, &record, 8);
+    let rows = resumed(&shell);
+    let [third] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    let since = format!(" \u{b7} 2 no-op ticks since {when}");
+    assert!(third.ends_with(&since), "{third}");
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[6].messages.last(),
+            Some(Message::ExpandedPrompt { metadata, .. })
+                if metadata.starts_with("[2 earlier /loop wakeups ")),
+        "{:?}",
+        requests[6]
+    );
+    let third = third.clone();
+
+    fire(&mut shell, &record, 10);
+    let rows = resumed(&shell);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0], third);
+    assert!(!rows[1].contains("no-op"), "{rows:?}");
+    let requests = record.provider.requests();
+    assert_eq!(requests[8].messages.last(), Some(&user(TICK)));
+    let stopped = format!("{:?}", requests[9].messages.last().unwrap());
+    assert!(stopped.contains("no pending wakeup to cancel"), "{stopped}");
+
+    shell.key(Key::CtrlO);
+    let detailed = shell.screen().join("\n");
+    assert_eq!(resumed(&shell).len(), 4, "{detailed}");
+    for reply in ["TICK-ONE-QUIET", "TICK-TWO-QUIET", "TICK-THREE-WORK"] {
+        assert!(detailed.contains(reply), "{detailed}");
+    }
+    shell.key(Key::CtrlO);
+    assert_eq!(resumed(&shell).len(), 2);
+}
+
+/// A tick after which the user wrote is not folded away.
+#[test]
+fn a_tick_the_user_answered_is_not_folded() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        pace("a", TICK, None),
+        text("Scheduled."),
+        pace("b", TICK, Some(true)),
+        text("TICK-ONE-QUIET"),
+        text("Answer."),
+        pace("c", TICK, Some(true)),
+        text("TICK-TWO-QUIET"),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Watch the build.");
+    fire(&mut shell, &record, 4);
+    shell.prompt("Anything yet?");
+    fire(&mut shell, &record, 7);
+    let rows = resumed(&shell);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(!rows[1].contains("no-op"), "{rows:?}");
+    let requests = record.provider.requests();
+    assert_eq!(requests[5].messages.last(), Some(&user(TICK)));
+}
+
+/// loop-120x40.json, tty-esc: Esc on an empty composer cancels the pending wake-up and says so.
+#[test]
+fn escape_cancels_the_pending_wake_up() {
+    let mut boot = Boot::default();
+    let turns = vec![pace("a", TICK, None), text("Scheduled.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Watch the build.");
+    let cancelled = |screen: &[String]| {
+        let mut rows = screen.iter();
+        rows.any(|row| row.trim() == "Pending wakeup cancelled")
+    };
+    // Esc that leaves shell mode is the composer's alone (chunk-7efwbsvy.js `isEscapeTaken`).
+    shell.key(Key::Char('!'));
+    shell.key(Key::Esc);
+    assert!(!shell.composer.shell_mode());
+    assert!(!cancelled(&shell.screen()));
+    shell.key(Key::Esc);
+    let screen = shell.screen();
+    assert!(cancelled(&screen), "{screen:#?}");
+    crate::application::tools::judged(&record.judgement).due_wake_ups();
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 2);
+}
+
+/// Esc that stops a Turn cancels the wake-up the Turn set as well, and says so
+/// (chunk-7efwbsvy.js `wr`, chunk-3cxhyny5.js `i1t`; not measured).
+#[test]
+fn escape_that_stops_a_turn_cancels_its_wake_up() {
+    let mut boot = Boot::default();
+    // The call's reply comes at once; the one after it waits at the gate.
+    let (provider, release) = anthropic()
+        .turns(vec![pace("a", TICK, None)])
+        .gated(&["Scheduled."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.enter("Watch the build.");
+    shell.wait(|_| record.provider.requests().len() == 2);
+    shell.key(Key::Esc);
+    let screen = shell.screen();
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.trim() == "Pending wakeup cancelled"),
+        "{screen:#?}"
+    );
+    (0..3).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| !shell.conversation.busy() && shell.conversation.can_resume());
+    crate::application::tools::judged(&record.judgement).due_wake_ups();
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 2);
+}
+
+/// Of the two keys that send a queued prompt in place of the running Turn, Esc cancels the
+/// pending wake-up; the send key leaves it, as it is no abort (chunk-7efwbsvy.js `_rt` names
+/// Esc and Ctrl+C alone).
+#[test]
+fn only_escape_cancels_the_wake_up_as_a_queued_prompt_is_sent() {
+    for key in [Key::Esc, Key::SendNow] {
+        let mut boot = Boot::default();
+        let (provider, release) = anthropic()
+            .turns(vec![pace("a", TICK, None)])
+            .gated(&["Scheduled."]);
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            Policy::default(),
+            None,
+            read_places(),
+            vec![],
+            true,
+        );
+        shell.enter("Watch the build.");
+        shell.wait(|_| record.provider.requests().len() == 2);
+        shell.enter("Instead.");
+        shell.key(key);
+        // Enough for the interrupted reply's stream and the next one's.
+        (0..6).for_each(|_| release.send(()).unwrap());
+        shell.wait(|shell| {
+            record.provider.requests().len() == 3
+                && !shell.conversation.busy()
+                && shell.conversation.can_resume()
+        });
+        let pending = crate::application::tools::judged(&record.judgement).cancel_wake_ups();
+        assert_eq!(pending, usize::from(key == Key::SendNow), "{key:?}");
+    }
+}
+
+/// loop-120x40.json, tty-no-rearm and tty-keepalive: a tick that calls ScheduleWakeup for
+/// nothing ends the loop; with RYUZI_LOOP_KEEPALIVE it is given one fallback wake-up.
+#[test]
+fn the_keepalive_gives_a_tick_that_scheduled_nothing_one_fallback() {
+    for keepalive in [false, true] {
+        let mut boot = Boot::default();
+        let turns = vec![
+            pace("a", TICK, None),
+            text("Scheduled."),
+            text("TICK-NOT-REARMED"),
+            wake("s", serde_json::json!({"stop": true})),
+            text("LOOP-STOPPED"),
+        ];
+        let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+        crate::application::tools::judged(&record.judgement).keep_loops = keepalive;
+        shell.prompt("Watch the build.");
+        fire(&mut shell, &record, 3);
+        shell.prompt("Stop it.");
+        let requests = record.provider.requests();
+        let stopped = format!("{:?}", requests[4].messages.last().unwrap());
+        let said = match keepalive {
+            true => "cancelled 1 pending wakeup(s)",
+            false => "no pending wakeup to cancel",
+        };
+        assert!(stopped.contains(said), "{keepalive}: {stopped}");
+    }
+}
+
+/// loop-120x40.json, tty-noop (the submitted prompt): a typed /loop is sent as the command's
+/// tags and its instruction, and the transcript shows what was typed.
+#[test]
+fn a_typed_loop_command_sends_its_instruction() {
+    let mut boot = Boot::default();
+    let turns = vec![text("Looping.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("/loop check the build");
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("❯ /loop check the build"), "{screen}");
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[0].messages.last(),
+            Some(Message::ExpandedPrompt { metadata, body, .. })
+                if metadata.starts_with("<command-message>loop</command-message>")
+                    && body.ends_with("## Input\n\ncheck the build")),
+        "{:?}",
+        requests[0].messages
+    );
+}
+
+/// A due `/loop` prompt is expanded as a typed one is, and echoed (loop-120x40.json,
+/// tty-no-rearm).
+#[test]
+fn a_due_loop_command_is_expanded_and_echoed() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        pace("a", "/loop check the build", None),
+        text("Scheduled."),
+        text("TICK"),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    // The Session's skills hold the bundled commands, as a launch with slash commands gives them.
+    let catalog = crate::domain::command::Catalog::new(Vec::new(), Vec::new(), false);
+    shell.conversation.refresh_skills(catalog);
+    shell.prompt("Watch the build.");
+    fire(&mut shell, &record, 3);
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("❯ /loop check the build"), "{screen}");
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[2].messages.last(),
+            Some(Message::ExpandedPrompt { line, metadata, body })
+                if line == "/loop check the build"
+                    && metadata.starts_with("<command-message>loop</command-message>")
+                    && body.ends_with("## Input\n\ncheck the build")),
+        "{:?}",
+        requests[2].messages
+    );
 }
 
 /// A job that comes due while a summary is being written waits for its end, and then runs once.

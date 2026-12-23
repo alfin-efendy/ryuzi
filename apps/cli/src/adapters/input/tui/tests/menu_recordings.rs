@@ -82,7 +82,8 @@ fn check(
     );
 }
 
-// Without the bundled skills but /debug the description column is 23 and more entries fit.
+// Without the bundled skills but /debug and /loop the description column is 23 and more entries
+// fit.
 fn builtins(entries: &[(&str, &str)], selected: usize) -> Vec<String> {
     entries
         .iter()
@@ -248,8 +249,9 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
     let mut all = Vec::new();
     for entry in launch["entries"].as_array().unwrap() {
         let label = entry["label"].as_str().unwrap();
-        // Of the bundled skills Ryuzi ships /debug only (fixtures/terminal/debug-command-120x40.json).
-        if label != "/debug"
+        // Of the bundled skills Ryuzi ships /debug (fixtures/terminal/debug-command-120x40.json)
+        // and /loop.
+        if !matches!(label, "/debug" | "/loop")
             && entry["rows"][0]
                 .as_str()
                 .unwrap()
@@ -283,6 +285,7 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
             "/debug" => "Turn on debug logging and investigate problems",
             "/init" => "Initialize a new AGENTS.md file with codebase documentation",
             "/insights" => "Generate a report analyzing your Ryuzi sessions",
+            "/loop" => "Run a task again and again, at an interval or at the model's pace",
             "/team-onboarding" => "Help teammates ramp on Ryuzi with a guide from your usage",
             _ => {
                 all.push(
@@ -455,7 +458,7 @@ fn narrow_commands(step: &Value) -> Vec<Vec<String>> {
             .find_map(|v| v.as_str()?.strip_prefix("  ❯ "))
             .unwrap();
         let label = line.split_whitespace().next().unwrap();
-        if line.contains("{bundledSkillDescription") && label != "/debug" {
+        if line.contains("{bundledSkillDescription") && !matches!(label, "/debug" | "/loop") {
             continue;
         }
         if label == "/context" {

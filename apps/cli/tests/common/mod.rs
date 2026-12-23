@@ -26,7 +26,7 @@ use json::Json;
 /// fixtures/background/subagent-offer-print.json offers Agent first,
 /// fixtures/background/list-agents-command-120x40.json ListAgents directly, and Workflow between
 /// ToolSearch and Write (fixtures/background/workflow-inline-print.json, wf-quick).
-pub const OFFERED: [&str; 11] = [
+pub const OFFERED: [&str; 12] = [
     "Agent",
     "Bash",
     "Edit",
@@ -34,6 +34,7 @@ pub const OFFERED: [&str; 11] = [
     "Grep",
     "ListAgents",
     "Read",
+    "ScheduleWakeup",
     "Skill",
     "ToolSearch",
     "Workflow",
@@ -59,7 +60,7 @@ pub const SUBAGENT_OFFERED: [&str; 10] = [
 ];
 /// First main request in fixtures/background/subagent-run-120x40.json and
 /// fixtures/authorization/ask-user-question-single-and-other-120x40.json, restricted to Ryuzi.
-pub const SHELL_OFFERED: [&str; 11] = [
+pub const SHELL_OFFERED: [&str; 12] = [
     "Agent",
     "AskUserQuestion",
     "Bash",
@@ -68,6 +69,7 @@ pub const SHELL_OFFERED: [&str; 11] = [
     "Grep",
     "ListAgents",
     "Read",
+    "ScheduleWakeup",
     "Skill",
     "ToolSearch",
     "Write",

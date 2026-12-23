@@ -7,6 +7,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -116,6 +117,9 @@ pub struct Job {
     /// When it runs next in this Session, worked out when it was made and each time it ran;
     /// none for a job of the file that another Session made.
     pub next: Option<f64>,
+    /// For a dynamic /loop's wake-up, whether the call that set it marked its tick unchanged
+    /// (`noop`); none for a Cron job.
+    pub wake_up: Option<bool>,
 }
 
 impl Job {
@@ -135,12 +139,26 @@ pub struct Fired {
     pub id: String,
     pub prompt: String,
     pub at: i64,
+    /// [`Job::wake_up`] of the job.
+    pub wake_up: Option<bool>,
 }
 
 /// The Session's jobs, shared by the main conversation, its sub-agents and the shell: each
 /// clone of the judgement holds the same jobs.
 #[derive(Debug, Clone, Default)]
-pub struct Store(Arc<Mutex<Vec<Job>>>);
+pub struct Store {
+    jobs: Arc<Mutex<Vec<Job>>>,
+    pub(super) pacing: Arc<Pacing>,
+}
+
+/// How the Model last paced a dynamic /loop, for the keepalive.
+#[derive(Debug, Default)]
+pub(super) struct Pacing {
+    /// Set by a ScheduleWakeup call since the last wake-up was taken up.
+    pub(super) paced: AtomicBool,
+    /// Set once the keepalive has set a fallback wake-up, until the Model calls ScheduleWakeup.
+    pub(super) kept: AtomicBool,
+}
 
 impl PartialEq for Store {
     /// The jobs are no part of what a call is judged against.
@@ -152,8 +170,8 @@ impl PartialEq for Store {
 impl Eq for Store {}
 
 impl Store {
-    fn jobs(&self) -> MutexGuard<'_, Vec<Job>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(super) fn jobs(&self) -> MutexGuard<'_, Vec<Job>> {
+        self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Ends the jobs of a Session that another one takes the place of. A durable job, which the
@@ -162,7 +180,8 @@ impl Store {
     pub(super) fn leave_session(&mut self) {
         let mut jobs = self.jobs().clone();
         jobs.retain(|job| job.durable);
-        self.0 = Arc::new(Mutex::new(jobs));
+        self.jobs = Arc::new(Mutex::new(jobs));
+        self.pacing = Arc::default();
     }
 }
 
@@ -172,17 +191,25 @@ impl super::Judgement {
     pub fn plant_job(&self, job: Job) {
         self.cron.jobs().push(job);
     }
+
+    /// Makes the pending wake-up of a dynamic loop due, for a test of what it does.
+    pub fn due_wake_ups(&self) {
+        let mut jobs = self.cron.jobs();
+        for job in jobs.iter_mut().filter(|job| job.wake_up.is_some()) {
+            job.next = Some(0.0);
+        }
+    }
 }
 
 /// Milliseconds since the Unix epoch.
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as i64)
 }
 
 /// A new job ID: eight lowercase hex digits.
-fn new_id() -> String {
+pub(super) fn new_id() -> String {
     let bits = RandomState::new().hash_one((Instant::now(), SystemTime::now()));
     format!("{:08x}", bits as u32)
 }
@@ -328,6 +355,7 @@ fn job_of(task: &Map<String, Value>) -> Job {
             .and_then(Value::as_f64)
             .map(|at| at as i64),
         next: None,
+        wake_up: None,
     }
 }
 
@@ -486,6 +514,7 @@ impl<E: Effects> Actions<E> {
             durable,
             last_fired_at: None,
             next: None,
+            wake_up: None,
         };
         if durable {
             self.persist(&job)?;
@@ -645,14 +674,23 @@ impl<E: Effects> Actions<E> {
     /// durable one runs as its file holds it now, one gone from its file is dropped instead, and
     /// one whose file cannot be read is looked at again in a second.
     pub fn due_scheduled(&mut self, now: i64) -> Option<Fired> {
+        self.take_due(now, |_| true)
+    }
+
+    /// [`Actions::due_scheduled`] among the jobs `among` keeps.
+    pub(super) fn take_due(&mut self, now: i64, among: impl Fn(&Job) -> bool) -> Option<Fired> {
         let store = self.judged().cron.clone();
         let mut due = {
             let jobs = store.jobs();
             let due = jobs
                 .iter()
+                .filter(|job| among(job))
                 .filter_map(|job| Some((job.next.filter(|&at| at <= now as f64)?, job)));
             due.min_by(|(a, _), (b, _)| a.total_cmp(b))?.1.clone()
         };
+        if due.wake_up.is_some() {
+            store.pacing.paced.store(false, Ordering::Relaxed);
+        }
         let last = |job: &Job| !job.recurring || now >= job.created_at + cron::MAX_AGE_MS;
         if due.durable {
             let id = due.id.as_str();
@@ -695,6 +733,7 @@ impl<E: Effects> Actions<E> {
             id: due.id,
             prompt: due.prompt,
             at: now,
+            wake_up: due.wake_up,
         })
     }
 }
@@ -930,6 +969,7 @@ mod tests {
             durable: false,
             last_fired_at: None,
             next: Some(60_000.0),
+            wake_up: None,
         });
         for at in [60_000, cron::MAX_AGE_MS - 1] {
             assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Again.");
@@ -962,6 +1002,7 @@ mod tests {
                 durable: false,
                 last_fired_at: None,
                 next: Some(next),
+                wake_up: None,
             });
         }
         // Each Turn takes 130 seconds from 00:06 on, so the first job is due at every look.
