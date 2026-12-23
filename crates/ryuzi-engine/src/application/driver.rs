@@ -20,7 +20,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::chat::{AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing};
+use super::chat::{
+    AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing, USER_INTERRUPT,
+};
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
 use super::retry::{Interrupt, Retrying};
@@ -201,8 +203,8 @@ struct SessionState {
     spending: Mutex<Spending>,
     launching: Mutex<Option<launcher::Launching>>,
     workers: Mutex<launcher::Workers>,
-    /// The workflow switches of the Session and the client's entrypoint ([`Handle::orchestrate`]).
-    orchestration: OnceLock<(Switches, Entrypoint)>,
+    /// The workflow switches of the Session ([`Handle::orchestrate`]).
+    orchestration: OnceLock<Switches>,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -892,6 +894,8 @@ pub struct Submission {
     pub options: Options,
     pub outgoing: Outgoing,
     pub prompt: Option<String>,
+    /// The user typed the prompt in the shell, so that the `ultracode` keyword in it counts.
+    pub typed: bool,
     pub prompt_hooks_ran: bool,
     pub interrupt: Option<Interrupt>,
     pub recorded: Message,
@@ -971,10 +975,9 @@ fn run<E: Effects>(
         attached,
         hooks,
         log: worker_log,
-        prompt,
+        typed,
         ..
     } = turn.input;
-    let typed_prompt = prompt.is_some();
     let mut actions = turn.actions.map(|actions| (actions, hooks));
     let journal = turn.journal;
     // An interrupted Turn may finish while its replacement has a different budget.
@@ -996,19 +999,20 @@ fn run<E: Effects>(
     // A typed line asks by its words; an expanded command's line starts with `/` and asks for
     // nothing. A Turn that answers a Session handed over added these already.
     let orchestration = match (session.orchestration.get(), &recorded_before) {
-        (Some((switches, entrypoint)), None) if actions.is_some() => {
-            let messages = &outgoing.request.messages;
-            let before = messages
-                .iter()
-                .rposition(|m| matches!(m, Message::User(_) | Message::ExpandedPrompt { .. }))
-                .unwrap_or(messages.len());
-            let typed = match &recorded {
-                Message::User(text) if typed_prompt && *entrypoint == Entrypoint::Shell => {
-                    Some(text.as_str())
-                }
+        (Some(switches), None) if actions.is_some() => {
+            let request = &outgoing.request;
+            let line = match &recorded {
+                Message::User(text) => Some(text.as_str()),
+                // The first of the prompts queued together (chunk-7efwbsvy.js, `ur`).
+                Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+                    Content::Text(text) if text != USER_INTERRUPT => Some(text.as_str()),
+                    _ => None,
+                }),
                 _ => None,
             };
-            switches.notes(&messages[..before], typed, &outgoing.request.model)
+            let environment = request.context.environment.as_deref();
+            let line = line.filter(|_| typed);
+            switches.notes(&request.messages, environment, line, &request.model)
         }
         _ => Vec::new(),
     };
@@ -1064,7 +1068,11 @@ fn run<E: Effects>(
     }
     if !orchestration.is_empty() {
         let added = orchestration.iter().cloned();
-        outgoing.request.messages.extend(added.clone());
+        let request = &mut outgoing.request;
+        request.messages.extend(added.clone());
+        if let Some(environment) = &mut Arc::make_mut(&mut request.context).environment {
+            hooks::in_environment(&mut request.messages, environment);
+        }
         let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
         log.records.extend(added.map(Record::Message));
         notes.extend(orchestration);
@@ -2394,9 +2402,9 @@ impl<E: Effects + Send + 'static> Handle<E> {
     }
 
     /// Adds to each Turn what `switches` ask of the Model: the `ultracode` setting's standing
-    /// instruction and, in the shell, what the keyword in a typed prompt asks for.
-    pub fn orchestrate(&self, switches: Switches, entrypoint: Entrypoint) {
-        let _ = self.owner.session.orchestration.set((switches, entrypoint));
+    /// instruction and what the keyword in a prompt the user typed asks for.
+    pub fn orchestrate(&self, switches: Switches) {
+        let _ = self.owner.session.orchestration.set(switches);
     }
 
     /// Prices the Session's replies with the user's `modelPricing` table, `prices`, which the

@@ -452,6 +452,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             },
             outgoing,
             prompt: user.then(|| typed.to_owned()),
+            // The keyword adds nothing in print mode (ultracode-print.json).
+            typed: false,
             prompt_hooks_ran: user,
             interrupt: Some(self.interrupt.clone()),
             recorded: prompt.clone(),

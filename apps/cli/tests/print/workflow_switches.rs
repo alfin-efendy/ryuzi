@@ -321,6 +321,38 @@ fn the_ultracode_setting_stands_in_every_request() {
     }
 }
 
+/// The first prompt's instruction joins the environment message, which follows the prompt, on that
+/// request and after a resume.
+#[test]
+fn the_standing_instruction_joins_the_environment_message() {
+    let recorded = ultracode()["placement"].clone();
+    let case = ultracode_case("uc-resume");
+    let dirs = prepared(&case);
+    let mock = provider(&dirs, &[], &[]);
+    let mut session = String::new();
+    for turn in &case["turns"].as_array().unwrap()[..2] {
+        session = session_id(&launch(&dirs, &case, &argv(turn, &session), "", &mock));
+    }
+    let bodies = main_bodies(mock.finish_log());
+    assert_eq!(bodies.len(), 2);
+    for body in &bodies {
+        let messages = body["messages"].as_array().unwrap();
+        let first = &messages[..recorded["roles"].as_array().unwrap().len()];
+        let roles: Vec<_> = first.iter().map(|m| m["role"].clone()).collect();
+        assert_eq!(json!(roles), recorded["roles"]);
+        let at = recorded["message"].as_u64().unwrap() as usize;
+        let text = messages[at]["content"].to_string();
+        let find = |start: &str| {
+            text.find(start)
+                .unwrap_or_else(|| panic!("{start}: {text}"))
+        };
+        assert!(find("# Environment") < find("Ultracode is on"));
+        // The reply follows, if any: no other system message.
+        let next = messages.get(first.len()).map(|m| &m["role"]);
+        assert!(next.is_none_or(|role| role == "assistant"), "{next:?}");
+    }
+}
+
 #[test]
 fn a_resumed_session_repeats_the_instruction_in_short_after_ten_prompts() {
     let case = ultracode_case("uc-resume");

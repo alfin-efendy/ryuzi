@@ -634,7 +634,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     let actions = Arc::new(Mutex::new(actions));
     let mut turns = driver::Handle::new(turns);
     turns.actions = Some(actions.clone());
-    turns.orchestrate(switches, entrypoint);
+    turns.orchestrate(switches);
     let session = Session {
         turns,
         actions,

@@ -2275,6 +2275,8 @@ impl Conversation {
             self.judgement = shared.judgement();
             self.workflows
                 .follow(shared.launched_workflows(), shared.orchestration());
+            #[cfg(test)]
+            self.turns.orchestrate(shared.orchestration());
         }
         #[cfg(test)]
         self.turns.set_test_actions(actions.clone());

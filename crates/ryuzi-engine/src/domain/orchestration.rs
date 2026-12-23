@@ -6,6 +6,7 @@
 //! ultracode-120x40.json). The words the Model is sent are Ryuzi's (ADR 0025, ADR 0079).
 
 use super::action::Content;
+use super::retry::js_integer;
 use super::session::Message;
 
 /// The Models the `ultracode` setting works on. Only the one the recordings use (the ledger row
@@ -105,10 +106,12 @@ impl Switches {
             word("RYUZI_WORKFLOWS").as_deref(),
             Some("0" | "false" | "no" | "off")
         );
+        // As the comparator reads a whole number (chunk-9684av70.js `U.int`).
         let count = |name: &str| {
             word(name)
-                .and_then(|value| value.parse::<u64>().ok())
-                .filter(|value| *value >= 1)
+                .map(|value| js_integer(&value))
+                .filter(|value| value.is_finite() && *value >= 1.0)
+                .map(|value| value as u64)
         };
         Switches {
             on: !disabled
@@ -166,28 +169,47 @@ impl Switches {
         scheduled > agents || tokens.max(projected) > cap
     }
 
-    /// The messages a Turn of `model` adds after its prompt, whose history before that prompt is
-    /// `history`: what the keyword in `typed`, the line the user typed in the shell, asks for, and
-    /// what the `ultracode` setting says now.
-    pub fn notes(&self, history: &[Message], typed: Option<&str>, model: &str) -> Vec<Message> {
+    /// The messages a Turn of `model` adds after its prompt, the last of the request's `messages`:
+    /// what the keyword in `typed`, the line the user typed in the shell, asks for, and what the
+    /// `ultracode` setting says now. The request's `environment` holds the first prompt's texts.
+    pub fn notes(
+        &self,
+        messages: &[Message],
+        environment: Option<&str>,
+        typed: Option<&str>,
+        model: &str,
+    ) -> Vec<Message> {
         if !self.on {
             return Vec::new();
         }
+        let prompt = messages.iter().rposition(is_prompt);
+        let history = &messages[..prompt.unwrap_or(messages.len())];
         let keyword = (self.keyword_trigger && typed.is_some_and(has_keyword)).then_some(KEYWORD);
         keyword
             .into_iter()
-            .chain(self.standing(history, model))
+            .chain(self.standing(history, environment, model))
             .map(|note| Message::System(note.to_owned()))
             .collect()
     }
 
     /// The standing instruction due after `history`: in full when none stands, in short once
     /// [`REPEAT_AFTER`] prompts followed the last one, and the note that it ended.
-    fn standing(&self, history: &[Message], model: &str) -> Option<&'static str> {
+    fn standing(
+        &self,
+        history: &[Message],
+        environment: Option<&str>,
+        model: &str,
+    ) -> Option<&'static str> {
+        let in_environment = environment.is_some_and(|text| text.contains(FULL));
+        let first = history.iter().position(is_typed);
         let mut prompts = 0;
         let mut stands = false;
-        for message in history.iter().rev() {
+        for (at, message) in history.iter().enumerate().rev() {
             match message {
+                _ if in_environment && Some(at) == first => {
+                    stands = true;
+                    break;
+                }
                 Message::System(text) if text == FULL || text == SPARSE => {
                     stands = true;
                     break;
@@ -206,14 +228,23 @@ impl Switches {
     }
 }
 
-fn is_prompt(message: &Message) -> bool {
+/// Whether the environment message may follow `message`: the first of these is its prompt.
+fn is_typed(message: &Message) -> bool {
+    matches!(message, Message::User(_) | Message::ExpandedPrompt { .. })
+}
+
+/// Whether `message` is a prompt: one text, or several in blocks. A prompt's images are a message
+/// of their own after it, and tool results answer a reply.
+pub fn is_prompt(message: &Message) -> bool {
     match message {
-        Message::User(_) | Message::ExpandedPrompt { .. } => true,
-        Message::UserBlocks(blocks) => !blocks
-            .iter()
-            .any(|block| matches!(block, Content::ToolResult(_))),
-        _ => false,
+        Message::UserBlocks(blocks) => matches!(blocks.first(), Some(Content::Text(_))),
+        message => is_typed(message),
     }
+}
+
+/// Whether `text` is one [`Switches::notes`] adds.
+pub fn is_note(text: &str) -> bool {
+    [KEYWORD, FULL, SPARSE, OFF].contains(&text)
 }
 
 /// Whether `text` holds the word `ultracode` as an ask: in any case, a word of its own, not part
@@ -287,5 +318,60 @@ fn closing(opened: char) -> Option<char> {
         '[' => Some(']'),
         '(' => Some(')'),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODEL: &str = "claude-opus-5-5";
+
+    fn ultracode() -> Switches {
+        let settings = Settings {
+            ultracode: Some(true),
+            ..Settings::default()
+        };
+        Switches::new(settings, |_| None)
+    }
+
+    fn text(text: &str) -> Content {
+        Content::Text(text.into())
+    }
+
+    /// Several notifications told together, prompts queued together and a shell command are a
+    /// message of blocks each (fixtures/background/print-concurrency-print.json, two-held).
+    #[test]
+    fn a_prompt_of_blocks_does_not_repeat_the_standing_instruction() {
+        let mut messages = vec![Message::User("Go.".into())];
+        messages.extend(ultracode().notes(&messages, None, None, MODEL));
+        assert_eq!(messages[1..], [Message::System(FULL.into())]);
+        messages.push(Message::Assistant("Started.".into()));
+        messages.push(Message::UserBlocks(vec![
+            text("One ended.\n"),
+            text("Two ended."),
+        ]));
+        assert_eq!(ultracode().notes(&messages, None, None, MODEL), []);
+        // Nor when the environment message holds it.
+        messages.remove(1);
+        let environment = format!("# Environment\n\n{FULL}");
+        let notes = ultracode().notes(&messages, Some(&environment), None, MODEL);
+        assert_eq!(notes, []);
+    }
+
+    /// As the comparator reads a whole number (chunk-9684av70.js `U.int`): `2 agents` is 2.
+    #[test]
+    fn a_size_warning_variable_is_read_up_to_its_first_other_character() {
+        for (value, warned) in [
+            ("2", true),
+            ("2 agents", true),
+            ("3", false),
+            ("two", false),
+        ] {
+            let switches = Switches::new(Settings::default(), |name| {
+                (name == "RYUZI_WORKFLOW_SIZE_WARNING_AGENTS").then(|| value.to_owned())
+            });
+            assert_eq!(switches.large(MODEL, (3, 0, 0)), warned, "{value}");
+        }
     }
 }

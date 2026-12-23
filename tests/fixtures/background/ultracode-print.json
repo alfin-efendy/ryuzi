@@ -860,5 +860,16 @@
    }
   }
  ],
+ "placement": {
+  "roles": [
+   "user",
+   "system"
+  ],
+  "message": 1,
+  "holds": [
+   "environment",
+   "full"
+  ]
+ },
  "coverage": "Recorded: the keyword in several forms, trigger true and false, the setting true, false, by flag, with workflows off, at low effort, over a tool round, over 12 resumed Turns. Not covered: a Model without ultracode support."
 }

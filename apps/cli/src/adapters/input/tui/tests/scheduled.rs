@@ -66,6 +66,27 @@ fn a_due_job_waits_for_a_compaction() {
     assert!(!shell.conversation.busy());
 }
 
+/// No one typed a job's prompt, so the keyword in it asks for nothing: the comparator sends it as
+/// its own words (chunk-g2mfk55t.js, `isMeta`; chunk-nnhbb6n2.js, `isHumanTypedPrompt`; not
+/// recorded).
+#[test]
+fn the_keyword_in_a_jobs_prompt_asks_for_nothing() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().turns(vec![text("Reply.")]).shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    plant(&record, job("ultracode: list the files.", 0.0));
+    shell.wait(|shell| record.provider.requests().len() == 1 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert!(!super::orchestration::opted_in(&requests[0].messages));
+}
+
 /// A prompt the user queued goes before a job that came due meanwhile, as the comparator's queue
 /// keeps a job's prompt for later (chunk-g2mfk55t.js, `priority:"later"`).
 #[test]
