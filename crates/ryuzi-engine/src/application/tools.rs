@@ -32,7 +32,9 @@ use permission_check::{
     many_matches, CHANGED_SINCE_READ, DANGEROUS_REMOVAL, DANGEROUS_REMOVAL_PROSE, MODIFIED,
     NOT_A_NOTEBOOK_PATH, NO_CHANGE, STALE,
 };
-pub use permission_check::{unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC};
+pub use permission_check::{
+    refused_change, unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC,
+};
 pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;

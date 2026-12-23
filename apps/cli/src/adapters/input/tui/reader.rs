@@ -198,7 +198,13 @@ pub(super) fn lines(
             lines.push(format!("tool: {call}"));
             lines.push((*state).to_owned());
         }
-        (None, None) => lines.extend(frame.group.iter().flatten().filter_map(|row| live(row))),
+        (None, None) => lines.extend(
+            frame
+                .group
+                .iter()
+                .flat_map(|group| group.iter())
+                .filter_map(|row| live(row)),
+        ),
     }
     let mut caret = None;
     if let Some((rows, column)) = &extra.question {
@@ -283,7 +289,9 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             lines.extend(errors.filter_map(|row| flat(row)));
             lines
         }
-        Entry::FileError { rows, path, error } => {
+        Entry::FileError {
+            rows, path, error, ..
+        } => {
             let mut title = rows.first().cloned().unwrap_or_default();
             // The detailed transcript names the whole path, and its error stands for the row
             // that says what failed.
@@ -1524,6 +1532,7 @@ mod tests {
             path: r"C:\ws\note.txt".to_owned(),
             error: "Error: String to replace not found in file.\nString: absent 00\nabsent 01"
                 .to_owned(),
+            lines: None,
         };
         assert_eq!(
             entry(&failed, false),

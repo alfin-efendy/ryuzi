@@ -423,21 +423,8 @@ impl Footer {
             return Ok(());
         };
         let text = row.iter().map(|c| c.symbol()).collect::<String>();
-        let mode = self.mode();
-        let Some(mut rest) = text.strip_prefix(&mode) else {
-            return Ok(());
-        };
-        let mut column = wrap::cells(&mode);
         let mut out = String::new();
-        for link in &self.links {
-            let Some(after) = rest
-                .strip_prefix(" · ")
-                .and_then(|s| s.strip_prefix(&link.label))
-            else {
-                break;
-            };
-            rest = after;
-            column += 3;
+        for (column, link) in self.placed(&text) {
             let Some(cell) = row.get(column) else { break };
             let style = match cell.fg {
                 Color::Rgb(r, g, b) => format!("\x1b[4;38;2;{r};{g};{b}m"),
@@ -451,12 +438,43 @@ impl Footer {
                 link.url,
                 link.label
             ));
-            column += wrap::cells(&link.label);
         }
         if !out.is_empty() {
             terminal::write(&format!("\x1b7{out}\x1b8"))?;
         }
         Ok(())
+    }
+
+    /// The badges the footer's `row` shows, each with its first column.
+    fn placed(&self, row: &str) -> Vec<(usize, &Link)> {
+        let mode = self.mode();
+        let Some(mut rest) = row.strip_prefix(&mode) else {
+            return Vec::new();
+        };
+        let mut column = wrap::cells(&mode);
+        let mut placed = Vec::new();
+        for link in &self.links {
+            let Some(after) = rest
+                .strip_prefix(" · ")
+                .and_then(|s| s.strip_prefix(&link.label))
+            else {
+                break;
+            };
+            rest = after;
+            column += 3;
+            placed.push((column, link));
+            column += wrap::cells(&link.label);
+        }
+        placed
+    }
+
+    /// The URL of the badge that `column` of the footer's `row` shows.
+    pub fn link_at(&self, row: &str, column: usize) -> Option<&str> {
+        let shows = |(from, link): &(usize, &Link)| {
+            (*from..from + wrap::cells(&link.label)).contains(&column)
+        };
+        let (_, link) = self.placed(row).into_iter().find(shows)?;
+        Some(&link.url)
     }
 }
 

@@ -179,6 +179,7 @@ impl Conversation {
                                 actions.restore_messages(self.chat.history().iter());
                             }
                         }
+                        self.titles.withdraw();
                         self.restored_prompt = Some(point.line.clone());
                         let point_history = point.history;
                         let point_transcript = point.transcript;

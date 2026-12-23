@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 
+pub(super) use super::super::javascript::{space, trim};
+
 /// The hidden cells a whole diagram may spend on identifiers its labels hide (`te`).
 pub(super) const HIDDEN_BUDGET: usize = 128;
 
@@ -17,17 +19,6 @@ const HIDDEN_ID: usize = 16;
 /// `text`'s length in UTF-16 code units, as JavaScript counts a string.
 pub(super) fn units(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
-}
-
-/// What JavaScript's `trim` removes and its `\s` matches: its white space and line ends, U+FEFF
-/// among them, and not U+0085.
-pub(super) fn space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
-
-/// `text` without JavaScript's white space at either end (`String.prototype.trim`).
-pub(super) fn trim(text: &str) -> &str {
-    text.trim_matches(space)
 }
 
 /// `text` without JavaScript's white space at its end (`String.prototype.trimEnd`).

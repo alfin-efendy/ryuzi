@@ -1265,6 +1265,20 @@ impl Dialog {
         true
     }
 
+    /// The questions, their options and the options' previews, as they were asked.
+    pub fn texts(&self) -> impl Iterator<Item = String> + '_ {
+        self.items.iter().flat_map(|item| {
+            let options = item
+                .options
+                .iter()
+                .flat_map(|(label, about)| [label, about]);
+            std::iter::once(&item.question)
+                .chain(options)
+                .chain(item.previews.iter().flatten())
+                .cloned()
+        })
+    }
+
     pub fn cursor(&self, width: usize, planning: bool) -> Option<(usize, usize)> {
         if self.on_review() {
             return None;

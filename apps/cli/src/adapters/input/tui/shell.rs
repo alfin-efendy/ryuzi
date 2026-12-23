@@ -126,6 +126,9 @@ pub(super) struct Shell<'a> {
     pub(super) links: super::reply_links::Links,
     /// The grouped rows a click opened.
     pub(super) expanded: super::result_clicks::Expanded,
+    /// The message under the header of the last frame drawn, which a mouse report's rows are
+    /// read against.
+    pub(super) drawn_message: Option<&'static str>,
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
@@ -258,7 +261,7 @@ pub(super) struct Shown {
     show_all: bool,
     scroll: usize,
     scroll_test: Option<bool>,
-    group: Option<Vec<String>>,
+    group: Option<view::Laid>,
     /// The whole seconds a command typed in shell mode has run, whose row changes with them.
     shell: Option<u64>,
     colours: theme::Colours,
@@ -941,7 +944,7 @@ impl Shell<'_> {
         // not run (list-bindings-120x40.json); its hints name the keys the profile binds.
         let resolved = match self.conversation.powerup() {
             Some(panel) if self.export.is_none() => {
-                panel.bind(self.composer.list_table());
+                panel.bind(self.composer.key_table());
                 self.composer
                     .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
             }
@@ -1190,7 +1193,13 @@ impl Shell<'_> {
             return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
-        let link = frame.reply_link(&view, width, height, mouse);
+        // The jump pill lies over the row under it.
+        let link = (mouse.action == MouseAction::Release && target != Some(Target::Jump))
+            .then(|| {
+                let at = (mouse.row, mouse.column);
+                frame.link_at(&view, (width, height), at, &self.conversation)
+            })
+            .flatten();
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1234,12 +1243,17 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() && !below {
+                if pressed && !self.selection.shown() {
+                    // A click on a link passes through an openable result, which it neither
+                    // opens nor closes, and only Ctrl or Alt open the link
+                    // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
                     if let Some(url) = link {
-                        self.links.click(url, now);
+                        if mouse.ctrl_or_alt {
+                            self.links.click(url, now);
+                        }
                         return None;
                     }
-                    match target {
+                    match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {
                             self.click_result(entry, now, (width, height))
                         }
@@ -1493,7 +1507,7 @@ impl Shell<'_> {
                 Effect::Powerup => {
                     self.conversation.show_powerup();
                     if let Some(panel) = self.conversation.powerup() {
-                        panel.bind(self.composer.list_table());
+                        panel.bind(self.composer.key_table());
                     }
                 }
                 Effect::SkillPanel(entries) => self
@@ -1565,14 +1579,16 @@ impl Shell<'_> {
             .and_then(|_| Profile::in_profile());
         let choice = resume::choose_masked(
             console,
-            self.boot,
-            &self.workspace,
-            store
-                .as_ref()
-                .map(|store| (store, self.conversation.credential_mask())),
-            Some(&self.session),
-            keybindings.as_mut(),
-            None,
+            resume::Picker {
+                boot: self.boot,
+                workspace: &self.workspace,
+                project: store
+                    .as_ref()
+                    .map(|store| (store, self.conversation.credential_mask())),
+                current: Some(&self.session),
+                keybindings: keybindings.as_mut(),
+                query: None,
+            },
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
@@ -2929,12 +2945,12 @@ impl Shell<'_> {
                     if !rows.is_empty() {
                         rows.push(String::new());
                     }
-                    rows.extend(
+                    rows.append(
                         Entry::Shell {
                             line: command.clone(),
                             result: Vec::new(),
                         }
-                        .rows(width),
+                        .laid(width, false, false),
                     );
                     continue;
                 }
@@ -2950,12 +2966,12 @@ impl Shell<'_> {
             if !rows.is_empty() {
                 rows.push(String::new());
             }
-            rows.extend(
+            rows.append(
                 Entry::Submitted {
                     line,
                     result: Vec::new(),
                 }
-                .rows(width),
+                .laid(width, false, false),
             );
         }
         if queued && self.conversation.mcp_startup.is_none() {
@@ -2981,7 +2997,7 @@ impl Shell<'_> {
                 let elapsed = conversation::duration(task.shell.started.elapsed());
                 format!("✽ Working… ({elapsed})")
             });
-            group = Some(conversation::teammate_view(member, width));
+            group = Some(conversation::teammate_view(member, width).into());
         } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
@@ -2990,12 +3006,13 @@ impl Shell<'_> {
                 // RYUZI_SUBAGENT_HISTORY off leaves the row out, as the comparator's
                 // CLAUDE_CODE_SUBAGENT_HISTORY does (fixtures/background/
                 // subagent-history-120x40.json; ADR 0004).
-                let mut rows: Vec<String> = match subagent_history() {
+                let mut rows = view::Laid::from(match subagent_history() {
                     true => vec!["› From main".into()],
                     false => Vec::new(),
-                };
+                });
                 let pointer = super::glyphs::glyphs().pointer;
-                rows.extend(wrap::hard(&format!("{pointer} {prompt}"), width));
+                let prompt = format!("{pointer} {prompt}");
+                rows.append(view::Laid::wrapped(&prompt, width, "", ""));
                 tip = None;
                 if let Some(end) = &child.end {
                     spinner = None;
@@ -3004,9 +3021,9 @@ impl Shell<'_> {
                         Ok(report) => &report.text,
                         Err(why) => why,
                     };
-                    rows.extend(
+                    rows.append(
                         Entry::reply(conversation::web_permission_text(text, true).into_owned())
-                            .rows(width),
+                            .laid(width, false, false),
                     );
                 } else {
                     let elapsed = conversation::duration(task.shell.started.elapsed());
@@ -3260,6 +3277,7 @@ impl Shell<'_> {
             self.conversation.decorate_agents(line.decorations());
             self.subagent_line = Some(line);
         }
+        self.drawn_message = drawing.message;
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         // The flat lines also show what the frame leaves out: the typed digits and the
         // announcements, which the writer compares itself.

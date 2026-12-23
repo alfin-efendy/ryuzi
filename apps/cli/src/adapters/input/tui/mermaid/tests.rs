@@ -41,6 +41,31 @@ fn drawing(kind: Kind, rows: &[&str]) -> impl Fn(&[String], usize) -> Option<Dia
 }
 
 #[test]
+fn a_drawings_label_is_told_from_an_ordinary_row() {
+    for label in [
+        "mermaid",
+        "mermaid · flowchart",
+        "mermaid · sequence diagram",
+    ] {
+        assert!(is_label(label), "{label:?}");
+    }
+    for kind in [Kind::Flowchart, Kind::Sequence] {
+        assert!(is_label(&format!("mermaid · {}", kind.name())), "{kind:?}");
+    }
+    for row in [
+        "",
+        "flowchart",
+        "mermaid · ",
+        "mermaid · pie",
+        "mermaid flowchart",
+        "mermaids",
+        "An ordinary row about mermaid",
+    ] {
+        assert!(!is_label(row), "{row:?}");
+    }
+}
+
+#[test]
 fn a_closed_fence_whose_whole_info_is_mermaid_in_any_case_is_drawn() {
     for (opener, closer) in [
         ("```mermaid", "```"),

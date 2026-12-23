@@ -5,10 +5,19 @@ use super::wrap;
 use crate::adapters::input::tui::selection::{Copying, Join};
 
 /// Rows of the transcript and what a selection copies of them.
-#[derive(Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::adapters::input::tui) struct Laid {
     pub rows: Vec<String>,
     pub copying: Copying,
+}
+
+/// It reads as its rows.
+impl std::ops::Deref for Laid {
+    type Target = Vec<String>;
+
+    fn deref(&self) -> &Vec<String> {
+        &self.rows
+    }
 }
 
 impl From<Vec<String>> for Laid {
@@ -27,15 +36,23 @@ impl Laid {
     pub fn wrapped(text: &str, width: usize, first: &str, rest: &str) -> Self {
         let mut laid = Self::default();
         for line in text.split('\n') {
-            let pieces = wrap::hard(line, width);
-            let left = wrap::left_out(line, &pieces);
-            for (index, (piece, skipped)) in pieces.into_iter().zip(left).enumerate() {
-                let prefix = if laid.rows.is_empty() { first } else { rest };
-                if index > 0 {
-                    laid.join(skipped, wrap::cells(prefix));
-                }
-                laid.rows.push(format!("{prefix}{piece}"));
+            let first = if laid.rows.is_empty() { first } else { rest };
+            laid.append(Self::pieces(line, wrap::hard(line, width), first, rest));
+        }
+        laid
+    }
+
+    /// The rows `pieces` that the line `line` was wrapped to, the first after `first` and the
+    /// others, which continue it, after `rest`.
+    pub fn pieces(line: &str, pieces: Vec<String>, first: &str, rest: &str) -> Self {
+        let mut laid = Self::default();
+        let left = wrap::left_out(line, &pieces);
+        for (index, (piece, skipped)) in pieces.into_iter().zip(left).enumerate() {
+            let prefix = if index == 0 { first } else { rest };
+            if index > 0 {
+                laid.join(skipped, wrap::cells(prefix));
             }
+            laid.push(format!("{prefix}{piece}"));
         }
         laid
     }

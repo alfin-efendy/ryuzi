@@ -372,6 +372,7 @@ fn a_failed_change_counts_its_call_and_its_result() {
         rows: vec!["● Update(note.txt)".into()],
         path: "note.txt".into(),
         error: "Error: String to replace not found in file.".into(),
+        lines: None,
     };
     assert_eq!(messages(&[failed]), 2);
 }
