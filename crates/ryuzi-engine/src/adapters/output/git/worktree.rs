@@ -15,6 +15,8 @@ use std::time::{Duration, SystemTime};
 use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
+pub(in crate::adapters::output) mod removal;
+
 /// Why no worktree was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {

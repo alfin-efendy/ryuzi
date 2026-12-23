@@ -949,6 +949,16 @@ impl Effects for Local {
         super::git::worktree::make(working, name, &settings, std::process::id())
     }
 
+    fn place(&self, path: &Path) -> crate::domain::isolation::Place {
+        super::files::place(path)
+    }
+
+    /// A record that cannot be written leaves the job naming what it named: `rm` then removes
+    /// a worktree only after its own checks.
+    fn record_job_worktree(&mut self, job: &str, session: &str, worktree: Option<(&Path, &str)>) {
+        let _ = super::daemon::record_worktree(job, session, worktree);
+    }
+
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
         super::git::worktree::find(working, path)
     }

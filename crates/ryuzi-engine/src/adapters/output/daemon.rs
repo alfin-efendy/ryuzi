@@ -17,6 +17,7 @@ mod modes;
 mod pipe;
 #[cfg(windows)]
 mod private;
+mod removal;
 #[cfg(windows)]
 mod terminal;
 #[cfg(windows)]
@@ -35,6 +36,8 @@ use crate::application::tools::messaging::{Own, Peers};
 use crate::domain::cross_session::{self, Inbound, PeerSession};
 use crate::domain::peer::Unsent;
 use crate::domain::{background, peer};
+
+pub use removal::{remove, Rm};
 
 #[cfg(windows)]
 pub use client::{attach, wake};
@@ -108,6 +111,11 @@ impl Profile {
         Some(Profile {
             root: super::profile::data_dir()?,
         })
+    }
+
+    /// The profile in the folder `root`.
+    pub fn at(root: impl Into<PathBuf>) -> Profile {
+        Profile { root: root.into() }
     }
 
     fn lock(&self) -> PathBuf {
@@ -686,14 +694,17 @@ pub fn failure(profile: &Profile, short: &str) -> Option<String> {
     background::failure(&profile.job_record(short)?)
 }
 
-/// Records on the job `job` of the Session `session_id` the worktree that Session's process
-/// made with `-w` and works in: its folder and its branch, the job's `cwd` left as the Workspace
-/// it was started in (fixtures/background/bg-worktree-permission.json, `expected.launch.job`).
-/// The process writes this once, at its start and before it registers: the service wrote the job
-/// before it let the process run, and writes it again only once a restarted Session has registered
-/// or the process has ended (ADR 0089, "One writer").
-/// A missing, invalid or unrelated job is left untouched.
-pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -> io::Result<()> {
+/// Records on the job `job` of the Session `session_id` the `worktree` that Session's process
+/// made and works in, its folder and its branch, or none once it left it: the job's `cwd` stays
+/// the Workspace it was started in (fixtures/background/bg-worktree-permission.json,
+/// `expected.launch.job`, and bg-isolation-piped.json, `jobIdle`). The process writes this
+/// for `-w` at its start, before it registers, and when EnterWorktree or ExitWorktree moves it
+/// (ADR 0089, "One writer"). A missing, invalid or unrelated job is left untouched.
+pub fn record_worktree(
+    job: &str,
+    session_id: &str,
+    worktree: Option<(&Path, &str)>,
+) -> io::Result<()> {
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
     let mut record = profile
         .job_record(job)
@@ -701,8 +712,8 @@ pub fn record_worktree(job: &str, session_id: &str, path: &Path, branch: &str) -
     if record["sessionId"] != session_id {
         return Err(io::Error::other("job belongs to another Session"));
     }
-    record["worktreePath"] = path.to_string_lossy().into();
-    record["worktreeBranch"] = branch.into();
+    record["worktreePath"] = serde_json::json!(worktree.map(|(path, _)| path.to_string_lossy()));
+    record["worktreeBranch"] = serde_json::json!(worktree.map(|(_, branch)| branch));
     record["updatedAt"] = process::now_ms().into();
     write_json(&profile.job(job).join("state.json"), &record)
 }
@@ -823,6 +834,21 @@ impl Registration {
         let name = cross_session::listed_name(text("name"), text("cwd").unwrap_or_default());
         LocalPeers {
             own: (self.inbox.as_deref()).map(|inbox| (name, inbox.clone())),
+        }
+    }
+
+    /// Records the folder the Session works in, when it moved to another: a listing shows it, so a
+    /// background Session in a worktree is listed there
+    /// (fixtures/background/bg-isolation-piped.json, `agentsIdle`).
+    pub fn moved_to(&mut self, folder: &Path) {
+        let folder = folder.to_string_lossy();
+        if self.record["cwd"] == folder.as_ref() {
+            return;
+        }
+        let mut next = self.record.clone();
+        next["cwd"] = folder.as_ref().into();
+        if publish(&self.path, &next).is_ok() {
+            self.record = next;
         }
     }
 

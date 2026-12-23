@@ -6,12 +6,16 @@
 //! logs-piped.json) with Ryuzi's name (ADR 0003); the faults no recording shows are reported in
 //! Ryuzi's words.
 
+mod rm;
+
 use std::env;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
 use std::time::Duration;
+
+pub use rm::rm;
 
 use super::{answer, refuse, report, suggest, unsupported, view_options, Invocation, UsageError};
 use crate::adapters::output::{daemon, history, process, profile, settings};
@@ -568,7 +572,8 @@ pub fn shell(
     shell
 }
 
-/// `agents`, `stop` (alias `kill`), `attach` and `logs`, or `None` for any other command line.
+/// `agents`, `stop` (alias `kill`), `attach`, `logs` and `rm`, or `None` for any other command
+/// line.
 pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let words = |rest: &[&str]| rest.iter().map(|word| (*word).to_owned()).collect();
     match args {
@@ -576,6 +581,7 @@ pub(super) fn command(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         ["stop" | "kill", rest @ ..] => Some(Ok(Invocation::Stop { words: words(rest) })),
         ["attach", rest @ ..] => Some(Ok(Invocation::Attach { words: words(rest) })),
         ["logs", rest @ ..] => Some(Ok(Invocation::Logs { words: words(rest) })),
+        ["rm", rest @ ..] => Some(Ok(Invocation::Rm { words: words(rest) })),
         _ => None,
     }
 }
@@ -710,7 +716,15 @@ pub fn stop(words: &[String]) -> ExitCode {
         return unsupported();
     };
     match daemon::stop(&profile, id) {
-        daemon::Stop::Stopped(short) => answer(&format!("stopped {short}\n")),
+        daemon::Stop::Stopped(short) => {
+            let job = daemon::job(&profile, &short);
+            let worktree = job
+                .as_ref()
+                .and_then(|job| job["worktreePath"].as_str())
+                .filter(|path| !path.is_empty());
+            let dim = io::stdout().is_terminal() && super::super::tui::takes_colours();
+            answer(&stopped(&short, worktree, dim))
+        }
         daemon::Stop::NoMatch => refuse(
             &format!("No session matching '{id}'. Run 'ryuzi agents' to list running sessions."),
             1,
@@ -732,6 +746,26 @@ pub fn stop(words: &[String]) -> ExitCode {
             )
         }
     }
+}
+
+/// What `stop` says once the Session of `short` is stopped: of a Session with a worktree also
+/// that it stays and what removes it, those two lines `dim` in a terminal with colours
+/// (bg-worktree-permission.json `expected.stopWaiting`; chunk-06334fgv.js `dRc`).
+fn stopped(short: &str, worktree: Option<&str>, dim: bool) -> String {
+    let mut text = format!("stopped {short}\n");
+    let Some(path) = worktree else {
+        return text;
+    };
+    for line in [
+        format!("  worktree kept at {path}"),
+        format!("  run 'ryuzi rm {short}' to remove the worktree and session"),
+    ] {
+        match dim {
+            true => text.push_str(&format!("\x1b[2m{line}\x1b[22m\n")),
+            false => text.push_str(&format!("{line}\n")),
+        }
+    }
+    text
 }
 
 /// `attach <id|name>` (chunk-06334fgv.js `aRc`): the Session the id or a word of its name selects

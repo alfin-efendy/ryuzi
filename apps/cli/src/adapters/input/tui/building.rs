@@ -636,6 +636,18 @@ pub(super) fn session<P: Profile>(
         daemon::job(&profile, &hosted.job)
     });
     let handed = record.is_some_and(|record| record["interactiveLineage"] == true);
+    // A background Session's process is offered the worktree tools, and its file tools leave the
+    // shared checkout alone until it works in a worktree, unless a shell handed it over (F12 R54).
+    if let Some(hosted) = &hosted {
+        let mut actions = startup_actions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(worktree) = launch.worktree {
+            actions.started_in_worktree(worktree);
+        }
+        let required = !handed && settings::bg_isolation(&workspace);
+        actions.run_in_background(hosted.job.clone(), required);
+    }
     if handed && hosted.as_ref().is_some_and(|hosted| hosted.reply) {
         unanswered = opened.reopened.take_unanswered_turn();
         if unanswered.is_some() {

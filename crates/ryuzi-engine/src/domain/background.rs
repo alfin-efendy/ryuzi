@@ -882,7 +882,7 @@ fn job_directory(job: &Value) -> &str {
 }
 
 /// The folder above the `.ryuzi\worktrees` folder that `path` lies in, if it lies in one.
-fn above_worktrees(path: &str) -> Option<&str> {
+pub(crate) fn above_worktrees(path: &str) -> Option<&str> {
     let marker = |at: usize| {
         let rest = &path.as_bytes()[at..];
         let separator = |c: u8| c == b'/' || c == b'\\';

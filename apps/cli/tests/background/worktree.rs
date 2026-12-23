@@ -34,7 +34,7 @@ const WT_TAIL: &str = r"\.ryuzi\worktrees\c12wt";
 const TOOL_ID: &str = "toolu_c12_bash01";
 
 /// The folder that holds git, from the test's own PATH.
-fn git_folder() -> PathBuf {
+pub(super) fn git_folder() -> PathBuf {
     let path = std::env::var_os("PATH").expect("PATH");
     std::env::split_paths(&path)
         .find(|folder| folder.join("git.exe").is_file())

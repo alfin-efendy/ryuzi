@@ -2332,6 +2332,9 @@ impl Shell<'_> {
         if let Some(registration) = &mut self.registration {
             let asking = self.conversation.asking();
             registration.update(self.conversation.busy(), asking, &self.session);
+            if let Some(folder) = self.conversation.moved_folder() {
+                registration.moved_to(&folder);
+            }
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

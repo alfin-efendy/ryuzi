@@ -187,6 +187,10 @@ pub enum Invocation {
     Logs {
         words: Vec<String>,
     },
+    /// `rm`, with the words that follow it.
+    Rm {
+        words: Vec<String>,
+    },
     /// `--tmux` with `--worktree` on Windows, refused after the Workspace trust check.
     TmuxWorktree,
     /// Not implemented yet; it must not report success.

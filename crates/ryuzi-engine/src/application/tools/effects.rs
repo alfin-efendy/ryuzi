@@ -15,6 +15,7 @@ use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use super::{bash, monitor, plan, question, web_fetch, web_search, workflow, EditText, PlanEntry};
 use crate::domain::action::{Image, ToolResult, ToolUse};
 use crate::domain::context::GitStatus;
+use crate::domain::isolation::Place;
 use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::CellChange;
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
@@ -446,6 +447,22 @@ pub trait Effects {
     ) -> Result<worktree::Made, worktree::Unmade> {
         Err(worktree::Unmade::NotARepository)
     }
+    /// Where `path` lies among git checkouts.
+    fn place(&self, path: &Path) -> Place {
+        Place {
+            path: path.to_path_buf(),
+            ..Place::default()
+        }
+    }
+    /// Makes the background job `job` of Session `session` name `worktree`, its path and branch,
+    /// or none.
+    fn record_job_worktree(
+        &mut self,
+        _job: &str,
+        _session: &str,
+        _worktree: Option<(&Path, &str)>,
+    ) {
+    }
     /// The worktree at `path`, resolved from `working`, among those `git worktree list` shows for
     /// the repository that holds `working`.
     fn find_worktree(&self, _working: &Path, _path: &Path) -> Option<worktree::Found> {
@@ -792,6 +809,12 @@ impl Effects for Box<dyn Effects + Send> {
         name: Option<&str>,
     ) -> Result<worktree::Made, worktree::Unmade> {
         (**self).make_worktree(working, name)
+    }
+    fn place(&self, path: &Path) -> Place {
+        (**self).place(path)
+    }
+    fn record_job_worktree(&mut self, job: &str, session: &str, worktree: Option<(&Path, &str)>) {
+        (**self).record_job_worktree(job, session, worktree)
     }
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
         (**self).find_worktree(working, path)

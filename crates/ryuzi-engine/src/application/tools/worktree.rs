@@ -10,6 +10,7 @@
 //! worktree without it, nor any folder or branch but that worktree's own.
 
 use super::*;
+use crate::domain::isolation::{self, Isolation};
 use crate::domain::worktree::{self, Enter};
 use serde_json::json;
 
@@ -77,9 +78,64 @@ pub fn denial_reason(name: &str, question: &str) -> Option<(&'static str, String
 }
 
 impl<E: Effects> Actions<E> {
-    /// Print mode entered this worktree at launch, before the Workspace opened.
+    /// The launch entered this worktree with `-w`, before the Workspace opened.
     pub fn started_in_worktree(&mut self, session: worktree::Session) {
         self.worktree = Some(session);
+    }
+
+    /// This process runs the Session of the background job `job`: it is offered EnterWorktree and
+    /// ExitWorktree, and with `required` its file tools leave the shared checkout alone until it
+    /// works in a worktree (F12 R54).
+    pub fn run_in_background(&mut self, job: String, required: bool) {
+        let fence = match &self.worktree {
+            Some(entered) => Some((entered.path.clone(), entered.repository.clone())),
+            None => isolation::launched_in(&self.effects.place(&self.cwd())),
+        };
+        self.judged().background = Some(Isolation {
+            job,
+            required,
+            fence,
+        });
+    }
+
+    /// Why a background Session's write to `target` is refused.
+    pub(super) fn closed_to_write(&self, judged: &Judgement, target: &Path) -> Option<String> {
+        let background = judged.background.as_ref()?;
+        let cwd = self.effects.place(judged.places.root()?);
+        let target = self.effects.place(target);
+        let fence = (background.fence.as_ref()).map(|(tree, checkout)| {
+            (
+                self.effects.place(tree).path,
+                self.effects.place(checkout).path,
+            )
+        });
+        let fence = (fence.as_ref()).map(|(tree, checkout)| (tree.as_path(), checkout.as_path()));
+        let child = matches!(judged.agents, agent::Scope::Child(_));
+        let closed = isolation::closed(&cwd, &target, fence, background.required, child)?;
+        let tree = background.fence.as_ref().map(|(tree, _)| tree.as_path());
+        Some(isolation::refusal(closed, tree))
+    }
+
+    /// A background Session's writes are fenced to the worktree it moved to, and its job names
+    /// that worktree when the Session made it, which is what `rm` removes.
+    fn follow_worktree(&mut self) {
+        let fence = (self.worktree.as_ref())
+            .map(|entered| (entered.path.clone(), entered.repository.clone()));
+        let job = {
+            let mut judged = self.judged();
+            let Some(background) = &mut judged.background else {
+                return;
+            };
+            background.fence = fence;
+            background.job.clone()
+        };
+        let Some((session, _)) = &self.session else {
+            return;
+        };
+        let made = (self.worktree.as_ref())
+            .filter(|entered| entered.owned())
+            .and_then(|entered| Some((entered.path.as_path(), entered.branch.as_deref()?)));
+        self.effects.record_job_worktree(&job, session, made);
     }
 
     /// The decision for a worktree call before any effect: its input checks and the refusals of
@@ -182,6 +238,15 @@ impl<E: Effects> Actions<E> {
     /// Runs a worktree call its check allowed under `grant`: the move, the result, what print
     /// mode's record reports and the environment update the next request carries.
     pub(super) fn run_worktree(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let before = self.worktree.as_ref().map(|entered| entered.path.clone());
+        let outcome = self.move_session(call, grant);
+        if self.worktree.as_ref().map(|entered| &entered.path) != before.as_ref() {
+            self.follow_worktree();
+        }
+        outcome
+    }
+
+    fn move_session(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let report = |record: Value| Report::Worktree { grant, record };
         let failed = |text: String| {
             let record = Value::String(format!("Error: {text}"));

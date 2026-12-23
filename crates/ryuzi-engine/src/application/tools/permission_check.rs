@@ -1132,6 +1132,13 @@ impl<E: Effects> Actions<E> {
                 workflow: None,
             });
         }
+        // A background Session's hold on the shared checkout comes before every rule and mode
+        // (fixtures/background/bg-isolation-piped.json).
+        if let ("Write" | "Edit" | "NotebookEdit", Some(path)) = (name, &path) {
+            if let Some(text) = self.closed_to_write(&judged, path) {
+                return refused(text);
+            }
+        }
         let change = match (name, &path) {
             ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
                 if name == "Edit" && unchanged(call) {
