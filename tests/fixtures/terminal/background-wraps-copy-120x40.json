@@ -1,0 +1,467 @@
+{
+  "case": "background-wraps-copy-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "b316ddf2-772a-431e-a222-7a5a03088f79",
+  "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "conditions": [
+    "Stock f02-114 (driver/f02_114_cases.py with the drags of driver/f02_114_gestures.json, the routing mock driver/f02_114_mock.py, this file by driver/f02_114_build.py). Each case: a fresh trusted workspace and seeded profile, the default fullscreen renderer, only 127.0.0.1 reachable.",
+    "workflow: settings theme auto and disableAutoMode disable, local settings allow Workflow. The prompt 'Run it.' and one Workflow call with the script of inputs.script. workflow-verbose is the same launch after Ctrl+O.",
+    "mate: CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1, settings teammateMode in-process. 'Run the team probe.' starts the teammate alpha with inputs.prompt; Down, Down, Enter open its view; inputs.typed is submitted there and the teammate answers inputs.reply.",
+    "A drag is one raw SGR 1006 write: a press at from, a motion with the button held at to and the release there, rows and columns zero based here. A stand-in powershell.exe (tools/clipboard-stand-in) logged the text of each clipboard write; no real clipboard was written.",
+    "rows are the rows above the composer that are not blank, trailing spaces removed, before the drags. inverse lists [row, first column, end column] of the rows above the composer after the drag. {completion} is a completion row and {clock} a clock time."
+  ],
+  "inputs": {
+    "script": "export const meta = { name: 'wrap-one', description: 'dsc01 dsc02 dsc03 dsc04 dsc05 dsc06 dsc07 dsc08 dsc09 dsc10 dsc11 dsc12 dsc13 dsc14 dsc15 https://example.invalid/wf/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end', phases: [] };\n// cmt01 cmt02 cmt03 cmt04 cmt05 cmt06 cmt07 cmt08 cmt09 cmt10 cmt11 cmt12 cmt13 cmt14 cmt15 cmt16 cmt17 cmt18 cmt19 cmt20 cmt21 cmt22 cmt23 cmt24 cmt25 cmt26\nreturn { a: 1 };\n",
+    "prompt": "MATE_ALPHA: prm01 prm02 prm03 prm04 prm05 prm06 prm07 prm08 prm09 prm10 prm11 prm12 prm13 prm14 https://example.invalid/task/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\nsecond line of the task.",
+    "typed": "typ01 typ02 typ03 typ04 typ05 typ06 typ07 typ08 typ09 typ10 typ11 typ12 typ13 typ14 typ15 https://example.invalid/typed/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end",
+    "reply": "rep01 rep02 rep03 rep04 rep05 rep06 rep07 rep08 rep09 rep10 rep11 rep12 rep13 rep14 rep15 https://example.invalid/reply/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\n\nlast reply line"
+  },
+  "cases": [
+    {
+      "name": "workflow",
+      "run": "f02-114/workflow/run-2",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "● Workflow(dsc01 dsc02 dsc03 dsc04 dsc05 dsc06 dsc07 dsc08 dsc09 dsc10 dsc11 dsc12 dsc13 dsc14 dsc15",
+        "9": "          https://example.invalid/wf/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end)",
+        "10": "  ⎿  ✔ Completed in 0s",
+        "12": "● LAUNCHED-ONE",
+        "14": "✻ Waiting for 1 dynamic workflow to finish",
+        "16": "● Dynamic workflow \"dsc01 dsc02 dsc03 dsc04 dsc05 dsc06 dsc07 dsc08 dsc09 dsc10 dsc11 dsc12 dsc13 dsc14 dsc15",
+        "17": "  https://example.invalid/wf/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\" completed · 0s",
+        "19": "● NOTIFIED-ONE",
+        "21": "{completion}"
+      },
+      "drags": [
+        {
+          "label": "call-wrap",
+          "from": [
+            8,
+            90
+          ],
+          "to": [
+            9,
+            30
+          ],
+          "write": "sc14 dsc15 https://example.inval",
+          "inverse": [
+            [
+              8,
+              90,
+              120
+            ],
+            [
+              9,
+              0,
+              31
+            ]
+          ]
+        },
+        {
+          "label": "call-cross",
+          "from": [
+            8,
+            0
+          ],
+          "to": [
+            10,
+            119
+          ],
+          "write": "● Workflow(dsc01 dsc02 dsc03 dsc04 dsc05 dsc06 dsc07 dsc08 dsc09 dsc10 dsc11 dsc12 dsc13 dsc14 dsc15 https://example.invalid/wf/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end)\n✔ Completed in 0s",
+          "inverse": [
+            [
+              8,
+              0,
+              120
+            ],
+            [
+              9,
+              0,
+              120
+            ],
+            [
+              10,
+              5,
+              120
+            ]
+          ]
+        },
+        {
+          "label": "call-into-indent",
+          "from": [
+            8,
+            90
+          ],
+          "to": [
+            9,
+            4
+          ],
+          "write": "sc14 dsc15 ",
+          "inverse": [
+            [
+              8,
+              90,
+              120
+            ],
+            [
+              9,
+              0,
+              5
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workflow-verbose",
+      "run": "f02-114/workflow/run-2",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run it.",
+        "8": "● Workflow(export const meta = { name: 'wrap-one', description: 'dsc01 dsc02 dsc03 dsc04 dsc05 dsc06 dsc07 dsc08 dsc09",
+        "9": "          dsc10 dsc11 dsc12 dsc13 dsc14 dsc15",
+        "10": "          https://example.invalid/wf/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end', phases: [] };",
+        "11": "          // cmt01 cmt02 cmt03 cmt04 cmt05 cmt06 cmt07 cmt08 cmt09 cmt10 cmt11 cmt12 cmt13 cmt14 cmt15 cmt16 cmt17 cmt18",
+        "12": "          cmt19 cmt20 cmt21 cmt22 cmt23 cmt24 cmt25 cmt26",
+        "13": "          return { a: 1 };",
+        "14": "          )",
+        "15": "  ⎿  ✔ Completed in 0s",
+        "17": "                                                                                               {clock} claude-opus-5-5",
+        "18": "● LAUNCHED-ONE",
+        "20": "{completion}",
+        "22": "● Dynamic workflow \"dsc01 dsc02 dsc03 dsc04 dsc05 dsc06 dsc07 dsc08 dsc09 dsc10 dsc11 dsc12 dsc13 dsc14 dsc15",
+        "23": "  https://example.invalid/wf/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\" completed · 0s",
+        "25": "                                                                                               {clock} claude-opus-5-5",
+        "26": "● NOTIFIED-ONE",
+        "28": "{completion}"
+      },
+      "drags": [
+        {
+          "label": "script-wrap",
+          "from": [
+            8,
+            90
+          ],
+          "to": [
+            10,
+            40
+          ],
+          "write": "sc05 dsc06 dsc07 dsc08 dsc09 dsc10 dsc11 dsc12 dsc13 dsc14 dsc15 https://example.invalid/wf/uuuu",
+          "inverse": [
+            [
+              8,
+              90,
+              120
+            ],
+            [
+              9,
+              0,
+              120
+            ],
+            [
+              10,
+              0,
+              41
+            ]
+          ]
+        },
+        {
+          "label": "comment-wrap",
+          "from": [
+            11,
+            90
+          ],
+          "to": [
+            12,
+            30
+          ],
+          "write": " cmt14 cmt15 cmt16 cmt17 cmt18 cmt19 cmt20 cmt21 cmt",
+          "inverse": [
+            [
+              11,
+              90,
+              120
+            ],
+            [
+              12,
+              0,
+              31
+            ]
+          ]
+        },
+        {
+          "label": "script-cross",
+          "from": [
+            11,
+            0
+          ],
+          "to": [
+            14,
+            119
+          ],
+          "write": "          // cmt01 cmt02 cmt03 cmt04 cmt05 cmt06 cmt07 cmt08 cmt09 cmt10 cmt11 cmt12 cmt13 cmt14 cmt15 cmt16 cmt17 cmt18 cmt19 cmt20 cmt21 cmt22 cmt23 cmt24 cmt25 cmt26\n          return { a: 1 };\n          )",
+          "inverse": [
+            [
+              11,
+              0,
+              120
+            ],
+            [
+              12,
+              0,
+              120
+            ],
+            [
+              13,
+              0,
+              120
+            ],
+            [
+              14,
+              0,
+              120
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mate",
+      "run": "f02-114/mate/run-2",
+      "rows": {
+        "1": "Viewing @alpha · esc to return",
+        "2": "MATE_ALPHA: prm01 prm02 prm03 prm04 prm05 prm06 prm07 prm08 prm09 prm10 prm11 prm12 prm13 prm14",
+        "3": "https://example.invalid/task/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end",
+        "4": "second line of the task.",
+        "6": " ▐▛███▛█   Claude Code v2.1.337",
+        "7": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "8": " ▝▝   ▝▝   ~\\ws",
+        "12": "› Message from @team-lead (ctrl+o to expand)",
+        "14": "● ALPHA-ONE",
+        "16": "❯ typ01 typ02 typ03 typ04 typ05 typ06 typ07 typ08 typ09 typ10 typ11 typ12 typ13 typ14 typ15",
+        "17": "  https://example.invalid/typed/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end",
+        "19": "● rep01 rep02 rep03 rep04 rep05 rep06 rep07 rep08 rep09 rep10 rep11 rep12 rep13 rep14 rep15",
+        "20": "  https://example.invalid/reply/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end",
+        "22": "  last reply line",
+        "33": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────── @alpha ─"
+      },
+      "drags": [
+        {
+          "label": "prompt-wrap",
+          "from": [
+            2,
+            80
+          ],
+          "to": [
+            3,
+            30
+          ],
+          "write": "m12 prm13 prm14 https://example.invalid/task/uu",
+          "inverse": [
+            [
+              2,
+              80,
+              120
+            ],
+            [
+              3,
+              0,
+              31
+            ]
+          ]
+        },
+        {
+          "label": "prompt-cross",
+          "from": [
+            2,
+            0
+          ],
+          "to": [
+            4,
+            119
+          ],
+          "write": "MATE_ALPHA: prm01 prm02 prm03 prm04 prm05 prm06 prm07 prm08 prm09 prm10 prm11 prm12 prm13 prm14 https://example.invalid/task/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\nsecond line of the task.",
+          "inverse": [
+            [
+              2,
+              0,
+              120
+            ],
+            [
+              3,
+              0,
+              120
+            ],
+            [
+              4,
+              0,
+              120
+            ]
+          ]
+        },
+        {
+          "label": "typed-wrap",
+          "from": [
+            16,
+            80
+          ],
+          "to": [
+            17,
+            30
+          ],
+          "write": "typ14 typ15 https://example.invalid/typed",
+          "inverse": [
+            [
+              16,
+              80,
+              120
+            ],
+            [
+              17,
+              0,
+              31
+            ]
+          ]
+        },
+        {
+          "label": "typed-into-indent",
+          "from": [
+            16,
+            80
+          ],
+          "to": [
+            17,
+            1
+          ],
+          "write": "typ14 typ15 ",
+          "inverse": [
+            [
+              16,
+              80,
+              120
+            ],
+            [
+              17,
+              0,
+              2
+            ]
+          ]
+        },
+        {
+          "label": "typed-cross",
+          "from": [
+            14,
+            0
+          ],
+          "to": [
+            17,
+            119
+          ],
+          "write": "ALPHA-ONE\n\n❯ typ01 typ02 typ03 typ04 typ05 typ06 typ07 typ08 typ09 typ10 typ11 typ12 typ13 typ14 typ15 https://example.invalid/typed/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end",
+          "inverse": [
+            [
+              14,
+              2,
+              120
+            ],
+            [
+              15,
+              0,
+              120
+            ],
+            [
+              16,
+              0,
+              120
+            ],
+            [
+              17,
+              0,
+              120
+            ]
+          ]
+        },
+        {
+          "label": "reply-wrap",
+          "from": [
+            19,
+            80
+          ],
+          "to": [
+            20,
+            30
+          ],
+          "write": "rep14 rep15 https://example.invalid/reply",
+          "inverse": [
+            [
+              19,
+              80,
+              120
+            ],
+            [
+              20,
+              2,
+              31
+            ]
+          ]
+        },
+        {
+          "label": "reply-cross",
+          "from": [
+            19,
+            0
+          ],
+          "to": [
+            22,
+            119
+          ],
+          "write": "rep01 rep02 rep03 rep04 rep05 rep06 rep07 rep08 rep09 rep10 rep11 rep12 rep13 rep14 rep15 https://example.invalid/reply/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu end\n\nlast reply line",
+          "inverse": [
+            [
+              19,
+              2,
+              120
+            ],
+            [
+              20,
+              2,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              120
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    "Recorded at 120x40 in the fullscreen renderer, the only one with a mouse selection. One run of the gestures per case.",
+    "Joined, the space a wrap left out added back: a Workflow call row (compact and detailed), and in a teammate's view its task, a line typed there and its reply. A real line end stays a line end.",
+    "Stands: a wrapped call row's rows start under its opening parenthesis, a typed line's and a reply's two cells in, a task's at column 0.",
+    "Not recorded: a click on a URL in these rows (the URL lookup is recorded in open-url-120x40.json and follows the same joins), a URL broken inside a word, and the teammate view in the classic renderer, which has no mouse selection."
+  ]
+}

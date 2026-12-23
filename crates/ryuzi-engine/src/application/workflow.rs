@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+pub mod bundled;
 pub mod globals;
 pub mod journal;
 pub mod lookup;

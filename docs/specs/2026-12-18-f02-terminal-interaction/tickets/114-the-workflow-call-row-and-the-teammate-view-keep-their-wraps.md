@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/114
 type: story
 title: "The Workflow call row and the teammate view keep their wraps"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R22]
 areas: [transcript/background-wraps]
