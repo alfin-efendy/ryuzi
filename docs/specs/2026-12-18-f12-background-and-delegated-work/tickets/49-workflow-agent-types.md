@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/49
 type: story
 title: "Narrow workflow agents by type and tool rules"
-status: ready-for-agent
+status: done
 blocked_by: [03, 05, 44]
 covers: [R66]
 areas: [workflow-agent-types]

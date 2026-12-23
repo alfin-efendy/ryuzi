@@ -129,6 +129,10 @@ pub(super) struct Shell<'a> {
     /// The screen cell, as row and column, of a press on the draft's text while the button is
     /// held there: a release on it is a click.
     pub(super) draft_press: Option<(usize, usize)>,
+    /// The screen cell, as row and column, of a press of the right button not yet released.
+    pub(super) right_press: Option<(usize, usize)>,
+    /// Reads the text a right click pastes; a test puts its own clipboard here.
+    pub(super) clipboard_text: fn() -> Option<String>,
     /// The warning of the workflow folders above the Workspace that were not read, under the
     /// composer for this launch ([`super::workflow_warning`]).
     pub(super) workflow_warning: Option<String>,
@@ -377,8 +381,14 @@ impl Shell<'_> {
             Err(effects) => return effects,
         };
         if let Input::Key(Key::Mouse(mouse)) = input {
-            self.mouse(mouse, now, width, height);
-            return Vec::new();
+            // A right click enters the clipboard's text as a paste does.
+            match self.mouse(mouse, now, width, height) {
+                Some(paste) => {
+                    self.composer.cancel_chord();
+                    input = paste;
+                }
+                None => return Vec::new(),
+            }
         }
         if self.composer.searching() && self.export.is_none() && !self.conversation.modal() {
             self.composer.search_input(input, now);
@@ -500,6 +510,9 @@ impl Shell<'_> {
             .background_input(&input, self.composer.draft().is_empty(), now)
         {
             return Vec::new();
+        }
+        if input == Input::Key(Key::CtrlG) && self.conversation.reviewed_script().is_some() {
+            return vec![Effect::EditScript];
         }
         if input == Input::Key(Key::CtrlG) {
             if let Some(dialog) = self.conversation.plan_dialog() {
@@ -665,6 +678,15 @@ impl Shell<'_> {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
+                // Without a prompt it does not wait for a running Turn or for queued messages,
+                // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
+                // and `busyWithQueuedPrompt`); with one it takes its turn.
+                Effect::Background { line, prompt }
+                    if prompt.is_empty() || (self.queue.is_empty() && self.can_drain()) =>
+                {
+                    self.background(line, &prompt)
+                }
+                Effect::Stop(line) => self.conversation.stop_session(line, &mut self.transcript),
                 Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
                     if !self.can_resume() =>
                 {
@@ -705,6 +727,11 @@ impl Shell<'_> {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
                 }
+                // A line typed in a teammate's view goes to that teammate
+                // (fixtures/background/team-in-process-120x40.json, t-view `sent`).
+                Effect::Submit(prompt) if self.conversation.viewed_teammate().is_some() => {
+                    self.conversation.message_teammate(prompt.request());
+                }
                 Effect::Submit(prompt) if self.queue.is_empty() && self.can_drain() => {
                     self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
@@ -729,6 +756,7 @@ impl Shell<'_> {
                 | Effect::Tasks
                 | Effect::ListAgents(_)
                 | Effect::Subtask { .. }
+                | Effect::Background { .. }
                 | Effect::Mcp
                 | Effect::Powerup
                 | Effect::SkillPanel(_)
@@ -1127,22 +1155,35 @@ impl Shell<'_> {
 
     /// A plain click still belongs to the draft, a result or the jump pill.
     /// Text selection spans the entire fullscreen frame, even under a dialog.
-    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) {
+    fn mouse(&mut self, mouse: Mouse, now: Instant, width: usize, height: usize) -> Option<Input> {
+        // The right button acts in both renderers and under both mouse variables, which only
+        // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
+        // mouse-off and clicks-off).
+        match mouse.action {
+            MouseAction::RightPress => {
+                self.right_press = Some((mouse.row, mouse.column));
+                self.selection.other_press();
+                return None;
+            }
+            MouseAction::RightRelease => return self.right_release(mouse),
+            // The left button's press and release drop the right one's press
+            // (chunk-jejvrp4j.js `pendingPastePress`).
+            MouseAction::Press | MouseAction::Release => self.right_press = None,
+            _ => {}
+        }
         if self.composer.classic
             || terminal::mouse_mode() == terminal::MouseMode::Scroll
             || width == 0
             || height == 0
         {
-            return;
+            return None;
         }
         let frame = self.mouse_frame(width, height);
-        let Some(view) = frame.transcript_view(width, height) else {
-            return;
-        };
+        let view = frame.transcript_view(width, height)?;
         let target = frame.target(&view, width, height, mouse);
         if mouse.action == MouseAction::Move {
             self.expanded.hover.update(target);
-            return;
+            return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
         let link = frame.reply_link(&view, width, height, mouse);
@@ -1158,13 +1199,15 @@ impl Shell<'_> {
         let below = mouse.row >= *shown;
         let screen = (width, height);
         let word = if self.selection.needs_word(mouse.action, cell, now) {
-            frame.word_row(&view, screen, mouse.row)
+            frame.word_row(&view, screen, mouse.row, cell.column)
         } else {
             Default::default()
         };
         self.draft_mouse(mouse, draft, width);
         match mouse.action {
-            MouseAction::Move => unreachable!(),
+            MouseAction::Move | MouseAction::RightPress | MouseAction::RightRelease => {
+                unreachable!()
+            }
             MouseAction::Press => {
                 self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
@@ -1190,7 +1233,7 @@ impl Shell<'_> {
                 if pressed && !self.selection.shown() && !below {
                     if let Some(url) = link {
                         self.links.click(url, now);
-                        return;
+                        return None;
                     }
                     match target {
                         Some(Target::Result(entry)) => {
@@ -1209,6 +1252,28 @@ impl Shell<'_> {
             self.links.cancel();
             self.expanded.cancel();
         }
+        None
+    }
+
+    /// The right button's release. Within one cell of its press it is a right click, which
+    /// clears a shown selection and otherwise gives the clipboard's text to paste, except in
+    /// VS Code's terminal (chunk-jejvrp4j.js `pasteOnButtonRelease`). Wherever it is released,
+    /// it ends a held drag (fixtures/terminal/right-click-120x40.json, held-after).
+    fn right_release(&mut self, mouse: Mouse) -> Option<Input> {
+        let pressed = self.right_press.take();
+        self.selection.stop_extending();
+        let (row, column) = pressed?;
+        if row.abs_diff(mouse.row) > 1 || column.abs_diff(mouse.column) > 1 {
+            return None;
+        }
+        if self.selection.shown() {
+            self.selection.clear();
+            return None;
+        }
+        if terminal::in_vscode() {
+            return None;
+        }
+        (self.clipboard_text)().map(Input::Paste)
     }
 
     /// A report on the draft's text, at the draft's row and text column `draft` (R81): a press
@@ -1220,7 +1285,10 @@ impl Shell<'_> {
         match mouse.action {
             MouseAction::Press => self.draft_press = cell.filter(|_| draft.is_some()),
             MouseAction::Drag if self.draft_press != cell => self.draft_press = None,
-            MouseAction::Move | MouseAction::Drag => {}
+            MouseAction::Move
+            | MouseAction::Drag
+            | MouseAction::RightPress
+            | MouseAction::RightRelease => {}
             MouseAction::Release => {
                 if let (true, Some((row, column))) = (self.draft_press.take() == cell, draft) {
                     self.composer
@@ -1332,6 +1400,18 @@ impl Shell<'_> {
             && !self.checking_skills()
     }
 
+    /// Runs `/background`, typed as `line` with `prompt`.
+    fn background(&mut self, line: String, prompt: &str) {
+        self.begin_submission();
+        self.conversation.background(
+            line,
+            prompt,
+            &self.session,
+            &self.workspace,
+            &mut self.transcript,
+        );
+    }
+
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
     /// respondToBashCommands is false.
     fn run_shell(&mut self, command: String, now: Instant) {
@@ -1398,6 +1478,7 @@ impl Shell<'_> {
                 Effect::Subtask { line, task } => {
                     self.conversation.subtask(line, &task, &mut self.transcript)
                 }
+                Effect::Background { line, prompt } => self.background(line, &prompt),
                 Effect::Hooks => {
                     let mut hooks =
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
@@ -2420,6 +2501,7 @@ impl Shell<'_> {
                         }
                         Effect::EditDraft
                         | Effect::EditPlan
+                        | Effect::EditScript
                         | Effect::Clear(_)
                         | Effect::Resume(_)
                         | Effect::Redraw
@@ -2442,6 +2524,16 @@ impl Shell<'_> {
                                 };
                                 let result = editor::edit(console, path);
                                 dialog.edited(result, Instant::now());
+                                drawing.invalidate()?;
+                            } else if effect == Effect::EditScript {
+                                let Some(script) = self.conversation.reviewed_script() else {
+                                    continue;
+                                };
+                                let script = script.to_owned();
+                                match editor::edit_script(console, &script) {
+                                    Ok(edited) => self.conversation.script_edited(&edited),
+                                    Err(why) => self.transcript.push(Entry::Notice(why)),
+                                }
                                 drawing.invalidate()?;
                             } else if let Effect::Resume(source) = effect {
                                 let picker = !matches!(source, Resume::Previous(_));
@@ -2493,6 +2585,8 @@ impl Shell<'_> {
                         | Effect::Tasks
                         | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
+                        | Effect::Background { .. }
+                        | Effect::Stop(_)
                         | Effect::Mcp
                         | Effect::Powerup
                         | Effect::SkillPanel(_)
@@ -2523,6 +2617,13 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
+            // The service holds the handed-over Session: the shell ends under its block.
+            if let Some(block) = self.conversation.handed_off(&mut self.transcript) {
+                return Ok(Ending {
+                    block: Some(block),
+                    ..quit(0)
+                });
+            }
         }
     }
 
@@ -2832,6 +2933,7 @@ impl Shell<'_> {
                 // Show the queued menu command without exposing login arguments
                 // or treating it as a prompt for the model.
                 Effect::Login { line, .. } if line == "/login" => line.clone(),
+                Effect::Background { line, .. } => line.clone(),
                 _ => continue,
             };
             queued = true;
@@ -2859,7 +2961,19 @@ impl Shell<'_> {
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
-        if let Some(task) = agent {
+        let teammate = self.conversation.viewed_teammate();
+        if let (Some(task), Some(member)) = (agent, teammate) {
+            agent_hint = Some(format!(
+                "Message @{}…",
+                conversation::web_permission_text(&member.name, false)
+            ));
+            tip = None;
+            spinner = (!member.idle).then(|| {
+                let elapsed = conversation::duration(task.shell.started.elapsed());
+                format!("✽ Working… ({elapsed})")
+            });
+            group = Some(conversation::teammate_view(member, width));
+        } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
@@ -2934,7 +3048,8 @@ impl Shell<'_> {
                 .summary_notice
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
-                .or_else(|| self.conversation.dismissal()),
+                .or_else(|| self.conversation.dismissal())
+                .or_else(|| self.conversation.teammate_notice()),
             footer: self.prefilled(
                 self.composer
                     .footer()
@@ -2982,7 +3097,11 @@ impl Shell<'_> {
             }
         }
         shown.draft.agent = agent.map(|task| {
-            conversation::web_permission_text(&task.shell.description, false).into_owned()
+            let title = match teammate {
+                Some(member) => format!("@{}", member.name),
+                None => task.shell.description.clone(),
+            };
+            conversation::web_permission_text(&title, false).into_owned()
         });
         let frame = Frame {
             workspace: &self.shown,

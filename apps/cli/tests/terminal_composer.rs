@@ -21,10 +21,11 @@ use std::fs;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
-    composer_header, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs, keys,
-    keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
-    wait_for_rows, wait_gone, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
+    composer_header, drawn_rows, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs,
+    keys, keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit,
+    wait_for, wait_for_inverse, wait_for_not_inverse, wait_for_rows, wait_for_within, wait_gone,
+    Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -37,8 +38,100 @@ const NO_MODEL: &str = "  ⎿ \u{a0}No model selected · Run /model to choose on
 /// The classic settings file, as /tui classic leaves it.
 const CLASSIC: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
 
+/// The wait for the program's first frame. A busy machine starts it up to a minute late.
 fn composer() -> Step {
-    wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
+    wait_for_within("composer", &format!("{PRODUCT} v{VERSION}"), 60_000)
+}
+
+/// A recorded draft row as the screen draws it: the prompt marker, `❯` or `>` where the terminal
+/// has no Unicode marker such as WT_SESSION, is followed by a no-break space, also when the draft
+/// is empty. A recording writes that space as a space or as the no-break space, or not at all.
+fn drawn_prompt_row(text: &str) -> String {
+    for prompt in ['❯', '>'] {
+        if let Some(rest) = text.strip_prefix(prompt) {
+            if rest.is_empty() || rest.starts_with([' ', '\u{a0}']) {
+                let rest = rest.strip_prefix([' ', '\u{a0}']).unwrap_or(rest);
+                return format!("{prompt}\u{a0}{rest}");
+            }
+        }
+    }
+    text.to_owned()
+}
+
+/// `step` and the waits its snapshot needs, so that the snapshot shows what the step drew and not
+/// the screen before it: the wait for each run of `rows` (screen row, text as the screen draws
+/// it) on a screen `height` rows tall that shows some text, then for the drawn cursor cell. A busy
+/// machine draws a key up to half a second after it was written, longer than the quiet wait after
+/// a step. A step with nothing to wait for keeps its quiet wait.
+fn drawn_after(
+    step: Step,
+    rows: &[(usize, String)],
+    cursor: Option<(usize, usize)>,
+    height: usize,
+) -> Vec<Step> {
+    let mut sorted = rows.to_vec();
+    sorted.sort_by_key(|(at, _)| *at);
+    let mut runs: Vec<Vec<(usize, String)>> = Vec::new();
+    for row in sorted {
+        match runs.last_mut() {
+            Some(run) if run.last().is_some_and(|(at, _)| at + 1 == row.0) => run.push(row),
+            _ => runs.push(vec![row]),
+        }
+    }
+    runs.retain(|run| run.iter().any(|(_, text)| !text.trim().is_empty()));
+    let waits = runs.len() + usize::from(cursor.is_some());
+    if waits == 0 {
+        return vec![step];
+    }
+    // The snapshot is taken at the last wait, which carries the label the comparisons read.
+    let label = step.label();
+    let named = |at: usize| match at + 1 == waits {
+        true => label.clone(),
+        false => format!("{label} drawn {at}"),
+    };
+    let mut steps = vec![acting(step)];
+    for (at, run) in runs.iter().enumerate() {
+        steps.push(wait_for_rows(&named(at), run, height));
+    }
+    if let Some((row, column)) = cursor {
+        steps.push(wait_for_inverse(&named(runs.len()), row, column));
+    }
+    steps
+}
+
+#[test]
+fn a_prompt_row_is_drawn_with_a_no_break_space_after_the_marker() {
+    assert_eq!(drawn_prompt_row("❯"), "❯\u{a0}");
+    assert_eq!(drawn_prompt_row("❯ draft"), "❯\u{a0}draft");
+    assert_eq!(drawn_prompt_row("❯\u{a0}draft"), "❯\u{a0}draft");
+    assert_eq!(drawn_prompt_row(">\u{a0}draft"), ">\u{a0}draft");
+    assert_eq!(drawn_prompt_row("  second row"), "  second row");
+    assert_eq!(drawn_prompt_row(""), "");
+}
+
+#[test]
+fn a_step_waits_for_each_run_of_rows_and_its_snapshot_follows_the_last_wait() {
+    let rows = [
+        (34, "  hint".to_owned()),
+        (36, "❯\u{a0}draft".to_owned()),
+        (37, String::new()),
+        (38, "───".to_owned()),
+        (39, String::new()),
+    ];
+    let steps = drawn_after(text("typed", "draft"), &rows, Some((37, 2)), 40);
+    let labels: Vec<String> = steps.iter().map(Step::label).collect();
+    assert_eq!(
+        labels,
+        ["typed input", "typed drawn 0", "typed drawn 1", "typed"]
+    );
+}
+
+#[test]
+fn a_step_that_draws_nothing_keeps_its_quiet_wait() {
+    let blank = [(37, String::new()), (38, "  ".to_owned())];
+    let steps = drawn_after(keys("noop", &["Left"]), &blank, None, 40);
+    let labels: Vec<String> = steps.iter().map(Step::label).collect();
+    assert_eq!(labels, ["noop"]);
 }
 
 /// fixtures/terminal/composer-draft-keys-120x40.json, cx-editor.
@@ -54,12 +147,23 @@ fn composer_ctrl_g_edits_the_draft() {
         "@echo off\r\n>\"%~dp0edit.log\" echo %*\r\n>>\"%~1\" echo  EDITED_PI\r\nexit /b 0\r\n",
     )
     .unwrap();
-    let mut steps = vec![
-        composer(),
+    // The editor runs as a process of its own, so its text comes back a little after the key: each
+    // snapshot waits for the draft row and the cursor it compares.
+    let mut steps = vec![composer()];
+    let before = [(37, "❯\u{a0}to edit".to_owned())];
+    steps.extend(drawn_after(
         text("before", "to edit"),
-        keys("edit", &["Ctrl+G"]),
-        sleep("after", 2000),
-    ];
+        &before,
+        Some((37, 9)),
+        40,
+    ));
+    let after = [(37, "❯\u{a0}to edit EDITED_PI".to_owned())];
+    steps.extend(drawn_after(
+        keys("after", &["Ctrl+G"]),
+        &after,
+        Some((37, 19)),
+        40,
+    ));
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let cap = probe.launch_with(
         &["--model", "claude-opus-5-5"],
@@ -191,6 +295,20 @@ fn editing_steps(fixture: &Json, first: usize, top: Option<usize>) -> Vec<Edit> 
     edits
 }
 
+/// The steps of `edits` for a screen `height` rows tall, each followed by the waits for the draft
+/// rows and the drawn cursor it expects ([`drawn_after`]), the draft's first row at the screen row
+/// `top` gives. Each step is labelled `<label> input`, and the snapshot under its own label.
+fn edits_drawn(edits: &[Edit], height: usize, top: impl Fn(&Edit) -> usize) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for edit in edits {
+        let first = top(edit);
+        let rows: Vec<(usize, String)> = (first..).zip(edit.draft.iter().cloned()).collect();
+        let cursor = (first + edit.cursor.0, edit.cursor.1);
+        steps.extend(drawn_after(edit.step.clone(), &rows, Some(cursor), height));
+    }
+    steps
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn composer_editing_submits_the_paste_to_the_main_model() {
@@ -315,12 +433,28 @@ fn classic_rows(
 }
 
 /// Whether a hint shown from `since` for `period` ms is expected at `at`: `Some(true)` well
-/// inside, `Some(false)` well after, `None` within the fixtures' 0.3 s tolerance of the end.
+/// inside, `Some(false)` well after, `None` near the end. Near means within the fixtures' 0.3 s
+/// before it, or within 1 s after it. The program starts the period when it handles the key,
+/// and a busy machine handles a key up to half a second after the input was written.
 fn timed(since: i64, period: i64, at: i64) -> Option<bool> {
     let elapsed = at - since;
     match elapsed {
         e if e < period - 300 => Some(true),
-        e if e > period + 300 => Some(false),
+        e if e > period + 1000 => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether the editor hint of the Ctrl+J written at `key` is expected at `at`. The program
+/// starts the hint's 5 s period when it handles the key, between the write and the first draw of
+/// the hint, and a busy machine handles a key seconds after the write: the hint is there until
+/// the period from the write is nearly over, and gone only once the period from its first draw is
+/// over. Between the two the screen may show either.
+fn hint_expected(capture: &Capture, key: i64, at: i64) -> Option<bool> {
+    let drawn = capture.output_time_of("Notepad", key).unwrap_or(key);
+    match (timed(key, 5000, at), timed(drawn, 5000, at)) {
+        (Some(true), _) => Some(true),
+        (_, Some(false)) => Some(false),
         _ => None,
     }
 }
@@ -371,7 +505,9 @@ fn composer_editing_in_the_fullscreen_renderer() {
 
         let edits = editing_steps(&fixture, 0, None);
         let mut steps = vec![composer()];
-        steps.extend(edits.iter().map(|edit| edit.step.clone()));
+        steps.extend(edits_drawn(&edits, size.1, |edit| {
+            size.1 - 2 - edit.draft.len()
+        }));
         steps.extend([
             // The paste hint lasts PASTE_HINT, 8 s from the paste
             // (apps/cli/src/adapters/input/tui/composer/types.rs). The snapshot comes 300 ms
@@ -405,15 +541,15 @@ fn composer_editing_in_the_fullscreen_renderer() {
         );
         assert_drawn_cursor(first, size.1 - 3, 2, &context);
 
-        let ctrl_j = capture.input_times("s1")[0];
-        let block = capture.input_times("s12")[0];
+        let ctrl_j = capture.input_times("s1 input")[0];
+        let block = capture.input_times("s12 input")[0];
         for edit in &edits {
             let screen = capture.screen(&edit.label);
             let at = capture.snapshot_time(&edit.label);
             let step = format!("{context}, {}", edit.label);
             let multiline = edit.draft.len() > 1;
             let indicator = match multiline {
-                true => timed(ctrl_j, 5000, at),
+                true => hint_expected(&capture, ctrl_j, at),
                 false => Some(false),
             };
             let footer = match edit.label.as_str() {
@@ -589,28 +725,43 @@ fn composer_pastes_up_to_800_characters_inline() {
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     let shown = workspace.to_string_lossy().into_owned();
-    let mut steps = vec![
-        composer(),
-        paste("800", &"x".repeat(800)),
-        keys("clear", &["Ctrl+C"]),
-        sleep("window", 1000),
-        paste("801", &"x".repeat(801)),
-        keys("ctrl-c-1", &["Ctrl+C"]),
-    ];
+    // Each paste waits for the draft rows and the cursor the fixture records after it.
+    let drafts: Vec<Vec<String>> = (0..2)
+        .map(|index| {
+            let rows = limit[index]["draftRows"].strings();
+            rows.iter().map(|row| expand(row)).collect()
+        })
+        .collect();
+    let pasted = |index: usize, step: Step| {
+        let draft = &drafts[index];
+        let top = size.1 - 2 - draft.len();
+        let rows: Vec<(usize, String)> = (top..).zip(draft.iter().cloned()).collect();
+        let cursor = &limit[index]["drawnCursor"];
+        let at = (
+            top + cursor["draftRow"].integer() as usize,
+            cursor["column"].integer() as usize,
+        );
+        drawn_after(step, &rows, Some(at), size.1)
+    };
+    let mut steps = vec![composer()];
+    steps.extend(pasted(0, paste("800", &"x".repeat(800))));
+    steps.extend([
+        quick(keys("clear", &["Ctrl+C"])),
+        wait_for("clear-hint", CTRL_C_HINT),
+        wait_gone("window", CTRL_C_HINT),
+    ]);
+    steps.extend(pasted(1, paste("801", &"x".repeat(801))));
+    steps.extend([keys("ctrl-c-1", &["Ctrl+C"])]);
     steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch(&workspace, size, &steps);
     for (index, label, footer) in [(0, "800", DRAFT_FOOTER), (1, "801", PASTE_HINT)] {
         let step = &limit[index];
-        let draft: Vec<String> = step["draftRows"]
-            .strings()
-            .iter()
-            .map(|row| expand(row))
-            .collect();
+        let draft = &drafts[index];
         let screen = capture.screen(label);
         let context = format!("a paste of {label} characters");
         assert_screen(
             screen,
-            &fullscreen_rows(size, &shown, &draft, None, footer),
+            &fullscreen_rows(size, &shown, draft, None, footer),
             &context,
         );
         let cursor = &step["drawnCursor"];
@@ -643,29 +794,36 @@ fn composer_editing_in_the_classic_renderer() {
 
         // The classic fixture's step 0 is the start; its steps 1-13 are the editing steps.
         let edits = editing_steps(&fixture, 1, Some(6));
-        let mut steps = vec![composer()];
-        steps.extend(edits.iter().map(|edit| edit.step.clone()));
+        let empty = vec!["❯\u{a0}".to_string()];
+        // The start frame is drawn in more than one write: its snapshot waits for the rows below
+        // the header.
+        let start = classic_rows(columns, 0, &shown, &empty, DEFAULT_FOOTER, None);
+        let mut steps = vec![composer(), wait_for_rows("start", &start, size.1)];
+        steps.extend(edits_drawn(&edits, size.1, |_| 6));
+        // The frame the Ctrl+C that clears draws: the hint lasts for the exit window, so its
+        // snapshot is taken as the frame is drawn. The draft it replaces was taller: the rows
+        // below the frame are blank once the paste is gone from the screen.
+        let cleared = classic_rows(columns, 0, &shown, &empty, CTRL_C_HINT, None);
+        let below = cleared.last().map_or(0, |(at, _)| at + 1);
         steps.extend([
             // As in the fullscreen test: 300 ms past PASTE_HINT for the frame that ends the hint.
             sleep("paste-hint-over", 8300),
-            keys("clear-1", &["Ctrl+C"]),
-            sleep("window-1", 1000),
+            quick(keys("clear-paste", &["Ctrl+C"])),
+            quick(wait_for_rows("clear-1", &cleared, size.1)),
+            wait_gone("cleared-below", "ABCDEFGHIJ"),
+            wait_gone("window-1", CTRL_C_HINT),
             text("kitty", "kitty"),
-            raw("kitty-newline", "\x1b[13;2u"),
+            quick(raw("kitty-enter", "\x1b[13;2u")),
+            wait_for("kitty-newline", EDITOR_HINT),
             keys("ctrl-c-1", &["Ctrl+C"]),
         ]);
         steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
         let capture = probe.launch(&workspace, size, &steps);
 
-        let first = capture.screen("composer");
+        let first = capture.screen("start");
         assert_eq!(first["buffer"].str(), "main", "{context}");
         assert_shell_modes(first, false, &context);
-        let empty = vec!["❯\u{a0}".to_string()];
-        assert_screen(
-            first,
-            &classic_rows(columns, 0, &shown, &empty, DEFAULT_FOOTER, None),
-            &context,
-        );
+        assert_screen(first, &start, &context);
         let start = &fixture["steps"][0]["drawnCursor"];
         assert_drawn_cursor(
             first,
@@ -674,7 +832,7 @@ fn composer_editing_in_the_classic_renderer() {
             &context,
         );
 
-        let ctrl_j = capture.input_times("s1")[0];
+        let ctrl_j = capture.input_times("s1 input")[0];
         for edit in &edits {
             let screen = capture.screen(&edit.label);
             let at = capture.snapshot_time(&edit.label);
@@ -685,7 +843,7 @@ fn composer_editing_in_the_classic_renderer() {
                 _ => DRAFT_FOOTER,
             };
             let right = match multiline {
-                true => timed(ctrl_j, 5000, at),
+                true => hint_expected(&capture, ctrl_j, at),
                 false => Some(false),
             };
             match right {
@@ -710,11 +868,26 @@ fn composer_editing_in_the_classic_renderer() {
         }
 
         // A shortened frame leaves the rows below it blank.
-        assert_screen(
-            capture.screen("clear-1"),
-            &classic_rows(columns, 0, &shown, &empty, CTRL_C_HINT, None),
-            &format!("{context}: Ctrl+C clears"),
-        );
+        let clears = capture.screen("clear-1");
+        for index in 0..below {
+            let want = cleared
+                .iter()
+                .find(|(at, _)| *at == index)
+                .map_or("", |(_, text)| text.as_str());
+            assert_eq!(
+                row(clears, index),
+                want,
+                "{context}: Ctrl+C clears: row {index}"
+            );
+        }
+        let gone = capture.screen("cleared-below");
+        for index in below..size.1 {
+            assert_eq!(
+                row(gone, index),
+                "",
+                "{context}: Ctrl+C clears: row {index} below"
+            );
+        }
         let kitty = vec!["❯\u{a0}kitty".to_string(), String::new()];
         assert_screen(
             capture.screen("kitty-newline"),
@@ -764,34 +937,62 @@ fn resize_with_a_draft_under_cmd() {
             .iter()
             .map(|row| row.replacen("❯ ", "❯\u{a0}", 1))
             .collect();
-        // At 120x40 the draft's rows end on row 37, above the rule and the footer.
-        let draft: Vec<(usize, String)> =
-            (38 - before.len()..).zip(before.iter().cloned()).collect();
+        // At 120x40 the draft's rows end on row 37, above the rule and the footer. A wait for the
+        // whole frame from the rule above the draft: a resize draws the rule and the footer after
+        // the draft's rows, and the rule keeps the width of the frame before it until then.
+        let top = 38 - before.len();
+        let frame: Vec<(usize, String)> =
+            fullscreen_rows((120, 40), &shown, &before, None, DRAFT_FOOTER)
+                .into_iter()
+                .filter(|(at, _)| at + 1 >= top)
+                .collect();
         let at80 = fixture_rows_at_80(&expect["at80x24"]["rows"], &shown);
         let mut steps = vec![
             composer(),
             text("first", "first line 漢字 👍"),
             keys("ctrl-j", &["Ctrl+J"]),
-            quick(text(
-                "second-text",
-                &format!("second line {}", "wrap-me ".repeat(14)),
-            )),
-            wait_for_rows("second", &draft, 40),
+        ];
+        // The second line is typed a word at a time, each word waited for: written in one piece
+        // after Ctrl+J, the program did not read it in most runs on a busy machine. The second
+        // row of the draft holds the words in `fit`, the third the word after them.
+        let fit = before[1].matches("wrap-me").count();
+        steps.push(quick(text("second-0", "second line ")));
+        steps.push(wait_for("second-0-drawn", "second line"));
+        for word in 1..=fit + 1 {
+            let drawn = match word <= fit {
+                true => format!("second line{}", " wrap-me".repeat(word)),
+                false => "  wrap-me".to_owned(),
+            };
+            steps.push(quick(text(&format!("second-{word}"), "wrap-me ")));
+            steps.push(wait_for(&format!("second-{word}-drawn"), &drawn));
+        }
+        steps.extend([
+            wait_for_rows("second", &frame, 40),
             quick(resize("narrow-size", 80, 24)),
             wait_for_rows("narrow", &at80, 24),
             quick(resize("wide-size", 120, 40)),
-            wait_for_rows("wide", &draft, 40),
-            keys("left", &["Left"]),
-            quick(keys("ctrl-c-1", &["Ctrl+C"])),
-            wait_for("ctrl-c-hint", CTRL_C_HINT),
+            wait_for_rows("wide", &frame, 40),
+        ]);
+        // Left moves the cursor one cell left and draws nothing else: wait for it.
+        steps.extend(drawn_after(keys("left", &["Left"]), &[], Some((37, 9)), 40));
+        // The hint lasts for the exit window: its snapshot is taken as the cleared prompt and
+        // the hint are drawn, not after the wait for quiet output.
+        let cleared = [
+            (37, "❯\u{a0}".to_owned()),
+            (38, rule(120)),
+            (39, CTRL_C_HINT.to_owned()),
         ];
+        steps.extend([
+            quick(keys("ctrl-c-1", &["Ctrl+C"])),
+            quick(wait_for_rows("ctrl-c-hint", &cleared, 40)),
+        ]);
         steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
         let capture = probe.launch_under_cmd(&workspace, (120, 40), &steps);
         let at = |label: &str| capture.snapshot_time(label);
         let ctrl_j = capture.input_times("ctrl-j")[0];
         let check_wide = |label: &str, column: usize| {
             let screen = capture.screen(label);
-            let hint = timed(ctrl_j, 5000, at(label));
+            let hint = hint_expected(&capture, ctrl_j, at(label));
             let rows = fullscreen_rows((120, 40), &shown, &before, None, DRAFT_FOOTER);
             assert_rows(screen, &rows, &format!("{context}: {label}"));
             if let Some(hint) = hint {
@@ -1142,7 +1343,21 @@ fn esc_and_b_are_meta_b_within_the_hold() {
         composer(),
         sleep("idle", 2500),
         text("hello", "hello world"),
+    ];
+    // Meta+B draws the cursor a word back: wait for it, and for the draft the recording shows.
+    let meta = &outcomes["metaKey"];
+    let meta_draft = meta["rows"]["37"].str().replacen("❯ ", "❯\u{a0}", 1);
+    let meta_cursor = (
+        meta["drawnCursor"]["row"].integer() as usize,
+        meta["drawnCursor"]["column"].integer() as usize,
+    );
+    steps.extend(drawn_after(
         text("metaKey", "\x1bb"),
+        &[(37, meta_draft)],
+        Some(meta_cursor),
+        40,
+    ));
+    steps.extend([
         quick(keys("clear", &["Ctrl+C"])),
         wait_for("armed", CTRL_C_HINT),
         wait_gone("expired", CTRL_C_HINT),
@@ -1155,7 +1370,7 @@ fn esc_and_b_are_meta_b_within_the_hold() {
         wait_for("rearmed", CTRL_C_HINT),
         wait_gone("expired-again", CTRL_C_HINT),
         keys("ctrl-c-1", &["Ctrl+C"]),
-    ];
+    ]);
     steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch(&workspace, (120, 40), &steps);
     for context in ["metaKey", "escapeThenKey"] {
@@ -1361,7 +1576,7 @@ fn padded(text: &str) -> String {
 
 /// The steps of one recorded case, as the recording wrote them: the draft in one write, the
 /// keys one write each (`gapMs` apart), the snapshot compared at the last key, then 1.2 s, Ctrl+C,
-/// which clears the draft, and 1.2 s more, so that the exit window has run out.
+/// which clears the draft, and the wait for the exit window to run out.
 fn decoding_steps(case: &Json, draft: &str) -> Vec<Step> {
     let label = case["label"].str();
     let mut steps = Vec::new();
@@ -1388,15 +1603,43 @@ fn decoding_steps(case: &Json, draft: &str) -> Vec<Step> {
                 wait_for(&snapshot, ESC_HINT)
             });
         } else {
-            steps.push(raw(&format!("key-{label}"), &key_bytes(key)));
+            let last = raw(&format!("key-{label}"), &key_bytes(key));
+            steps.extend(decoded(last, case));
         }
     }
+    // The Ctrl+C is read, and its hint drawn, up to seconds late on a busy machine: wait for the
+    // hint and for the window to run out, so that the next case starts from the empty prompt and
+    // its waits cannot match the draft of this one.
     steps.extend([
         sleep(&format!("after-{label}"), 1200),
-        keys(&format!("reset-{label}"), &["Ctrl+C"]),
-        sleep(&format!("rest-{label}"), 1200),
+        quick(keys(&format!("reset-{label}"), &["Ctrl+C"])),
+        wait_for(&format!("armed-{label}"), CTRL_C_HINT),
+        wait_gone(&format!("rest-{label}"), CTRL_C_HINT),
     ]);
     steps
+}
+
+/// `step`, the last key of a recorded case, and the waits for what the recording shows after it
+/// ([`assert_decoded`]): the draft rows, the hint rows and the drawn cursor.
+fn decoded(step: Step, case: &Json) -> Vec<Step> {
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    if let Json::Object(draft) = &case["draftRows"] {
+        for (index, text) in draft {
+            rows.push((index.parse().unwrap(), drawn_prompt_row(text.str())));
+        }
+    }
+    if let Some(Json::Object(hints)) = case.get("rows") {
+        for (index, text) in hints {
+            rows.push((index.parse().unwrap(), padded(text.str())));
+        }
+    }
+    let cursor = case.get("drawnCursor").map(|at| {
+        (
+            at["row"].integer() as usize,
+            at["column"].integer() as usize,
+        )
+    });
+    drawn_after(step, &rows, cursor, 40)
 }
 
 /// Compares the draft rows and the drawn cursor of a recorded case with the screen, and the hint
@@ -1476,23 +1719,28 @@ fn windows_terminal_modified_keys_edit_the_draft() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let mut steps = vec![
-        composer(),
-        text("draft", "one two three"),
-        raw("shift-backspace", "\x1b[127;2u"),
-        raw("ctrl-backspace", "\x1b[127;5u"),
-        raw("ctrl-shift-backspace", "\x1b[127;6u"),
-        raw("ctrl-shift-enter", "\x1b[13;6u"),
-        raw("shift-esc", "\x1b[27;2u"),
+    let edits = [
+        ("shift-backspace", "\x1b[127;2u", "one two thre"),
+        ("ctrl-backspace", "\x1b[127;5u", "one two "),
+        ("ctrl-shift-backspace", "\x1b[127;6u", "one "),
+        ("ctrl-shift-enter", "\x1b[13;6u", "one "),
     ];
+    // Each key's snapshot waits for the draft row it draws: a busy machine draws a key up to half
+    // a second after it was written, longer than the quiet wait after it.
+    let draft_row = |draft: &str| vec![(37, format!("❯\u{a0}{}", draft.trim_end()))];
+    let mut steps = vec![composer()];
+    steps.extend(drawn_rows(
+        text("draft", "one two three"),
+        &draft_row("one two three"),
+        40,
+    ));
+    for (label, key, draft) in edits {
+        steps.extend(drawn_rows(raw(label, key), &draft_row(draft), 40));
+    }
+    steps.push(raw("shift-esc", "\x1b[27;2u"));
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, (120, 40), &steps);
-    for (label, draft) in [
-        ("shift-backspace", "one two thre"),
-        ("ctrl-backspace", "one two "),
-        ("ctrl-shift-backspace", "one "),
-        ("ctrl-shift-enter", "one "),
-    ] {
+    for (label, _, draft) in edits {
         let screen = capture.screen(label);
         assert_eq!(
             row(screen, 37),
@@ -1585,9 +1833,9 @@ fn altgr_text_follows_the_variable_as_recorded() {
             .map_or(&[][..], |demo| demo["cases"].array());
         let mut more: Vec<Step> = demo
             .iter()
-            .map(|case| {
+            .flat_map(|case| {
                 let label = format!("key-{}", case["label"].str());
-                raw(&label, &key_bytes(&case["keys"][0]))
+                decoded(raw(&label, &key_bytes(&case["keys"][0])), case)
             })
             .collect();
         if !demo.is_empty() {
@@ -1618,10 +1866,13 @@ fn encoded_shift_tab_cycles_the_mode_as_recorded() {
     for case in &cases[1..] {
         let label = case["label"].str();
         let key = &case["keys"][0];
-        steps.push(match key.str() {
+        let step = match key.str() {
             "Shift+Tab" => keys(label, &["Shift+Tab"]),
             _ => raw(label, &key_bytes(key)),
-        });
+        };
+        // The key draws the next mode on row 39.
+        let mode = case["modeRow"].str().replace(" · ← for agents", "");
+        steps.extend(drawn_after(step, &[(39, mode)], None, 40));
     }
     steps.extend(exit_steps());
     let probe = Probe::new();
@@ -1708,6 +1959,28 @@ fn assert_recorded_step(screen: &Json, step: &Json, context: &str) {
         cursor["column"].integer() as usize,
         context,
     );
+}
+
+/// `step` and the waits for what the recording shows after it ([`assert_recorded_step`]): its
+/// rows, but those of the list, whose age differs between runs, and its drawn cursor. A busy
+/// machine draws a key up to half a second after it was written, longer than the quiet wait after
+/// a step.
+fn recorded_drawn(step: Step, recorded: &Json) -> Vec<Step> {
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    if let Json::Object(listed) = &recorded["rows"] {
+        for (index, text) in listed {
+            let row = drawn_prompt_row(&expand_row(text.str()));
+            if masked_age(&row) == row {
+                rows.push((index.parse().unwrap(), row));
+            }
+        }
+    }
+    let cursor = &recorded["drawnCursor"];
+    let cursor = (
+        cursor["row"].integer() as usize,
+        cursor["column"].integer() as usize,
+    );
+    drawn_after(step, &rows, Some(cursor), 40)
 }
 
 /// A mock Provider that answers the Main Model's requests with `replies` in order.
@@ -1824,19 +2097,15 @@ fn history_search_filters_and_uses_a_prompt() {
     let mut steps = vec![composer(), sleep("start", 1500)];
     steps.extend(send("alpha", "alpha one", "ALPHA_REPLY"));
     steps.extend(send("beta", "beta two", "BETA_REPLY"));
-    steps.extend([
-        keys("ctrl-r-key", &["Ctrl+R"]),
-        wait_for("ctrl-r", "Filter history"),
-        text("alp-text", "alp"),
-        wait_for("alp", "⌕ alp"),
-        keys("enter-key", &["Enter"]),
-        wait_gone("enter", "Search prompts"),
-        keys("esc", &["Esc"]),
-    ]);
+    // Each step waits for the rows and the cursor the recording shows after it.
+    let filtered = over(&recorded[2], &recorded[3]);
+    steps.extend(recorded_drawn(keys("ctrl-r", &["Ctrl+R"]), &recorded[2]));
+    steps.extend(recorded_drawn(text("alp", "alp"), &filtered));
+    steps.extend(recorded_drawn(keys("enter", &["Enter"]), &recorded[4]));
+    steps.extend(recorded_drawn(keys("esc", &["Esc"]), &recorded[5]));
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = launch_against(&probe, &mock, &steps);
     assert_recorded_step(capture.screen("ctrl-r"), &recorded[2], "ctrl-r");
-    let filtered = over(&recorded[2], &recorded[3]);
     assert_recorded_step(capture.screen("alp"), &filtered, "alp");
     for (label, step) in [("enter", &recorded[4]), ("esc", &recorded[5])] {
         assert_recorded_step(capture.screen(label), step, label);
@@ -1866,19 +2135,17 @@ fn history_search_panel_keys_as_recorded() {
         for (index, step) in recorded.iter().enumerate().skip(3) {
             let label = format!("step-{index}");
             let input = &step["input"];
-            match input.get("text") {
-                Some(typed) => steps.push(text(&format!("{label}-text"), typed.str())),
+            let sent = match input.get("text") {
+                Some(typed) => text(&label, typed.str()),
                 None => {
                     let names = input["keys"].strings();
                     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                    steps.push(keys(&format!("{label}-key"), &names));
+                    keys(&label, &names)
                 }
-            }
-            // An open panel shows its query row; a closed one the draft's prompt.
-            steps.push(match step["rows"].get("28") {
-                Some(_) => wait_for(&label, "⌕ "),
-                None => wait_gone(&label, "Search prompts"),
-            });
+            };
+            // The panel's title, its box and its query row, or the closed panel's draft row and
+            // footer, as drawn after the key.
+            steps.extend(recorded_drawn(sent, step));
         }
         steps.extend(common::shell::exit_by_ctrl_c_twice());
         let capture = launch_against(&probe, &mock, &steps);
@@ -1914,14 +2181,19 @@ fn ctrl_s_stashes_the_draft_and_the_next_submit_restores_it() {
         keys("stash-one-key", &["Ctrl+S"]),
         wait_for("stash-one", "draft stashed"),
         text("two", "two"),
-        keys("stash-two", &["Ctrl+S"]),
+    ]);
+    // Each key waits for the rows and the cursor the recording shows after it.
+    steps.extend(recorded_drawn(keys("stash-two", &["Ctrl+S"]), &recorded[1]));
+    steps.extend([
         text("go", "go"),
         keys("go-enter", &["Enter"]),
         wait_for("go-reply", "● GO_REPLY"),
-        keys("ctrl-u-key", &["Ctrl+U"]),
-        wait_gone("ctrl-u", "❯ two"),
-        keys("stash-empty", &["Ctrl+S"]),
     ]);
+    steps.extend(recorded_drawn(keys("ctrl-u", &["Ctrl+U"]), &recorded[3]));
+    steps.extend(recorded_drawn(
+        keys("stash-empty", &["Ctrl+S"]),
+        &recorded[4],
+    ));
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = launch_against(&probe, &mock, &steps);
     for (label, step) in [
@@ -1975,7 +2247,7 @@ fn kill_rows(step: &Json) -> (usize, String, Vec<(usize, String)>) {
     (notice, text, draft)
 }
 
-/// The step that waits for draft text `now` shows and `before` did not, or for text `before`
+/// The step that waits for the last draft text `now` shows and `before` did not, or for text `before`
 /// showed and `now` does not; with neither, for the prompt. Rows are compared without the prompt
 /// and the space after it, which the screen draws as U+00A0.
 fn kill_wait(label: &str, before: &[String], now: &[String]) -> Step {
@@ -1987,7 +2259,9 @@ fn kill_wait(label: &str, before: &[String], now: &[String]) -> Step {
     };
     let (before, now) = (texts(before), texts(now));
     let shown = |rows: &[String], text: &str| rows.iter().any(|row| row.contains(text));
-    if let Some(new) = now.iter().find(|row| !shown(&before, row)) {
+    // The last new row is drawn when all of the step's text is: the first can be drawn while a
+    // wrapped rest still waits on a busy machine.
+    if let Some(new) = now.iter().rev().find(|row| !shown(&before, row)) {
         return wait_for(label, new);
     }
     if let Some(gone) = before.iter().find(|row| !shown(&now, row)) {
@@ -2249,6 +2523,575 @@ fn vim_footer(text: &str) -> String {
     left.replace(" · ← for agents", "").trim_end().to_owned()
 }
 
+/// What a recorded Vim step shows that the step before it did not, which its keys must be seen to
+/// have drawn before the screen is read.
+#[derive(Debug, PartialEq)]
+enum VimSeen {
+    /// The footer's text, as [`vim_footer`] gives it.
+    Footer(String),
+    /// The indicator of the mode the keys left, which no footer shows any more.
+    Left(String),
+    /// The rows (screen row, text) the keys drew above the footer.
+    Rows(Vec<(usize, String)>),
+    /// A cell newly drawn in inverse video: the cursor, or the moving end of a selection.
+    Inverse(usize, usize),
+    /// A cell no longer drawn in inverse video: the end of a selection that shrank.
+    Plain(usize, usize),
+}
+
+/// What the keys of the recorded step `step` drew since the step `before` (none at the start): a
+/// mode change shows in the footer, then the draft's rows, then the cursor and the selection. A
+/// step that drew none of them (a pending operator, a motion at the edge) has only the footer it
+/// already shows to wait for, and its snapshot is the same screen whenever it is taken.
+fn vim_seen(step: &Json, before: Option<&Json>) -> VimSeen {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("no rows")
+    };
+    let footer = vim_footer(rows.last().unwrap().1.str());
+    let Some(before) = before else {
+        return VimSeen::Footer(footer);
+    };
+    let (mode, old) = (vim_mode(step), vim_mode(before));
+    // The NORMAL footer is also a suffix of each footer with an indicator.
+    if mode == "NORMAL" && old != mode {
+        return VimSeen::Left(format!("-- {old} --"));
+    }
+    let Json::Object(was) = &before["rows"] else {
+        panic!("no rows")
+    };
+    if footer != vim_footer(was.last().unwrap().1.str()) {
+        return VimSeen::Footer(footer);
+    }
+    let drawn = vim_drawn_rows(step, before);
+    if !drawn.is_empty() {
+        return VimSeen::Rows(drawn);
+    }
+    vim_moved(step, before).unwrap_or(VimSeen::Footer(footer))
+}
+
+/// The rows of the recorded step `step` above its footer, from the first one that the step
+/// `before` did not show in its place through the last: the draft's rows, its rules and the
+/// notice under it. A draft that grows or shrinks moves its rows, so the rows that changed alone
+/// can read like other rows of the frame before it (a `.` that puts two more lines is rows 29 to
+/// 33 now, and was rows 31 to 35); the rest of the frame down to the footer is what no earlier
+/// frame shows.
+fn vim_drawn_rows(step: &Json, before: &Json) -> Vec<(usize, String)> {
+    let (Json::Object(rows), Json::Object(was)) = (&step["rows"], &before["rows"]) else {
+        panic!("no rows")
+    };
+    let above = |rows: &[(String, Json)]| -> Vec<(usize, String)> {
+        rows[..rows.len() - 1]
+            .iter()
+            .map(|(at, text)| (at.parse().unwrap(), drawn_prompt_row(text.str())))
+            .collect()
+    };
+    let (now, then) = (above(rows), above(was));
+    match now.iter().position(|row| !then.contains(row)) {
+        Some(first) => now[first..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// The mode of the recorded step `step`; the recording of the editor modes without Vim lists none.
+fn vim_mode(step: &Json) -> &str {
+    step.get("mode").map_or("", Json::str)
+}
+
+/// The cells (row, column) the recorded step `step` draws in inverse video.
+fn vim_cells(step: &Json) -> Vec<(usize, usize)> {
+    let mut cells = Vec::new();
+    for run in step["inverse"].array() {
+        let run: Vec<usize> = run.array().iter().map(|at| at.integer() as usize).collect();
+        cells.extend((run[1]..run[2]).map(|column| (run[0], column)));
+    }
+    cells
+}
+
+/// The cell the cursor or the selection's moving end of the recorded step `step` is drawn in
+/// that the step `before` had plain, or else a cell it had in inverse video that is plain now.
+fn vim_moved(step: &Json, before: &Json) -> Option<VimSeen> {
+    let (now, then) = (vim_cells(step), vim_cells(before));
+    if let Some(&(row, column)) = now.iter().rev().find(|cell| !then.contains(cell)) {
+        return Some(VimSeen::Inverse(row, column));
+    }
+    let &(row, column) = then.iter().rev().find(|cell| !now.contains(cell))?;
+    Some(VimSeen::Plain(row, column))
+}
+
+/// What the keys of the recorded step `step` must be seen to have drawn, in the order the screen
+/// draws it: the rows, when the step changed both them and the footer (an `o` opens a line and
+/// enters INSERT), then the footer or whatever [`vim_seen`] gives. The footer alone can read like
+/// the footer before it (the NORMAL footer "manual mode on" is also the start of the empty draft's
+/// footer "manual mode on · ? for shortcuts").
+fn vim_all_seen(step: &Json, before: Option<&Json>) -> Vec<VimSeen> {
+    let seen = vim_seen(step, before);
+    let mut all = Vec::new();
+    if let (VimSeen::Footer(_) | VimSeen::Left(_), Some(before)) = (&seen, before) {
+        let rows = vim_drawn_rows(step, before);
+        if !rows.is_empty() {
+            all.push(VimSeen::Rows(rows));
+        }
+    }
+    all.push(seen);
+    all
+}
+
+/// The waits that prove the keys of a step were handled: one for each of [`vim_all_seen`], the
+/// last one under `label`, where the snapshot of the step is taken.
+fn vim_waits(label: &str, step: &Json, before: Option<&Json>) -> Vec<Step> {
+    let all = vim_all_seen(step, before);
+    let last = all.len() - 1;
+    all.iter()
+        .enumerate()
+        .map(|(at, seen)| {
+            let name = match at == last {
+                true => label.to_owned(),
+                false => format!("{label} drawn {at}"),
+            };
+            match seen {
+                VimSeen::Footer(footer) => wait_for(&name, footer),
+                VimSeen::Left(indicator) => wait_gone(&name, indicator),
+                VimSeen::Rows(rows) => wait_for_rows(&name, rows, 40),
+                VimSeen::Inverse(row, column) => wait_for_inverse(&name, *row, *column),
+                VimSeen::Plain(row, column) => wait_for_not_inverse(&name, *row, *column),
+            }
+        })
+        .collect()
+}
+
+/// A recorded step of a Vim case: its mode, its rows as (screen row, text) down to the footer and
+/// its inverse runs as (row, first column, column after the last).
+fn recorded_vim_step(
+    mode: &str,
+    rows: &[(usize, &str)],
+    inverse: &[(usize, usize, usize)],
+) -> Json {
+    let rows: Vec<String> = rows
+        .iter()
+        .map(|(at, text)| {
+            format!(
+                "{}: {}",
+                common::json::quote(&at.to_string()),
+                common::json::quote(text)
+            )
+        })
+        .collect();
+    let inverse: Vec<String> = inverse
+        .iter()
+        .map(|(row, start, end)| format!("[{row}, {start}, {end}]"))
+        .collect();
+    Json::parse(&format!(
+        r#"{{"mode": {}, "rows": {{{}}}, "inverse": [{}]}}"#,
+        common::json::quote(mode),
+        rows.join(", "),
+        inverse.join(", ")
+    ))
+}
+
+const RULE: &str = "────────────────────────────────────────────────────────────────────────";
+
+#[test]
+fn vim_first_step_waits_for_its_footer() {
+    let start = recorded_vim_step(
+        "INSERT",
+        &[
+            (36, RULE),
+            (37, "❯"),
+            (38, RULE),
+            (39, "  -- INSERT -- ⏸ manual mode on · ← for agents"),
+        ],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_seen(&start, None),
+        VimSeen::Footer("  -- INSERT -- ⏸ manual mode on".into())
+    );
+}
+
+#[test]
+fn vim_typed_text_waits_for_the_draft_row_it_drew() {
+    let footer = "  -- INSERT -- ⏸ manual mode on";
+    let start = recorded_vim_step(
+        "INSERT",
+        &[(36, RULE), (37, "❯"), (38, RULE), (39, footer)],
+        &[(37, 2, 3)],
+    );
+    let typed = recorded_vim_step(
+        "INSERT",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft words gamma"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 19, 20)],
+    );
+    assert_eq!(
+        vim_seen(&typed, Some(&start)),
+        VimSeen::Rows(vec![
+            (37, "❯\u{a0}draft words gamma".into()),
+            (38, RULE.into())
+        ])
+    );
+}
+
+#[test]
+fn vim_put_waits_for_the_draft_row_it_changed_though_the_footer_stays() {
+    let footer = "  ⏸ manual mode on";
+    let yanked = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft words"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 8, 9)],
+    );
+    let put = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft wwordsords"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 13, 14)],
+    );
+    assert_eq!(
+        vim_seen(&put, Some(&yanked)),
+        VimSeen::Rows(vec![
+            (37, "❯\u{a0}draft wwordsords".into()),
+            (38, RULE.into())
+        ])
+    );
+}
+
+#[test]
+fn vim_emptied_draft_waits_for_the_prompt_row_as_the_screen_draws_it() {
+    let footer = "  -- INSERT -- ⏸ manual mode on";
+    let typed = recorded_vim_step(
+        "INSERT",
+        &[(36, RULE), (37, "❯\u{a0}draft"), (38, RULE), (39, footer)],
+        &[(37, 8, 9)],
+    );
+    let emptied = recorded_vim_step(
+        "INSERT",
+        &[(36, RULE), (37, "❯"), (38, RULE), (39, footer)],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_seen(&emptied, Some(&typed)),
+        VimSeen::Rows(vec![(37, "❯\u{a0}".into()), (38, RULE.into())])
+    );
+}
+
+#[test]
+fn vim_line_put_waits_for_the_rows_the_draft_moved_to() {
+    let footer = "  ⏸ manual mode on";
+    let one = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}draft words"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 13, 14)],
+    );
+    let two = recorded_vim_step(
+        "NORMAL",
+        &[
+            (35, RULE),
+            (36, "❯\u{a0}draft words"),
+            (37, "  draft words"),
+            (38, RULE),
+            (39, footer),
+        ],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_seen(&two, Some(&one)),
+        VimSeen::Rows(vec![
+            (35, RULE.into()),
+            (36, "❯\u{a0}draft words".into()),
+            (37, "  draft words".into()),
+            (38, RULE.into())
+        ])
+    );
+}
+
+/// The screen Ryuzi draws for a recorded Vim step, one line a row: the draft's rows as the screen
+/// draws them and the footer as [`vim_footer`] gives it, the rows the recording does not list
+/// blank.
+fn vim_screen(step: &Json) -> Vec<String> {
+    let Json::Object(rows) = &step["rows"] else {
+        panic!("no rows")
+    };
+    let mut lines = vec![String::new(); 40];
+    for (index, (at, text)) in rows.iter().enumerate() {
+        lines[at.parse::<usize>().unwrap()] = match index + 1 == rows.len() {
+            true => vim_footer(text.str()),
+            false => drawn_prompt_row(text.str())
+                .trim_end_matches(' ')
+                .to_owned(),
+        };
+    }
+    lines
+}
+
+/// Whether the wait for `seen` is satisfied by the screen of the recorded step `shown`.
+fn vim_seen_on(seen: &VimSeen, shown: &Json) -> bool {
+    let (screen, cells) = (vim_screen(shown).join("\n"), vim_cells(shown));
+    match seen {
+        VimSeen::Footer(footer) => screen.contains(footer.as_str()),
+        VimSeen::Left(indicator) => !screen.contains(indicator.as_str()),
+        VimSeen::Rows(rows) => screen.contains(&common::shell::rows_text(rows, 40)),
+        VimSeen::Inverse(row, column) => cells.contains(&(*row, *column)),
+        VimSeen::Plain(row, column) => !cells.contains(&(*row, *column)),
+    }
+}
+
+#[test]
+fn vim_line_put_repeat_waits_for_a_frame_the_one_before_it_does_not_show() {
+    // `.` puts two lines more: the draft grows from five to seven rows and each row moves up two
+    // (fixtures/terminal/vim-registers-and-repeat-120x40.json, lines, k11 and k12), so the rows
+    // that changed, 29 to 33, read like rows 31 to 35 of the frame before.
+    let footer = "  ⏸ manual mode on";
+    let notice = "  ⚠ Pre-filled prompt · review before pressing Enter";
+    let five = recorded_vim_step(
+        "NORMAL",
+        &[
+            (31, RULE),
+            (32, "❯\u{a0}alpha"),
+            (33, "  beta"),
+            (34, "  alpha"),
+            (35, "  alpha"),
+            (36, "  gamma"),
+            (37, RULE),
+            (38, notice),
+            (39, footer),
+        ],
+        &[(34, 2, 3)],
+    );
+    let seven = recorded_vim_step(
+        "NORMAL",
+        &[
+            (29, RULE),
+            (30, "❯\u{a0}alpha"),
+            (31, "  beta"),
+            (32, "  alpha"),
+            (33, "  alpha"),
+            (34, "  alpha"),
+            (35, "  alpha"),
+            (36, "  gamma"),
+            (37, RULE),
+            (38, notice),
+            (39, footer),
+        ],
+        &[(33, 2, 3)],
+    );
+    let seen = vim_all_seen(&seven, Some(&five));
+    assert!(
+        !seen.iter().all(|seen| vim_seen_on(seen, &five)),
+        "the frame before shows what the step waits for: {seen:?}"
+    );
+    assert!(seen.iter().all(|seen| vim_seen_on(seen, &seven)));
+}
+
+#[test]
+fn vim_step_that_changes_the_footer_and_the_rows_waits_for_both() {
+    // fixtures/terminal/vim-registers-and-repeat-120x40.json, objcount2, k10: `.` puts X in an
+    // empty draft, whose footer "manual mode on · ? for shortcuts" starts with the new one.
+    let empty = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯"),
+            (38, RULE),
+            (39, "  ⏸ manual mode on · ? for shortcuts"),
+        ],
+        &[(37, 2, 3)],
+    );
+    let put = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, "❯\u{a0}X"),
+            (38, RULE),
+            (39, "  ⏸ manual mode on"),
+        ],
+        &[(37, 2, 3)],
+    );
+    assert_eq!(
+        vim_all_seen(&put, Some(&empty)),
+        [
+            VimSeen::Rows(vec![(37, "❯\u{a0}X".into()), (38, RULE.into())]),
+            VimSeen::Footer("  ⏸ manual mode on".into())
+        ]
+    );
+    let labels: Vec<String> = vim_waits("put", &put, Some(&empty))
+        .iter()
+        .map(Step::label)
+        .collect();
+    assert_eq!(labels, ["put drawn 0", "put"]);
+}
+
+/// Calls `visit` with each recorded Vim step that lists rows: its name (fixture, case, step) and
+/// the step before it, none at the start of a case or after a step that lists no rows.
+fn each_vim_step(mut visit: impl FnMut(&str, &Json, Option<&Json>)) {
+    for file in [
+        "vim-modes",
+        "vim-motions",
+        "vim-operators",
+        "vim-registers-and-repeat",
+        "vim-text-objects",
+        "vim-turn-keys",
+    ] {
+        let fixture = common::fixture(&format!("terminal/{file}-120x40.json"));
+        let Json::Object(cases) = &fixture["expected"]["cases"] else {
+            panic!("{file}: cases")
+        };
+        for (name, case) in cases {
+            let mut before: Option<&Json> = None;
+            for step in case["steps"].array() {
+                if step.get("rows").is_none() {
+                    before = None;
+                    continue;
+                }
+                visit(
+                    &format!("{file}, {name}, {}", step["after"].str()),
+                    step,
+                    before,
+                );
+                before = Some(step);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_recorded_vim_step_waits_for_what_the_frame_before_it_does_not_show() {
+    let mut checked = 0;
+    each_vim_step(|name, step, before| {
+        let Some(before) = before else { return };
+        let same = vim_screen(step) == vim_screen(before)
+            && vim_cells(step) == vim_cells(before)
+            && vim_mode(step) == vim_mode(before);
+        if same {
+            return;
+        }
+        checked += 1;
+        let seen = vim_all_seen(step, Some(before));
+        assert!(
+            !seen.iter().all(|seen| vim_seen_on(seen, before)),
+            "{name}: the frame before it shows what it waits for: {seen:?}"
+        );
+    });
+    assert!(checked > 1000, "{checked} steps checked");
+}
+
+#[test]
+fn every_recorded_vim_step_waits_for_what_its_own_frame_shows() {
+    let mut checked = 0;
+    each_vim_step(|name, step, before| {
+        checked += 1;
+        let seen = vim_all_seen(step, before);
+        assert!(
+            seen.iter().all(|seen| vim_seen_on(seen, step)),
+            "{name}: its own frame does not show what it waits for: {seen:?}"
+        );
+    });
+    assert!(checked > 1000, "{checked} steps checked");
+}
+
+#[test]
+fn vim_motion_waits_for_the_cell_the_cursor_moved_to() {
+    let rows = [
+        (36, RULE),
+        (37, "❯\u{a0}draft words"),
+        (38, RULE),
+        (39, "  ⏸ manual mode on"),
+    ];
+    let at_end = recorded_vim_step("NORMAL", &rows, &[(37, 13, 14)]);
+    let back = recorded_vim_step("NORMAL", &rows, &[(37, 8, 9)]);
+    assert_eq!(vim_seen(&back, Some(&at_end)), VimSeen::Inverse(37, 8));
+}
+
+#[test]
+fn vim_shrunk_selection_waits_for_the_cell_it_left() {
+    let rows = [
+        (33, RULE),
+        (34, "❯\u{a0}one"),
+        (35, "  two"),
+        (36, "  three"),
+        (37, RULE),
+        (38, "  -- VISUAL -- ⏸ manual mode on"),
+    ];
+    let three = recorded_vim_step("VISUAL", &rows, &[(34, 2, 26), (35, 2, 5), (36, 2, 18)]);
+    let two = recorded_vim_step("VISUAL", &rows, &[(34, 2, 26), (35, 2, 5)]);
+    assert_eq!(vim_seen(&two, Some(&three)), VimSeen::Plain(36, 17));
+}
+
+#[test]
+fn vim_mode_change_waits_for_the_footer_or_the_end_of_the_indicator() {
+    let draft = "❯\u{a0}draft words";
+    let insert = recorded_vim_step(
+        "INSERT",
+        &[
+            (36, RULE),
+            (37, draft),
+            (38, RULE),
+            (39, "  -- INSERT -- ⏸ manual mode on"),
+        ],
+        &[(37, 14, 15)],
+    );
+    let normal = recorded_vim_step(
+        "NORMAL",
+        &[
+            (36, RULE),
+            (37, draft),
+            (38, RULE),
+            (39, "  ⏸ manual mode on"),
+        ],
+        &[(37, 13, 14)],
+    );
+    let visual = recorded_vim_step(
+        "VISUAL",
+        &[
+            (36, RULE),
+            (37, draft),
+            (38, RULE),
+            (39, "  -- VISUAL -- ⏸ manual mode on"),
+        ],
+        &[(37, 13, 14)],
+    );
+    assert_eq!(
+        vim_seen(&normal, Some(&insert)),
+        VimSeen::Left("-- INSERT --".into())
+    );
+    assert_eq!(
+        vim_seen(&visual, Some(&normal)),
+        VimSeen::Footer("  -- VISUAL -- ⏸ manual mode on".into())
+    );
+}
+
+#[test]
+fn vim_key_that_draws_nothing_waits_for_the_footer_it_shows() {
+    let rows = [
+        (36, RULE),
+        (37, "❯\u{a0}draft words"),
+        (38, RULE),
+        (39, "  ⏸ manual mode on"),
+    ];
+    let before = recorded_vim_step("NORMAL", &rows, &[(37, 8, 9)]);
+    let pending = recorded_vim_step("NORMAL", &rows, &[(37, 8, 9)]);
+    assert_eq!(
+        vim_seen(&pending, Some(&before)),
+        VimSeen::Footer("  ⏸ manual mode on".into())
+    );
+}
+
 /// The keys of a recorded step as steps labelled `label`: its text in one write, a key, or keys
 /// `gap_ms` apart (a recorded pair's gap, moved off the remap window's edge by the caller).
 fn vim_keys(label: &str, step: &Json, gap_ms: Option<u64>) -> Step {
@@ -2275,51 +3118,10 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     probe.write_settings(&case["settings"].to_text());
-    let footer_row = |step: &Json| -> String {
-        let Json::Object(rows) = &step["rows"] else {
-            panic!("no rows")
-        };
-        rows.last().unwrap().0.clone()
-    };
-    // The draft's rows between the rule above it and the footer.
-    let draft_rows = |step: &Json| -> Vec<String> {
-        let Json::Object(rows) = &step["rows"] else {
-            panic!("no rows")
-        };
-        rows[1..rows.len() - 1]
-            .iter()
-            .map(|(_, text)| text.str().to_owned())
-            .collect()
-    };
     let mut steps = vec![composer()];
-    let mut previous: Option<(String, Vec<String>)> = None;
+    let mut earlier: Option<&Json> = None;
     for step in &recorded {
         let label = step["after"].str();
-        let footer = vim_footer(step["rows"][footer_row(step).as_str()].str());
-        let draft = draft_rows(step);
-        // A step whose footer stays the same, as in the literal cases, waits for the first draft
-        // row it changes instead, as a whole row: the prompt row with the marker as drawn.
-        let changed = previous
-            .as_ref()
-            .filter(|(before, _)| *before == footer)
-            .and_then(|(_, rows)| {
-                draft
-                    .iter()
-                    .zip(rows)
-                    .find(|(now, then)| now != then)
-                    .map(|(now, _)| now.clone())
-            });
-        let wanted = match changed {
-            Some(row) => match row.strip_prefix('❯') {
-                Some(rest) => format!(
-                    "\n❯\u{a0}{}\n",
-                    rest.strip_prefix([' ', '\u{a0}']).unwrap_or(rest)
-                ),
-                None => format!("\n{row}\n"),
-            },
-            None => footer.clone(),
-        };
-        previous = Some((footer.clone(), draft));
         if label != "start" {
             if idle_ms > 0 {
                 steps.push(sleep(&format!("idle-{label}"), idle_ms));
@@ -2329,7 +3131,8 @@ fn replay_vim_case(name: &str, idle_ms: u64, gap: impl Fn(u64) -> u64) {
                 .map(|gaps| gap(gaps.array()[0].integer() as u64));
             steps.push(vim_keys(&format!("keys-{label}"), step, recorded_gap));
         }
-        steps.push(wait_for(label, &wanted));
+        steps.extend(vim_waits(label, step, earlier));
+        earlier = Some(step);
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let capture = probe.launch(&workspace, (120, 40), &steps);
@@ -2439,13 +3242,16 @@ fn vim_modes_in_the_classic_renderer_follow_the_recording() {
 
 /// Launches with the settings and `--prefill` text of the recorded case `name` of
 /// fixtures/terminal/vim-motions-120x40.json, presses each step's keys (a sequence 40 ms apart, as
-/// recorded), waits for the footer row it recorded, and compares the rows from the rule above the
-/// draft to the footer and the inverse cells among them. A sent prompt waits for the mock
+/// recorded), waits for what they drew ([`vim_seen`]), and compares the rows from the rule above
+/// the draft to the footer and the inverse cells among them. A sent prompt waits for the mock
 /// Provider's reply first.
 fn replay_motion_case(name: &str) {
     replay_vim_keys(&common::fixture("terminal/vim-motions-120x40.json"), name);
 }
 
+/// Replays the recorded case `name` of `fixture` for [`replay_motion_case`] and the replays of the
+/// other Vim fixtures: each step's keys, then the wait for what they drew, which the snapshot of the
+/// step needs; a key that is handled late on a busy machine would else be read before it acted.
 fn replay_vim_keys(fixture: &Json, name: &str) {
     let case = &fixture["expected"]["cases"][name];
     let recorded = vim_case(fixture, name);
@@ -2455,13 +3261,9 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
     probe.write_settings(&case["settings"].to_text());
     let mock = MockProvider::start(&probe.dir("mock"), "ok");
     let mut steps = vec![composer()];
-    let mut previous_mode = None;
+    let mut previous = None;
     for step in &recorded {
         let label = step["after"].str();
-        let Json::Object(rows) = &step["rows"] else {
-            panic!("no rows")
-        };
-        let footer = vim_footer(rows.last().unwrap().1.str());
         if label != "start" {
             let mut typed: Option<String> = None;
             for (index, part) in step["keys"].str().split(" | ").enumerate() {
@@ -2481,14 +3283,8 @@ fn replay_vim_keys(fixture: &Json, name: &str) {
                 }
             }
         }
-        // The NORMAL footer is also a suffix of each footer with an indicator.
-        let mode = step["mode"].str();
-        if let Some(old) = previous_mode.filter(|old| mode == "NORMAL" && *old != mode) {
-            steps.push(wait_gone(label, &format!("-- {old} --")));
-        } else {
-            steps.push(wait_for(label, &footer));
-        }
-        previous_mode = Some(mode);
+        steps.extend(vim_waits(label, step, previous));
+        previous = Some(step);
     }
     // The idle Vim Turn cases record a final Enter after the last draft snapshot.
     if case.get("requests").is_some() {
@@ -3096,13 +3892,16 @@ fn hidden_characters_follow_the_variable_as_recorded() {
                 &answer.display().to_string(),
             ],
         );
-        let mut steps = vec![
-            composer(),
-            paste("draft", sample),
-            wait_for("ready", "Elm"),
+        let mut steps = vec![composer(), paste("draft", sample), wait_for("ready", "Elm")];
+        // The notice of what Enter removed, drawn a little after the key on a busy machine.
+        let notice = recorded["key-send"]["rows"]["35"].str().to_owned();
+        steps.extend(drawn_after(
             keys("send", &["Enter"]),
-            wait_for("reply", "Elm Done"),
-        ];
+            &[(35, notice)],
+            None,
+            40,
+        ));
+        steps.push(wait_for("reply", "Elm Done"));
         steps.extend(common::shell::exit_by_ctrl_c_twice());
         let mut env = vec![
             ("ANTHROPIC_BASE_URL", mock.base_url()),
@@ -3281,7 +4080,24 @@ fn replay_cleaning(fixture: &Json, case: &str) -> (Capture, Vec<String>) {
                 .map(|text| text.trim().to_owned())
         };
         let wait = new_row(&|text| text.starts_with("\u{25cf} R-"))
-            .or_else(|| new_row(&|text| text.contains("invisible character")));
+            .or_else(|| new_row(&|text| text.contains("invisible character")))
+            .or_else(|| new_row(&|text| text.contains("No commands match")));
+        // Without a reply or a notice to wait for, the snapshot compares the draft row and its
+        // drawn cursor, as the recording shows them, unless the draft's display is the
+        // renderer's: a busy machine draws a key up to half a second after it was written,
+        // longer than the quiet wait after a step.
+        let drawn = match (&wait, CLEANING_DISPLAY_ONLY.contains(&label)) {
+            (None, false) => {
+                let draft = shown["rows"].get("37").map_or("", Json::str);
+                let cursor = shown["inverse"]
+                    .array()
+                    .iter()
+                    .find(|run| run[0].integer() == 37)
+                    .map(|run| (37, run[1].integer() as usize));
+                Some((vec![(37, drawn_prompt_row(draft))], cursor))
+            }
+            _ => None,
+        };
         let act = match wait {
             Some(_) => format!("{label}-act"),
             None => label.to_owned(),
@@ -3293,14 +4109,20 @@ fn replay_cleaning(fixture: &Json, case: &str) -> (Capture, Vec<String>) {
                 true => act.clone(),
                 false => format!("{label}-before-{at}"),
             };
-            if let Some(pasted) = action.get("paste") {
-                steps.push(paste(&named, pasted.str()));
+            let step = if let Some(pasted) = action.get("paste") {
+                paste(&named, pasted.str())
             } else if let Some(typed) = action.get("type") {
-                steps.push(text(&named, typed.str()));
+                text(&named, typed.str())
             } else {
                 let names = action["keys"].strings();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                steps.push(keys(&named, &names));
+                keys(&named, &names)
+            };
+            match (&drawn, at == last) {
+                (Some((rows, cursor)), true) => {
+                    steps.extend(drawn_after(step, rows, *cursor, 40));
+                }
+                _ => steps.push(step),
             }
         }
         if let Some(wait) = wait {
@@ -3347,6 +4169,8 @@ fn assert_cleaning_case(fixture: &Json, case: &str) {
     let recorded = &fixture["cases"][case];
     let (capture, prompts) = replay_cleaning(fixture, case);
     let mut noticed = false;
+    // The notice and the harness time of the key that posted it.
+    let mut posted: Option<(String, i64)> = None;
     for step in fixture["steps"][case].array() {
         let Some(label) = step.get("snapshot").map(Json::str) else {
             continue;
@@ -3371,7 +4195,15 @@ fn assert_cleaning_case(fixture: &Json, case: &str) {
         let notice = recorded_row(35);
         if notice.contains("invisible character") {
             noticed = true;
-            assert_eq!(row(screen, 35), notice, "{context}: notice row");
+            if posted.as_ref().is_none_or(|(text, _)| *text != notice) {
+                let key = capture.input_times(&format!("{label}-act"))[0];
+                posted = Some((notice.clone(), key));
+            }
+            // The notice lasts 5 s: a machine so busy that a snapshot comes later has none.
+            let at = capture.snapshot_time(label);
+            if timed(posted.as_ref().unwrap().1, 5000, at) == Some(true) {
+                assert_eq!(row(screen, 35), notice, "{context}: notice row");
+            }
         } else if !notice.is_empty() && !notice.contains('\u{25d0}') {
             assert_eq!(row(screen, 35), notice, "{context}: row 35");
         } else if !noticed {
@@ -3998,8 +4830,19 @@ fn ctrl_l_and_cmd_k_redraw_the_screen_and_keep_the_draft() {
         composer(),
         text("line-one", "line one"),
         keys("ctrl-j", &["Ctrl+J"]),
-        text("line-two-text", "line two"),
-        wait_for("line-two", EDITOR_HINT),
+    ];
+    // The second line and the cursor after it; the editor hint is there since Ctrl+J.
+    let two_lines = [
+        (36, "❯\u{a0}line one".to_owned()),
+        (37, "  line two".to_owned()),
+    ];
+    steps.extend(drawn_after(
+        text("line-two", "line two"),
+        &two_lines,
+        Some((37, 10)),
+        40,
+    ));
+    steps.extend([
         keys("ctrl-l-draft", &["Ctrl+L"]),
         raw("cmd-k-draft", CMD_K),
         // The Ctrl+C that clears the draft opens the exit window: let it close.
@@ -4008,7 +4851,7 @@ fn ctrl_l_and_cmd_k_redraw_the_screen_and_keep_the_draft() {
         wait_gone("start", CTRL_C_HINT),
         keys("ctrl-l-empty", &["Ctrl+L"]),
         raw("cmd-k-empty", CMD_K),
-    ];
+    ]);
     steps.extend(exit_steps());
     let capture = launch_against(&probe, &mock, &steps);
 
@@ -4084,14 +4927,19 @@ fn ctrl_l_and_cmd_k_redraw_the_classic_screen_and_keep_the_draft() {
     let mock = mock_replying(&probe, &["CLEAR_DONE"]);
     let mut steps = vec![composer()];
     steps.extend(send("sent", "first prompt", "CLEAR_DONE"));
-    steps.extend([
-        text("line-one", "line one"),
-        keys("ctrl-j", &["Ctrl+J"]),
-        text("line-two-text", "line two"),
-        wait_for("line-two", EDITOR_HINT),
-        keys("ctrl-l-draft", &["Ctrl+L"]),
-        raw("cmd-k-draft", CMD_K),
-    ]);
+    steps.extend([text("line-one", "line one"), keys("ctrl-j", &["Ctrl+J"])]);
+    // The second line and the cursor after it; the editor hint is there since Ctrl+J.
+    let two_lines = [
+        (12, "❯\u{a0}line one".to_owned()),
+        (13, "  line two".to_owned()),
+    ];
+    steps.extend(drawn_after(
+        text("line-two", "line two"),
+        &two_lines,
+        Some((13, 10)),
+        40,
+    ));
+    steps.extend([keys("ctrl-l-draft", &["Ctrl+L"]), raw("cmd-k-draft", CMD_K)]);
     steps.extend(exit_steps());
     let capture = launch_classic_against(&probe, &mock, &steps);
 
@@ -4136,28 +4984,52 @@ fn newlines_and_the_esc_pair_gaps_as_recorded() {
     let recorded = fixture["steps"].array();
     let history = &fixture["expected"]["files"]["history"];
     for (run, retyped, gap) in [("run1", false, 995), ("run2", true, 593)] {
-        let probe = Probe::new();
-        let mock = mock_replying(&probe, &["NL_UNUSED"]);
-        let mut steps = vec![
-            composer(),
-            text("line1", "line1"),
-            keys("shift-enter", &["Shift+Enter"]),
-            wait_for("submitted", "● NL_UNUSED"),
-        ];
-        if retyped {
-            steps.push(text("retyped", "line1"));
-        }
-        steps.extend([
-            text("backslash", "\\"),
-            keys("backslash-enter", &["Enter"]),
-            keys("ctrl-j", &["Ctrl+J"]),
-            keys("alt-enter", &["Alt+Enter"]),
-            keys_apart("esc-pair", &["Esc", "Esc"], gap),
-        ]);
-        steps.extend(exit_steps());
-        let capture = launch_against(&probe, &mock, &steps);
         // A step whose rows differ by run lists them under the run's name.
         let of_run = |step: &Json| step.get(run).cloned().unwrap_or_else(|| step.clone());
+        // The step as the comparison reads it, with the drawn cursor of its own step.
+        let recorded_of_run = |index: usize| {
+            over(
+                &of_run(&recorded[index]),
+                &Json::Object(vec![(
+                    "drawnCursor".into(),
+                    recorded[index]["drawnCursor"].clone(),
+                )]),
+            )
+        };
+        // The Esc pair lists its drawn cursor under the run's name.
+        let esc_pair = of_run(&recorded[7]);
+        let probe = Probe::new();
+        let mock = mock_replying(&probe, &["NL_UNUSED"]);
+        // Each step waits for the rows and the cursor the recording shows after it: a busy
+        // machine draws a key up to half a second after it was written.
+        let mut steps = vec![composer()];
+        steps.extend(recorded_drawn(text("line1", "line1"), &recorded[0]));
+        steps.extend([
+            keys("shift-enter", &["Shift+Enter"]),
+            wait_for("submitted", "● NL_UNUSED"),
+        ]);
+        if retyped {
+            steps.extend(recorded_drawn(text("retyped", "line1"), &recorded[2]));
+        }
+        steps.push(text("backslash", "\\"));
+        steps.extend(recorded_drawn(
+            keys("backslash-enter", &["Enter"]),
+            &recorded_of_run(3),
+        ));
+        steps.extend(recorded_drawn(
+            keys("ctrl-j", &["Ctrl+J"]),
+            &recorded_of_run(4),
+        ));
+        steps.extend(recorded_drawn(
+            keys("alt-enter", &["Alt+Enter"]),
+            &recorded_of_run(5),
+        ));
+        steps.extend(recorded_drawn(
+            keys_apart("esc-pair", &["Esc", "Esc"], gap),
+            &esc_pair,
+        ));
+        steps.extend(exit_steps());
+        let capture = launch_against(&probe, &mock, &steps);
 
         assert_recorded_step(capture.screen("line1"), &recorded[0], run);
         assert_recorded_step(capture.screen("submitted"), &recorded[1], run);
@@ -4167,7 +5039,7 @@ fn newlines_and_the_esc_pair_gaps_as_recorded() {
         }
         // The editor hint ends at cell 118 of the row above the frame, for 5 s from the first
         // newline.
-        let first = capture.input_times("backslash-enter")[0];
+        let first = capture.input_times("backslash-enter input")[0];
         for (label, index, hint) in [
             ("backslash-enter", 3, Some(34)),
             ("ctrl-j", 4, Some(33)),
@@ -4175,15 +5047,7 @@ fn newlines_and_the_esc_pair_gaps_as_recorded() {
         ] {
             let context = format!("{run}: {label}");
             let screen = capture.screen(label);
-            let step = of_run(&recorded[index]);
-            let step = over(
-                &step,
-                &Json::Object(vec![(
-                    "drawnCursor".into(),
-                    recorded[index]["drawnCursor"].clone(),
-                )]),
-            );
-            assert_recorded_step(screen, &step, &context);
+            assert_recorded_step(screen, &recorded_of_run(index), &context);
             if let (Some(hint), Some(true)) =
                 (hint, timed(first, 5000, capture.snapshot_time(label)))
             {
@@ -4197,16 +5061,15 @@ fn newlines_and_the_esc_pair_gaps_as_recorded() {
 
         // The pair at the recorded gap. The hint after its first Esc is compared by
         // terminal_default_renderer.rs::esc_pairs_and_the_keys_after_esc.
-        let writes = capture.input_times("esc-pair");
+        let writes = capture.input_times("esc-pair input");
         let measured = writes[1] - writes[0];
         assert!(
             (measured - gap as i64).abs() < 100,
             "{run}: the harness wrote the pair {measured} ms apart, not {gap} ms"
         );
-        let after = of_run(&recorded[7]);
         assert_recorded_step(
             capture.screen("esc-pair"),
-            &after,
+            &esc_pair,
             &format!("{run}: Esc pair"),
         );
         assert_eq!(
@@ -4259,11 +5122,18 @@ fn esc_interrupts_the_turn_and_keeps_the_draft() {
         text("type-active", "DRAFT_ACTIVE"),
         keys("submit-active", &["Enter"]),
         wait_for("running", "esc to interrupt"),
+    ];
+    // The draft's snapshot waits for the typed text: a busy machine draws it after the quiet wait.
+    steps.extend(drawn_rows(
         text("draft", "DRAFT_UNSENT"),
+        &[(37, "❯\u{a0}DRAFT_UNSENT".to_owned())],
+        40,
+    ));
+    steps.extend([
         keys("key-esc", &["Esc"]),
         wait_for("escaped", "Interrupted"),
         sleep("settled", 2000),
-    ];
+    ]);
     steps.extend(exit_steps());
     let capture = launch_against(&probe, &mock, &steps);
 
@@ -4312,17 +5182,42 @@ fn classic_draft_keys_as_recorded() {
     let recorded = fixture["steps"].array();
     let probe = Probe::new();
     let mock = mock_replying(&probe, &["DRAFT_DONE"]);
-    let mut steps = vec![
-        composer(),
+    // Each edit waits for the draft row and the cursor the recording shows after it: the draft
+    // row is the last one listed up to the step, except that the draft after Delete is the one
+    // the next step lists (keysEdit).
+    let edits = [
         text("typed-draft", "DRAFT_FIRST DRAFT_SECOND"),
         keys("after-home", &["Home"]),
         keys("after-right", &["Right"]),
         keys("after-backspace", &["Backspace"]),
         raw("after-delete", "\x1b[3~"),
         raw("after-meta-f", "\x1bf"),
+    ];
+    let mut steps = vec![composer()];
+    let mut draft = String::new();
+    for (at, edit) in edits.into_iter().enumerate() {
+        let listed = match edit.label().as_str() {
+            "after-delete" => recorded[at + 1].get("rows"),
+            _ => recorded[at].get("rows"),
+        };
+        if let Some(Json::Object(listed)) = listed {
+            for (index, text) in listed {
+                if index == "6" {
+                    draft = drawn_prompt_row(&expand_row(text.str()));
+                }
+            }
+        }
+        let cursor = &recorded[at]["drawnCursor"];
+        let cursor = (
+            cursor["row"].integer() as usize,
+            cursor["column"].integer() as usize,
+        );
+        steps.extend(drawn_after(edit, &[(6, draft.clone())], Some(cursor), 40));
+    }
+    steps.extend([
         keys("submit", &["Enter"]),
         wait_for("after-submit", "● DRAFT_DONE"),
-    ];
+    ]);
     steps.extend(exit_steps());
     let capture = launch_classic_against(&probe, &mock, &steps);
     // A step's unlisted rows are those of the step before it, until the submit, except that
@@ -4410,13 +5305,31 @@ fn classic_paste_hint_endings_as_recorded() {
         ),
     ];
     for (launch, clear, frames) in launches {
-        let mut steps = vec![
-            composer(),
+        // The paste and the clear each wait for the rows and the cursor the recording shows after
+        // it: a busy machine draws a key up to half a second after it was written.
+        let placeholder_row = drawn_prompt_row(&expand_row(placeholder["rows"]["6"].str()));
+        let placeholder_column = placeholder["drawnCursor"]["column"].integer() as usize;
+        let cleared_column = cleared["drawnCursor"]["column"].integer() as usize;
+        let mut steps = vec![composer()];
+        steps.extend(drawn_after(
             paste("hint-on", &pasted),
+            &[(6, placeholder_row), (8, footer("placeholder"))],
+            Some((6, placeholder_column)),
+            40,
+        ));
+        steps.extend(drawn_after(
             clear,
+            &[
+                (6, drawn_prompt_row(&expand_row(cleared["rows"]["6"].str()))),
+                (8, footer(frames[0].1)),
+            ],
+            Some((6, cleared_column)),
+            40,
+        ));
+        steps.extend([
             wait_gone("after-clear", CTRL_C_HINT),
             sleep("expired-hint", 7500),
-        ];
+        ]);
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, (120, 40), &steps);
         let hint_on = capture.screen("hint-on");
@@ -4535,9 +5448,11 @@ fn replay_history_keys(name: &str) {
             }
         }
         // The sent prompts stay in the transcript above, so a wait reads the label, or a line
-        // of the draft no prompt holds; a move alone waits for quiet output.
+        // of the draft no prompt holds; a move alone waits for quiet output. The last such line
+        // is drawn when all of the typed text is: the first can be drawn while the rest still
+        // waits on a busy machine.
         let now = shown(step);
-        let new_line = now.1.iter().find(|line| {
+        let new_line = now.1.iter().rev().find(|line| {
             !line.is_empty() && !before.1.contains(line) && !seeded.contains(&line.as_str())
         });
         steps.push(if submits {
@@ -4866,6 +5781,7 @@ fn replay_draft_clicks(
         steps.push(wait_for("draft shown", &shown));
     }
     let mut before = start;
+    let mut inverse_before: Vec<(usize, usize, usize)> = Vec::new();
     for input in &inputs {
         let label = &input.label;
         if label == "sent" {
@@ -4899,13 +5815,29 @@ fn replay_draft_clicks(
             steps.push(quick(step(&format!("{label} input"))));
             steps.push(wait_for(label, notice));
         } else if changed.is_empty() {
-            // On motion wait for the new highlight, not the unchanged cursor.
+            // On motion wait for the new highlight, not the unchanged cursor. The pointer's path
+            // draws a selection a step at a time, so a drag waits for both ends of the cells it
+            // newly highlights.
+            let fresh: Vec<&(usize, usize, usize)> = input
+                .inverse
+                .iter()
+                .filter(|run| !inverse_before.contains(run))
+                .collect();
             let cell = if label.ends_with("-drag-move") {
                 input.inverse.first()
             } else {
                 input.inverse.last()
             };
-            if let Some(&(row, column, _)) = cell {
+            if let (true, Some(&&(row, column, _)), Some(&&(last, _, end))) =
+                (label.ends_with("-drag-move"), fresh.first(), fresh.last())
+            {
+                steps.push(quick(step(&format!("{label} input"))));
+                if (row, column) != (last, end - 1) {
+                    let start = format!("{label} start");
+                    steps.push(common::shell::wait_for_inverse(&start, row, column));
+                }
+                steps.push(common::shell::wait_for_inverse(label, last, end - 1));
+            } else if let Some(&(row, column, _)) = cell {
                 steps.push(quick(step(&format!("{label} input"))));
                 let click = input
                     .input
@@ -4930,6 +5862,7 @@ fn replay_draft_clicks(
             steps.push(wait_for(label, &shown));
         }
         before = input.rows.clone();
+        inverse_before = input.inverse.clone();
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
     let mut extra = vec![

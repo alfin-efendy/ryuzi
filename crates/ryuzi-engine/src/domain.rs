@@ -37,6 +37,7 @@ pub mod retry;
 pub mod rewind;
 pub mod secret;
 pub mod session;
+pub mod teammate;
 pub mod terminal;
 pub mod turn;
 pub mod vcs;

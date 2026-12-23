@@ -537,6 +537,7 @@ impl<E: Effects> Actions<E> {
             ask,
             offer,
             change,
+            workflow: None,
         }
     }
 
@@ -715,7 +716,6 @@ impl<E: Effects> Actions<E> {
             let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || judged.entrypoint == Entrypoint::Print)
-                && (name != workflow::SPEC.name || judged.entrypoint == Entrypoint::Print)
                 && (name != plan::SPEC.name || judged.capabilities.plan_approval)
                 && (name != plan::ENTER.name || judged.capabilities.plan_approval)
                 && !(name == "ToolSearch" && judged.discovery.disabled);
@@ -776,6 +776,13 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // An Agent call's name is checked before anything starts (team-in-process-print.json,
+        // names-on and names-off).
+        if name == agent::SPEC.name {
+            if let Some(text) = team::name_refusal(call) {
+                return refused(text);
+            }
+        }
         // ObserverReport takes one report that says something, and nothing else
         // (fixtures/background/observer-print.json, report-bad).
         if name == agent::observers::SPEC.name {
@@ -816,6 +823,7 @@ impl<E: Effects> Actions<E> {
             };
             self.take_up_ends();
             if self.stoppable(id).is_none()
+                && !self.agents.team.holds(id)
                 && !self.agents.active().any(|a| a.task.id == id)
                 && !self.mcp_stoppable(id)
                 && !self.stoppable_run(id)
@@ -866,9 +874,15 @@ impl<E: Effects> Actions<E> {
             let found = self.effects.workflows(&self.cwd(), print);
             let catalog = workflow::catalog(found, runner.as_ref());
             let reader = self.script_reader(&judged);
-            if let Err(text) =
-                workflow::validate(&input, runner.as_ref(), &catalog, reader.as_ref())
-            {
+            let unresumable = (input.resume.as_deref()).and_then(|run| self.resumable(run).err());
+            let valid = workflow::validate(
+                &input,
+                runner.as_ref(),
+                &catalog,
+                reader.as_ref(),
+                unresumable,
+            );
+            if let Err(text) = valid {
                 return refused(text);
             }
             // The decision is made with a scriptPath's file read again, and what it read is
@@ -886,18 +900,33 @@ impl<E: Effects> Actions<E> {
                 };
                 judged.policy.allow(whole, Source::Session);
             }
+            let review = workflow::review_of(&input, &catalog, script.as_deref());
             let reviewed = workflow::Reviewed {
                 catalog,
                 reader,
                 script,
+                edited: None,
                 mask: None,
+                resume: None,
             };
             self.reviewed = Some((call.id.clone(), reviewed));
             let call_name = workflow::rule_name(&input);
             return match (judged.policy).decide(Call::Workflow { name: call_name }, &judged.places)
             {
                 Decision::Allow(grant) => Check::Run(grant),
-                Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, None)),
+                Decision::Ask(ask) => {
+                    let mut question = self.question(&judged, call, ask, None);
+                    // Offered under an ask rule for the name too
+                    // (workflow-shell-120x40.json, r-named-askrule).
+                    question.offer = call_name.map_or(Offer::Nothing, |named| {
+                        Offer::Rule(Rule {
+                            tool: name.into(),
+                            content: Some(named.to_owned()),
+                        })
+                    });
+                    question.workflow = Some(Box::new(review));
+                    Check::Ask(question)
+                }
                 Decision::Deny(denial) => denied(denial),
             };
         }
@@ -1048,6 +1077,16 @@ impl<E: Effects> Actions<E> {
                 return refused(text);
             }
         }
+        // A workflow agent's clamp comes before every rule, mode and hook answer, and grants
+        // nothing (chunk-apeq4vjx.js `kjr`).
+        if let (Some(clamp), "Bash" | "Monitor", Some(command)) =
+            (&judged.clamp, name, call.text("command"))
+        {
+            if let Some(outside) = clamp.refuses(command) {
+                let text = clamp_text(command, clamp, &outside);
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            }
+        }
         let path = call
             .file_path()
             .map(|path| judged.places.resolve(Path::new(path)));
@@ -1079,6 +1118,7 @@ impl<E: Effects> Actions<E> {
                 ask: Ask::Rule,
                 offer: Offer::Nothing,
                 change: None,
+                workflow: None,
             });
         }
         let change = match (name, &path) {
@@ -1551,6 +1591,31 @@ fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
     } else {
         tool.into()
     }
+}
+
+/// Why a clamped agent's command is denied: the opening a deny rule's refusal has, then Ryuzi's
+/// own words for the clamp, the part no rule admits and the forms that are allowed
+/// (fixtures/background/workflow-agent-types-print.json, clamp and clamp-forms).
+fn clamp_text(command: &str, clamp: &permission::Clamp, outside: &permission::Outside) -> String {
+    let why = match outside {
+        permission::Outside::Unverifiable => "Ryuzi cannot check this command's structure (such \
+             as an expansion, a substitution, a group, a control word or a declaration), so no \
+             rule can admit it. Run plain commands of the allowed forms"
+            .to_owned(),
+        permission::Outside::Part(part) => {
+            format!(
+                "the part {} matches none of them",
+                Value::from(part.as_str())
+            )
+        }
+    };
+    format!(
+        "Permission to use Bash with command {} has been denied: this agent's commands are \
+         clamped to the forms its agent() call gave (bashCommandClamp), and {why}. Allowed \
+         forms: {}",
+        command.trim(),
+        clamp.rules().join(", ")
+    )
 }
 
 /// The text a denial gives the Model.

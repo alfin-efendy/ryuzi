@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use super::super::super::stagger::{Entered, Warmth};
-use super::records::{kept, recording};
+use super::records::{default_agent, kept, recording};
 use super::*;
 
 /// One attempt that may start: its task, its part in the prefix, and where the test sends its
@@ -40,7 +40,7 @@ fn runner() -> (Start, Receiver<Started>) {
             return Box::new(|| super::ended(End::Stopped, 0, 0));
         }
         let id = format!("a-{task}");
-        let _ = (attempt.begin)(&id, "model-1", "model-1");
+        let _ = (attempt.begin)(default_agent(&id));
         let started = Started {
             prompt: task,
             entered,

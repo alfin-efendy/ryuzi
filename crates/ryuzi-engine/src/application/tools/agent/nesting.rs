@@ -10,6 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use super::super::messaging::Spelling;
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
@@ -108,9 +109,10 @@ impl Drop for Slot {
     }
 }
 
-/// The agent ID and the name of each sub-agent the conversation started, at any depth: the main
-/// conversation's Actions and each sub-agent's share them, so that a message one sends to
-/// another's name goes to no other Session (chunk-xs97k5af.js `me`, `agentNameRegistry`).
+/// The agent ID and the name of each sub-agent and teammate the conversation started, at any
+/// depth: the main conversation's Actions, each sub-agent's and each teammate's share them, so
+/// that a message one sends to another's name goes to no other Session (chunk-xs97k5af.js `me`,
+/// `agentNameRegistry`).
 #[derive(Debug, Default, Clone)]
 pub(in super::super) struct Names(Arc<Mutex<Vec<Named>>>);
 
@@ -118,6 +120,13 @@ pub(in super::super) struct Names(Arc<Mutex<Vec<Named>>>);
 struct Named {
     id: String,
     name: Option<String>,
+    teammate: bool,
+}
+
+impl Named {
+    fn called(&self, to: &str, is: Spelling) -> bool {
+        is(to, &self.id) || (self.name.as_deref()).is_some_and(|name| is(to, name))
+    }
 }
 
 impl Names {
@@ -129,6 +138,15 @@ impl Names {
         self.all().push(Named {
             id: id.to_owned(),
             name: name.map(str::to_owned),
+            teammate: false,
+        });
+    }
+
+    pub(super) fn add_teammate(&self, id: &str, name: &str) {
+        self.all().push(Named {
+            id: id.to_owned(),
+            name: Some(name.to_owned()),
+            teammate: true,
         });
     }
 
@@ -139,9 +157,15 @@ impl Names {
 
     /// Whether `to` is the agent ID or the name of one.
     pub(in super::super) fn hold(&self, to: &str) -> bool {
-        self.all().iter().any(|Named { id, name }| {
-            same_name(to, id) || name.as_deref().is_some_and(|name| same_name(to, name))
-        })
+        self.all().iter().any(|named| named.called(to, same_name))
+    }
+
+    /// Whether `to` is the agent ID or the name of a sub-agent, the teammates apart, compared by
+    /// `is`.
+    pub(in super::super) fn hold_sub_agent(&self, to: &str, is: Spelling) -> bool {
+        let all = self.all();
+        let mut sub_agents = all.iter().filter(|named| !named.teammate);
+        sub_agents.any(|named| named.called(to, is))
     }
 }
 
@@ -158,8 +182,9 @@ pub(super) struct Place {
 }
 
 impl Place {
-    /// The place of a workflow's agent (F12 R66; ticket 44) or an observer (R64): the main
-    /// conversation's sub-agent, outside the Agent tool's count of sub-agents running.
+    /// The place of a workflow's agent (F12 R66; ticket 44), an observer (R64) or a teammate
+    /// (R62): the main conversation's sub-agent, outside the Agent tool's count of sub-agents
+    /// running.
     pub(super) fn outside_the_count() -> Place {
         Place {
             depth: 1,
@@ -201,6 +226,8 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            team: self.team.clone(),
+            alone: self.alone.clone(),
             observers_on: self.observers_on,
             observing: self.observing.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
@@ -437,7 +464,7 @@ mod tests {
         };
         for held in [0, 1] {
             let _held = (held == 1).then(|| place(&mut actions).unwrap());
-            let refused = super::super::prepare(&mut actions, &call, &[], "model").err();
+            let refused = super::super::prepare(&mut actions, &call, &[], "model", false).err();
             assert_eq!(refused.as_deref(), Some(super::super::NO_REPOSITORY));
             assert_eq!(actions.agents.running.count(), held);
             assert_eq!(actions.agents.stats.refused_concurrency, 0);

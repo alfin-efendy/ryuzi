@@ -162,6 +162,50 @@ fn a_wake_up_runs_its_prompt_and_unchanged_ticks_fold() {
     assert_eq!(resumed(&shell).len(), 2);
 }
 
+/// A folded tick that edited a file is read back with the detailed transcript, its change with it.
+#[test]
+fn the_detailed_transcript_shows_a_folded_tick_that_edited_a_file() {
+    let file = r"D:\p\ws\state.txt";
+    let serde_json::Value::Object(input) =
+        serde_json::json!({"file_path": file, "old_string": "before", "new_string": "TICK-STATE"})
+    else {
+        unreachable!()
+    };
+    let edit = Content::ToolUse(ToolUse {
+        id: "edit".into(),
+        name: "Edit".into(),
+        input,
+    });
+    let turns = vec![
+        pace("a", TICK, None),
+        text("Scheduled."),
+        vec![read_call("read", file)],
+        vec![edit],
+        pace("b", TICK, Some(true)),
+        text("TICK-ONE-QUIET"),
+        pace("c", TICK, Some(true)),
+        text("TICK-TWO-QUIET"),
+    ];
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let places = Places {
+        working: vec![std::path::PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let files = vec![(file.into(), b"before".to_vec())];
+    let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, places, files);
+    shell.prompt("Watch the build.");
+    fire(&mut shell, &record, 6);
+    fire(&mut shell, &record, 8);
+    let screen = shell.screen().join("\n");
+    assert!(!screen.contains("TICK-STATE"), "{screen}");
+
+    shell.key(Key::CtrlO);
+    let detailed = shell.screen().join("\n");
+    assert!(detailed.contains("TICK-STATE"), "{detailed}");
+}
+
 /// A tick after which the user wrote is not folded away.
 #[test]
 fn a_tick_the_user_answered_is_not_folded() {

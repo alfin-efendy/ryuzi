@@ -21,6 +21,7 @@ use crate::domain::cross_session::Setting;
 use crate::domain::permission::{Kind, Mode, Rule, Source, SourceSettings};
 use crate::domain::plugin::Scope;
 use crate::domain::renderer::Renderer;
+use crate::domain::teammate;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
 
 /// The renderer the user settings file asks for. `"tui": "default"` is the classic renderer, as
@@ -939,8 +940,8 @@ fn flag_settings_value(input: &str) -> Option<Value> {
 }
 
 /// Whether `input`, the value of `--settings`, a file or an inline JSON object, sets only the
-/// spinner, footer, `spellcheck` and `crossSessionInbound` settings, which the shell reads from
-/// it.
+/// spinner, footer, `spellcheck`, `crossSessionInbound` and `teammateMode` settings, which the
+/// shell reads from it.
 pub fn shell_only_settings(input: &str) -> bool {
     flag_settings_value(input).is_some_and(|value| {
         value.as_object().is_some_and(|members| {
@@ -954,6 +955,7 @@ pub fn shell_only_settings(input: &str) -> bool {
                             | "footerLinksRegexes"
                             | "spellcheck"
                             | "crossSessionInbound"
+                            | "teammateMode"
                     )
                 })
         })
@@ -1287,6 +1289,23 @@ pub fn worktree_settings(workspace: &Path) -> crate::domain::worktree::Settings 
         sparse_paths: strings("sparsePaths"),
         base_ref_head: base_ref.as_deref() == Some("head"),
     }
+}
+
+/// The `teammateMode` setting in force for `workspace`: from the first of the `--settings`
+/// source and the local, project and user settings files that sets one of its values. A source
+/// with any other value is passed over (fixtures/background/teammate-mode-120x40.json,
+/// t-bogus).
+pub fn teammate_mode(workspace: &Path) -> Option<teammate::Mode> {
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let files = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()));
+    (flag_settings().cloned().into_iter().chain(files))
+        .find_map(|settings| teammate::Mode::parse(settings["teammateMode"].as_str()?))
 }
 
 /// The `daemonColdStart` setting, from the first of the local, project and user settings files

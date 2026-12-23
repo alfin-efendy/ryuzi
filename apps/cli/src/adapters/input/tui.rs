@@ -38,7 +38,6 @@ mod menu;
 mod mermaid;
 mod model_picker;
 mod onboarding;
-mod opener;
 mod peer_review;
 mod permissions;
 mod plan;
@@ -78,7 +77,7 @@ use crate::adapters::output::{history, process, profile, settings, temporary};
 use crate::application::chat::Chat;
 use crate::application::model::ModelSources;
 use crate::domain::command::Catalog;
-pub use agent_view::open as agent_view;
+pub use agent_view::{from_session as agent_view_from, open as agent_view};
 use boot::Boot;
 pub use boot::{run, EnvironmentKey, Hosted, Launched, Models};
 use composer::{Composer, Effect, EXIT_WINDOW};
@@ -96,6 +95,8 @@ struct Ending {
     code: u8,
     message: Vec<String>,
     spare_row: bool,
+    /// Lines written where the shell's screen began, in place of `message`.
+    block: Option<String>,
 }
 
 fn quit(code: u8) -> Ending {
@@ -103,6 +104,7 @@ fn quit(code: u8) -> Ending {
         code,
         message: Vec::new(),
         spare_row: false,
+        block: None,
     }
 }
 

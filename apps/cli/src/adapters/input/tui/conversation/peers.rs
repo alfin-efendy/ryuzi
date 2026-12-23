@@ -522,6 +522,7 @@ impl Conversation {
             return false;
         };
         let hooks = self.turn_hooks();
+        self.settle_waiting(transcript);
         self.send_unprompted(texts, at, hooks, now);
         true
     }

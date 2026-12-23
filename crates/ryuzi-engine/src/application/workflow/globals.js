@@ -12,6 +12,7 @@
   const { isArray } = Array;
   const { stringify } = JSON;
   const { assign, create, defineProperty, freeze, hasOwn, keys, setPrototypeOf } = Object;
+  const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
   const Seen = WeakMap;
   const get = Function.prototype.call.bind(Seen.prototype.get);
   const put = Function.prototype.call.bind(Seen.prototype.set);
@@ -25,8 +26,9 @@
 
   const host = create(null);
   for (const name of [
-    'start', 'turn', 'count', 'agent', 'resolve', 'workflow', 'discard',
+    'start', 'turn', 'count', 'admit', 'agent', 'resolve', 'workflow', 'discard',
     'log', 'phase', 'failed', 'spent', 'timer', 'release', 'key', 'link', 'share', 'unshare',
+    'replaced',
   ]) {
     host[name] = globalThis[`__ryuzi$${name}`];
     delete globalThis[`__ryuzi$${name}`];
@@ -238,11 +240,49 @@
     return values;
   };
 
+  // The options of agent() that narrow its agent are taken as plain data alone: an own,
+  // enumerable value, no object for the two names and an array for the two lists
+  // (chunk-dy1shxyf.js `bs`). The name of the first option that is not, else undefined.
+  const NARROWING = ['agentType', 'bashCommandClamp', 'disallowedTools', 'isolation'];
+  const unreadable = (opts) => {
+    if (opts === null || (typeof opts !== 'object' && typeof opts !== 'function')) {
+      return undefined;
+    }
+    const taken = create(null);
+    for (let from = opts; from !== null; from = getPrototypeOf(from)) {
+      for (let at = 0; at < NARROWING.length; at++) {
+        const key = NARROWING[at];
+        const held = taken[key];
+        if ((typeof held === 'string' || isArray(held)) && held.length > 0) continue;
+        const found = getOwnPropertyDescriptor(from, key);
+        if (found === undefined) continue;
+        if (from !== opts || !found.enumerable || !hasOwn(found, 'value')) return key;
+        const { value } = found;
+        const object = value !== null && (typeof value === 'object' || typeof value === 'function');
+        if (object && (key === 'agentType' || key === 'isolation' || !isArray(value))) return key;
+        taken[key] = value;
+      }
+    }
+    return undefined;
+  };
+
   // A promise returned from an async function is resolved through its `then`, which the body
   // may have replaced; awaiting the host's promise first does not read it.
   globalThis.agent = async function agent(prompt, opts) {
+    const unread = unreadable(opts);
+    if (unread !== undefined) {
+      // The first sentence as recorded; what follows is Ryuzi's own.
+      throw new Failure(
+        `agent() could not read opts.${unread} as plain data, so the agent was not started. `
+          + 'Give the options as a plain object: agentType and isolation as strings, '
+          + 'disallowedTools and bashCommandClamp as arrays of strings, none of them behind a '
+          + 'getter, inherited or non-enumerable.',
+      );
+    }
     const words = text(prompt);
     const options = plainly(opts, new Seen(), 'agent');
+    // A call refused here is not keyed: no later key holds it (workflow-journal-print.json, keys).
+    host.admit(options);
     // Refused before the call is keyed, as the reference refuses it (chunk-dy1shxyf.js, `_`).
     const head = options?.sharedHeadLength;
     if (head !== undefined && !(isSafeInteger(head) && head >= 0)) {
@@ -251,8 +291,20 @@
           'characters, 0 or more, such as head.length. Pass that, or leave the option out.',
       );
     }
-    current.prev = host.key(held(current), words, keyed(options));
-    return await host.agent(words, options);
+    const chain = current;
+    const key = host.key(held(chain), words, keyed(options));
+    chain.prev = key;
+    const answer = host.agent(words, options);
+    // A resumed run keys what follows a result that took another's place apart from it: at the
+    // call for a saved result, at the answer for a new one (chunk-dy1shxyf.js `rn`).
+    const goOn = () => {
+      const next = host.replaced(held(chain), key);
+      if (next !== undefined) chain.prev = next;
+    };
+    goOn();
+    const value = await answer;
+    goOn();
+    return value;
   };
 
   globalThis.parallel = async function parallel(thunks) {

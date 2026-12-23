@@ -766,6 +766,86 @@ fn rows_scrolled_out_before_a_release_are_copied_wherever_the_view_then_is() {
     assert!(text.starts_with(&scrolled_off()), "{text}");
 }
 
+/// A prompt that wraps over several rows is copied as the line it was, also when its first and
+/// middle rows have scrolled out of view (fixtures/terminal/copy-soft-wraps-120x40.json, prompt).
+#[test]
+fn a_joined_text_is_copied_after_its_middle_row_scrolled_out_of_view() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let prompt = (1..=60)
+        .map(|n| format!("word{n:02}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    shell.transcript.push(Entry::Submitted {
+        line: prompt.clone(),
+        result: vec![],
+    });
+    shell.transcript.push(Entry::reply(
+        (1..=60).map(numbered).collect::<Vec<_>>().join("\n"),
+    ));
+    for _ in 0..100 {
+        pointer(&mut shell, 64, 20, 30, false);
+    }
+    let first = shell
+        .screen()
+        .iter()
+        .position(|row| row.starts_with("❯ word01"))
+        .unwrap();
+    press_at(&mut shell, first, 0);
+    move_to(&mut shell, first + 3, 119);
+    release_at(&mut shell, first + 3, 119);
+    for _ in 0..100 {
+        pointer(&mut shell, 65, 20, 30, false);
+        if !shell.screen().iter().any(|row| row.contains("word30")) {
+            break;
+        }
+    }
+    let shown = shell.screen();
+    assert!(!shown.iter().any(|row| row.contains("word30")), "{shown:?}");
+    assert_eq!(shell.selected_text(), format!("❯ {prompt}"));
+}
+
+/// The bullet of a call's row is selected with it (fixtures/terminal/copy-soft-wraps-120x40.json,
+/// bash and write). The bullet of a row that names no call is not: the reference draws it in a box
+/// that a selection leaves out (chunk-mkqsfv3s.js `Qi`, used by `OS`, `Ow`, `jw` and `fm` of
+/// chunk-d6s07s7y.js).
+#[test]
+fn only_a_calls_bullet_is_copied_with_its_row() {
+    let copied = |entry: Entry, title: &str| {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.transcript.push(entry);
+        let row = row_of(&shell, title);
+        press_at(&mut shell, row, 0);
+        move_to(&mut shell, row, 119);
+        release_at(&mut shell, row, 119);
+        shell.selected_text()
+    };
+    let answered = |row: &str| Entry::Answered {
+        row: row.into(),
+        result: vec!["done".into()],
+    };
+    let rows = |row: &str| Entry::Rows(vec![row.into(), "  ⎿ \u{a0}done".into()]);
+    for title in [
+        "Entered plan mode",
+        "Answered Ryuzi's questions:",
+        "Declined to answer Ryuzi's questions:",
+    ] {
+        assert_eq!(copied(answered(&format!("● {title}")), title), title);
+    }
+    let title = "Summarized conversation";
+    assert_eq!(copied(rows(&format!("● {title}")), title), title);
+    for title in [
+        "● Skill(review)",
+        "● Updated plan",
+        "● 2 background agents launched (↓ to manage)",
+    ] {
+        assert_eq!(copied(rows(title), title), title);
+    }
+    let title = "● Update(notes.txt)";
+    assert_eq!(copied(answered(title), title), title);
+}
+
 #[test]
 fn a_shift_key_back_into_the_transcript_keeps_the_rows_scrolled_out() {
     let mut boot = Boot::default();
@@ -1273,4 +1353,188 @@ mod result_kinds {
             detailed(&mut shell, &format!("     {n}"));
         }
     }
+}
+
+/// The reference reads a URL from the cells of the screen (chunk-jejvrp4j.js `yx`): the rows of
+/// one that scrolled out, or that the pinned prompt covers, are no part of it, so without its
+/// scheme the word rule selects.
+#[test]
+fn a_double_click_reads_only_the_rows_of_a_url_that_are_on_the_screen() {
+    let part = format!("{}?{}", "m".repeat(50), "n".repeat(67));
+    let url = format!("https://a.invalid/{}{part}{part}end", "a".repeat(100));
+    let word = "n".repeat(67);
+    // The screen row of the URL's first row (-1 above the screen), whether the transcript is
+    // scrolled up, which pins the prompt over row 0, and what a double click selects two rows on.
+    for (first, scrolled, expected) in [
+        (0, false, &part),
+        (-1, false, &word),
+        (1, true, &part),
+        (0, true, &word),
+        (-1, true, &word),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        let mut lay = |lines: usize| {
+            shell.transcript = vec![
+                Entry::Submitted {
+                    line: "Show it.".into(),
+                    result: vec![],
+                },
+                Entry::reply(url.clone()),
+                Entry::reply(vec!["filler"; lines].join("\n")),
+            ];
+            let (_, frame) = shell.frame(None, 120, 40);
+            let (above, skipped, _) = frame.transcript_view(120, 40).unwrap();
+            let at = above.rows.iter().position(|row| row.contains("https://"));
+            (at.unwrap().checked_add_signed(-first).unwrap(), skipped)
+        };
+        let (top, skipped) = lay(60);
+        if scrolled {
+            shell.scroll = skipped - top;
+        } else {
+            assert_eq!(lay(60 + top - skipped), (top, top));
+        }
+        let row = first + 3;
+        let click = format!("\x1b[<0;100;{row}M\x1b[<0;100;{row}m");
+        report(&mut shell, &format!("{click}{click}"), Instant::now());
+        assert_eq!(
+            &shell.selected_text(),
+            expected,
+            "first row {first}, scrolled {scrolled}"
+        );
+    }
+}
+
+// right-click-120x40.json. Each shell reads its own clipboard text, never the machine's.
+
+/// A press of the right button at the zero-based (row, column) `press` and its release at
+/// `release`.
+fn right_click(shell: &mut Shell, press: (usize, usize), release: (usize, usize)) {
+    report(
+        shell,
+        &format!(
+            "\x1b[<2;{};{}M\x1b[<2;{};{}m",
+            press.1 + 1,
+            press.0 + 1,
+            release.1 + 1,
+            release.0 + 1
+        ),
+        Instant::now(),
+    );
+}
+
+#[test]
+fn a_right_click_pastes_the_clipboard_text_into_the_draft() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab ");
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "ab QQ");
+}
+
+#[test]
+fn a_right_release_two_cells_from_the_press_pastes_nothing() {
+    for (release, draft) in [
+        ((20, 21), "QQ"),
+        ((21, 21), "QQ"),
+        ((19, 19), "QQ"),
+        ((20, 22), ""),
+        ((22, 20), ""),
+        ((18, 18), ""),
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        right_click(&mut shell, (20, 20), release);
+        assert_eq!(
+            shell.composer.draft().text(),
+            draft,
+            "released at {release:?}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_clipboard_leaves_the_screen_as_it_was() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || None;
+    type_text(&mut shell, "abc");
+    let before = shell.screen();
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abc");
+    assert_eq!(shell.screen(), before);
+}
+
+#[test]
+fn a_right_click_clears_the_selection_and_reads_no_clipboard() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || panic!("a right click on a selection reads no clipboard");
+    type_text(&mut shell, "abc");
+    let now = Instant::now();
+    report(&mut shell, "\x1b[<0;3;2M", now);
+    shell.selection.copy_on_select = Some(false);
+    report(&mut shell, "\x1b[<32;20;2M\x1b[<0;20;2m", now);
+    assert!(shell.selection.shown());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert!(!shell.selection.shown());
+    assert_eq!(shell.composer.draft().text(), "abc");
+}
+
+#[test]
+fn a_right_click_between_two_presses_starts_the_click_count_over() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || None;
+    let row = shell
+        .screen()
+        .iter()
+        .position(|row| row.contains("READ-DONE"))
+        .unwrap();
+    let press = format!("\x1b[<0;4;{}M", row + 1);
+    let release = format!("\x1b[<0;4;{}m", row + 1);
+    let now = Instant::now();
+    report(&mut shell, &format!("{press}{release}"), now);
+    right_click(&mut shell, (20, 20), (20, 20));
+    let next = now + Duration::from_millis(100);
+    report(&mut shell, &press, next);
+    assert!(!shell.selection.shown(), "the second press is a first one");
+    report(&mut shell, &release, next);
+    report(&mut shell, &press, next + Duration::from_millis(100));
+    assert!(shell.selection.shown(), "the third press is the second");
+}
+
+/// chunk-jejvrp4j.js `pasteOnButtonRelease`: any button's release ends the right button's
+/// press, so with both held the left one's release leaves no right click.
+#[test]
+fn a_left_release_before_the_right_one_leaves_no_right_click() {
+    for held in [
+        "\x1b[<0;21;21M\x1b[<2;21;21M\x1b[<0;21;21m",
+        "\x1b[<2;21;21M\x1b[<0;21;21m",
+    ] {
+        let mut boot = Boot::default();
+        let mut shell = start(&mut boot);
+        shell.clipboard_text = || Some("QQ".into());
+        report(&mut shell, held, Instant::now());
+        report(&mut shell, "\x1b[<2;21;21m", Instant::now());
+        assert_eq!(shell.composer.draft().text(), "", "{held:?}");
+        right_click(&mut shell, (20, 20), (20, 20));
+        assert_eq!(shell.composer.draft().text(), "QQ", "{held:?}");
+    }
+}
+
+/// A bracketed paste ends a chord that waits for its next key, and so does a right click's.
+#[test]
+fn a_right_click_paste_ends_a_waiting_chord() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.clipboard_text = || Some("QQ".into());
+    type_text(&mut shell, "ab");
+    report(&mut shell, "\x18", Instant::now());
+    right_click(&mut shell, (20, 20), (20, 20));
+    assert_eq!(shell.composer.draft().text(), "abQQ");
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.composer.draft().text(), "");
 }

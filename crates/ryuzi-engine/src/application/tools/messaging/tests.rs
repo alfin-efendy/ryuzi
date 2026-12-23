@@ -1,3 +1,4 @@
+use super::super::team::{Joining, Next};
 use super::super::tests::{call, places, reply, Memory};
 use super::super::{agent, Answer, Cancel, ClientCapabilities, Policy};
 use super::*;
@@ -26,6 +27,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         kind: "general-purpose".into(),
         started,
         status,
+        teammate: false,
         ended: None,
         inbox: Default::default(),
         shown: true,
@@ -1102,13 +1104,25 @@ fn an_observers_send_reaches_no_session() {
     actions.observed_turn_ends("completed");
     let observer = deliveries.try_recv().unwrap();
     let (mut worker, ..) = observer.next(&observing, &mut other).unwrap();
-    for to in ["beta", &format!("uds:{BETA_PIPE}")] {
+    // A teammate of the Session is no one an observer sends to either.
+    let team = actions.agents.team.clone();
+    let mate = Joining {
+        name: "mate".into(),
+        id: "amate-0123456789abcdef".into(),
+        kind: "general-purpose".into(),
+        description: "Mate".into(),
+        prompt: "wait.".into(),
+        call: "toolu_t".into(),
+    };
+    team.join(mate, Cancel::default());
+    for to in ["mate", "beta", &format!("uds:{BETA_PIPE}")] {
         let (answer, _) = send(&mut worker, to, "MARKER.");
         assert_eq!(answer["success"], false, "{answer}");
         let message = answer["message"].as_str().unwrap();
         assert!(message.starts_with("Observers report via"), "{message}");
     }
     assert!(machine.sent().is_empty());
+    assert_eq!(team.next("amate-0123456789abcdef"), Next::Wait);
 }
 
 /// A name is matched as the comparator does, in any letter case and without the spaces around it

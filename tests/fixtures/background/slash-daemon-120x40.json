@@ -1,0 +1,310 @@
+{
+ "case": "slash-daemon-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "f12-20/slash-daemon-120x40",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+ "conditions": [
+  "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5; driver/f12_20_slash.py on the harness, one case at a time, outside a command sandbox.",
+  "Each case is a fresh run directory: its own home, profile, AppData, temporary directory and workspace {ws}, the workspace trusted and onboarding done. The mock Provider on loopback answers claude-opus-5-5 from a queue and every other Model with 'ok'.",
+  "Every launch is a ConPTY of 120x40. A foreground shell starts with --session-id and --model claude-opus-5-5 (one without --session-id in bg-prompt). After a handoff a later launch attaches with the short id read from the profile's jobs folder.",
+  "Typed text is one write; a snapshot follows a pause, and the harness waits for quiet output after each step but the busy cases' submit and the slash commands' Enter."
+ ],
+ "comparatorEnvironment": {
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+  "WT_SESSION": "{dummyGuid}",
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "APPDATA": "{home}\\AppData\\Roaming",
+  "LOCALAPPDATA": "{home}\\AppData\\Local",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+  "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "GIT_ALLOW_PROTOCOL": "file",
+  "GIT_TERMINAL_PROMPT": "0",
+  "GIT_SSH_COMMAND": "{sshStub}"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--session-id",
+  "{id}",
+  "--model",
+  "claude-opus-5-5"
+ ],
+ "stdinUtf8": null,
+ "summary": "/daemon is not a command of the comparator at 2.1.337: it is unknown with or without a service, and no panel of the service exists.",
+ "normalizations": [
+  "A row not listed is blank. {short} is the background Session's short id (8 hex characters, new at each handoff), {S} its Session id, {clock} a time of day, {done} a turn's completion row, {spinner} a spinner row, {pid} a process id, {startedMs} a time in milliseconds, <run> the run directory."
+ ],
+ "scenarios": {
+  "noService": {
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "11111111-0000-4000-8000-000000000011",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "/daemon Enter",
+      "/daemon status Enter"
+     ],
+     "exit": 0,
+     "note": "no service runs",
+     "steps": [
+      {
+       "label": "daemon-typed",
+       "buffer": "alternate",
+       "cursorRow": 37,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "16": "∷ Unknown command: /stop. Did you mean /loop?",
+        "35": "  No commands match \"/daemon\"",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /daemon",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "daemon-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "16": "∷ Unknown command: /stop. Did you mean /loop?",
+        "18": "∷ Unknown command: /daemon",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "daemonargs-after1",
+       "buffer": "alternate",
+       "cursorRow": 37,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● HELLO-DONE",
+        "14": "{done}",
+        "16": "∷ Unknown command: /stop. Did you mean /loop?",
+        "18": "∷ Unknown command: /daemon",
+        "20": "∷ Unknown command: /daemon",
+        "22": "∷ Args from unknown skill: status",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "no Session was started",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 1,
+       "rows": {
+        "0": "[]"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "serviceRunning": {
+   "launches": [
+    {
+     "n": 2,
+     "argv": [
+      "--session-id",
+      "33333333-0000-4000-8000-000000000033",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "/daemon",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "a shell while the service holds one Session",
+     "steps": [
+      {
+       "label": "daemon-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "35": "  No commands match \"/daemon\"",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /daemon",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "daemon-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "∷ Unknown command: /daemon",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "input": [
+      "/daemon",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "attached to that Session",
+     "steps": [
+      {
+       "label": "daemon-typed",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "35": "  No commands match \"/daemon\"",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯ /daemon",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      },
+      {
+       "label": "daemon-after1",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● HELLO-DONE",
+        "10": "{done}",
+        "12": "∷ Unknown command: /daemon",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+       }
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [],
+     "exit": 0,
+     "note": "the Session still runs",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 13,
+       "rows": {
+        "0": "[",
+        "1": "  {",
+        "2": "    \"pid\": {pid},",
+        "3": "    \"id\": \"{short}\",",
+        "4": "    \"cwd\": \"<run>\\\\ws\",",
+        "5": "    \"kind\": \"background\",",
+        "6": "    \"startedAt\": {startedMs},",
+        "7": "    \"sessionId\": \"{S}\",",
+        "8": "    \"name\": \"Say hello.\",",
+        "9": "    \"status\": \"idle\",",
+        "10": "    \"state\": \"blocked\"",
+        "11": "  }",
+        "12": "]"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "expected": {
+  "command": "the comparator has no /daemon: the menu says no command matches, Enter adds 'Unknown command: /daemon', and arguments add a second notice 'Args from unknown skill: status'",
+  "panel": null
+ },
+ "static": "chunk-apeq4vjx.js registers daemon as {open:()=>h0e(),whenOpen:[cAt],whenClosed:[]} and chunk-5kmbjrwz.js defines function h0e(){return!1}; the command object of chunk-dq0qkezy.js is therefore never offered.",
+ "coverage": "Not reachable, so not measured: the service panel, its rows, keys and actions."
+}

@@ -13,6 +13,7 @@ use crate::adapters::output::workflow::QuickJs;
 use crate::application::workflow::lookup::{self, Definition};
 
 mod files;
+mod resume;
 mod stop;
 
 /// A bound for a test that never gets what it waits for, not a measure of anything.
@@ -139,10 +140,13 @@ fn the_schema_refuses_no_script_and_hidden_controls_with_the_recorded_texts() {
     assert!(input_text(json!({"script": "a\tb\nc"})).is_ok());
     assert_eq!(input_text(json!({"script": 1})), Err(None));
     assert_eq!(input_text(json!({"script": "s", "other": 1})), Err(None));
-    assert_eq!(
-        input_text(json!({"script": "s", "resumeFromRunId": "run"})),
-        Err(None)
-    );
+    for id in ["run", "wf_abc", "wf_ABCDEFGH-123"] {
+        assert_eq!(
+            input_text(json!({"script": "s", "resumeFromRunId": id})),
+            Err(Some(MALFORMED_RUN.into())),
+            "{id}"
+        );
+    }
 }
 
 /// The Task ID is w and eight characters of a-z and 0-9; the run ID is wf_ and the first 12
@@ -303,19 +307,27 @@ fn a_long_result_is_cut_at_eight_thousand_units() {
     );
 }
 
-/// Resume, which a later ticket builds, is refused at validation with Ryuzi's own words, and so
-/// is a script file where the client has no file system; a name no workflow has, with the
+/// A run that cannot be resumed is refused at validation with why, and so is a script file
+/// where the client has no file system; a name no workflow has, with the
 /// recorded text and the names there are (workflow-names-print.json, n-repo-trusted; the
 /// built-in deep-research is ticket 55's).
 #[test]
-fn files_and_resume_are_refused_until_built_and_an_unknown_name_lists_the_names() {
+fn a_script_file_without_files_a_busy_run_and_an_unknown_name_are_refused() {
     let runner = QuickJs::default();
     let catalog = named(vec![
         defined("marker", "return 1;"),
         defined("broken", "return (;"),
     ]);
-    let check =
-        |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog, None).map(|_| ());
+    let check = |given| {
+        validate(
+            &input(&workflow(given)).unwrap(),
+            &runner,
+            &catalog,
+            None,
+            None,
+        )
+        .map(|_| ())
+    };
     assert_eq!(
         check(json!({"name": "deep-research"})),
         Err("Workflow \"deep-research\" not found. Available: broken, marker".into())
@@ -325,16 +337,19 @@ fn files_and_resume_are_refused_until_built_and_an_unknown_name_lists_the_names(
             &input(&workflow(json!({"name": "x"}))).unwrap(),
             &runner,
             &Catalog::default(),
+            None,
             None
         )
         .map(|_| ()),
         Err("Workflow \"x\" not found. Available: (none)".into())
     );
     assert_eq!(check(json!({"scriptPath": "a.js"})), Err(NO_FILES.into()));
-    assert_eq!(
-        check(json!({"script": "s", "resumeFromRunId": "wf_12345678-abc"})),
-        Err(NO_RESUME.into())
-    );
+    let resume = input(&workflow(
+        json!({"script": "s", "resumeFromRunId": "wf_12345678-abc"}),
+    ));
+    let busy = Some("busy".to_owned());
+    let refused = validate(&resume.unwrap(), &runner, &catalog, None, busy);
+    assert_eq!(refused.map(|_| ()), Err("busy".into()));
 }
 
 /// A named workflow's file is validated when it is called: a body that does not parse is an
@@ -353,8 +368,16 @@ fn a_named_file_is_validated_at_the_call() {
             "return Math.random() < 2 ? 'random-ran' : 'no';\n",
         ),
     ]);
-    let check =
-        |given| validate(&input(&workflow(given)).unwrap(), &runner, &catalog, None).map(|_| ());
+    let check = |given| {
+        validate(
+            &input(&workflow(given)).unwrap(),
+            &runner,
+            &catalog,
+            None,
+            None,
+        )
+        .map(|_| ())
+    };
     let broken = check(json!({"name": "broken"})).unwrap_err();
     assert!(broken.starts_with(validation::INVALID), "{broken}");
     let control = check(json!({"name": "ctl"})).unwrap_err();
@@ -646,7 +669,7 @@ fn the_session_joins_the_script_thread_without_waiting_for_an_agent_answer() {
     let script = "export const meta = {name:'held', description:'Held'};\n\
                   setTimeout(() => {}, 2147483647); await agent('wait');";
     let validated = validation::validate(script, Origin::Inline, runner.as_ref()).unwrap();
-    let run = new_run(&validated, "held", PathBuf::new(), None);
+    let run = new_run(&validated, "held", PathBuf::new(), None, None);
     let mut runs = Runs::default();
     runs.launch(runner, host, &validated, None, run).unwrap();
     let (worker, answer) = receive.recv_timeout(WATCHDOG).unwrap();
@@ -759,8 +782,10 @@ return 1;";
     assert!(actions.workflows.next_end().is_none(), "no end is told");
 }
 
+/// Print mode and the shell alike offer Workflow where the build runs scripts
+/// (fixtures/background/workflow-shell-120x40.json; ticket 53).
 #[test]
-fn workflow_needs_a_runner_and_the_print_entrypoint() {
+fn workflow_needs_a_runner_in_print_mode_and_in_the_shell() {
     use super::super::tests::{places, Memory};
     use super::super::{Actions, ClientCapabilities, Entrypoint, Policy};
 
@@ -768,17 +793,23 @@ fn workflow_needs_a_runner_and_the_print_entrypoint() {
     let offered = |actions: &Actions<&mut Memory>| {
         actions.offered().iter().any(|tool| tool.name == "Workflow")
     };
+    fn shell(actions: Actions<&mut Memory>) -> Actions<&mut Memory> {
+        actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
+    }
     assert!(!offered(&Actions::new(
         Policy::default(),
         places(),
         &mut memory
     )));
+    assert!(!offered(&shell(Actions::new(
+        Policy::default(),
+        places(),
+        &mut memory
+    ))));
     memory.workflows = true;
     let actions = Actions::new(Policy::default(), places(), &mut memory);
     assert!(offered(&actions));
-    assert!(!offered(
-        &actions.for_client(ClientCapabilities::none(), Entrypoint::Shell)
-    ));
+    assert!(offered(&shell(actions)));
 }
 
 /// Count actual runs as well as the requests and denials. Even a compilation failure
@@ -920,4 +951,60 @@ fn the_rules_for_a_name_decide_its_run_as_recorded() {
         replayed += 1;
     }
     assert_eq!(replayed, 10);
+}
+
+/// A run whose engine thread cannot start is no run: the Client is not left with its watch,
+/// which would show it running for good, though it takes the watches up at any moment.
+#[test]
+fn a_run_that_cannot_start_leaves_no_watch() {
+    struct NoThread(QuickJs, Launched);
+    impl Runner for NoThread {
+        fn start(
+            &self,
+            _script: Script,
+            _host: Box<dyn crate::application::workflow::Host>,
+            _stop: Stop,
+            _ended: Box<dyn FnOnce(Outcome) + Send>,
+        ) -> std::io::Result<JoinHandle<()>> {
+            if let Ok(watches) = self.1.try_lock() {
+                assert!(
+                    watches.is_empty(),
+                    "the Client can take up a run that never starts"
+                );
+            }
+            Err(std::io::Error::other("no thread"))
+        }
+
+        fn run(
+            &self,
+            script: &Script,
+            host: Box<dyn crate::application::workflow::Host>,
+            stop: &Stop,
+        ) -> Outcome {
+            self.0.run(script, host, stop)
+        }
+
+        fn check(&self, body: &str) -> Result<(), crate::application::workflow::Diagnostic> {
+            self.0.check(body)
+        }
+    }
+
+    let mut runs = Runs::default();
+    let script = "export const meta = { name: 'a', description: 'b' };
+return 1;";
+    let failed = launch(
+        &workflow(json!({ "script": script })),
+        Arc::new(NoThread(QuickJs::default(), runs.launched.clone())),
+        &mut runs,
+        None,
+        None,
+        |task| Ok(PathBuf::from(format!("{task}.output"))),
+        Catalog::default(),
+    );
+    assert_eq!(failed.err().as_deref(), Some("no thread"));
+    assert!(runs.list().is_empty());
+    assert!(lock(&runs.launched).is_empty());
+
+    launched(&mut runs, json!({ "script": script }));
+    assert_eq!(lock(&runs.launched).len(), 1);
 }

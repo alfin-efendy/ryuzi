@@ -447,6 +447,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         });
         let mode = actions.mode();
         let submitted = self.session.turns.submit_prompt(driver::Submission {
+            recorded_before: None,
             options: driver::Options {
                 budget: session.budget,
                 max_turns: self.max_turns,
@@ -1788,7 +1789,8 @@ fn stream_turn<P: FnOnce(), E: Effects + Send + 'static>(
             let mut init = |actions: &Actions<E>, key_source: &str| {
                 for notification in &told {
                     records.ended(notification);
-                    records.workflow_ended(notification, actions.workflow_runs());
+                    let run = actions.workflow_run(&notification.ended.task.id);
+                    records.workflow_ended(notification, run);
                 }
                 records.init(actions, key_source);
             };

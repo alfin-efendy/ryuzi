@@ -72,3 +72,37 @@ fn the_interrupt_hint_leaves_the_answers_of_a_review_on_the_screen() {
         "{screen:#?}"
     );
 }
+
+/// The Turn another Session's message starts is one no one typed, as a notification's is: with
+/// no run left to tell, the detailed transcript then shows a waiting row as its Turn's
+/// completion row.
+#[cfg(windows)]
+#[test]
+fn a_peers_turn_settles_a_waiting_row_with_no_run_left() {
+    let scratch = Scratch::new("peer-settles-waiting");
+    let sessions = scratch.0.join("sessions");
+    let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &["PEER-ANSWERED"]);
+    let handle = InboxHandle::clone(&inbox);
+    shell
+        .conversation
+        .join_peers(LocalPeers::default(), Some(handle), || {}, &scratch.0);
+    shell.transcript = vec![Entry::Waiting {
+        row: "✻ Waiting for 1 dynamic workflow to finish".into(),
+        worked: "✻ Worked for 7s".into(),
+        settled: false,
+    }];
+    let frame = serde_json::json!({"type": "user", "message": {"content":
+        "<cross-session-message from-mode=\"prompting\">\nHi\n</cross-session-message>"}});
+    daemon::send(&sessions, inbox.path(), &frame).unwrap();
+    shell.wait(|shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("PEER-ANSWERED"))
+    });
+    shell.key(Key::CtrlO);
+    let screen = shell.screen();
+    assert!(screen.contains(&"✻ Worked for 7s".into()), "{screen:#?}");
+}

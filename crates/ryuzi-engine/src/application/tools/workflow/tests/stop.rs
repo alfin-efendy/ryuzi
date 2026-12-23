@@ -53,6 +53,7 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
             tool_uses: 0,
             end: ended.recv_timeout(WATCHDOG).unwrap_or(End::Stopped),
             denials: Vec::new(),
+            retyped: None,
         })
     });
     let spawner = move |_: Template| {

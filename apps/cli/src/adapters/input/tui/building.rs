@@ -24,15 +24,15 @@ use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
-    agents, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers, plugins,
-    profile, settings, tools,
+    agents, clipboard, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers,
+    plugins, profile, settings, tools,
 };
 use crate::application::assembly::{self, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::Effects;
+use crate::application::tools::{workflow, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Places, Rule, Source};
@@ -601,9 +601,44 @@ pub(super) fn session<P: Profile>(
     if conversation.hosted {
         conversation.draw_as_background_session();
     }
+    conversation.job = hosted.as_ref().map(|hosted| hosted.job.clone());
+    conversation.relaunch = launch.relaunch;
+    // A Session a shell handed over answers the Turn that shell left unanswered.
+    let mut opened = opened;
+    let mut unanswered = None;
+    let record = hosted.as_ref().and_then(|hosted| {
+        let profile = daemon::Profile::current()?;
+        daemon::job(&profile, &hosted.job)
+    });
+    let handed = record.is_some_and(|record| record["interactiveLineage"] == true);
+    if handed && hosted.as_ref().is_some_and(|hosted| hosted.reply) {
+        unanswered = opened.reopened.take_unanswered_turn();
+        if unanswered.is_some() {
+            opened.recorder.resume_unanswered();
+        }
+    }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
+    // A workflow's agents, at most a limit of a run's at once, those of the same prompt prefix
+    // waiting for the first one's reply (F12 R66), as print mode runs them.
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let limit = workflow::agents::limit(
+        processors,
+        std::env::var("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS")
+            .ok()
+            .as_deref(),
+    );
+    let hold = workflow::stagger::hold(
+        std::env::var("RYUZI_WORKFLOW_PREFIX_STAGGER_MS")
+            .ok()
+            .as_deref(),
+    );
+    conversation.workflow_agents(
+        || Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)),
+        limit,
+        hold,
+    );
     if let Some(data) = profile::data_dir() {
         conversation.hooks = Some(ToolHooks::new(
             assembled.hooks,
@@ -629,6 +664,9 @@ pub(super) fn session<P: Profile>(
     }
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
+    if handed {
+        conversation.keep_copy(&mut transcript);
+    }
     // The servers saved in the user scope and the local scope start with no dialog once the
     // Workspace is trusted (fixtures/protocols/ms-user-120x40.json, ms-local-120x40.json and
     // ms-untrusted-user-yes-120x40.json); with --strict-mcp-config only the command line's do.
@@ -665,6 +703,9 @@ pub(super) fn session<P: Profile>(
         composer.bypass_disabled();
     }
     composer.set_mcp_configured(has_mcp);
+    if conversation.hosted {
+        composer.offer_stop();
+    }
     composer.set_renderer(renderer);
     composer.set_terminal_setup(terminal_setup::description_here());
     let editor = settings::editor_settings(&workspace);
@@ -675,7 +716,7 @@ pub(super) fn session<P: Profile>(
     if let Some(text) = &launch.prefill {
         composer.prefill(text, Instant::now());
     }
-    let busy = initial_prompt.is_some();
+    let busy = initial_prompt.is_some() || unanswered.is_some();
     drop(waiting);
     let registration = match hosted {
         Some(hosted) => {
@@ -723,6 +764,8 @@ pub(super) fn session<P: Profile>(
         links: super::reply_links::Links::default(),
         expanded: Default::default(),
         draft_press: None,
+        right_press: None,
+        clipboard_text: clipboard::text,
         workflow_warning: None,
     };
     if shell.reader.is_some() {
@@ -739,6 +782,11 @@ pub(super) fn session<P: Profile>(
     shell
         .conversation
         .join_peers(peers, inbox, console.waker(), &shell.workspace);
+    if let Some(pending) = unanswered {
+        shell
+            .conversation
+            .answer_unanswered(pending, Instant::now(), &mut shell.transcript);
+    }
     shell.run(console, renderer, picked, initial_prompt)
 }
 

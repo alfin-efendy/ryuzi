@@ -211,9 +211,19 @@ impl<E: Effects> Actions<E> {
         (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
     }
 
+    /// Where the watch of each workflow run goes as it launches, for a Client that shows it.
+    pub fn launched_workflows(&self) -> workflow::Launched {
+        self.workflows.launched.clone()
+    }
+
     /// The Session's workflow runs: each one's ID, title and state.
     pub fn workflow_runs(&self) -> &[workflow::Run] {
         self.workflows.list()
+    }
+
+    /// The workflow run of the Task `task`, also one a resumed run replaced in the run list.
+    pub fn workflow_run(&self, task: &str) -> Option<&workflow::Run> {
+        self.workflows.by_task(task)
     }
 
     /// Notify the client's debug log once a workflow thread has sent its end.
@@ -227,11 +237,16 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Starts the agents of each workflow run on the Session's shared child runner with
-    /// `spawner`, at most `limit` of a run's agents at once (print mode; F12 R66, ticket 44;
+    /// `spawner`, at most `limit` of a run's agents at once (F12 R66, tickets 44 and 53;
     /// [`workflow::agents::limit`]). Without one, a script's agent() calls fail with an error
     /// the script can catch.
     pub fn start_workflow_agents_with(&mut self, spawner: workflow::agents::Spawner, limit: usize) {
         self.workflow_agents = Some((spawner, limit));
+    }
+
+    /// Whether a client set what starts the agents of workflow runs.
+    pub(in crate::application) fn starts_workflow_agents(&self) -> bool {
+        self.workflow_agents.is_some()
     }
 
     /// How long a workflow's agent waits at most for the first reply to a sibling of the same
@@ -465,6 +480,27 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
             (ToolResult::not_run(&call.id, text), Report::Refused, None)
         };
+        // A teammate, by its name or its Task ID (team-in-process-120x40.json, t-stop). Only the
+        // main conversation reaches one.
+        let main = !matches!(self.judged().agents, agent::Scope::Child(_));
+        if let Some(member) = main.then(|| self.agents.team.stop(id)).flatten() {
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            let text = serde_json::json!({
+                "message": format!(
+                    "Successfully stopped task: {} ({})",
+                    member.task, member.description
+                ),
+                "task_id": member.task,
+                "task_type": team::TASK_TYPE,
+                "command": member.description,
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, None);
+        }
         if let Some(mut task) = self.agents.stop(id) {
             task.running = self.running_tasks();
             let report = Report::Ran {
@@ -743,6 +779,18 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// The answer to the question about `call`: a script the user edited in the review of a
+    /// Workflow call takes the place of the one reviewed, since it is what was allowed.
+    pub(super) fn reviewed_answer(&mut self, call: &str, answer: Answer) -> Answer {
+        let Answer::Edited(answer, script) = answer else {
+            return answer;
+        };
+        if let Some((_, reviewed)) = self.reviewed.as_mut().filter(|(id, _)| id == call) {
+            reviewed.edited = Some(script);
+        }
+        *answer
+    }
+
     /// Runs the Workflow `call`, allowed under `grant`: launches its inline script, or the script
     /// its name or its path found when it was checked, as a background Task, or gives the result
     /// of a script that did not compile, which starts nothing ([`workflow::launch`]). Its agent()
@@ -764,6 +812,16 @@ impl<E: Effects> Actions<E> {
             .workflow_records
             .as_ref()
             .map(|keeping| keeping.mask.clone());
+        let resumes = workflow::input(call).ok().and_then(|input| input.resume);
+        if let Some(run) = resumes {
+            // An end that waits is told as the earlier run's before this one takes its place,
+            // and the run is checked again as it is now (chunk-8d7sd4x9.js, `call`).
+            self.take_up_ends();
+            match self.resumable(&run) {
+                Ok(journal) => reviewed.resume = Some(workflow::resume::Resumed::new(&journal)),
+                Err(text) => return refused(text),
+            }
+        }
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let folder = self.session_folder();
         let cwd = self.cwd();
@@ -774,6 +832,13 @@ impl<E: Effects> Actions<E> {
                 .reading(self.effects.patterns());
             agents.warm_with(self.workflows.warmth.clone());
             agents.isolate_with(isolate);
+            let template = std::sync::Mutex::new(self.workflow_template(&call.id));
+            agents.refuse_with(Box::new(move |asked| {
+                let template = template.lock();
+                template
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .refusal(asked)
+            }));
             agents
         });
         if let (Some(agents), Some(keeping), Some(folder), Some(session)) =

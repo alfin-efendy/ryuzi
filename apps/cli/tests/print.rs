@@ -63,6 +63,12 @@ mod subagent_worktree;
 #[cfg(windows)]
 #[path = "print/switches.rs"]
 mod switches;
+#[cfg(windows)]
+#[path = "print/teammates.rs"]
+mod teammates;
+#[cfg(windows)]
+#[path = "print/teams.rs"]
+mod teams;
 #[path = "print/wakeup.rs"]
 mod wakeup;
 #[path = "print/workflow_model.rs"]
@@ -70,6 +76,8 @@ mod workflow_model;
 
 #[path = "print/workflow.rs"]
 mod workflow;
+#[path = "print/workflow_agent_types.rs"]
+mod workflow_agent_types;
 #[path = "print/workflow_agents.rs"]
 mod workflow_agents;
 #[cfg(windows)]
@@ -83,6 +91,9 @@ mod workflow_names;
 #[cfg(windows)]
 #[path = "print/workflow_paths.rs"]
 mod workflow_paths;
+#[cfg(windows)]
+#[path = "print/workflow_resume.rs"]
+mod workflow_resume;
 #[cfg(windows)]
 #[path = "print/workflow_stagger.rs"]
 mod workflow_stagger;

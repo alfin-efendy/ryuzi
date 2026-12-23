@@ -21,7 +21,7 @@ use crate::application::tools::agent::{
     summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
 };
 use crate::application::tools::workflow::agents::{
-    Attempt, End, Isolate, Resolved, Spawned, Spawner, Start, Waiting, NAME,
+    Attempt, Began, End, Isolate, Requested, Resolved, Spawned, Spawner, Start, Waiting,
 };
 use crate::application::tools::workflow::stagger::Entered;
 use crate::application::tools::{
@@ -663,16 +663,18 @@ impl Summarized {
 /// What starts the agents of a Session's workflow runs on the shared child runner (F12 R66;
 /// ticket 44): each attempt runs on Actions of its own on the Effects `effects` gives, readied
 /// from its run's template, on the Provider, account and Model that answered the Session's last
-/// Turn, with that Turn's tool hooks. Its end goes to its run alone; nobody answers its
-/// questions, as in print mode. A request that showed no progress for the attempt's stall time
-/// ends it as stalled, and the run counts the tokens of its last reply as that reply's last block
-/// reported them (fixtures/background/workflow-agents-print.json, stall and one).
+/// Turn, with that Turn's tool hooks. Its end goes to its run alone. Its questions go on `ask`;
+/// without one nobody answers them, as in print mode. A request that showed no progress for the
+/// attempt's stall time ends it as stalled, and the run counts the tokens of its last reply as that
+/// reply's last block reported them (fixtures/background/workflow-agents-print.json, stall and one).
 pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
+    ask: Option<Sender<Asked>>,
 ) -> Spawner {
     Arc::new(move |template: Template| -> (Start, Isolate) {
         let (session, effects) = (session.clone(), effects.clone());
+        let ask = ask.clone();
         let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
         let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
@@ -688,40 +690,68 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses: 0,
                     end: End::Failed("no Provider answers the Session yet".into()),
                     denials: Vec::new(),
+                    retyped: None,
                 });
             };
-            let chosen = (attempt.model, attempt.effort);
-            // The effort the call or a variable chose, else the level in force for the Turn.
-            let effort = (chosen.1.clone())
-                .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
-                .unwrap_or_default();
             let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
-            let turn = outgoing.model();
-            // The Model the agent's requests name ([`Outgoing::isolated`]): the chosen one, else
-            // the Turn's.
-            let model = ModelRef {
-                provider: turn.provider.clone(),
-                id: chosen.0.clone().unwrap_or_else(|| turn.id.clone()),
+            let asked = Requested {
+                narrowing: attempt.narrowing,
+                model: attempt.model,
+                effort: attempt.effort,
+                pinned: attempt.pinned,
+                structured: attempt.structured,
             };
-            let (worker, task) = lock(&template).worker(
+            let (worker, task) = match lock(&template).worker(
                 effects(),
                 attempt.prompt,
                 &attempt.label,
-                chosen,
-                attempt.structured,
+                &asked,
                 folder,
-            );
+            ) {
+                Ok(worker) => worker,
+                Err(refusal) => {
+                    return Box::new(move || Spawned {
+                        id: refusal.agent.unwrap_or_default(),
+                        tools: Vec::new(),
+                        usage: Usage::default(),
+                        tokens: 0,
+                        tool_uses: 0,
+                        end: End::Refused {
+                            why: refusal.why,
+                            model: refusal.model,
+                        },
+                        denials: Vec::new(),
+                        retyped: None,
+                    })
+                }
+            };
             let id = task.task.id.clone();
+            let launched = task
+                .launched
+                .as_ref()
+                .expect("a workflow's agent is launched");
+            let turn = outgoing.model();
+            // The Model the agent's requests name ([`Outgoing::isolated`]): the one its call,
+            // type or the variables chose, else the Turn's.
+            let model = ModelRef {
+                provider: turn.provider.clone(),
+                id: launched.model.clone().unwrap_or_else(|| turn.id.clone()),
+            };
+            let retyped = (launched.model != asked.model).then(|| launched.model.clone());
+            // The effort the call or a variable chose, else the level in force for the Turn:
+            // what a type sets of its own goes with its name.
+            let effort = (asked.effort)
+                .or_else(|| hooks.as_ref().map(|hooks| hooks.effort.clone()))
+                .unwrap_or_default();
+            let tools = lock(&template).names();
             // The agent may wait here, in its run's slot, for a sibling's first reply: it
             // starts, and is recorded, once the wait ended.
             let entered = (attempt.hold)(&Resolved {
                 model: format!("{}/{}", model.provider, model.id),
                 effort,
-                agent_type: NAME.to_owned(),
-                tools: (worker.offered().iter())
-                    .map(|tool| tool.name.to_owned())
-                    .collect(),
+                agent_type: launched.kind.clone(),
+                tools: tools.into_iter().map(str::to_owned).collect(),
                 cwd: (worker.places().root())
                     .map_or_else(Default::default, |root| root.to_path_buf()),
             });
@@ -734,9 +764,16 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses: 0,
                     end: End::Stopped,
                     denials: Vec::new(),
+                    retyped: None,
                 });
             }
-            let recorder = (attempt.begin)(&id, &model.id, &turn.id);
+            let recorder = (attempt.begin)(Began {
+                id: &id,
+                kind: &launched.kind,
+                built_in: launched.built_in,
+                model: &model.id,
+                turn: &turn.id,
+            });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
                 .with_hooks(hooks)
@@ -752,7 +789,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 }));
             }
             let launcher = Launcher::detached(outgoing, session.clone());
-            let (_, completion) = launcher.launch(child, mpsc::channel().0, attempt.cancel);
+            let ask = ask.clone().unwrap_or_else(|| mpsc::channel().0);
+            let (_, completion) = launcher.launch(child, ask, attempt.cancel);
             let stall = attempt.stall;
             Box::new(move || {
                 let Ok(done) = completion.recv() else {
@@ -764,6 +802,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                         tool_uses: 0,
                         end: End::Stopped,
                         denials: Vec::new(),
+                        retyped,
                     };
                 };
                 let seen = std::mem::take(&mut *lock(&seen));
@@ -794,6 +833,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     tool_uses,
                     end,
                     denials: seen.denials,
+                    retyped,
                 }
             })
         });
@@ -1006,6 +1046,37 @@ pub(super) fn start<E: Effects + Send + 'static>(
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);
+    }
+}
+
+/// What the shell's teammates start with ([`start_teammates`]): the Session, the Effects each
+/// one's Actions run on, and where each asks its Client.
+pub(super) struct Mating<E> {
+    pub(super) session: Arc<SessionState>,
+    pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub(super) ask: Sender<Asked>,
+}
+
+/// Starts each teammate queued in `parent` on a thread of its own, with what the Session's
+/// running Turn launches with. Its roster tells the Session's clients how it goes, so its
+/// completion is nobody's.
+pub(super) fn start_teammates<E: Effects + Send + 'static>(
+    parent: &mut Actions<E>,
+    with: &mut (dyn std::any::Any + Send),
+) {
+    let Some(mating) = with.downcast_mut::<Mating<E>>() else {
+        return;
+    };
+    let (outgoing, hooks) = match &*lock(&mating.session.launching) {
+        Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
+        None => return,
+    };
+    let launcher = Launcher::detached(outgoing, mating.session.clone());
+    let stall = parent.agents.stall();
+    let effects = mating.effects.clone();
+    while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {
+        let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+        launcher.launch(child, mating.ask.clone(), cancel);
     }
 }
 

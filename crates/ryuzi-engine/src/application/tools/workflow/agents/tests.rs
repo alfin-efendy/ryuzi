@@ -226,6 +226,7 @@ fn workers() -> (Start, Workers) {
                         tool_uses: 0,
                         end: End::Stopped,
                         denials: Vec::new(),
+                        retyped: None,
                     }
                 }
             }
@@ -251,6 +252,7 @@ fn completed(text: &str, tokens: u64, tool_uses: usize) -> Spawned {
         tool_uses,
         end: End::Completed(text.into()),
         denials: Vec::new(),
+        retyped: None,
     }
 }
 
@@ -264,6 +266,7 @@ fn ended(end: End, tokens: u64, tool_uses: usize) -> Spawned {
         tool_uses,
         end,
         denials: Vec::new(),
+        retyped: None,
     }
 }
 

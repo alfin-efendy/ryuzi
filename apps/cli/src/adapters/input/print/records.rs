@@ -711,12 +711,13 @@ impl Records {
             (untold.into_iter()).partition(|end| actions.holds_end(&end.ended.task.id));
         self.untold_workflows.replace(waiting);
         for end in told {
-            self.workflow_ended(&end, actions.workflow_runs());
+            let run = actions.workflow_run(&end.ended.task.id);
+            self.workflow_ended(&end, run);
         }
     }
 
     /// Counts the usage of the agents of the workflow run whose end `notification` tells, found
-    /// in the Session's run list `runs`, once that end is told, as a background sub-agent's is
+    /// by its Task as `run`, once that end is told, as a background sub-agent's is
     /// (fixtures/background/workflow-agents-print.json, one: the result records' modelUsage
     /// counts the agent's request; workflow-model-print.json: under the Model it ran on). The
     /// calls its agents were denied join the result still held for the Turn that launched it
@@ -726,14 +727,11 @@ impl Records {
     pub(super) fn workflow_ended(
         &mut self,
         notification: &Notification,
-        runs: &[tools::workflow::Run],
+        run: Option<&tools::workflow::Run>,
     ) {
         let task = &notification.ended.task.id;
         (self.untold_workflows.borrow_mut()).retain(|end| end.ended.task.id != *task);
-        let Some(run) = runs
-            .iter()
-            .find(|run| notification.workflow && run.task == *task)
-        else {
+        let Some(run) = run.filter(|_| notification.workflow) else {
             return;
         };
         self.agent_usage.borrow_mut().extend(run.usage_by_model());

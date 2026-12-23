@@ -59,6 +59,12 @@ const OUTSTANDING_CHILDREN: usize = 1000;
 /// As for every host call (ADR 0088), return promptly. Hand off work that may wait and give
 /// the answer later. The application owns cancellation of that work.
 pub trait Callbacks: Send + Sync {
+    /// Whether `agent()` with these options may be made at all. An error rejects the script's
+    /// promise before the call has a replay key.
+    fn admit(&self, _options: Option<&Value>) -> Result<(), String> {
+        Ok(())
+    }
+
     /// `agent(prompt, opts)`: answer with the agent's text, its structured result or `null`; an
     /// error rejects the script's promise.
     fn agent(&self, call: AgentCall, answer: Answer);
@@ -79,6 +85,12 @@ pub trait Callbacks: Send + Sync {
     /// before the key).
     fn ignores_model(&self) -> bool {
         false
+    }
+
+    /// Where the chain of replay keys that ends in `key` goes on from instead, when the call
+    /// with that key took the place of another outcome of it in a resumed run.
+    fn replaced(&self, _key: &str) -> Option<String> {
+        None
     }
 }
 
@@ -646,6 +658,7 @@ impl Host for Globals {
             ("start", Returns::Value),
             ("turn", Returns::Deferred),
             ("count", Returns::Value),
+            ("admit", Returns::Value),
             ("agent", Returns::Promise),
             ("log", Returns::Value),
             ("phase", Returns::Value),
@@ -655,6 +668,7 @@ impl Host for Globals {
             ("release", Returns::Value),
             ("key", Returns::Value),
             ("link", Returns::Value),
+            ("replaced", Returns::Value),
         ];
         if self.child.is_none() {
             functions.push(("resolve", Returns::Deferred));
@@ -693,12 +707,24 @@ impl Host for Globals {
                     _ => answer.error("a workflow helper needs a list with a valid length"),
                 }
             }
+            "admit" => match self.shared.callbacks.admit(Some(&next())) {
+                Ok(()) => answer.value(None),
+                Err(message) => answer.error(message),
+            },
             "agent" => self.agent(next(), next(), answer),
             "key" => {
                 let (chain, prompt, options) = (next(), text(next()), text(next()));
                 let key = |last: &str| journal::key(last, &prompt, &options);
                 (_, self.key) = self.extend(chain, key);
                 answer.value(Some(json!(self.key)));
+            }
+            "replaced" => {
+                let (chain, key) = (next(), text(next()));
+                let moved = self.shared.callbacks.replaced(&key).map(|to| {
+                    let go_on = |last: &str| if last == key { to } else { last.to_owned() };
+                    self.extend(chain, go_on).1
+                });
+                answer.value(moved.map(Value::String));
             }
             "link" => {
                 let (chain, helper, by) = (next(), text(next()), next());

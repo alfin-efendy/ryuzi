@@ -470,9 +470,42 @@ impl Running {
             self.call = None;
             return;
         }
+        // A name that cannot name an agent leaves the row under the calls before it
+        // (fixtures/background/team-in-process-120x40.json, t-names `running`).
+        if call.agent.is_some() && content.starts_with("<tool_use_error>InputValidationError") {
+            transcript.push(Entry::Refusal("Invalid tool parameters".into()));
+            self.call = None;
+            return;
+        }
+        // A teammate's launch shows its call alone
+        // (fixtures/background/team-in-process-120x40.json, t-life `go`).
+        if call.agent.is_some() && !failed && content.starts_with(tools::team::SPAWNED) {
+            transcript.push(Entry::Rows(vec![format!("● {}", call.agent_title())]));
+            self.call = None;
+            return;
+        }
+        // A teammate TaskStop stopped (fixtures/background/team-in-process-120x40.json, t-stop).
+        let teammate = (call.tool == "TaskStop" && !failed)
+            .then(|| tools::team::stopped_teammate(content))
+            .flatten();
+        if let Some(description) = teammate {
+            let description = web_permission_text(&description, false);
+            transcript.push(Entry::Rows(vec![
+                "\u{25cf} Stop Task".into(),
+                format!("  \u{23bf} \u{a0}{description} \u{b7} stopped"),
+            ]));
+            self.call = None;
+            return;
+        }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
-                Some(web_permission_text(content, false).into_owned())
+                let shown = web_permission_text(content, false);
+                // A teammate that wanted a pane shows as the error it is
+                // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
+                Some(match tools::team::pane_refused(content) {
+                    true => format!("Error: {shown}"),
+                    false => shown.into_owned(),
+                })
             } else {
                 call.result.take()
             };
@@ -485,6 +518,21 @@ impl Running {
             });
             self.call = None;
             return;
+        }
+        // A Workflow call leaves its own rows at once, which then follow its run
+        // (workflow-shell-120x40.json), and the words added to its Yes as a prompt row.
+        if let Some(titles) = call.workflow.clone() {
+            if let Some(entry) = super::workflows::entry(titles, report, content) {
+                transcript.push(entry);
+                self.call = None;
+                if let Some(line) = self.said.take() {
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: Vec::new(),
+                    });
+                }
+                return;
+            }
         }
         if call.tool == "AskUserQuestion" {
             super::super::question::error(report, content, transcript);
@@ -687,8 +735,8 @@ impl Running {
             _ => {}
         }
         match report {
-            // The shell offers no worktree tool and no Workflow yet; such a call would show as
-            // any other.
+            // The shell offers no worktree tool yet; such a call would show as any other. A
+            // Workflow call left its rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
@@ -861,6 +909,8 @@ pub(super) struct Call {
     timeout: Option<String>,
     /// A Cron call's row, as it shows once it ran.
     scheduling: Option<String>,
+    /// A Workflow call's row, compact and as the detailed transcript shows it.
+    workflow: Option<(String, String)>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -981,6 +1031,7 @@ impl Call {
             web_target: None,
             timeout: None,
             scheduling: None,
+            workflow: None,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -995,6 +1046,11 @@ impl Call {
         }
     }
 
+    /// A Workflow call's titles.
+    pub(super) fn workflow(&self) -> Option<(String, String)> {
+        self.workflow.clone()
+    }
+
     pub(super) fn begin_execution(&mut self, now: Instant) {
         self.phase = Phase::Running;
         self.execution_started = Some(now);
@@ -1006,6 +1062,9 @@ impl Call {
         if self.tool.starts_with("mcp__") {
             // Even "command" and "description" are arbitrary arguments here.
             return;
+        }
+        if call.name == tools::workflow::SPEC.name {
+            self.workflow = Some(super::workflows::titles(call));
         }
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
@@ -1036,8 +1095,8 @@ impl Call {
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,
         };
-        if call.name == "Grep" {
-            self.detail_target = self.pattern.as_deref().map(|p| search_summary(call, p));
+        if let Some(pattern) = &self.pattern {
+            self.detail_target = Some(search_summary(call, pattern));
         }
     }
 
@@ -1098,6 +1157,11 @@ impl Call {
             return rows;
         }
         let blink = super::bullet(shown, still);
+        // Its row alone, while it is reviewed and until it is answered
+        // (workflow-shell-120x40.json, r-rich).
+        if let Some((title, _)) = &self.workflow {
+            return view::call_rows(blink, title, width);
+        }
         if let Some(server) = &self.server {
             if let Some(result) = &self.result {
                 return Entry::Answered {
@@ -1521,8 +1585,13 @@ impl Call {
 
     pub(super) fn keep_result(&mut self, content: &str) {
         // A failed command's error stays for the detailed transcript
-        // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1').
-        if self.failed && self.tool == "Read" && content.contains(tools::MISSING_FILE) {
+        // (fixtures/terminal/grouped-bash-120x40.json, m3-detail: 'Error: Exit code 1'). The
+        // screen reader reads the error of a failed read or search in its group, also one that
+        // failed its input check (screen-reader-details-120x40.json, missing and invalid-read).
+        let screen_read = self.flat && (self.tool == "Read" || self.pattern.is_some());
+        if self.failed && screen_read
+            || self.failed && self.tool == "Read" && content.contains(tools::MISSING_FILE)
+        {
             self.result = Some(tool_error(content));
             return;
         }
@@ -1536,6 +1605,25 @@ impl Call {
         }
         match self.tool.as_str() {
             "Bash" | "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
+            // The screen reader counts the files a Glob found over their names
+            // (screen-reader-details-120x40.json, missing). The notice of a timed-out search
+            // stands above them, a blank line between, and the one of a cut search below them.
+            "Glob" if self.flat => {
+                let listed = content
+                    .split_once("\n\n")
+                    .map_or(content, |(_, listed)| listed);
+                let files: Vec<&str> = listed
+                    .lines()
+                    .filter(|line| *line != "No files found" && !line.starts_with("(Showing "))
+                    .collect();
+                let noun = if files.len() == 1 { "file" } else { "files" };
+                let mut result = format!("Found {} {noun}", files.len());
+                for file in files {
+                    result.push('\n');
+                    result.push_str(file);
+                }
+                self.result = Some(web_permission_text(&result, true).into_owned());
+            }
             "Read" => {
                 // Read numbers a final empty line after a trailing newline.
                 let mut lines = content.lines();
@@ -1552,8 +1640,12 @@ impl Call {
     fn expanded_result(&self) -> Option<(String, Vec<String>)> {
         let result = self.result.as_ref()?;
         let title = match self.tool.as_str() {
-            "Read" => format!("● Read({})", self.detail_target.as_ref()?),
-            "Grep" => format!("● Search({})", self.detail_target.as_ref()?),
+            // A Read that failed its input check names no file.
+            "Read" => match &self.detail_target {
+                Some(target) => format!("● Read({target})"),
+                None => "● Read".to_owned(),
+            },
+            "Grep" | "Glob" => format!("● Search({})", self.detail_target.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
                 web_permission_text(self.command.as_ref()?, false)

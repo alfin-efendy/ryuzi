@@ -190,6 +190,17 @@ impl Composer {
                 Effect::Tasks
             }
             ("list-agents", _) => Effect::ListAgents(line.clone()),
+            // Another process takes the prompt, so it goes with its pasted text, not the
+            // placeholders that stand for it here.
+            ("background", prompt) => Effect::Background {
+                line: line.clone(),
+                prompt: match self.draft.echo().split_once(char::is_whitespace) {
+                    Some((_, pasted)) if !prompt.is_empty() => pasted.trim().to_owned(),
+                    _ => prompt.to_owned(),
+                },
+            },
+            // Listed only in a background Session's shell.
+            ("stop", _) => Effect::Stop(line.clone()),
             ("subtask", task) => Effect::Subtask {
                 line: line.clone(),
                 task: task.to_owned(),

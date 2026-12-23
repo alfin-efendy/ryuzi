@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/27
 type: story
 title: "Run in-process teammates alongside the lead"
-status: ready-for-agent
+status: done
 blocked_by: [01, 09]
 covers: [R62]
 areas: [agent-teams]

@@ -80,6 +80,8 @@ pub struct Composer {
     /// fixtures/terminal/image-paste-120x40.json, follow).
     follows_chip: bool,
     catalog: Catalog,
+    /// A background Session's shell, whose catalogs offer `/stop` too.
+    background_session: bool,
     /// The menu's description of `/terminal-setup` for the terminal the shell runs in.
     terminal_setup: Option<String>,
     /// The launch configured at least one MCP server.
@@ -800,6 +802,22 @@ mod tests {
         composer = fresh();
         composer.handle(Input::Paste("a\rb".into()), start, WIDTH, 10);
         assert_eq!(composer.draft().text(), "[Pasted text #1 +1 lines]");
+    }
+
+    /// A `/background` prompt is handed to another process, which has no paste to read a
+    /// placeholder from.
+    #[test]
+    fn a_background_prompt_takes_its_pasted_text() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/bg fix ", now);
+        composer.handle(Input::Paste("one\r2\r3\r4".into()), now, WIDTH, ROWS);
+        let effects = press(&mut composer, Key::Enter, now);
+        let prompt = effects.iter().find_map(|effect| match effect {
+            Effect::Background { prompt, .. } => Some(prompt.as_str()),
+            _ => None,
+        });
+        assert_eq!(prompt, Some("fix \none\n2\n3\n4"));
     }
 
     #[test]

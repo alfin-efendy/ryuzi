@@ -30,6 +30,7 @@ use crate::domain::journal::{Record, Reopened, SavedMode};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
+use crate::domain::teammate;
 use crate::domain::workspace::{PrintValues, ProjectValues};
 
 mod permissions;
@@ -268,14 +269,24 @@ pub struct LaunchAgents {
     /// (clash-file, clash-builtin).
     pub definitions: Vec<Agent>,
     pub main: Option<MainAgent>,
+    /// The teammate this process is, when it was launched alone with agent teams on (F12 R63).
+    pub alone: Option<super::tools::team::Alone>,
+    /// Where a teammate that a named call starts is to run, in the shell (F12 R62).
+    pub teammate_mode: teammate::Mode,
 }
 
 /// Who names the agent the main conversation runs as: `--agent`, whose unknown name ends the
-/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown).
+/// launch, or the `agent` setting, whose unknown name is ignored (agent-unknown, set-unknown), or
+/// the agent type of a teammate launched alone, whose unknown name leaves the setting's in force
+/// (chunk-8wnzpmd9.js, read from source).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MainAgent {
     Option(String),
     Setting(String),
+    Teammate {
+        agent_type: String,
+        setting: Option<String>,
+    },
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -598,7 +609,20 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         Some(MainAgent::Setting(name)) => {
             let _ = actions.run_as(&mut context, name);
         }
+        Some(MainAgent::Teammate {
+            agent_type,
+            setting,
+        }) => {
+            let typed = actions.run_as(&mut context, agent_type);
+            if let (Err(_), Some(name)) = (typed, setting) {
+                let _ = actions.run_as(&mut context, name);
+            }
+        }
         None => {}
+    }
+    actions.set_teammate_mode(launch_agents.teammate_mode);
+    if let Some(alone) = launch_agents.alone {
+        actions.join_alone(&mut context, alone);
     }
     let (chat, selection) = provider_access.chat()?;
     let tool_servers = ServerStart {

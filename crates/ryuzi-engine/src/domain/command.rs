@@ -420,6 +420,34 @@ impl Catalog {
         self
     }
 
+    /// The catalog of a background Session's shell, which offers `/stop` as well, registered
+    /// after `/background` (chunk-apeq4vjx.js `fleetBackground`, chunk-t1ea5qt1.js;
+    /// fixtures/background/slash-stop-120x40.json). No other shell has the command.
+    pub fn in_background_session(mut self) -> Catalog {
+        let stop = Command {
+            name: "stop".into(),
+            description: "Stop this background session; transcript and worktree are kept".into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::Local,
+            fullscreen_only: false,
+            file: None,
+        };
+        for commands in [&mut self.all, &mut self.commands] {
+            let listed =
+                |command: &Command| command.name == "stop" && command.origin == Origin::Local;
+            if !commands.iter().any(listed) {
+                let after = (commands.iter())
+                    .position(|command| {
+                        command.name == "background" && command.origin == Origin::Local
+                    })
+                    .map_or(commands.len(), |at| at + 1);
+                commands.insert(after, stop.clone());
+            }
+        }
+        self
+    }
+
     /// Gives the built-in command `name` this description, as the menu describes
     /// `/terminal-setup` for the terminal the shell runs in.
     pub fn describe(&mut self, name: &str, description: &str) {
@@ -1369,5 +1397,19 @@ mod tests {
             Some("\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default")
         );
         assert!(catalog.find("theme").unwrap().choices().is_empty());
+    }
+
+    /// slash-stop-120x40.json: a background Session's shell has `/stop`; no other shell does.
+    #[test]
+    fn stop_is_a_command_of_a_background_session_only() {
+        let plain = Catalog::new(Vec::new(), Vec::new(), false);
+        assert!(plain.find("stop").is_none());
+        let background = plain.in_background_session();
+        let stop = background.find("stop").expect("/stop");
+        assert_eq!(
+            stop.description,
+            "Stop this background session; transcript and worktree are kept"
+        );
+        assert_eq!(stop.listing(), Listing::Listed);
     }
 }

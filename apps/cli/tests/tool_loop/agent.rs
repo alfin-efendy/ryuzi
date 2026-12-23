@@ -1529,29 +1529,98 @@ fn padded_tool_names() {
 
 #[test]
 fn exclusions_leave_nothing() {
-    // B4 after disallowedTools removes the last tool was not measured.
-    let setup = probe("tools: Read\ndisallowedTools: Read");
-    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
-    assert_eq!(text, zero_tools("probe-agent", "unrecognized [Read]"));
-    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
-    check_zero_tools(&run, "probe-agent");
-
-    // With no tools declaration the exclusions can also exhaust the ordinary child set, which
-    // holds the worktree tools (fixtures/background/subagent-worktree-print.json, child-enter)
-    // and Agent below the spawn depth limit (f12-background-and-delegated-work/02), and the Cron
-    // tools (fixtures/background/subagent-types-print.json, the sub-agents' deferred tools).
-    let all = "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, \
-               NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch, CronCreate, CronDelete, CronList";
-    let setup = probe(&format!("disallowedTools: {all}, Agent"));
-    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
-    assert_eq!(
-        text,
-        zero_tools(
-            "probe-agent",
-            &format!("unrecognized [{all}]; not available to subagents [Agent]")
-        )
+    // A type whose own disallowedTools take its last tool runs without any, with a tools list or
+    // without one (ADR 0094; fixtures/background/workflow-agent-types-print.json,
+    // agentLeftCases). Without a list, what a sub-agent has holds the worktree tools
+    // (subagent-worktree-print.json, child-enter), Agent below the spawn depth limit,
+    // SendMessage, the Cron tools (subagent-types-print.json) and, in the foreground, ListAgents.
+    let all = concat!(
+        "Bash, Edit, Glob, Grep, Read, Skill, Write, EnterWorktree, ExitWorktree, ",
+        "NotebookEdit, TaskStop, WebFetch, WebSearch, ListAgents, SendMessage, Agent, ",
+        "CronCreate, CronDelete, CronList"
     );
+    for (fields, listed) in [
+        (
+            "tools: Read\ndisallowedTools: Read".to_owned(),
+            "None".to_owned(),
+        ),
+        (
+            format!("disallowedTools: {all}"),
+            format!("All tools except {all}"),
+        ),
+    ] {
+        let run = started(&probe(&fields), typed("probe-agent"), &[]);
+        let listed = format!("- probe-agent: Probe (Tools: {listed})");
+        assert!(environment(&body(&run, 0)).contains(&listed), "{fields}");
+        assert_eq!(tools_of(&body(&run, 1)), [""; 0], "{fields}");
+        assert_eq!(stats(&run)["completed"], 1, "{fields}");
+    }
+}
+
+/// A rule with content takes its whole tool, but does not answer for the entry of a tools list
+/// (unmeasured; chunk-4zpg8dzx.js `WBt` and `sW`, the set of bare denials; ADR 0094).
+#[test]
+fn a_rule_with_content_does_not_answer_for_a_listed_tool() {
+    let setup = probe("tools: Read\ndisallowedTools: Read(src/**)");
+    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
+    let reasons = "not available to subagents [Read]";
+    assert_eq!(text, zero_tools("probe-agent", reasons));
     check_zero_tools(&run, "probe-agent");
+}
+
+/// The Agent tool beside types whose own denials take every tool (fixtures/background/
+/// workflow-agent-types-print.json, agentLeftCases): the first call's sub-agent runs without any
+/// tool; the second is refused for the entry no denial takes, and that entry alone.
+#[test]
+fn a_type_whose_denials_take_every_tool_runs_without_any() {
+    let recorded = common::fixture("background/workflow-agent-types-print.json");
+    let fixture: Value = serde_json::from_str(&recorded.to_text()).unwrap();
+    let cases = fixture["agentLeftCases"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        let name = case["case"].as_str().unwrap();
+        let agents = case["agents"].to_string();
+        let mut argv: Vec<&str> = [ARGS, &["--agents", &agents]].concat();
+        // Where the recording holds its Session to Agent and Read with --tools, which Ryuzi
+        // has not, denying the other tools leaves the same.
+        if (case["argv"].as_array().unwrap().iter()).any(|arg| arg == "--tools") {
+            argv.extend(["--disallowedTools", common::ALL_BUT_READ]);
+        }
+        let calls = case["calls"].as_array().unwrap();
+        let call = |n: usize| {
+            // The recording runs its sub-agents in the foreground through the environment.
+            let mut input = calls[n]["input"].clone();
+            input["run_in_background"] = json!(false);
+            tool_use_script(
+                &format!("msg_{n}"),
+                &format!("toolu_left_{n}"),
+                "Agent",
+                &input.to_string(),
+            )
+        };
+        let run = ToolRun::new(&argv, &Setup::default(), |_| {
+            vec![
+                call(0),
+                text_script("msg_sub", "RAN"),
+                call(1),
+                text_script("msg_main", "MAIN_DONE"),
+            ]
+        });
+        assert_eq!(run.requests.len(), 4, "{name}");
+        assert_eq!(case["subAgentToolsOffered"], json!([[]]), "{name}");
+        assert_eq!(tools_of(&body(&run, 1)), [""; 0], "{name}");
+        let ran = run.tool_results(2);
+        let ran = ran.last().unwrap()["content"].str();
+        assert!(ran.starts_with("[Subagent hand-back]"), "{name}: {ran}");
+        let refused = run.tool_results(3);
+        let refused = refused.last().unwrap();
+        assert!(refused["is_error"].bool(), "{name}");
+        assert_eq!(
+            refused["content"].str(),
+            calls[1]["content"].as_str().unwrap(),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -2144,6 +2213,82 @@ fn tools_that_resolve_to_nothing_in_the_background() {
     let stats = stats(&run);
     assert_eq!(stats["requested"]["background"], 1);
     assert_eq!(stats["started_in_background"], 0);
+}
+
+/// The Agent tool beside deny rules that take types away (fixtures/background/
+/// workflow-agent-types-print.json, agentCases): the list of types leaves them out, and a call of
+/// one, by its exact name, by another spelling of it or as the type a call without one gets, is
+/// refused with the rule and its source, a rule under the tool's older name included. A built-in
+/// type whose listed tools are all denied is unavailable. Beside a rule for the fork type the
+/// tool does not describe it. No refusal starts or counts a sub-agent. The recording also lists
+/// the type `claude`, which Ryuzi does not offer.
+#[test]
+fn a_type_the_rules_deny_is_not_listed_and_its_call_is_refused() {
+    let recorded = common::fixture("background/workflow-agent-types-print.json");
+    let fixture: Value = serde_json::from_str(&recorded.to_text()).unwrap();
+    let agents = fixture["cases"][0]["agents"].to_string();
+    let argv = [ARGS, &["--agents", &agents]].concat();
+    let cases = fixture["agentCases"].as_array().unwrap();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let name = case["case"].as_str().unwrap();
+        let setup = Setup {
+            trusted: true,
+            settings: vec![("local", case["localSettings"].to_string())],
+            ..Setup::default()
+        };
+        let calls = case["calls"].as_array().unwrap();
+        let id = |n: usize| format!("toolu_denied_{n}");
+        let run = ToolRun::new(&argv, &setup, |_| {
+            let calls = calls.iter().enumerate();
+            calls
+                .map(|(n, call)| {
+                    let input = call["input"].to_string();
+                    tool_use_script(&format!("msg_{n}"), &id(n), "Agent", &input)
+                })
+                .collect()
+        });
+        assert_eq!(run.requests.len(), calls.len() + 1, "{name}");
+        for (n, call) in calls.iter().enumerate() {
+            let results = run.tool_results(n + 1);
+            let result = results.last().unwrap();
+            assert_eq!(result["tool_use_id"].str(), id(n), "{name}");
+            assert!(result["is_error"].bool(), "{name} {n}");
+            let recorded = call["content"].as_str().unwrap().replace("claude, ", "");
+            assert_eq!(result["content"].str(), recorded, "{name} {n}");
+        }
+        let request = body(&run, 0);
+        let recorded = case["agentTypesListed"].as_array().unwrap().iter();
+        let recorded: Vec<&str> = recorded.map(|kind| kind.as_str().unwrap()).collect();
+        let listed: Vec<&str> = environment(&request)
+            .lines()
+            .filter_map(|line| line.strip_prefix("- ")?.split_once(": "))
+            .map(|(kind, _)| kind)
+            .filter(|kind| fixture_types().contains(kind))
+            .collect();
+        assert_eq!(listed, recorded[1..], "{name}");
+        let tools = request["tools"].as_array().unwrap();
+        let agent = tools.iter().find(|tool| tool["name"] == "Agent").unwrap();
+        let described = agent["description"].as_str().unwrap().contains("fork");
+        assert_eq!(described, case["agentToolDescribesFork"] == true, "{name}");
+        let stats = stats(&run);
+        assert_eq!(stats["spawned"], 0, "{name}");
+        assert_eq!(stats["by_type"], json!({}), "{name}");
+    }
+}
+
+/// The types the recording's launches have, without `claude`.
+fn fixture_types() -> [&'static str; 8] {
+    [
+        "Explore",
+        "general-purpose",
+        "modeled",
+        "Plan",
+        "reader",
+        "reviewer",
+        "shellonly",
+        "statusline-setup",
+    ]
 }
 
 /// The type is looked up before the background member is read.
