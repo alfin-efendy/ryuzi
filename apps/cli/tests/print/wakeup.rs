@@ -295,6 +295,24 @@ fn every_print_request_offers_schedule_wakeup() {
         members(&tool["input_schema"]),
         members(&theirs["input_schema"])
     );
+    // subagent-offer-print.json lists each member as its name, type and description length.
+    let offer: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/subagent-offer-print.json"
+    ))
+    .unwrap();
+    let listed = &offer["expected"]["toolDefinitions"]["ScheduleWakeup"]["inputProperties"];
+    let mut listed: Vec<String> = (listed.as_str().unwrap().split(", "))
+        .map(|member| member.rsplit_once(' ').unwrap().0.to_owned())
+        .collect();
+    let mut ours: Vec<String> = (tool["input_schema"]["properties"]
+        .as_object()
+        .unwrap()
+        .iter())
+    .map(|(name, property)| format!("{name} {}", property["type"].as_str().unwrap()))
+    .collect();
+    listed.sort_unstable();
+    ours.sort_unstable();
+    assert_eq!(ours, listed);
     carries(
         tool["description"].as_str().unwrap(),
         &[
