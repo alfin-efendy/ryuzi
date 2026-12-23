@@ -51,7 +51,11 @@ fn prepared(case: &Value) -> FreshDirs {
 }
 
 fn user_settings(dirs: &FreshDirs, settings: &Value) {
-    fs::write(dirs.dir("config").join("settings.json"), settings.to_string()).unwrap();
+    fs::write(
+        dirs.dir("config").join("settings.json"),
+        settings.to_string(),
+    )
+    .unwrap();
 }
 
 /// Runs `argv` with the recorded variables of `case` against the mock with `queue`: the bodies of
@@ -113,7 +117,12 @@ fn resume(case: &Value, dirs: &FreshDirs, between: impl Fn(&FreshDirs)) {
     for (turn, expected) in case["turns"].as_array().unwrap().iter().zip(expected) {
         let stdout = launch(dirs, case, &argv(turn, &session), "", &mock);
         let bodies = main_bodies(mock.log());
-        assert_eq!(json!(kinds(&bodies[sent])), *expected, "{}", turn["argv"][1]);
+        assert_eq!(
+            json!(kinds(&bodies[sent])),
+            *expected,
+            "{}",
+            turn["argv"][1]
+        );
         sent = bodies.len();
         session = session_id(&stdout);
         between(dirs);
@@ -152,7 +161,10 @@ fn any_of_the_four_switches_takes_the_workflow_tool_away() {
 /// The facts of the guideline sentence of the Workflow description, if it has one.
 fn guideline(body: &Value) -> Value {
     let tools = body["tools"].as_array().unwrap();
-    let tool = tools.iter().find(|tool| tool["name"] == "Workflow").unwrap();
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "Workflow")
+        .unwrap();
     let description = tool["description"].as_str().unwrap();
     let Some((before, after)) = description.split_once(": keep a workflow under ") else {
         assert!(!description.contains("size guideline"), "{description}");

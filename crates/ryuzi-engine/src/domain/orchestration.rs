@@ -147,11 +147,7 @@ impl Switches {
 
     /// Whether a run of `scheduled` agents, `started` of which started and used `tokens` so far,
     /// is warned about on a Session of `model`.
-    pub fn large(
-        &self,
-        model: &str,
-        (scheduled, started, tokens): (usize, usize, u64),
-    ) -> bool {
+    pub fn large(&self, model: &str, (scheduled, started, tokens): (usize, usize, u64)) -> bool {
         if self.ultracode_on(model) {
             return false;
         }
