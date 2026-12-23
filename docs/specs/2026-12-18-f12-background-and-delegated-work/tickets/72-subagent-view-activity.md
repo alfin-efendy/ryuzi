@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/72
 type: story
 title: "Show a sub-agent's replies and tool calls in its view"
-status: ready-for-agent
+status: done
 blocked_by: [08]
 covers: [R8]
 areas: [tui-agent-views]
