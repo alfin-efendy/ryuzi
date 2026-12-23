@@ -123,6 +123,21 @@ fn stop_each(probe: &Probe, mock: &MockProvider, shorts: &[&str]) {
     service_gone(probe, service);
 }
 
+/// Writes the lock of another writer of the conversation `id`, as a print run holds it, for which
+/// this test's process stands, and returns its path.
+fn other_writer(probe: &Probe, id: &str) -> PathBuf {
+    let projects = fs::read_dir(probe.profile.join("projects")).unwrap();
+    let journal = (projects.flatten())
+        .map(|project| project.path().join(format!("{id}.jsonl")))
+        .find(|path| path.is_file())
+        .unwrap();
+    let own = std::process::id();
+    let owner = json!({"pid": own, "started": processes::started(own), "nonce": "another"});
+    let lock = journal.with_extension("lock");
+    fs::write(&lock, owner.to_string()).unwrap();
+    lock
+}
+
 /// Each process of `tree` is gone. The next worker serves its terminal pipe under the same name.
 fn ended(tree: &Tree) {
     for (pid, started) in [tree.worker, tree.console, tree.shell] {
@@ -729,15 +744,7 @@ fn respawn_refuses_a_conversation_another_process_has_open() {
     probe.answers(&["stop", &a], &mock, &format!("stopped {a}\n"));
 
     // A writer's lock alone, as a print run holds it.
-    let projects = fs::read_dir(probe.profile.join("projects")).unwrap();
-    let journal = (projects.flatten())
-        .map(|project| project.path().join(format!("{A}.jsonl")))
-        .find(|path| path.is_file())
-        .unwrap();
-    let own = std::process::id();
-    let owner = json!({"pid": own, "started": processes::started(own), "nonce": "another"});
-    let lock = journal.with_extension("lock");
-    fs::write(&lock, owner.to_string()).unwrap();
+    let lock = other_writer(&probe, A);
     refused(
         "This conversation is already open in another running Ryuzi session — use that one, or \
          close it and try again\n",
@@ -865,5 +872,94 @@ fn a_stop_does_not_wait_for_another_session_that_starts() {
         (run.status.code(), run.stdout.as_str(), run.stderr.as_str()),
         (Some(0), format!("stopped {other}\n").as_str(), "")
     );
+    owned.end();
+}
+
+/// A crashed Session has no process of its own, so a writer that took its conversation while its
+/// restart waits is another one: `respawn` is refused and the restart goes on.
+#[test]
+fn respawn_refuses_a_crashed_session_whose_conversation_another_process_took() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = after_a_turn(&probe, &mock, &mut owned, "Say hello.", "unused");
+    let session = session_of(&probe, &short);
+    let old = pid(&probe, &short);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, 222));
+    wait_for(Duration::from_secs(8), "the crash", || {
+        (probe.job(&short)["state"] == "crashed").then_some(())
+    });
+    ended(&tree);
+    let job = probe.job(&short);
+    let lock = other_writer(&probe, &session);
+    let run = probe.client(&["respawn", &short], &mock);
+    fs::remove_file(lock).unwrap();
+    owned.record();
+    assert_eq!(
+        (run.status.code(), run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(1),
+            "",
+            "This conversation is already open in another running Ryuzi session — use that one, \
+             or close it and try again
+"
+        )
+    );
+    assert_eq!(probe.job(&short), job);
+    idle_session(&probe, &short, &[old]);
+    owned.record();
+    stop_each(&probe, &mock, &[&short]);
+    owned.end();
+}
+
+/// A stop that comes during a `respawn` of its own Session waits for the new worker and ends it.
+#[test]
+fn a_stop_during_a_respawn_of_its_session_ends_the_new_worker() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let short = after_a_turn(&probe, &mock, &mut owned, "Say hello.", "unused");
+    let service = service_of(&probe);
+    let tree = Tree::record(&probe, &short, &mut owned);
+    // The respawn waits for the held replacement, no worker of its Session in the roster.
+    let hold = probe.profile.join(format!("hold-again-{short}"));
+    fs::write(&hold, "").unwrap();
+    assert!(processes::end_with(tree.worker.0, tree.worker.1, 222));
+    wait_for(Duration::from_secs(40), "the held replacement", || {
+        probe.exists(&format!("held-again-{short}")).then_some(())
+    });
+    owned.record();
+    let start = |word: &str| {
+        probe
+            .command(&probe.workspace, &[word, &short], &mock)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let respawn = start("respawn");
+    wait_for(Duration::from_secs(10), "the respawn to take over", || {
+        probe.read("daemon/roster.json")["workers"][&short]
+            .is_null()
+            .then_some(())
+    });
+    let mut stop = start("stop");
+    thread::sleep(Duration::from_millis(1_500));
+    let waited = stop.try_wait().unwrap().is_none();
+    fs::remove_file(&hold).unwrap();
+    let said = |client: std::process::Child| {
+        let run = client.wait_with_output().unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (run.status.code(), text(&run.stdout), text(&run.stderr))
+    };
+    let (respawn, stop) = (said(respawn), said(stop));
+    owned.record();
+    let done = |word: &str| (Some(0), format!("{word} {short}\n"), String::new());
+    assert_eq!((respawn, stop), (done("restarted"), done("stopped")));
+    assert!(waited, "the stop did not wait for the respawn");
+    assert_eq!(probe.job(&short)["state"], "stopped");
+    service_gone(&probe, service);
     owned.end();
 }

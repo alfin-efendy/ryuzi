@@ -473,31 +473,34 @@ fn own<'a>(
     (workers.get_mut(short)).filter(|worker| Arc::ptr_eq(&worker.terminal, terminal))
 }
 
-/// The Sessions, by their short ids, for which one thing is in progress.
+/// The Sessions, by their short ids, for which one thing is in progress, once for each time it is.
 #[derive(Default)]
-struct Marks(Mutex<BTreeSet<String>>);
+struct Marks(Mutex<Vec<String>>);
 
 /// One Session's mark, taken off when it leaves its scope.
 struct Mark<'a>(&'a Marks, String);
 
 impl Marks {
-    fn shorts(&self) -> MutexGuard<'_, BTreeSet<String>> {
+    fn shorts(&self) -> MutexGuard<'_, Vec<String>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn mark(&self, short: &str) -> Mark<'_> {
-        self.shorts().insert(short.to_owned());
+        self.shorts().push(short.to_owned());
         Mark(self, short.to_owned())
     }
 
     fn has(&self, short: &str) -> bool {
-        self.shorts().contains(short)
+        self.shorts().iter().any(|marked| marked == short)
     }
 }
 
 impl Drop for Mark<'_> {
     fn drop(&mut self) {
-        self.0.shorts().remove(&self.1);
+        let mut shorts = self.0.shorts();
+        if let Some(at) = shorts.iter().position(|marked| *marked == self.1) {
+            shorts.swap_remove(at);
+        }
     }
 }
 
@@ -1554,10 +1557,12 @@ impl Service {
         if kinds.iter().any(|kind| kind == "interactive") {
             return Some("Can't open — this session is running in another terminal");
         }
-        // The Session's own process holds the journal while it runs, and for a moment after.
+        // The Session's own process holds the journal while it runs, and for a moment after. One
+        // that crashed has none until its replacement runs.
+        let runs = || (self.workers().get(short)).is_some_and(|worker| !worker.pending);
         let deadline = Instant::now() + KILL_WAIT;
         let mut held = !kinds.is_empty();
-        while !held && !self.workers().contains_key(short) && journal::held(&journal) {
+        while !held && !runs() && journal::held(&journal) {
             held = Instant::now() >= deadline;
             thread::sleep(Duration::from_millis(20));
         }
@@ -2121,6 +2126,20 @@ mod tests {
             resumed: None,
             handed: None,
         }
+    }
+
+    /// A restart gives up its turn before its mark, so the next one of the same Session may mark it
+    /// first: a stop still waits for that one.
+    #[test]
+    fn a_session_stays_marked_until_its_last_mark_leaves() {
+        let marks = Marks::default();
+        let first = marks.mark("0c12c12c");
+        let second = marks.mark("0c12c12c");
+        drop(first);
+        assert!(marks.has("0c12c12c"));
+        assert!(!marks.has("0d12d12d"));
+        drop(second);
+        assert!(!marks.has("0c12c12c"));
     }
 
     #[test]
