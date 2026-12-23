@@ -1066,8 +1066,9 @@ impl Switched {
             }
             serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok()
         });
-        let main = bodies.filter(|body| body["model"] == MODEL && body["tools"].is_array());
-        main.last().expect("a request of the main conversation")
+        let mut main = bodies.filter(|body| body["model"] == MODEL && body["tools"].is_array());
+        main.next_back()
+            .expect("a request of the main conversation")
     }
 }
 
