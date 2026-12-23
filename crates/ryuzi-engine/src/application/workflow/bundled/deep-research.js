@@ -369,16 +369,16 @@ if (confirmed.length === 0) {
   let summary
   if (rejected.length === 0 && unchecked.length > 0) {
     summary =
-      'No claim could be verified: the verifiers of all ' + unchecked.length +
-      ' claims failed, most likely from rate limits or API errors. That is a failure of the infrastructure, not a research finding. The claims are listed below as they were extracted; run the research again or check them manually.'
+      'None of the ' + unchecked.length +
+      ' claims is verified: too many votes failed, most likely from rate limits or API errors. This says nothing about the question. The claims are listed as the sources gave them: start the research again, or check them by hand.'
   } else if (unchecked.length > 0) {
     summary =
-      rejected.length + ' claims were refuted and ' + unchecked.length +
-      ' could not be verified because their verifiers failed. None survived, so the research is inconclusive.'
+      'No claim held (refuted: ' + rejected.length + ', left unverified by failed votes: ' + unchecked.length +
+      '), so the question stays open.'
   } else {
     summary =
-      'Every one of the ' + rejected.length +
-      ' claims checked was refuted, so the research is inconclusive: the sources may be weak or the claims overstated.'
+      'The votes refuted all ' + rejected.length +
+      ' claims, which leaves the question open. Weak sources, or claims that say more than their sources do, are the likely cause.'
   }
   return {
     question: QUESTION,
@@ -417,8 +417,8 @@ if (unchecked.length > 0) {
     (claim) =>
       '- "' + oneLine(claim.claim) + '" (' + oneLine(claim.sourceUrl) + ', ' + claim.errored + '/' + VOTES + ' votes failed)',
   )
-  also.push(['Claims nobody could check, neither confirmed nor refuted:', ...rows].join('\n'))
-  also.push('Say in the caveats that ' + unchecked.length + ' claim(s) could not be verified because of errors.')
+  also.push(['Claims left open, as too few of their votes came back:', ...rows].join('\n'))
+  also.push('Count these ' + unchecked.length + ' in the caveats, and say that errors kept them from being checked.')
 }
 
 const report = await agent(
@@ -436,8 +436,8 @@ if (!report) {
   return {
     question: QUESTION,
     summary:
-      'The synthesis step failed or was skipped, so the ' + confirmed.length +
-      ' verified claims are returned as they are, not merged.',
+      'No report was written, as its agent gave no answer. The ' + confirmed.length +
+      ' verified claims follow one by one, so some may repeat others.',
     findings: [],
     confirmed: confirmed.map((claim) => ({
       claim: oneLine(claim.claim),

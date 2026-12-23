@@ -16,13 +16,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde_json::{json, Value};
 
 use super::monitor::{bodies, provider};
 use super::{feed, DUMMY_KEY};
-use crate::common::mock::{text_script, tool_use_script};
+use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::FreshDirs;
 
 const MODEL: &str = "claude-opus-5-5";
@@ -73,7 +74,8 @@ fn stage(body: &Value) -> &'static str {
         .map_or_else(|| panic!("no stage takes {schema}"), |(stage, _)| stage)
 }
 
-/// The queued `reply`, `n`th of its run, routed to the request its `to` names.
+/// The queued `reply`, `n`th of its run, routed to the request its `to` names; one of a test's
+/// own may ask for a text the request holds (`match`) and wait for a file (`hold`).
 fn routed(n: usize, reply: &Value) -> String {
     let to = reply["to"].as_str().unwrap();
     let mut head = match to {
@@ -82,6 +84,11 @@ fn routed(n: usize, reply: &Value) -> String {
     };
     if let Some((_, member)) = STAGES.iter().find(|(stage, _)| *stage == to) {
         head.push_str(&format!("\n@match \"{member}\":{{"));
+    }
+    for directive in ["match", "hold"] {
+        if let Some(value) = reply[directive].as_str() {
+            head.push_str(&format!("\n@{directive} {value}"));
+        }
     }
     if let Some(ms) = reply["delayMs"].as_u64() {
         head.push_str(&format!("\n@delay {ms}"));
@@ -120,6 +127,15 @@ fn run_records(folder: &Path, found: &mut Vec<PathBuf>) {
 
 /// A print run of the recorded `case`, with the fixture's `files`.
 fn replay(recorded: &Value, case: &Value) -> Replayed {
+    replay_while(recorded, case, |_| ()).0
+}
+
+/// [`replay`], and what `during` gives, which watches the mock while the run goes.
+fn replay_while<T: Send>(
+    recorded: &Value,
+    case: &Value,
+    during: impl FnOnce(&MockProvider) -> T + Send,
+) -> (Replayed, T) {
     let dirs = FreshDirs::new();
     let ws = dirs.workspace.clone();
     let profile = dirs.dir("config").to_path_buf();
@@ -158,7 +174,10 @@ fn replay(recorded: &Value, case: &Value) -> Replayed {
         let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
         command.env(name, value.as_str().unwrap());
     }
-    let output = feed(&mut command, "");
+    let (output, seen) = std::thread::scope(|scope| {
+        let seen = scope.spawn(|| during(&mock));
+        (feed(&mut command, ""), seen.join().unwrap())
+    });
     let name = &case["case"];
     assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{name}");
     assert_eq!(output.status.code(), Some(0), "{name}");
@@ -175,7 +194,7 @@ fn replay(recorded: &Value, case: &Value) -> Replayed {
     let run = runs
         .pop()
         .map(|path| serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap());
-    Replayed {
+    let replayed = Replayed {
         init: of(&|record| record["subtype"] == "init"),
         result: of(&|record| record["type"] == "result"),
         requests: bodies(mock)
@@ -183,6 +202,58 @@ fn replay(recorded: &Value, case: &Value) -> Replayed {
             .filter(|body| body["model"] == MODEL)
             .collect(),
         run,
+    };
+    (replayed, seen)
+}
+
+/// The reply of one of stage `to`'s agents, in its schema.
+fn answer(to: &str, id: &str, input: Value) -> Value {
+    json!({"to": to, "tool": "StructuredOutput", "id": id, "input": input})
+}
+
+/// The scope's reply: `count` angles.
+fn scope(count: usize) -> Value {
+    let angles: Vec<Value> = (0..count)
+        .map(|n| json!({"label": format!("angle-{n}"), "query": format!("query 55 {n}")}))
+        .collect();
+    answer("scope", "toolu_scope", json!({"angles": angles}))
+}
+
+/// A case that was not recorded: the Model calls the workflow with the question, and its agents
+/// answer with `stages`.
+fn scripted(name: &str, stages: Vec<Value>) -> Value {
+    let mut queue = vec![
+        json!({"to": "main", "tool": "Workflow", "id": "toolu_wf55",
+               "input": {"name": "deep-research", "args": QUESTION}}),
+        json!({"to": "main", "text": "AFTER"}),
+    ];
+    queue.extend(stages);
+    queue.push(json!({"to": "main", "text": "NOTIFIED"}));
+    json!({
+        "case": name,
+        "argv": ["-p", "Run it.", "--model", MODEL, "--output-format", "stream-json", "--verbose"],
+        "environment": {
+            "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0",
+            "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": "8",
+        },
+        "localSettings": {"permissions": {"allow": ["Workflow"]}},
+        "queue": queue,
+    })
+}
+
+/// How many requests of `wanted`'s agents reached `mock`, once `count` did or a minute passed.
+fn arrived(mock: &MockProvider, wanted: &str, count: usize) -> usize {
+    let started = Instant::now();
+    loop {
+        let seen = (mock.log().iter())
+            .filter(|record| record["type"].str() == "request")
+            .filter_map(|record| serde_json::from_str::<Value>(record["bodyUtf8"].str()).ok())
+            .filter(|body| body["model"] == MODEL && stage(body) == wanted)
+            .count();
+        if seen >= count || started.elapsed() > Duration::from_secs(60) {
+            return seen;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -420,19 +491,35 @@ fn summary_tells(case: &Value, summary: &str, stats: &Value) {
     let count = |member: &str| stats[member].as_u64().unwrap_or(0);
     let lower = summary.to_lowercase();
     let facts: Vec<String> = match name {
+        // Every claim was refuted, for weak sources or claims that say too much.
         "refuted" => vec![
-            format!("{}", count("killed")),
-            "refut".into(),
-            "inconclusive".into(),
+            format!("{} claims", count("killed")),
+            "refuted".into(),
+            "open".into(),
+            "weak".into(),
         ],
+        // The votes failed, which tells nothing: run it again or check by hand.
         "unverified" => vec![
-            format!("{}", count("unverified")),
+            format!("{} claims", count("unverified")),
             "verif".into(),
-            "failure".into(),
-            "not a research finding".into(),
-            "manually".into(),
+            "rate limit".into(),
+            "api error".into(),
+            "nothing about the question".into(),
+            "again".into(),
+            "by hand".into(),
         ],
-        "no-synthesis" => vec![format!("{}", count("confirmed")), "synthesis".into()],
+        // Some of each.
+        "refuted-and-unverified" => vec![
+            format!("refuted: {}", count("killed")),
+            format!("failed votes: {}", count("unverified")),
+            "open".into(),
+        ],
+        // No report: the verified claims stand as they are, repeats among them.
+        "no-synthesis" => vec![
+            format!("{} verified claims", count("confirmed")),
+            "no report".into(),
+            "repeat".into(),
+        ],
         _ => vec![
             format!("{} sources", count("sources")),
             "no claims".into(),
@@ -528,9 +615,7 @@ fn assert_tasks(case: &Value, requests: &[Value]) {
             assert!(lower.contains(fact), "{name} {stage}: {fact} in {task}");
         }
         let has = |fact: &str| assert!(task.contains(fact), "{name} {stage}: {fact} in {task}");
-        if stage != "synthesize" && stage != "verify" || task.contains(QUESTION) {
-            has(QUESTION);
-        }
+        has(QUESTION);
         if stage == "search" {
             let angle = (angles.iter())
                 .find(|angle| task.contains(angle["query"].as_str().unwrap()))
@@ -543,7 +628,6 @@ fn assert_tasks(case: &Value, requests: &[Value]) {
             assert!(task.contains("https://"), "{name}: {task}");
         }
         if stage == "verify" {
-            has(QUESTION);
             has("55");
             has("quote of claim");
             has("https://");
@@ -555,7 +639,6 @@ fn assert_tasks(case: &Value, requests: &[Value]) {
             );
         }
         if stage == "synthesize" {
-            has(QUESTION);
             has("claim central 55");
             has("quote of claim central 55");
             has("EVIDENCE-55 refuted=False");
@@ -736,6 +819,43 @@ fn one_searcher_runs_for_each_angle() {
     }
 }
 
+/// AC3, source-only (chunk-5zsab5k8.js, the pipeline): every angle's search is out before one
+/// answers, and what a search found is read while another still searches.
+#[test]
+fn the_angles_are_searched_together_and_none_waits_for_the_last() {
+    let gates = FreshDirs::new();
+    let gate = |name: &str| gates.harness().join(name).to_string_lossy().into_owned();
+    let (all, last) = (gate("all"), gate("last"));
+    let mut stages = vec![scope(5)];
+    for n in 0..5 {
+        let results = match n {
+            0 => vec![json!({"url": "https://a.test/p", "title": "A", "relevance": "high"})],
+            _ => Vec::new(),
+        };
+        let mut reply = answer(
+            "search",
+            &format!("toolu_s{n}"),
+            json!({"results": results}),
+        );
+        reply["hold"] = json!(if n < 4 { &all } else { &last });
+        stages.push(reply);
+    }
+    let unread = json!({"claims": [], "sourceQuality": "unreliable"});
+    stages.push(answer("fetch", "toolu_f0", unread));
+
+    let case = scripted("together", stages);
+    let (replayed, seen) = replay_while(&recorded(), &case, |mock| {
+        let searches = arrived(mock, "search", 5);
+        fs::write(&all, "").unwrap();
+        let fetches = arrived(mock, "fetch", 1);
+        fs::write(&last, "").unwrap();
+        (searches, fetches)
+    });
+    // The searches before one answered, the fetches before the last one did.
+    assert_eq!(seen, (5, 1));
+    assert_eq!(replayed.run.unwrap()["agentCount"], 7);
+}
+
 /// AC3: at most 15 sources are fetched, those ranked high beyond that too, and at most 25 claims
 /// verified. Which angle's results come late, and so are dropped, depends on the replies' order:
 /// the two earliest angles keep all 6 results, the next 3, the last three their one high result.
@@ -798,6 +918,175 @@ fn the_votes_decide_each_claim() {
     check("unverified");
 }
 
+/// AC3, AC4, source-only (chunk-5zsab5k8.js, `rankedClaims`, `block`, `killedBlock` and
+/// `unverifiedBlock`): of 30 claims the 25 strongest are checked, by importance and then by their
+/// source's quality; the synthesis is told of those that held, those refuted and those nobody
+/// could check, each in that order, with the vote or how many votes failed and the evidence of
+/// the surest voter that upheld a claim.
+#[test]
+fn claims_are_ranked_and_the_synthesis_hears_of_every_outcome() {
+    let qualities = [
+        "forum",
+        "primary",
+        "unreliable",
+        "blog",
+        "secondary",
+        "primary",
+    ];
+    let claims = |source: usize| -> Vec<(String, &str)> {
+        [
+            ("tangential", "a"),
+            ("central", "a"),
+            ("supporting", "a"),
+            ("tangential", "b"),
+            ("central", "b"),
+        ]
+        .map(|(importance, letter)| {
+            let quality = qualities[source];
+            (
+                format!("fact-{importance}-{quality}-{source}-{letter}"),
+                importance,
+            )
+        })
+        .to_vec()
+    };
+    let results: Vec<Value> = (0..6)
+        .map(|n| json!({"url": format!("https://s{n}.test/p"), "title": "S", "relevance": "high"}))
+        .collect();
+    let mut stages = vec![
+        scope(3),
+        answer("search", "toolu_s0", json!({"results": results})),
+        answer("search", "toolu_s1", json!({"results": []})),
+        answer("search", "toolu_s2", json!({"results": []})),
+    ];
+    for (source, quality) in qualities.iter().enumerate() {
+        let given: Vec<Value> = (claims(source).iter())
+            .map(
+                |(claim, importance)| json!({"claim": claim, "quote": "q", "importance": importance}),
+            )
+            .collect();
+        let input = json!({"claims": given, "sourceQuality": quality});
+        stages.push(answer("fetch", &format!("toolu_f{source}"), input));
+    }
+    // The supporting claims are refuted 2 to 1; of the forum's central ones two votes fail.
+    for (claim, importance) in (0..6).flat_map(claims) {
+        for (voter, confidence) in ["low", "high", "medium"].iter().enumerate() {
+            let mut reply = match claim.starts_with("fact-central-forum") && voter > 0 {
+                true => json!({"to": "verify", "status": 403}),
+                false => answer(
+                    "verify",
+                    &format!("toolu_v-{claim}-{voter}"),
+                    json!({
+                        "refuted": importance == "supporting" && voter > 0,
+                        "evidence": format!("{confidence}-evidence"),
+                        "confidence": confidence,
+                    }),
+                ),
+            };
+            reply["match"] = json!(claim);
+            stages.push(reply);
+        }
+    }
+    let report = json!({"summary": "S", "findings": [], "caveats": "C"});
+    stages.push(answer("synthesize", "toolu_y", report));
+
+    let replayed = replay(&recorded(), &scripted("ranked", stages));
+    let told = (replayed.requests.iter())
+        .find(|body| stage(body) == "synthesize")
+        .map(task)
+        .expect("a synthesis");
+    let fact = Regex::new(r"fact-([a-z]+-[a-z]+)-\d-[ab]").unwrap();
+    let ranks = |text: &str| -> Vec<String> {
+        (fact.captures_iter(text))
+            .map(|found| found[1].to_owned())
+            .collect()
+    };
+    let listed = |counts: &[(&str, usize)]| -> Vec<String> {
+        (counts.iter())
+            .flat_map(|(rank, count)| vec![(*rank).to_owned(); *count])
+            .collect()
+    };
+    let held = listed(&[
+        ("central-primary", 4),
+        ("central-secondary", 2),
+        ("central-blog", 2),
+        ("central-unreliable", 2),
+        ("tangential-primary", 4),
+        ("tangential-secondary", 2),
+        ("tangential-blog", 1),
+    ]);
+    let refuted = listed(&[
+        ("supporting-primary", 2),
+        ("supporting-secondary", 1),
+        ("supporting-blog", 1),
+        ("supporting-forum", 1),
+        ("supporting-unreliable", 1),
+    ]);
+    let unverified = listed(&[("central-forum", 2)]);
+    let every = [held, refuted.clone(), unverified.clone()].concat();
+    assert_eq!(ranks(&told), every, "{told}");
+    // The votes of the 17 that held, of the 6 refuted, and of the 2 whose voters failed.
+    let count = |text: &str| told.matches(text).count();
+    assert_eq!(["3-0", "1-2", "2/3"].map(count), [17, 6, 2], "{told}");
+    let evidence = ["high-evidence", "medium-evidence", "low-evidence"];
+    assert_eq!(evidence.map(count), [17, 0, 0], "{told}");
+
+    let result = &replayed.run.unwrap()["result"];
+    assert_eq!(ranks(&result["refuted"].to_string()), refuted);
+    assert_eq!(ranks(&result["unverified"].to_string()), unverified);
+    for claim in result["refuted"].as_array().unwrap() {
+        assert_eq!(claim["vote"], "1-2", "{claim}");
+    }
+    for claim in result["unverified"].as_array().unwrap() {
+        let votes = [&claim["erroredVotes"], &claim["validVotes"]];
+        assert_eq!(votes, [2, 1], "{claim}");
+    }
+    let stats = [
+        "claimsExtracted",
+        "claimsVerified",
+        "confirmed",
+        "killed",
+        "unverified",
+    ];
+    let stats = stats.map(|member| result["stats"][member].as_u64().unwrap());
+    assert_eq!(stats, [30, 25, 17, 6, 2]);
+}
+
+/// AC4, source-only (chunk-5zsab5k8.js, the summary of a run no claim survives): where one claim
+/// was refuted and the votes on another failed, no report is written and the summary tells the
+/// two apart.
+#[test]
+fn a_run_without_a_survivor_tells_refuted_claims_from_unchecked_ones() {
+    let results = json!([{"url": "https://a.test/p", "title": "A", "relevance": "high"}]);
+    let claims = ["fact-one", "fact-two"]
+        .map(|claim| json!({"claim": claim, "quote": "q", "importance": "central"}));
+    let source = json!({"claims": claims, "sourceQuality": "blog"});
+    let mut stages = vec![
+        scope(3),
+        answer("search", "toolu_s0", json!({"results": results})),
+        answer("search", "toolu_s1", json!({"results": []})),
+        answer("search", "toolu_s2", json!({"results": []})),
+        answer("fetch", "toolu_f0", source),
+    ];
+    for voter in 0..3 {
+        let input = json!({"refuted": true, "evidence": "e", "confidence": "low"});
+        let mut refuting = answer("verify", &format!("toolu_v{voter}"), input);
+        refuting["match"] = json!("fact-one");
+        stages.push(refuting);
+        stages.push(json!({"to": "verify", "status": 403, "match": "fact-two"}));
+    }
+    let case = scripted("refuted-and-unverified", stages);
+    let replayed = replay(&recorded(), &case);
+    let mut asked = replayed.requests.iter().map(stage);
+    assert!(!asked.any(|stage| stage == "synthesize"));
+    let result = &replayed.run.unwrap()["result"];
+    summary_tells(&case, result["summary"].as_str().unwrap(), &result["stats"]);
+    assert_eq!(result["findings"], json!([]));
+    assert_eq!(result["refuted"][0]["claim"], "fact-one");
+    assert_eq!(result["unverified"][0]["claim"], "fact-two");
+    assert_eq!(result["unverified"][0]["erroredVotes"], 3);
+}
+
 /// AC4: a failed synthesis returns the verified claims unmerged; one that never answers in the
 /// schema fails the run.
 #[test]
@@ -841,15 +1130,8 @@ fn a_label_never_passes_a_page_off_as_another_host() {
     .iter()
     .map(|(url, title)| json!({"url": url, "title": title, "relevance": "high"}))
     .collect();
-    let answer = |to: &str, id: &str, input: Value| json!({"to": to, "tool": "StructuredOutput", "id": id, "input": input});
-    let angles: Vec<Value> = (0..3)
-        .map(|n| json!({"label": format!("angle-{n}"), "query": format!("query 55 {n}")}))
-        .collect();
-    let mut queue = vec![
-        json!({"to": "main", "tool": "Workflow", "id": "toolu_wf55",
-               "input": {"name": "deep-research", "args": QUESTION}}),
-        json!({"to": "main", "text": "AFTER"}),
-        answer("scope", "toolu_scope", json!({"angles": angles})),
+    let mut stages = vec![
+        scope(3),
         answer("search", "toolu_s0", json!({"results": results})),
         answer(
             "search",
@@ -866,21 +1148,13 @@ fn a_label_never_passes_a_page_off_as_another_host() {
             _ => Vec::new(),
         };
         let input = json!({"claims": claims, "sourceQuality": "blog"});
-        queue.push(answer("fetch", &format!("toolu_f{n}"), input));
+        stages.push(answer("fetch", &format!("toolu_f{n}"), input));
     }
     for n in 0..3 {
         let input = json!({"refuted": true, "evidence": "e", "confidence": "low"});
-        queue.push(answer("verify", &format!("toolu_v{n}"), input));
+        stages.push(answer("verify", &format!("toolu_v{n}"), input));
     }
-    queue.push(json!({"to": "main", "text": "NOTIFIED"}));
-    let case = json!({
-        "case": "labels",
-        "argv": ["-p", "Run it.", "--model", MODEL, "--output-format", "stream-json", "--verbose"],
-        "environment": {"CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"},
-        "localSettings": {"permissions": {"allow": ["Workflow"]}},
-        "queue": queue,
-    });
-    let replayed = replay(&recorded(), &case);
+    let replayed = replay(&recorded(), &scripted("labels", stages));
     let run = replayed.run.expect("a run's record");
     let labels: Vec<String> = (run["workflowProgress"].as_array().unwrap().iter())
         .filter(|entry| entry["type"] == "workflow_agent" && entry["phaseTitle"] == "Fetch")
