@@ -1260,6 +1260,14 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     roles
 }
 
+/// The errors of missing tools that joined `entry`, a file change.
+pub(super) fn joined_errors(entry: &Entry) -> &[String] {
+    match entry {
+        Entry::FileChange { rows, .. } => results::joined_errors(rows),
+        _ => &[],
+    }
+}
+
 /// The Session's header and visible transcript at the file export's fixed width.
 pub fn export(
     workspace: &str,
@@ -2471,6 +2479,11 @@ impl Frame<'_> {
                     };
                     let entry = preview.as_ref().unwrap_or(entry);
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
+                    // A missing tool's errors stand under the change, outside what a click opens.
+                    let errors = match entry {
+                        Entry::FileChange { rows, .. } => results::joined_errors(rows).len(),
+                        _ => 0,
+                    };
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
                         let mut laid = entry.laid(width, verbose, false);
                         // A file result opened under a summary keeps its rows together
@@ -2480,7 +2493,7 @@ impl Frame<'_> {
                         }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         if opened && in_summary.is_none_or(|(_, last)| index == last) {
-                            laid.push(String::new());
+                            laid.insert_blank(laid.rows.len() - errors);
                         }
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
                         if matches!(entry, Entry::PeerMessage { .. }) {
@@ -2513,7 +2526,8 @@ impl Frame<'_> {
                         } else {
                             Role::FoldedResult(index)
                         };
-                        for role in current.iter_mut().skip(usize::from(file && !opened)) {
+                        let own = current.len() - errors;
+                        for role in current[..own].iter_mut().skip(usize::from(file && !opened)) {
                             if *role != Role::ShellInput {
                                 *role = target;
                             }
@@ -2552,7 +2566,7 @@ impl Frame<'_> {
                             let end = usize::from(
                                 opened && file && in_summary.is_none_or(|(_, last)| index == last),
                             );
-                            for offset in header + 1..rows.len() - end {
+                            for offset in header + 1..rows.len() - end - errors {
                                 roles[above.len() + offset] = Role::CallResult(index, offset - gap);
                             }
                         }

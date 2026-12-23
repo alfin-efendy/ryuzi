@@ -79,6 +79,8 @@ pub(super) struct Shell<'a> {
     pub(super) first_composer: bool,
     /// Cell counts from the classic announcement through the composer, until the first Turn.
     pub(super) announcement_layout: Option<(usize, Vec<usize>)>,
+    /// The missing tools' errors the last change printed by the classic renderer held then.
+    pub(super) printed_errors: usize,
     pub(super) session_data: Option<PathBuf>,
     pub(super) plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     pub(super) plugin_hooks: Vec<settings::hooks::Hook>,
@@ -3425,6 +3427,17 @@ impl Shell<'_> {
                         &self.transcript[drawing.printed.min(entry_count)..entry_count]
                     }
                 };
+                // An error that joined a change after it was printed goes under it, over the
+                // blank row printed after the change.
+                if !was_detailed && !frame.detailed {
+                    let last = self.transcript[..drawing.printed.min(entry_count)].last();
+                    let late = last.map_or(&[][..], view::joined_errors);
+                    if let Some(late) = late.get(self.printed_errors..).filter(|l| !l.is_empty()) {
+                        printed.extend_from_slice(late);
+                        printed.push(String::new());
+                        *drawn += 1;
+                    }
+                }
                 printed.extend(
                     entries
                         .iter()
@@ -3488,6 +3501,8 @@ impl Shell<'_> {
                 }
                 self.announcement_layout = layout;
                 drawing.printed = entry_count;
+                let last = self.transcript[..entry_count].last();
+                self.printed_errors = last.map_or(0, |entry| view::joined_errors(entry).len());
             }
             Screen::Reader(writer) => {
                 let numbered = self.conversation.numbered_panel();
