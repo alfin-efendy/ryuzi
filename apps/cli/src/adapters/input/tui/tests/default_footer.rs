@@ -323,6 +323,28 @@ fn disable_drops_bypass_even_after_allow_consent() {
     }
 }
 
+/// `--proactivity` starts in its own mode, and the shell still says that the settings turned off
+/// the bypass they ask for (chunk-7n4mfxe1.js `Kbo`, which keeps the notice; not recorded).
+#[test]
+fn a_level_keeps_the_notice_of_a_disabled_bypass() {
+    for level in ["ask", "proactive"] {
+        for disable_bypass in [true, false] {
+            let mut options = launch(&["--proactivity", level]);
+            let settings = SourceSettings {
+                default_mode: Some(Some(Mode::BypassPermissions)),
+                disable_bypass,
+                ..Default::default()
+            };
+            let sources = [(Source::User, &settings)];
+            let result = confirm_bypass(&mut options, &sources, BypassConsent::Missing, || {
+                panic!("a level needs no consent")
+            });
+            assert!(matches!(result, Ok(Ok(blocked)) if blocked == disable_bypass));
+            assert!(!options.bypass_confirmed);
+        }
+    }
+}
+
 #[test]
 fn explicit_settings_must_only_disable_bypass() {
     let scratch = Scratch::new("bypass-extra");

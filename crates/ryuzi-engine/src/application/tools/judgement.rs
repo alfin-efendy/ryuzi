@@ -98,6 +98,8 @@ pub struct Judgement {
     pub(crate) mcp_instructions: String,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
+    /// Whether the mode was ever changed to another one since the launch.
+    mode_changed: bool,
     /// The answers the Session's client declared it can give.
     pub(super) capabilities: ClientCapabilities,
     /// Who opened the Session: every decision that is not about an answer follows it.
@@ -179,6 +181,7 @@ impl Judgement {
 
     pub fn cycle_to(&mut self, mode: Mode) {
         self.mode_revision += 1;
+        self.mode_changed |= mode != self.shell_mode();
         // The launch policy still holds Plan on first entry. Subsequent entries
         // come from the composer, even if the Session initially launched in plan.
         if mode == Mode::Plan && !self.plan.active {
@@ -763,6 +766,7 @@ impl<E: Effects> Actions<E> {
                 places,
                 root_granted: None,
                 mode_revision: 0,
+                mode_changed: false,
                 web_search: web_search::Service::default(),
                 question_format: Default::default(),
                 plan: Default::default(),
@@ -1197,6 +1201,12 @@ impl<E: Effects> Actions<E> {
 
     pub fn mode(&self) -> Mode {
         self.judged().shell_mode()
+    }
+
+    /// The mode, when it was ever changed to another one since the launch, also when it is back.
+    pub fn changed_mode(&self) -> Option<Mode> {
+        let judged = self.judged();
+        judged.mode_changed.then(|| judged.shell_mode())
     }
 
     #[cfg(test)]

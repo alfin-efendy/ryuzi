@@ -69,10 +69,12 @@ impl<E: Effects> SessionActions for Mutex<Actions<E>> {
             .map(|(source, settings)| (*source, settings))
             .collect();
         let mut launch = grants.launch.clone();
-        let shown = self.lock().unwrap_or_else(PoisonError::into_inner).mode();
-        // A mode the user changed to is no longer the level's (chunk-cw4tx8gp.js `s1`).
-        if launch.level_mode().is_some_and(|mode| mode != shown) {
-            launch.proactivity = None;
+        // Once changed, the mode is no longer the level's (chunk-cw4tx8gp.js `s1`): the Session
+        // keeps the mode it is in, over which a picker still restores a saved plan mode
+        // (chunk-7efwbsvy.js).
+        if launch.level_mode().is_some() {
+            let actions = self.lock().unwrap_or_else(PoisonError::into_inner);
+            launch.mode = actions.changed_mode();
         }
         let grants = Grants {
             launch: &launch,

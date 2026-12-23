@@ -1546,18 +1546,19 @@ fn a_level_that_is_turned_off_leaves_ask_in_the_default_mode() {
     assert_eq!(started(Level::Proactive, None), Mode::AcceptEdits);
 }
 
-/// A mode the user changed to is no longer the level's: `/resume` then restores a saved plan
-/// mode, which it does not while the level's mode stands (chunk-cw4tx8gp.js `s1`,
-/// chunk-rh5zq3bb.js `vQn`; not recorded).
+/// A mode the user changed to is no longer the level's, also once the level's own mode is back:
+/// `/resume` then restores a saved plan mode, and else keeps the mode the user changed to over the
+/// settings' default mode (chunk-cw4tx8gp.js `s1`, chunk-rh5zq3bb.js `vQn`, chunk-7efwbsvy.js;
+/// not recorded).
 #[test]
 fn a_picked_session_restores_plan_mode_once_the_user_changed_the_mode() {
-    use crate::domain::proactivity::Level;
-    use Mode::{AcceptEdits, Plan};
+    use crate::domain::proactivity::Level::{self, Ask, Proactive};
+    use Mode::{AcceptEdits, Default, Plan};
     let files = Files::default();
     let plugins = Inventory::default();
-    for (changed, expected) in [(None, AcceptEdits), (Some(Mode::Default), Plan)] {
+    let picked = |level: Level, changes: &[Mode], saved: Option<Mode>| {
         let launch = Launch {
-            proactivity: Some(Level::Proactive),
+            proactivity: Some(level),
             ..Launch::default()
         };
         let mut inputs = shell_inputs(&plugins);
@@ -1569,8 +1570,8 @@ fn a_picked_session_restores_plan_mode_once_the_user_changed_the_mode() {
             &mut files.ports(&mut Servers::default()),
         )
         .unwrap();
-        if let Some(mode) = changed {
-            session.actions.lock().unwrap().set_shell_mode(mode);
+        for mode in changes {
+            session.actions.lock().unwrap().set_shell_mode(*mode);
         }
         let grants = Grants {
             entrypoint: Entrypoint::Shell,
@@ -1579,8 +1580,32 @@ fn a_picked_session_restores_plan_mode_once_the_user_changed_the_mode() {
             approved: &[],
             trusted: true,
         };
-        let saved = Some(SavedMode::PromptOrKey(Plan));
-        (session.actions).resume_picked(&grants, saved, &Settings(Vec::new()), &files);
-        assert_eq!(session.actions.lock().unwrap().mode(), expected);
+        let accept = SourceSettings {
+            default_mode: Some(Some(AcceptEdits)),
+            ..SourceSettings::default()
+        };
+        let settings = Settings(vec![(Source::User, accept)]);
+        let saved = saved.map(SavedMode::PromptOrKey);
+        (session.actions).resume_picked(&grants, saved, &settings, &files);
+        let mode = session.actions.lock().unwrap().mode();
+        mode
+    };
+    let mut failures = Vec::new();
+    for (level, changes, saved, expected) in [
+        // The shell sets the mode of the launch again as it takes the Session over.
+        (Proactive, &[AcceptEdits][..], Some(Plan), AcceptEdits),
+        (Ask, &[Default], Some(Plan), Default),
+        (Proactive, &[Default], Some(Plan), Plan),
+        (Proactive, &[Plan, Default, AcceptEdits], Some(Plan), Plan),
+        (Ask, &[AcceptEdits, Plan, Default], Some(Plan), Plan),
+        (Ask, &[Plan], None, Plan),
+        (Ask, &[AcceptEdits, Plan, Default], None, Default),
+        (Proactive, &[Default], None, Default),
+    ] {
+        let mode = picked(level, changes, saved);
+        if mode != expected {
+            failures.push((level, changes, saved, mode, expected));
+        }
     }
+    assert!(failures.is_empty(), "{failures:?}");
 }

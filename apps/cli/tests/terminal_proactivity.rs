@@ -1,8 +1,8 @@
 //! `--proactivity` in the interactive shell on a Windows pseudo console, driven through
 //! `tools/conpty-capture` against the mock Provider (seam AS2, with the requests of AS3): the
 //! replay of fixtures/background/proactivity-120x40.json (F12 R75). The footer's mode, the notice
-//! of a level that is turned off and the resume command follow the recording word for word; the level's text is Ryuzi's own (ADR 0025, ADR 0079), compared
-//! by its heading and the tools it names.
+//! of a level that is turned off and the resume command follow the recording word for word; the
+//! level's text is Ryuzi's own (ADR 0025, ADR 0079), compared by its heading and the tools it names.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.

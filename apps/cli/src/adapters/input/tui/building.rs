@@ -49,7 +49,13 @@ pub(super) fn confirm_bypass(
     ask: impl FnOnce() -> io::Result<Answer>,
 ) -> io::Result<Result<bool, Ending>> {
     let requested = launch.requests_bypass(sources);
-    let blocked = requested && launch.bypass_disabled(sources);
+    // The settings' own request, also where the mode of `--proactivity` stands over it: the notice
+    // is told all the same (chunk-7n4mfxe1.js `Kbo`).
+    let without_level = permission::Launch {
+        proactivity: None,
+        ..launch.clone()
+    };
+    let blocked = without_level.requests_bypass(sources) && launch.bypass_disabled(sources);
     if launch.allow_skip || (requested && !blocked) {
         let file = match consent {
             settings::BypassConsent::File(file) => Some(file),
