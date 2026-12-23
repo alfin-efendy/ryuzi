@@ -902,8 +902,7 @@ fn respawn_refuses_a_crashed_session_whose_conversation_another_process_took() {
             Some(1),
             "",
             "This conversation is already open in another running Ryuzi session — use that one, \
-             or close it and try again
-"
+             or close it and try again\n"
         )
     );
     assert_eq!(probe.job(&short), job);
