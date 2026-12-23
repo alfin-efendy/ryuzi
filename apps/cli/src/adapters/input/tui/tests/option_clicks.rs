@@ -74,8 +74,9 @@ fn a_click_on_a_bash_or_edit_choice_answers_as_its_number_does() {
             let (mut shell, record, _) = asked(&mut boot, edit);
             shell.key(Key::Char(char::from_digit(number, 10).unwrap()));
             let keyed = outcome(shell, &record);
-            // The pointer's cell, the number, the label and the far end of the choice's row.
-            for column in [1, 3, 6, WIDTH - 1] {
+            // The pointer's cell, the number, the label and the far end of the choice's row, one
+            // column before the screen's edge (edit-o2-blank).
+            for column in [1, 3, 6, WIDTH - 2] {
                 let mut boot = Boot::default();
                 let (mut shell, record, shown) = asked(&mut boot, edit);
                 let row = row_of(&shell, &format!("{number}. "));
@@ -99,7 +100,8 @@ fn a_click_outside_the_choices_approves_nothing() {
         let mut at = shown;
         for row in 0..HEIGHT {
             for column in 0..WIDTH {
-                if (first..=last).contains(&row) && column > 0 {
+                // The prompt keeps a blank column at each edge of the screen.
+                if (first..=last).contains(&row) && (1..WIDTH - 1).contains(&column) {
                     continue;
                 }
                 // Apart in time, so that no press is a double click.
@@ -420,7 +422,10 @@ fn a_click_answers_the_question_of_enter_plan_mode() {
         let shown = Instant::now();
         publish(&mut shell, shown);
         let row = row_of(&shell, "Yes, enter plan mode") + below;
-        click(&mut shell, (row, 5), shown + SETTLE);
+        click(&mut shell, (row, WIDTH - 1), shown + SETTLE);
+        assert!(shell.conversation.modal(), "{below}: the edge's column");
+        let at = shown + SETTLE + Duration::from_secs(1);
+        click(&mut shell, (row, 5), at);
         assert!(!shell.conversation.modal(), "{below}");
         finish_turn(&mut shell);
         assert_eq!(shell.conversation.mode(), mode, "{below}");
@@ -675,6 +680,39 @@ fn a_click_approves_no_plan_that_shows_no_line() {
     assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
 }
 
+/// Opens /permissions with keys read before the open prompt's frame, and closes it.
+fn cover(shell: &mut Shell) {
+    let command = "/permissions".chars().map(Key::Char);
+    for key in command.chain([Key::Enter]) {
+        shell.read_input(Some(0), Input::Key(key), Instant::now(), WIDTH, HEIGHT);
+    }
+    shell.conversation.show_waiting_prompt();
+    assert!(!shell.conversation.prompt_owns_interrupt(), "not covered");
+    shell.key(Key::Esc);
+    shell.conversation.show_waiting_prompt();
+}
+
+/// The prompt of a background agent, which no Turn holds, is covered and appears anew as well.
+#[test]
+fn a_click_waits_for_an_agents_prompt_that_was_covered() {
+    let mut boot = Boot::default();
+    let (mut shell, record, agent) = subagent_recordings::held_kill_agent(&mut boot);
+    let call = bash_call("c1", "mkdir marker", "Create a marker directory");
+    agent.send(vec![call]).unwrap();
+    publish(&mut shell, Instant::now());
+    cover(&mut shell);
+    assert!(shell.conversation.undrawn_prompt());
+    shell.screen();
+    // As if the panel had been open for a minute.
+    let shown = Instant::now() + Duration::from_secs(60);
+    shell.conversation.drawn_at(2, shown);
+    let row = row_of(&shell, "1. Yes");
+    click(&mut shell, (row, 7), shown + Duration::from_millis(299));
+    assert!(shell.conversation.asking() && record.ran().is_empty());
+    click(&mut shell, (row, 12), shown + SETTLE);
+    assert!(!shell.conversation.asking());
+}
+
 /// A panel that a command typed before the plan prompt opened covers the prompt: once it closes,
 /// the prompt appears anew and drops a click for 300 ms again.
 #[test]
@@ -682,14 +720,7 @@ fn a_click_waits_for_a_plan_prompt_that_was_covered() {
     let mut boot = Boot::default();
     let mut shell = plan_dialog_shell(&mut boot);
     publish_plan(&mut shell, HEIGHT);
-    let command = "/permissions".chars().map(Key::Char);
-    for key in command.chain([Key::Enter]) {
-        shell.read_input(Some(0), Input::Key(key), Instant::now(), WIDTH, HEIGHT);
-    }
-    shell.conversation.show_waiting_prompt();
-    assert!(shell.conversation.plan_dialog().is_none());
-    shell.key(Key::Esc);
-    shell.conversation.show_waiting_prompt();
+    cover(&mut shell);
     assert!(shell.conversation.undrawn_prompt());
     shell.screen();
     // As if the panel had been open for a minute.

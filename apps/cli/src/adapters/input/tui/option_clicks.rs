@@ -20,6 +20,13 @@ impl Options {
         self.0.push((rows, columns, option));
     }
 
+    /// The choice `option` of a permission prompt on a screen `width` columns wide. The prompt
+    /// keeps a blank column at each edge of the screen, which is no cell of a choice
+    /// (chunk-9z2md7fs.js `Vl`, `paddingX`).
+    pub fn add_choice(&mut self, rows: Range<usize>, width: usize, option: usize) {
+        self.add(rows, 1..width.saturating_sub(1), option);
+    }
+
     /// Follows the panel's rows when its first `hidden` rows are cut.
     pub fn cut(&mut self, hidden: usize) {
         for (rows, ..) in &mut self.0 {

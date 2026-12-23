@@ -2741,7 +2741,9 @@ impl Conversation {
     pub fn show_waiting_prompt(&mut self) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
-            // Once it closes, the question needs a new frame to take keys.
+            // Once it closes, the question needs a new frame to take keys, a background
+            // agent's too.
+            Self::set_drawn(self.agents.deferred.as_mut(), PromptFrame::Pending);
             Self::set_drawn(
                 self.running.as_mut().and_then(|r| r.waiting.as_mut()),
                 PromptFrame::Pending,

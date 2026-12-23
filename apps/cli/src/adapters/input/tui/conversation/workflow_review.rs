@@ -442,7 +442,7 @@ pub(super) fn rows(
     for (index, (_, label)) in review.choices().iter().enumerate() {
         let from = rows.len();
         rows.extend(choice_rows(prompt, index, label, width).0);
-        options.add(from..rows.len(), 1..width, index);
+        options.add_choice(from..rows.len(), width, index);
     }
     rows.extend([
         String::new(),

@@ -358,7 +358,10 @@ fn the_choices_of_a_whole_or_cut_review_take_clicks() {
                 .rposition(|row| row.trim_start_matches([' ', '❯']).starts_with(&number))
                 .unwrap_or_else(|| panic!("no choice {number}: {rows:?}"));
             assert_eq!(options.at((at, 1)), Some(index), "{height}");
-            assert_eq!(options.at((at, 0)), None, "{height}");
+            assert_eq!(options.at((at, 118)), Some(index), "{height}");
+            for edge in [0, 119] {
+                assert_eq!(options.at((at, edge)), None, "{height} {edge}");
+            }
         }
     }
 }

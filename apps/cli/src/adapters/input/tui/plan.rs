@@ -27,8 +27,8 @@ pub(super) struct Dialog {
     edited: bool,
     pub drawn: bool,
     pub first_frame: Option<u64>,
-    /// Whether another panel or the other renderer took its place since it was drawn, so that
-    /// its next frame shows it anew.
+    /// Whether another panel, a resize or the other renderer took its frame away since it was
+    /// drawn, so that its next frame shows it anew.
     pub covered: bool,
     pub visible: Cell<bool>,
     reply: Sender<Answer>,

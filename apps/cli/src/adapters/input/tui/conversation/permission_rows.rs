@@ -421,7 +421,7 @@ pub(super) fn permission_rows_from(
         let rows = super::super::plan::enter_rows(prompt.focus, width);
         let first = rows.len() - super::super::plan::ENTER_CHOICES.len();
         for (option, row) in (first..rows.len()).enumerate() {
-            options.add(row..row + 1, 1..width, option);
+            options.add_choice(row..row + 1, width, option);
         }
         return rows;
     }
@@ -712,7 +712,7 @@ pub(super) fn permission_rows_from(
     for (index, label) in prompt.choices().iter().enumerate() {
         let from = rows.len();
         rows.extend(choice_layout(prompt, index, label, width).0);
-        options.add(from..rows.len(), 1..width, index);
+        options.add_choice(from..rows.len(), width, index);
     }
     if call.name != "WebFetch" {
         rows.extend([String::new(), prompt.hint().to_owned()]);
