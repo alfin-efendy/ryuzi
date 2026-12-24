@@ -1687,6 +1687,38 @@ mod tests {
         }
     }
 
+    /// `vln` (chunk-z9jryxrj.js): a sent '/' line is kept out of the history when its text or a
+    /// pasted text of it holds a secret. An ordinary prompt is recorded as typed.
+    #[test]
+    fn a_sent_slash_line_that_holds_a_secret_stays_out_of_the_history() {
+        let start = Instant::now();
+        let key = ["sk-ant-", "PROBE0FAKE0TOKEN0000"].concat();
+        let line = format!("/api/users fails with {key}");
+        let mut composer = fresh();
+        typed(&mut composer, &line, start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::Submit(line.as_str().into())]
+        );
+
+        // The secret is in a paste, which the history would keep with the line.
+        typed(&mut composer, "/api/users fails: ", start);
+        let pasted = format!("one\r2\r3\r{key}");
+        composer.handle(Input::Paste(pasted), start, WIDTH, ROWS);
+        let effects = press(&mut composer, Key::Enter, start);
+        assert!(matches!(&effects[..], [Effect::Submit(_)]), "{effects:?}");
+
+        let ordinary = format!("the key is {key}");
+        typed(&mut composer, &ordinary, start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History(ordinary.as_str().into()),
+                Effect::Submit(ordinary.as_str().into())
+            ]
+        );
+    }
+
     /// A Workspace on a drive whose root holds `made_here` alone.
     #[derive(Debug)]
     struct Root;

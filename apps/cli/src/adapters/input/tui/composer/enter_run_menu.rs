@@ -64,8 +64,17 @@ impl Composer {
             // A leading line break survives in the request, but not in the
             // transcript (keys-before-question-120x40.json, text).
             let prompt = self.draft.snapshot(!typed.starts_with('\n'), true);
+            // A '/' line that is sent stays out of the history when it or a paste of it holds a
+            // secret, as `add` asks `vln` (chunk-n6c43ec6.js, chunk-z9jryxrj.js).
+            let secret = command_line.is_some_and(|line| {
+                secret::holds(line) || prompt.pastes().any(|(_, text)| secret::holds(text))
+            });
             self.draft.clear();
-            return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
+            let history = (!secret).then(|| Effect::History(prompt.clone()));
+            return history
+                .into_iter()
+                .chain([Effect::Submit(prompt)])
+                .collect();
         };
         let history: Vec<Effect> = match secret::holds(line) {
             true => Vec::new(),
