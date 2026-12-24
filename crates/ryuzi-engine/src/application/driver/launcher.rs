@@ -1209,3 +1209,20 @@ pub(super) fn shutdown(session: &SessionState) -> thread::Result<()> {
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A progress summary's short request may take 20 s in all.
+    #[test]
+    fn a_limited_request_is_stopped_only_once_its_time_is_up() {
+        let sleep = |interrupt: &Interrupt, time| interrupt.sleep_until(Instant::now() + time);
+        let (short, long) = (Duration::from_millis(20), Duration::from_secs(10));
+        let interrupt = Interrupt::default();
+        assert!(limited(short, &interrupt, || sleep(&interrupt, long)));
+        let interrupt = Interrupt::default();
+        assert!(!limited(long, &interrupt, || sleep(&interrupt, short)));
+        assert!(!interrupt.is_set());
+    }
+}
