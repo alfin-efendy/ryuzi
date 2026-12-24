@@ -4248,11 +4248,13 @@ fn titled(model: &str, account: &str, text: &str) -> (String, String, String) {
 
 /// ADR 0001, amendment of 2026-12-24: a sub-agent's labels come from the haiku family of its
 /// Provider, from its own Model where that Provider lists none, and from a fork where Anthropic's
-/// helper variables name another Model.
+/// helper variables name another Model or its requests go to a gateway.
 #[test]
 fn a_sub_agents_labels_are_written_by_the_haiku_family() {
-    let asked = |provider: &'static str, models: &[&str], helper: Option<&str>| {
-        let recording = Recording::new(provider, "Listed", models, Some(models[0])).shared();
+    let through = |gateway, provider: &'static str, models: &[&str], helper: Option<&str>| {
+        let mut recording = Recording::new(provider, "Listed", models, Some(models[0]));
+        recording.gateway = gateway;
+        let recording = recording.shared();
         let store = Memory::default().with(provider, Credential::api_key("key"));
         let mut chat = Chat::new(vec![recording], Box::new(store))
             .with_anthropic_fetch_model(helper.map(str::to_owned));
@@ -4260,8 +4262,10 @@ fn a_sub_agents_labels_are_written_by_the_haiku_family() {
         let outgoing = chat.submit("Go.").unwrap();
         chat.label_writer(&outgoing)
     };
+    let asked = |provider, models: &[&str], helper| through(false, provider, models, helper);
     let haiku = Writer::Short(Some("claude-haiku-5-5".into()));
     let claude = ["claude-opus-5-5", "claude-haiku-5-5"];
+    assert_eq!(through(true, "anthropic", &claude, None), Writer::Fork);
     assert_eq!(asked("anthropic", &claude, None), haiku);
     assert_eq!(asked("anthropic", &claude, Some("helper")), Writer::Fork);
     assert_eq!(asked("openai", &["gpt-main"], None), Writer::Short(None));

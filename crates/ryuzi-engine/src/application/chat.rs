@@ -304,6 +304,11 @@ pub trait Provider: Send + Sync {
     }
     /// The name the shell shows.
     fn name(&self) -> &str;
+    /// Whether a request with `key` reaches a server known to serve the Provider's own Models: not
+    /// a gateway that may serve only the Models the user names.
+    fn serves_own_models(&self, _key: &Credential) -> bool {
+        true
+    }
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
     /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
@@ -2180,11 +2185,13 @@ impl Chat {
     /// amendment of 2026-12-24): the haiku family of their Provider, as a sub-agent's family
     /// names a Model ([`Chat::subagent_resolver`]), or the sub-agent's own Model where that
     /// Provider lists none. Where the Anthropic helper variables name another Model (ADR 0042),
-    /// the comparator takes no short request and forks the conversation (chunk-4zpg8dzx.js,
-    /// `fgn`).
+    /// or the requests go to a gateway that may not serve that family, the comparator takes no
+    /// short request and forks the conversation (chunk-48dbct1s.js, `fgn`).
     pub fn label_writer(&self, outgoing: &Outgoing) -> Writer {
         let main = outgoing.answered_by();
-        if main.provider == "anthropic" && self.anthropic_fetch_model.is_some() {
+        let gateway = (outgoing.responder())
+            .is_some_and(|(provider, key, _)| !provider.serves_own_models(key));
+        if gateway || main.provider == "anthropic" && self.anthropic_fetch_model.is_some() {
             return Writer::Fork;
         }
         let offers = self.offers();

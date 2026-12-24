@@ -646,6 +646,21 @@ fn a_stopped_teammate_leaves_no_run_to_resume() {
     assert!(inbox.take_kept(Duration::ZERO).is_none());
 }
 
+/// Neither a teammate nor what it launches gets the progress summaries the lead's sub-agents have
+/// (chunk-g998fret.js, `je`).
+#[test]
+fn a_teammate_and_what_it_launches_get_no_progress_summaries() {
+    let (mut main, mut own) = (Memory::default(), Memory::default());
+    let mut actions = lead(&mut main, Vec::new(), true);
+    actions.set_progress_summaries(agent::Summaries::in_shell(|_| None));
+    assert!(actions.agents.summaries().is_some());
+    launch(&mut actions, SPAWN, Vec::new());
+    let (worker, task, _) = actions.next_teammate(|| &mut own).expect("a teammate");
+    assert!(task.launched.expect("an agent").summaries.is_none());
+    // What it launches takes them from it.
+    assert!(worker.agents.summaries().is_none());
+}
+
 /// Without teams the Turn keeps nothing for a teammate's launch.
 #[test]
 fn teammates_start_at_their_calls_only_with_teams_on() {

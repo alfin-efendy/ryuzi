@@ -137,6 +137,13 @@ fn the_disable_switch_set_at_a_look_stops_that_look_only() {
         looks.look(&watch, start + 2 * EVERY, false),
         Look::Describe(_)
     ));
+    // The shell's short request reads it at each look too.
+    let mut looks = Looks::writing(Writer::Short(None));
+    assert_eq!(looks.look(&watch, start + EVERY, true), Look::Off);
+    assert!(matches!(
+        looks.look(&watch, start + 2 * EVERY, false),
+        Look::Note(..)
+    ));
 }
 
 #[test]
@@ -696,6 +703,45 @@ fn an_own_model_that_refuses_the_short_request_forks_from_then_on() {
         let expected: &[bool] = if forks { &[false, true] } else { &[false] };
         assert_eq!(asked, expected, "{writer:?} {status}");
     }
+}
+
+/// A refusal that a fork of the conversation would get too leaves the short request in place: of
+/// the account, or of the conversation's length or content (chunk-apeq4vjx.js,
+/// `resendCannotCure`).
+#[test]
+fn a_refusal_a_fork_would_get_too_keeps_the_short_request() {
+    let refused = |fill: &dyn Fn(&mut Answer)| {
+        let mut answer = answer(400);
+        fill(&mut answer);
+        let mut looks = Looks::writing(Writer::Short(None));
+        looks.failed(&TurnError::Answered(Box::new(answer)));
+        looks.writer
+    };
+    let kept = Writer::Short(None);
+    assert_eq!(refused(&|answer| answer.account_refused = true), kept);
+    for kind in [
+        "FreeTierError",
+        "billing_error",
+        "authentication_error",
+        "workspace_access_denied",
+        "strong_session_required",
+        "context_length_exceeded",
+    ] {
+        let of_kind = |answer: &mut Answer| answer.kind = Some(kind.into());
+        assert_eq!(refused(&of_kind), kept, "{kind}");
+    }
+    for message in [
+        "Your credit balance is too low to access the API.",
+        "This organization has been disabled.",
+        "prompt is too long: 210000 tokens > 200000 maximum",
+        "This model's maximum context length is 8192 tokens.",
+        "Output blocked by content filtering policy",
+    ] {
+        let saying = |answer: &mut Answer| answer.message = message.into();
+        assert_eq!(refused(&saying), kept, "{message}");
+    }
+    let other = |answer: &mut Answer| answer.message = "Unsupported parameter: reasoning".into();
+    assert_eq!(refused(&other), Writer::Fork);
 }
 
 #[test]

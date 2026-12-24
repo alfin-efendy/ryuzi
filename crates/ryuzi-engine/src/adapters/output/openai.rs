@@ -146,6 +146,7 @@ impl OpenAi {
         match result {
             Err(TurnError::Answered(answer))
                 if !attempted_unstreamed
+                    && !interrupt.spent()
                     && answer.status == 404
                     && answer.kind.as_deref() == Some(MODEL_NOT_FOUND) =>
             {

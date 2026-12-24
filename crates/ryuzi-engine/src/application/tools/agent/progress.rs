@@ -23,6 +23,7 @@ use super::{Fork, Progress, Switches};
 use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::context::Context;
+use crate::domain::turn::Answer;
 pub(in crate::application) use notes::{BOUNDS, TIMEOUT};
 
 /// The time between two looks at a sub-agent (chunk-4zpg8dzx.js, `Pd`).
@@ -402,10 +403,12 @@ impl Looks {
     }
 
     /// A summary request failed with `error`. The sub-agent's own Model that refused the short
-    /// request as one it does not take is asked on a fork from then on (`f3o`).
+    /// request as one it does not take is asked on a fork from then on (`f3o`), unless the fork
+    /// would get the same refusal.
     fn failed(&mut self, error: &TurnError) {
         if self.writer == Writer::Short(None)
-            && matches!(error, TurnError::Answered(answer) if matches!(answer.status, 400 | 403 | 404))
+            && matches!(error, TurnError::Answered(answer)
+                if matches!(answer.status, 400 | 403 | 404) && !refuses_a_fork_too(answer))
         {
             self.writer = Writer::Fork;
         }
@@ -436,6 +439,33 @@ impl Looks {
         self.previous = Some(label.to_owned());
         self.basis = context;
     }
+}
+
+/// Whether `answer` refuses the account, or a conversation of this length or content, and so
+/// would refuse a fork of the conversation too (chunk-apeq4vjx.js, `resendCannotCure`).
+fn refuses_a_fork_too(answer: &Answer) -> bool {
+    const KINDS: [&str; 5] = [
+        "authentication_error",
+        "billing_error",
+        "context_length_exceeded",
+        "strong_session_required",
+        "workspace_access_denied",
+    ];
+    const TEXTS: [&str; 8] = [
+        "content filtering policy",
+        "credit balance is too low",
+        "exceed context limit",
+        "exceeds the context window",
+        "input is too long",
+        "maximum context length",
+        "organization has been disabled",
+        "prompt is too long",
+    ];
+    let message = answer.message.to_ascii_lowercase();
+    answer.account_refused
+        || answer.is_service_restriction()
+        || (answer.kind.as_deref()).is_some_and(|kind| KINDS.contains(&kind))
+        || TEXTS.iter().any(|text| message.contains(text))
 }
 
 /// The conversation less each reply that called a tool without a result yet

@@ -2135,6 +2135,43 @@ mod tests {
         assert_eq!(usage.thinking_tokens, 3);
     }
 
+    /// A short helper request's own limit takes the place of the Model's, and nothing follows its
+    /// reply up.
+    #[test]
+    fn a_bounded_request_keeps_to_its_bounds() {
+        use crate::application::retry::{Bounds, RequestTurn};
+        let empty = json!({"response":{"candidates":[
+            {"content":{"parts":[]},"finishReason":"STOP"}
+        ]}});
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            format!("data: {empty}\n\n"),
+        )]);
+        let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+            effort: "low",
+            max_output: 2108,
+            attempts: 2,
+        });
+        let reply = send(
+            &Call {
+                endpoint: &endpoint,
+                token: "synthetic",
+                project: "proj-1",
+                seed: "acct-1",
+                request: &request(vec![Message::User("hi".into())], Vec::new()),
+            },
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default().for_turn(Some(Arc::new(turn))),
+        )
+        .unwrap();
+        assert_eq!(reply.requests, 1);
+        let sent = &worker.join().unwrap()[0].body;
+        let config = &sent["request"]["generationConfig"];
+        assert_eq!(config["maxOutputTokens"], 2108);
+    }
+
     #[test]
     fn stream_parses_text_tool_call_and_usage() {
         let events = concat!(

@@ -3,6 +3,7 @@
 //! by an interrupt.
 
 use std::hash::{BuildHasher, RandomState};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -43,15 +44,19 @@ pub fn send_with<T>(
 ) -> Result<T, TurnError> {
     let mut retries = Retries::default();
     let mut random = random;
-    let mut sent = 0;
+    let mut exchange = |streaming, policy: &mut Policy| {
+        if let Some(turn) = interrupt.turn() {
+            turn.sent.fetch_add(1, Ordering::Relaxed);
+        }
+        exchange(streaming, policy)
+    };
     loop {
-        sent += 1;
         let error = match exchange(Streaming::On, &mut retries.policy) {
             Ok(reply) => return Ok(reply),
             Err(_) if interrupt.is_set() => return Err(TurnError::Interrupted),
             Err(error) => error,
         };
-        if interrupt.bounds().is_some_and(|b| sent >= b.attempts) {
+        if interrupt.spent() {
             return Err(error);
         }
         match retries.after(error.clone(), &mut random) {
@@ -114,6 +119,8 @@ pub struct RequestTurn {
     pub(crate) effort: Option<String>,
     /// The bounds of a short helper request ([`RequestTurn::bounded`]).
     bounds: Option<Bounds>,
+    /// How many requests went out in it.
+    sent: AtomicU32,
 }
 
 /// What a short helper request may cost, in place of what its Model's settings allow.
@@ -144,6 +151,7 @@ impl RequestTurn {
             account: Mutex::default(),
             effort: None,
             bounds: None,
+            sent: AtomicU32::new(0),
         }
     }
 
@@ -225,6 +233,14 @@ impl Interrupt {
     /// The bounds of the request's turn, when it is a short helper's.
     pub(crate) fn bounds(&self) -> Option<Bounds> {
         self.turn().and_then(|turn| turn.bounds)
+    }
+
+    /// Whether a short helper's request went out as often as its bounds allow.
+    pub(crate) fn spent(&self) -> bool {
+        self.turn().is_some_and(|turn| {
+            let sent = turn.sent.load(Ordering::Relaxed);
+            turn.bounds.is_some_and(|bounds| sent >= bounds.attempts)
+        })
     }
 
     /// The follow-up to send for `reply` ([`Reply::follow_up`]): none for a bounded request.

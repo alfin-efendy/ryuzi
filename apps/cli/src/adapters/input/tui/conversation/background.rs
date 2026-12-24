@@ -558,9 +558,18 @@ impl Agents {
         self.mates = Mates::new(self.mates.team.clone());
     }
 
+    /// The latest progress summary of the agent `id`, as the Model wrote it.
+    fn summary(&self, id: &str) -> Option<String> {
+        self.summaries.get(id)?.summary()
+    }
+
     /// Drops what is kept for the view of each agent whose view cannot be opened anymore: one
-    /// that neither runs nor is viewed, and has no failed or stopped row.
+    /// that neither runs nor is viewed, and has no failed or stopped row. The summaries go with
+    /// the agents `subagentStatusLine` reads.
     pub(super) fn forget_cleared(&mut self) {
+        let known = &self.known;
+        self.summaries
+            .retain(|id, _| known.iter().any(|task| task.id == *id));
         let listed = self.active.iter();
         let listed = listed.chain(self.stopped.iter().map(|(task, _)| task));
         let listed = listed.map(|task| &task.task.id).chain(&self.view);
@@ -660,12 +669,14 @@ impl Agents {
                 let pad = self.mates.name_width().saturating_sub(wrap::cells(&kind));
                 kind.push_str(&" ".repeat(pad));
             }
-            // Its latest progress summary takes the description's place
-            // (subagent-view-activity-120x40.json, the step returned). Both are Model text.
-            let summary = self.summaries.get(&task.task.id);
-            let summary = summary.and_then(tools::agent::Summaries::summary);
-            let title = summary.as_deref().unwrap_or(&task.shell.description);
-            let title = web_permission_text(title, false);
+            // Its latest progress summary takes the description's place, unless it has nothing to
+            // draw (subagent-view-activity-120x40.json, the step returned; chunk-7efwbsvy.js,
+            // `axe`). Both are Model text.
+            let title = (self.summary(&task.task.id).map(printable::line))
+                .filter(|summary| !summary.trim().is_empty())
+                .unwrap_or_else(|| {
+                    web_permission_text(&task.shell.description, false).into_owned()
+                });
             let icon = if self.view.as_ref() == Some(&task.task.id) {
                 "●"
             } else {
@@ -714,7 +725,10 @@ impl Agents {
                     }
                 },
             };
-            let left = format!("{} {icon} {kind}  {title}", pointer(index + 1));
+            let mut left = format!("{} {icon} {kind}  ", pointer(index + 1));
+            // A long title is cut before the status (`axe`), a cell apart.
+            let taken = wrap::cells(&left) + wrap::cells(&status) + 2;
+            left.push_str(&decoration(&title, width.saturating_sub(taken + 1)));
             let pad = width.saturating_sub(wrap::cells(&left) + wrap::cells(&status) + 2);
             rows.push_str(&format!("\n{left}{}{status}", " ".repeat(pad)));
         }
@@ -752,6 +766,13 @@ impl Conversation {
     /// The background agents `subagentStatusLine` reads, in launch order.
     pub(in super::super) fn agent_tasks(&self) -> &[AgentTask] {
         &self.agents.known
+    }
+
+    /// What `subagentStatusLine` reads as the label of `task`: its latest progress summary, or
+    /// its description (chunk-7efwbsvy.js, `WHo`).
+    pub(in super::super) fn agent_label(&self, task: &AgentTask) -> String {
+        let summary = self.agents.summary(&task.id);
+        summary.unwrap_or_else(|| task.description.clone())
     }
 
     /// What `subagentStatusLine` printed for each row, by Task id.
@@ -945,10 +966,10 @@ impl Conversation {
             .count()
     }
 
-    /// How many sub-agents' conversations are kept for their views.
+    /// How many sub-agents' conversations, or labels, are kept for their views and rows.
     #[cfg(test)]
     pub(in super::super) fn kept_agent_views(&self) -> usize {
-        self.agents.said.len()
+        self.agents.said.len().max(self.agents.summaries.len())
     }
 
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as

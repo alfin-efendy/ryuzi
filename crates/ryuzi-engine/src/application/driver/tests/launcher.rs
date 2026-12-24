@@ -130,6 +130,56 @@ fn closing_the_shell_joins_its_held_sub_agent() {
     assert!(!actions.lock().unwrap().running());
 }
 
+/// Looks at a sub-agent every millisecond.
+struct Often;
+
+impl tools::agent::Pace for Often {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait(&self, _: Duration, ended: &Receiver<()>) -> bool {
+        ended.recv_timeout(Duration::from_millis(1)) == Err(RecvTimeoutError::Timeout)
+    }
+}
+
+/// F12 R22: closing the shell ends a progress summary's request with its sub-agent, and none goes
+/// out after it.
+#[test]
+fn closing_the_shell_ends_a_summary_request_in_flight() {
+    const NOTES: &str = "<task>
+Say C.
+</task>";
+    let provider = Arc::new(Loopback::default());
+    let c = provider.conversation("Say C.");
+    let _held = provider.conversation(NOTES);
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let summaries = tools::agent::Summaries::in_shell(|_| None).unwrap();
+    let summaries = summaries.paced(Arc::new(Often));
+    actions
+        .lock()
+        .unwrap()
+        .set_progress_summaries(Some(summaries));
+    let ((_, done, _), _asked) = launch_one(&provider, &mut handle, &actions, &ran);
+    let search = serde_json::json!({"query": "select:TaskStop"});
+    let round = vec![text("I look."), call("find", "ToolSearch", search)];
+    c.send((round, Usage::default())).unwrap();
+    let gate = provider.conversations.lock().unwrap()[NOTES].clone();
+    until(|| provider.sent("Say C.") == 2 && gate.try_lock().is_err());
+    let closing = Instant::now();
+    drop(handle);
+    assert!(
+        closing.elapsed() < WAIT / 2,
+        "shutdown waited for the summary"
+    );
+    assert!(gate.try_lock().is_ok(), "summary still pending at shutdown");
+    assert_eq!(done.try_recv().unwrap().outcome, Outcome::Stopped);
+    assert_eq!(provider.sent(NOTES), 1);
+    assert!(!actions.lock().unwrap().running());
+}
+
 #[test]
 fn closing_the_shell_joins_a_worker_while_the_main_turn_holds_actions() {
     let provider = Arc::new(Loopback::default());
@@ -396,7 +446,7 @@ type Waiting = Arc<Mutex<Receiver<Replied>>>;
 /// the conversation of its last prompt, the only prompt of a sub-agent's conversation, and takes
 /// that conversation's next reply, with its usage, once the test sends it, unless the request is
 /// interrupted first. A request's conversation is that of its last prompt, or of the words a
-/// resumed sub-agent's prompt holds.
+/// resumed sub-agent's prompt or a progress summary's notes hold, the longest of them.
 #[derive(Default)]
 struct Loopback {
     conversations: Mutex<HashMap<String, Waiting>>,
@@ -457,7 +507,8 @@ impl Provider for Loopback {
         let prompt = match conversations.get(&prompt) {
             Some(_) => prompt,
             None => (conversations.keys())
-                .find(|words| prompt.contains(words.as_str()))
+                .filter(|words| prompt.contains(words.as_str()))
+                .max_by_key(|words| words.len())
                 .expect("a conversation")
                 .clone(),
         };

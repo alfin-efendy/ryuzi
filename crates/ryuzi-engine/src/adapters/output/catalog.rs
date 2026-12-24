@@ -2023,6 +2023,9 @@ pub(super) mod tests {
                     .as_deref(),
                 Some(default)
             );
+            // A short helper request asks for a level of its own.
+            let asked = effort.openai_level("shared", &key(id), Some("low"));
+            assert_eq!(asked.unwrap().as_deref(), Some("low"));
         }
         assert_eq!(effort.activate_codex("one").unwrap(), ["openai::shared"]);
         let entry = effort.levels("openai", "shared");

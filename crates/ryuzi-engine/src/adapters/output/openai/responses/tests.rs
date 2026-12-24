@@ -3368,6 +3368,37 @@ fn a_completed_empty_reply_gets_one_streaming_follow_up() {
     );
 }
 
+/// A short helper request on Codex, whose backend takes no output limit: nothing follows its
+/// reply up.
+#[test]
+fn a_bounded_codex_request_gets_no_follow_up() {
+    use crate::application::retry::{Bounds, RequestTurn};
+    let empty =
+        json!({"type":"response.completed","response":{"output":[],"usage":{"input_tokens":2}}});
+    let (endpoint, worker) = mock(vec![sse(&[empty])]);
+    let key = Credential::api_key(TOKEN);
+    let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+        effort: "low",
+        max_output: 2108,
+        attempts: 2,
+    });
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, Some("low")),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default().for_turn(Some(std::sync::Arc::new(turn))),
+    )
+    .unwrap();
+    assert_eq!(reply.requests, 1);
+    let sent = &worker.join().unwrap()[0].json;
+    assert_eq!(sent["reasoning"]["effort"], "low");
+    assert!(sent.get("max_output_tokens").is_none());
+}
+
 #[test]
 fn cancellation_during_text_stops_the_turn() {
     let part = json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"partial"});

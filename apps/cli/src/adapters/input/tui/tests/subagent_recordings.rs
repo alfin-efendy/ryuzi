@@ -1943,6 +1943,56 @@ fn subagent_progress_summary_takes_the_description_in_the_footer() {
         "{:#?}",
         shell.screen()
     );
+
+    // `subagentStatusLine` reads the label too (chunk-7efwbsvy.js, `WHo`).
+    let task = &shell.conversation.agent_tasks()[0];
+    let label = shell.conversation.agent_label(task);
+    let row = subagent_line::row(task, label, vec![0], &serde_json::json!("ws"));
+    assert_eq!(
+        (&row["label"], &row["description"]),
+        (&serde_json::json!("ok"), &serde_json::json!("Say SUB_VIEW"))
+    );
+
+    // Once it ended nothing looks at it, and its label goes with its Session.
+    clock.advance(Duration::from_secs(60));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(record.provider.requests().len(), 6);
+    shell.key(Key::Esc);
+    shell.conversation.reset_session();
+    shell.tick(Instant::now());
+    assert_eq!(shell.conversation.kept_agent_views(), 0);
+}
+
+/// The footer row draws a label without its control characters, the description in place of one
+/// that has nothing else, and a label too long for the row cut before its time, as the source's
+/// row does (chunk-7efwbsvy.js, `axe`).
+#[test]
+fn subagent_progress_summary_is_filtered_and_cut_to_its_row() {
+    let long = "x".repeat(100);
+    for (label, drawn) in [
+        ("Reading \u{1b}[31mnotes.txt\u{7}", r"Reading notes\.txt +"),
+        ("\u{1b}[31m", "Say SUB_VIEW +"),
+        (long.as_str(), "x+… "),
+    ] {
+        let viewed = Viewed::new(0);
+        let clock = Stepped::new();
+        let mut boot = Boot::default();
+        let on = summaries(&clock, &[]);
+        let (mut shell, record, release, open) =
+            viewing_with(&mut boot, &viewed, None, on, Some(label));
+        release.send(viewed.reply(2)).unwrap();
+        shell.wait(|s| shows(s, "sub-one (2s)"));
+        clock.advance(Duration::from_secs(30));
+        shell.wait(|_| record.provider.requests().len() == 4);
+        // Long enough for the label to have come.
+        std::thread::sleep(Duration::from_millis(200));
+        let screen = shell.screen();
+        let row = regex::Regex::new(&format!(r"^❯ ● general-purpose  {drawn}\d+s$")).unwrap();
+        let found = screen.iter().find(|line| line.starts_with("❯ ●")).unwrap();
+        assert!(row.is_match(found.trim_end()), "{label:?}: {screen:#?}");
+        open.send(()).unwrap();
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    }
 }
 
 /// F12 R22, AC2: RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES keeps the description and sends nothing.
