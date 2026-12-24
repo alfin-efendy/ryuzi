@@ -443,7 +443,7 @@ fn message_lines(body: &str, width: usize, code: markdown::Code) -> Vec<String> 
     let unwrapped = usize::MAX;
     let (rows, _) = markdown::marked_with(body, unwrapped, unwrapped, false, code);
     rows.iter()
-        .flat_map(|row| wrap::spaced(row.trim_end(), width))
+        .flat_map(|row| wrap::kept(row.trim_end(), width))
         .map(|row| row.trim_end().to_owned())
         .collect()
 }
@@ -1860,7 +1860,7 @@ mod tests {
         // The recorded rows of the long line: a full row, and the space after it kept.
         let long = recorded("teammate", "detail", 15, 16);
         let words = format!("{}{}", long[0], long[1]);
-        assert_eq!(wrap::spaced(&words, 120), long);
+        assert_eq!(wrap::kept(&words, 120), long);
     }
 
     /// A recorded message's rows as Ryuzi reads them: its Markdown ends a list at a line that is
