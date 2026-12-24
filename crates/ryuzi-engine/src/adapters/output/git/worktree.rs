@@ -405,9 +405,13 @@ pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
     })
 }
 
+/// How long a branch git refused to delete waits for its second try.
+const BRANCH_PAUSE: Duration = Duration::from_millis(100);
+
 /// Check the lock, directory and branch together before unlocking. Git rechecks cleanliness
 /// unless discarding was approved. Take the links in the worktree away first, so that git deletes
-/// nothing behind them. Delete the branch only at the commit we checked.
+/// nothing behind them. Delete the branch only at the commit we checked, and try once more if git
+/// refuses.
 pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree::RemovalError> {
     use worktree::RemovalError::{Branch, Worktree};
     let repository = &session.repository;
@@ -465,15 +469,25 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
         return Err(Worktree(error));
     }
     let reference = format!("refs/heads/{branch}");
-    git.run(
-        repository,
-        &["update-ref", "--no-deref", "-d", &reference, &entry.head],
-    )
-    .map_err(|error| {
-        Branch(format!(
-            "Removed the worktree but could not delete branch {branch}: {error}"
-        ))
-    })?;
+    let delete = || {
+        git.run(
+            repository,
+            &["update-ref", "--no-deref", "-d", &reference, &entry.head],
+        )
+    };
+    // The reference tries a branch git refused to delete once more after 100 ms, and counts the
+    // worktree as removed whatever comes of it (chunk-nxp9v23a.js, `Ai`, `ht`, by static
+    // reading). `Branch` only tells the caller which it was.
+    delete()
+        .or_else(|_| {
+            thread::sleep(BRANCH_PAUSE);
+            delete()
+        })
+        .map_err(|error| {
+            Branch(format!(
+                "Removed the worktree but could not delete branch {branch}: {error}"
+            ))
+        })?;
     Ok(())
 }
 
@@ -1143,6 +1157,63 @@ mod tests {
         remove(&run.session, true).unwrap();
         assert!(!run.session.path.exists());
         assert_eq!(fs::read_to_string(&run.kept).ok().as_deref(), Some("kept"));
+    }
+
+    /// A `reference-transaction` hook in the repository of `run` that stops the first `refusals`
+    /// ref updates and lets the later ones through. The file that counts the updates it saw.
+    #[cfg(windows)]
+    fn refuse_ref_updates(run: &Linked, refusals: usize) -> PathBuf {
+        let git_dir = run.session.repository.join(".git");
+        let counter = git_dir.join("ref-updates");
+        let counter_path = counter.to_string_lossy().replace('\\', "/");
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = prepared ] || exit 0\nwhile read _; do :; done\ncount=0\n\
+             [ -f \"{counter_path}\" ] && read count < \"{counter_path}\"\n\
+             count=$((count + 1))\necho $count > \"{counter_path}\"\n[ $count -gt {refusals} ]\n"
+        );
+        fs::create_dir_all(git_dir.join("hooks")).unwrap();
+        fs::write(git_dir.join("hooks").join("reference-transaction"), script).unwrap();
+        counter
+    }
+
+    /// The reference tries a branch git refused to delete once more after 100 ms (chunk-nxp9v23a.js,
+    /// `Ai`, by static reading): a refusal that goes away is no failure.
+    #[cfg(windows)]
+    #[test]
+    fn a_branch_git_refuses_once_is_deleted_by_the_second_try() {
+        let run = linked("branch-retry");
+        let counter = refuse_ref_updates(&run, 1);
+        remove(&run.session, false).unwrap();
+        let branch = run.session.branch.clone().unwrap();
+        let left = run
+            .git
+            .run(&run.session.repository, &["branch", "--list", &branch])
+            .unwrap();
+        assert_eq!(left.trim(), "", "the branch is deleted");
+        assert!(!run.session.path.exists(), "the worktree is gone");
+        assert_eq!(fs::read_to_string(counter).unwrap().trim(), "2");
+    }
+
+    /// A branch git keeps refusing to delete is tried twice, not more, and stays. The worktree is
+    /// gone by then, which is what [`worktree::RemovalError::Branch`] says.
+    #[cfg(windows)]
+    #[test]
+    fn a_branch_git_keeps_refusing_is_tried_twice_and_reported() {
+        let run = linked("branch-refused");
+        let counter = refuse_ref_updates(&run, 99);
+        let refused = remove(&run.session, false);
+        assert!(
+            matches!(refused, Err(worktree::RemovalError::Branch(_))),
+            "{refused:?}"
+        );
+        let branch = run.session.branch.clone().unwrap();
+        let left = run
+            .git
+            .run(&run.session.repository, &["branch", "--list", &branch])
+            .unwrap();
+        assert!(left.contains(&branch), "the branch stays: {left}");
+        assert!(!run.session.path.exists(), "the worktree is gone");
+        assert_eq!(fs::read_to_string(counter).unwrap().trim(), "2");
     }
 
     /// The loopback server of a fetch: `serve` answers each connection on a thread of its own, for

@@ -1466,6 +1466,56 @@ fn worktree_tools_remove_checks_the_registered_branch() {
     assert!(folders_path(&dirs, "c12wt").join("README.md").is_file());
 }
 
+/// A branch git will not delete once its worktree is gone (here its ref is locked by another
+/// process) does not fail the call. The reference counts the worktree as removed whatever its
+/// branch delete gives and answers with the text of a removal that went through (chunk-nxp9v23a.js,
+/// `Ai`, `ht`; chunk-706v46py.js, `Exited and removed`, by static reading). The folder is gone, the
+/// branch stays and the Session is back.
+#[test]
+fn worktree_tools_remove_ignores_a_branch_git_will_not_delete() {
+    let dirs = FreshDirs::new();
+    let ws = &dirs.workspace;
+    repository(&dirs, &[]);
+    let run = exercise(
+        &dirs,
+        &["--allowedTools", "Bash", "--permission-mode", "acceptEdits"],
+        &[
+            ("EnterWorktree", json!({"name":"c12wt"})),
+            (
+                "Bash",
+                json!({"command":"touch \"$(git rev-parse --git-path refs/heads/worktree-c12wt.lock)\""}),
+            ),
+            ("ExitWorktree", json!({"action":"remove"})),
+            ("Write", json!({"file_path":"back.txt","content":"back"})),
+        ],
+    );
+    assert_ne!(
+        result(&run, 1)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 1))
+    );
+    assert_ne!(
+        result(&run, 2)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 2))
+    );
+    let text = content(result(&run, 2));
+    assert!(
+        text.starts_with("Exited and removed worktree at \u{201c}"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\u{201d}. Session is now back in \u{201c}"),
+        "{text}"
+    );
+    assert_eq!(fs::read_to_string(ws.join("back.txt")).unwrap(), "back");
+    assert!(!folders_path(&dirs, "c12wt").exists());
+    let branches = git(&dirs, ws, &["branch", "--list", "worktree-c12wt"]);
+    assert!(branches.contains("worktree-c12wt"), "{branches}");
+}
+
 /// Git records a worktree under its real path. A working directory spelled in other letter case
 /// names the same folders, so the Session still owns, keeps and removes what it made.
 #[test]
