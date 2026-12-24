@@ -174,7 +174,8 @@ pub struct McpRow {
     pub started: Instant,
 }
 
-/// What stopping a moved call in the shell leaves to tell with the next prompt.
+/// What stopping a moved call, or a workflow run, in the shell leaves to tell with the next
+/// prompt.
 pub struct StoppedByPerson {
     /// The row the shell shows under that prompt.
     pub row: String,

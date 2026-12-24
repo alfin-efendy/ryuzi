@@ -328,6 +328,9 @@ impl Anthropic {
                 match required {
                     Some(required) if required != exchange.thinking => {
                         remember_thinking(request.model, required);
+                        if interrupt.spent() {
+                            return Err(error);
+                        }
                         exchange.thinking = required;
                         self.attempts(&exchange, delta, event, interrupt)?
                     }
@@ -338,7 +341,7 @@ impl Anthropic {
         if request.search.is_some() {
             return Ok(reply);
         }
-        let Some(follow_up) = reply.follow_up() else {
+        let Some(follow_up) = interrupt.follow_up_of(&reply) else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
@@ -473,8 +476,10 @@ impl Anthropic {
             && self
                 .cache
                 .hour(main, self.subscription.then_some(credential));
+        let bounded = interrupt.bounds().map(|bounds| bounds.max_output);
+        let max_tokens = bounded.or(settings.max_output_tokens);
         if effort.is_some()
-            || settings.max_output_tokens.is_some()
+            || max_tokens.is_some()
             || thinking != Thinking::Disabled
             || self.subscription
             || extend_cache
@@ -494,7 +499,7 @@ impl Anthropic {
                 // No default is known for this Model: the comparator's last resort.
                 json["output_config"] = json!({"effort": "high"});
             }
-            if let Some(max) = settings.max_output_tokens {
+            if let Some(max) = max_tokens {
                 json["max_tokens"] = json!(max);
             }
             // The search body has no thinking member to rewrite.
@@ -798,6 +803,13 @@ impl Provider for Anthropic {
         "Anthropic"
     }
 
+    /// The API's own server does, a subscription's always, and so does a base URL of the user's
+    /// own that takes an API key (chunk-48dbct1s.js, `ugn`).
+    fn serves_own_models(&self, key: &Credential) -> bool {
+        let api = Endpoint::parse(DEFAULT_BASE_URL).map(|own| own.host_header());
+        key.is_plan() || self.gateway == api || key.secret().starts_with("sk-ant-api")
+    }
+
     fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
         Ok(Catalog::default())
     }
@@ -1033,6 +1045,43 @@ mod tests {
     use super::super::subscription::{plan_hash_view, xxh64, CCH_SEED};
     use super::super::{request::outbound, PLAN_USER_AGENT};
     use super::*;
+
+    /// Only a base URL of the user's own with a key that is not the API's may lack the family
+    /// table's Models (chunk-48dbct1s.js, `ugn`).
+    #[test]
+    fn a_gateway_serves_its_own_models_only_with_an_api_key() {
+        let mut plan = Credential::api_key("synthetic-plan");
+        plan.authorization = Some(json!({"plan_provider": "anthropic"}).into());
+        assert!(plan.is_plan());
+        for (url, key, own) in [
+            (None, Credential::api_key("other"), true),
+            (
+                Some("https://api.anthropic.com/"),
+                Credential::api_key("other"),
+                true,
+            ),
+            (
+                Some("https://gateway.example"),
+                Credential::api_key("other"),
+                false,
+            ),
+            (
+                Some("https://gateway.example"),
+                Credential::api_key("sk-ant-api03-x"),
+                true,
+            ),
+            // A subscription does not go to the base URL.
+            (Some("https://gateway.example"), plan, true),
+        ] {
+            let client = Anthropic::new(|name| {
+                (name == "ANTHROPIC_BASE_URL")
+                    .then_some(url)
+                    .flatten()
+                    .map(str::to_owned)
+            });
+            assert_eq!(client.serves_own_models(&key), own, "{url:?}");
+        }
+    }
 
     #[test]
     fn registered_claude_stream_ignores_gateway_headers_and_api_key() {
@@ -2024,8 +2073,16 @@ mod tests {
     }
 
     fn capture_outbound(
+        client: Anthropic,
+        request: &Outbound<'_>,
+    ) -> super::super::super::catalog::tests::WireRequest {
+        capture_bounded(client, request, &Interrupt::default())
+    }
+
+    fn capture_bounded(
         mut client: Anthropic,
         request: &Outbound<'_>,
+        interrupt: &Interrupt,
     ) -> super::super::super::catalog::tests::WireRequest {
         let (endpoint, worker) = super::super::super::catalog::tests::serve(vec![(
             "200 OK",
@@ -2042,7 +2099,7 @@ mod tests {
                 &Credential::api_key("synthetic-plan"),
                 &mut |_| {},
                 &mut |_| {},
-                &Interrupt::default(),
+                interrupt,
             )
             .unwrap();
         worker.join().unwrap().pop().unwrap()
@@ -2211,6 +2268,64 @@ mod tests {
                 let limits = client.compaction_limits(model, &Credential::api_key("public"), None);
                 assert_eq!(limits.context_window, Some(1_000_000), "{model}");
                 assert_eq!(limits.max_output_tokens, Some(32000), "{model}");
+            }
+        }
+
+        /// A short helper request's own bounds take the place of the Model's limit and level.
+        #[test]
+        fn a_bounded_request_keeps_to_its_bounds() {
+            use crate::application::retry::{Bounds, RequestTurn};
+            let bounds = Bounds {
+                effort: "low",
+                max_output: 2108,
+                attempts: 2,
+            };
+            let turn = RequestTurn::child("s", "agent-summary").bounded(bounds);
+            let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+            let messages = [Message::User("notes".into())];
+            let request = outbound("claude-haiku-5-5", &messages);
+            let client = Anthropic::new(|_| None);
+            let sent = capture_bounded(client, &request, &interrupt).body;
+            assert_eq!(sent["max_tokens"], 2108);
+            assert_eq!(sent["output_config"]["effort"], "low");
+        }
+
+        /// The resend with the thinking type a Model requires counts among the sends a short
+        /// helper request may have.
+        #[test]
+        fn a_bounded_request_is_resent_with_thinking_only_within_its_attempts() {
+            use crate::application::retry::{Bounds, RequestTurn};
+            let refused = || {
+                let error = json!({"type":"error","error":{"type":"invalid_request_error",
+                    "message":"thinking: use adaptive"}});
+                ("400 Bad Request", "application/json", error.to_string())
+            };
+            let cut = || ("reset", "", String::new());
+            let messages = [Message::User("notes".into())];
+            for (model, replies) in [
+                ("bounded-cut", vec![cut(), refused()]),
+                ("bounded-refused", vec![refused(), refused()]),
+            ] {
+                let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+                    effort: "low",
+                    max_output: 2108,
+                    attempts: 2,
+                });
+                let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+                let (endpoint, worker) = super::super::super::super::catalog::tests::serve(replies);
+                let mut client = Anthropic::new(|_| None);
+                client.endpoint = Ok(endpoint);
+                let result = client.send(
+                    &outbound(model, &messages),
+                    &Credential::api_key("synthetic"),
+                    &mut |_| {},
+                    &mut |_| {},
+                    &interrupt,
+                );
+                let answered =
+                    matches!(result, Err(TurnError::Answered(answer)) if answer.status == 400);
+                assert!(answered, "{model}");
+                assert_eq!(worker.join().unwrap().len(), 2, "{model}");
             }
         }
 

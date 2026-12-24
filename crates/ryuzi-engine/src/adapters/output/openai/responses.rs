@@ -212,7 +212,7 @@ fn send_turn(
         fn unauthorized(result: &Result<Reply, TurnError>) -> bool {
             matches!(result, Err(TurnError::Answered(a)) if a.status == 401 && !a.is_service_restriction())
         }
-        if can_recover && unauthorized(&result) {
+        if can_recover && unauthorized(&result) && !interrupt.spent() {
             if let Some(recover) = recover.take() {
                 if interrupt.is_set() {
                     return Err(TurnError::Interrupted);
@@ -237,7 +237,7 @@ fn send_turn(
     {
         return Ok(reply);
     }
-    let Some(follow_up) = reply.follow_up() else {
+    let Some(follow_up) = interrupt.follow_up_of(&reply) else {
         return Ok(reply);
     };
     (sinks.event)(Event::FollowUp(follow_up));

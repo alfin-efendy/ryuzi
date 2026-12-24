@@ -218,6 +218,60 @@ fn follows_up_an_empty_reply_once_and_combines_usage() {
         .contains(follow_up));
 }
 
+/// The interrupt of a short helper request sent at most twice, for low effort and 2,108 tokens.
+fn bounded() -> Interrupt {
+    use crate::application::retry::{Bounds, RequestTurn};
+    let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+        effort: "low",
+        max_output: 2108,
+        attempts: 2,
+    });
+    Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)))
+}
+
+/// A short helper request's own bounds take the place of the Model's level, and nothing follows
+/// its reply up; any other request goes out as before.
+#[test]
+fn a_bounded_request_keeps_to_its_bounds() {
+    let (adapter, server) = mock(vec![("200 OK", "", RESPONSE), ("200 OK", "", EMPTY)]);
+    let mut levels = super::super::catalog::Levels::default();
+    levels.choices = vec!["low".into(), "high".into()];
+    let listed = [("requested".to_owned(), levels)].into();
+    adapter.effort.refresh("openai", listed);
+    adapter
+        .effort
+        .select("openai", "requested", "high")
+        .unwrap();
+    let send = |interrupt: &Interrupt| {
+        let key = Credential::api_key(KEY);
+        adapter.stream(&request(), &key, &mut |_| {}, &mut |_| {}, interrupt)
+    };
+    send(&Interrupt::default()).unwrap();
+    assert_eq!(send(&bounded()).unwrap().requests, 1);
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0]["reasoning_effort"], "high");
+    assert!(requests[0].get("max_completion_tokens").is_none());
+    assert_eq!(requests[1]["reasoning_effort"], "low");
+    assert_eq!(requests[1]["max_completion_tokens"], 2108);
+}
+
+/// The probe of an unknown Model counts among the sends a short helper request may have.
+#[test]
+fn a_bounded_request_probes_an_unknown_model_only_within_its_attempts() {
+    const UNKNOWN: &str = r#"{"error":{"message":"No such model","type":"invalid_request_error","code":"model_not_found"}}"#;
+    let refused = ("404 Not Found", "", UNKNOWN);
+    for replies in [
+        vec![("200 OK", "", ""), refused, refused],
+        vec![refused, refused, refused],
+    ] {
+        let (adapter, server) = mock(replies);
+        let key = Credential::api_key(KEY);
+        let result = adapter.stream(&request(), &key, &mut |_| {}, &mut |_| {}, &bounded());
+        assert!(matches!(result, Err(TurnError::Answered(answer)) if answer.status == 404));
+        assert_eq!(server.join().unwrap().len(), 2);
+    }
+}
+
 #[test]
 fn retries_a_rejected_request_then_stops_on_a_cut_after_content() {
     let (adapter, server) = mock(vec![

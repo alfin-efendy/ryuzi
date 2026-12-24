@@ -17,6 +17,8 @@ pub struct Recording {
     /// A reply of the `turns` with no content reports the follow-up an adapter sends for a reply
     /// with no visible output (ADR 0039).
     pub follow_up: bool,
+    /// Its requests go to a gateway ([`Provider::serves_own_models`]).
+    pub gateway: bool,
     id: &'static str,
     name: &'static str,
     catalog: Catalog,
@@ -60,6 +62,7 @@ impl Recording {
             output_tokens: 0,
             first_stop_reason: None,
             follow_up: false,
+            gateway: false,
             id,
             name,
             catalog: Catalog {
@@ -172,6 +175,10 @@ impl Provider for Recording {
 
     fn name(&self) -> &str {
         self.name
+    }
+
+    fn serves_own_models(&self, _key: &Credential) -> bool {
+        !self.gateway
     }
 
     fn count_tokens(
