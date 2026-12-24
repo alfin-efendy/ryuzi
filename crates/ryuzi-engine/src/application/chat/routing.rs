@@ -491,6 +491,7 @@ impl Attempts {
         &self,
         request: Request,
         inventory: Option<&Inventory>,
+        removed: &Mutex<crate::domain::image::Removed>,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
@@ -539,6 +540,7 @@ impl Attempts {
                 &*d.provider,
                 &d.key,
                 &mut request,
+                removed,
                 &mut |part| {
                     if !matches!(part, Delta::Retry(_) | Delta::Resent) {
                         content.set(true);
