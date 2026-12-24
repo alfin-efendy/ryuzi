@@ -1,8 +1,9 @@
 //! How the input adapters name a Turn that got no reply: the comparator's message for each
 //! failure before response content once the retries are over (ADR 0009, ADR 0040), and for a
-//! connection dropped after the response started.
+//! connection dropped or a stream stalled after the response started.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use crate::domain::turn::{Answer, Connection, TurnError};
 
@@ -33,8 +34,16 @@ pub const INVALID_KEY: &str = "Invalid API key · Fix external API key";
 /// (retry-notice-terminal-stderr.json) and a connection that failed; Ryuzi's own reason for
 /// other failures.
 pub fn reason(error: &TurnError) -> Cow<'_, str> {
+    reason_in(error, false)
+}
+
+/// [`reason`], in a client that has `/compact` when `compact` is set: the shell.
+pub fn reason_in(error: &TurnError, compact: bool) -> Cow<'_, str> {
     match error {
         TurnError::Failed(reason) | TurnError::Invalid(reason) => Cow::Borrowed(reason),
+        TurnError::Answered(answer) if many_image_refusal(answer) => {
+            Cow::Owned(many_images(&answer.message, compact))
+        }
         TurnError::Answered(answer) => Cow::Owned(answered(answer)),
         TurnError::Overloaded(answer) => Cow::Owned(format!(
             "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually \
@@ -45,7 +54,28 @@ pub fn reason(error: &TurnError) -> Cow<'_, str> {
         TurnError::Unreachable(Connection::Other(reason)) => {
             Cow::Owned(format!("API Error: Unable to connect to API ({reason})"))
         }
+        // The comparator goes on to name the variables that lengthen the window, which Ryuzi
+        // does not read yet (f05-turns-and-streaming/09 and 10).
+        TurnError::Unreachable(Connection::NoResponse { waited, retry }) => {
+            let waited = match retry {
+                Some(retry) => format!(
+                    "waited {}, then {} on the retry",
+                    rounded(*waited),
+                    rounded(*retry)
+                ),
+                None => format!("waited {}", rounded(*waited)),
+            };
+            Cow::Owned(format!(
+                "API Error: No response from API within the first-byte window ({waited})"
+            ))
+        }
         TurnError::Dropped { gateway, .. } => Cow::Owned(connection_dropped(gateway)),
+        TurnError::Stalled { shown: true, .. } => Cow::Borrowed(
+            "API Error: The response stopped arriving. The response above may be incomplete.",
+        ),
+        TurnError::Stalled { shown: false, .. } => Cow::Borrowed(
+            "API Error: The response stalled before a response was produced. Try again.",
+        ),
         TurnError::StreamStopped {
             idle: Some(limit), ..
         } => Cow::Owned(format!(
@@ -98,6 +128,37 @@ fn answered(answer: &Answer) -> String {
     }
 }
 
+/// Whether `answer` refuses a request for a picture over the many-image limit (chunk-apeq4vjx.js,
+/// `Vro`).
+fn many_image_refusal(answer: &Answer) -> bool {
+    answer.status == 400
+        && answer.message.contains("image dimensions exceed")
+        && answer.message.contains("many-image")
+}
+
+/// The comparator's message for a request still refused for a picture over the many-image limit
+/// once no picture is left to replace: the limit when `message` names it, then `/compact` in a
+/// client that has it (`compact`), else a new Session (chunk-apeq4vjx.js, `Ijs` and `p4o`).
+fn many_images(message: &str, compact: bool) -> String {
+    let limit = message
+        .split_once("many-image requests: ")
+        .and_then(|(_, rest)| {
+            let digits = &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()];
+            let named = !digits.is_empty() && rest[digits.len()..].starts_with(" pixels");
+            named.then(|| format!(" ({digits}px)"))
+        })
+        .unwrap_or_default();
+    let opening = format!(
+        "An image in the conversation exceeds the dimension limit for many-image requests{limit}."
+    );
+    match compact {
+        true => format!(
+            "{opening} Run /compact to remove old images from context, or start a new session."
+        ),
+        false => format!("{opening} Start a new session with fewer images."),
+    }
+}
+
 /// Only show a numeric wait. A raw header can contain arbitrary provider text.
 pub fn opencode_wait(answer: &Answer) -> Option<u64> {
     if answer.status != 429 || answer.gateway.as_deref() != Some("opencode.ai") {
@@ -109,6 +170,21 @@ pub fn opencode_wait(answer: &Answer) -> Option<u64> {
         .parse()
         .ok()
         .filter(|s| *s > 0)
+}
+
+/// `duration` as the comparator writes a wait in a message: whole seconds under a minute, else
+/// rounded to whole minutes, as hours and minutes from an hour on (chunk-k1v8mcjf.js, `hS`).
+fn rounded(duration: Duration) -> String {
+    let ms = duration.as_millis();
+    if ms < 60_000 {
+        return format!("{}s", ms / 1000);
+    }
+    let minutes = (ms + 30_000) / 60_000;
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes}m"),
+    }
 }
 
 /// The comparator's advice to check the server requests went to, when it is not the Provider's
@@ -132,7 +208,7 @@ mod tests {
             partial: None,
         };
         assert_eq!(
-            reason(&stopped(Some(std::time::Duration::from_secs(300)))),
+            reason(&stopped(Some(Duration::from_secs(300)))),
             "API Error: No data arrived on the reply stream for 300 seconds."
         );
         assert_eq!(
@@ -182,6 +258,52 @@ mod tests {
             "API Error: Connection dropped (ECONNRESET). Check the gateway set in \
              OPENAI_BASE_URL, then try again."
         );
+    }
+
+    /// The comparator's messages for a stream that stalled after the response started
+    /// (chunk-apeq4vjx.js, line 2511) and for a response head that never came, with its wait
+    /// written as `hS` writes it (chunk-apeq4vjx.js line 2088, chunk-k1v8mcjf.js).
+    #[test]
+    fn a_stall_and_a_missing_response_read_as_the_comparators_messages() {
+        let stalled = |shown| TurnError::Stalled {
+            usage: Box::default(),
+            shown,
+        };
+        assert_eq!(
+            reason(&stalled(true)),
+            "API Error: The response stopped arriving. The response above may be incomplete."
+        );
+        assert_eq!(
+            reason(&stalled(false)),
+            "API Error: The response stalled before a response was produced. Try again."
+        );
+        let unanswered = |waited, retry: Option<u64>| {
+            TurnError::Unreachable(Connection::NoResponse {
+                waited: Duration::from_millis(waited),
+                retry: retry.map(Duration::from_millis),
+            })
+        };
+        assert_eq!(
+            reason(&unanswered(185_000, None)),
+            "API Error: No response from API within the first-byte window (waited 3m)"
+        );
+        assert_eq!(
+            reason(&unanswered(181_000, Some(599_000))),
+            "API Error: No response from API within the first-byte window (waited 3m, then \
+             10m on the retry)"
+        );
+        let waits = [
+            (500, "0s"),
+            (59_999, "59s"),
+            (60_000, "1m"),
+            (89_999, "1m"),
+            (90_000, "2m"),
+            (3_600_000, "1h"),
+            (5_400_000, "1h 30m"),
+        ];
+        for (ms, text) in waits {
+            assert_eq!(rounded(Duration::from_millis(ms)), text, "{ms} ms");
+        }
     }
 
     fn answer(status: u16, message: &str) -> Box<Answer> {
@@ -254,5 +376,44 @@ mod tests {
         let mut own = answer(500, "Internal server error");
         own.gateway = None;
         assert!(reason(&TurnError::Answered(own)).ends_with("try again in a moment."));
+    }
+
+    /// A request still refused for a picture over the many-image limit, once no picture is left
+    /// to replace, reads as the comparator's message: the shell names `/compact`, print mode a
+    /// new Session (chunk-apeq4vjx.js, `Ijs` and `p4o`). Without the limit in the message it
+    /// names none.
+    #[test]
+    fn a_refusal_for_many_images_names_the_way_out() {
+        let refused = TurnError::Answered(answer(
+            400,
+            "messages.53.content.1.image.source.base64.data: At least one of the image dimensions \
+             exceed max allowed size for many-image requests: 3000 pixels",
+        ));
+        let opening =
+            "An image in the conversation exceeds the dimension limit for many-image requests";
+        assert_eq!(
+            reason(&refused),
+            format!("{opening} (3000px). Start a new session with fewer images.")
+        );
+        assert_eq!(
+            reason_in(&refused, true),
+            format!(
+                "{opening} (3000px). Run /compact to remove old images from context, or start a \
+                 new session."
+            )
+        );
+        let unnamed = TurnError::Answered(answer(
+            400,
+            "image dimensions exceed max allowed size for many-image requests",
+        ));
+        assert_eq!(
+            reason(&unnamed),
+            format!("{opening}. Start a new session with fewer images.")
+        );
+        let other = TurnError::Answered(answer(400, "image exceeds 5 MB maximum"));
+        assert_eq!(
+            reason_in(&other, true),
+            "API Error: 400 image exceeds 5 MB maximum"
+        );
     }
 }

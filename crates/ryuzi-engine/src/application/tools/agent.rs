@@ -2944,7 +2944,9 @@ fn drive<E: Effects>(
                     // failure notification (fixtures/background/failed-subagent-request.json).
                     _ if conversation => {
                         terminated = true;
-                        TurnError::Failed(format!("{TERMINATED}{}", failure::reason(&error)))
+                        let shell = entrypoint == Entrypoint::Shell;
+                        let reason = failure::reason_in(&error, shell);
+                        TurnError::Failed(format!("{TERMINATED}{reason}"))
                     }
                     _ => error,
                 })?;

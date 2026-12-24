@@ -268,7 +268,7 @@ fn down_selects_a_runs_row_and_enter_opens_its_view() {
     };
     assert!(press(&mut conversation, Key::Down));
     let rows = footer(&conversation);
-    assert_eq!(rows[0], "  enter to view");
+    assert_eq!(rows[0], "  enter to view · x to stop");
     assert_eq!(pointed(&rows), ["first-run"]);
     assert!(press(&mut conversation, Key::Down));
     assert!(
@@ -280,7 +280,7 @@ fn down_selects_a_runs_row_and_enter_opens_its_view() {
     assert!(press(&mut conversation, Key::Up));
     let rows = footer(&conversation);
     assert!(pointed(&rows).is_empty(), "{rows:?}");
-    assert_ne!(rows[0], "  enter to view");
+    assert_ne!(rows[0], "  enter to view · x to stop");
     assert!(
         !press(&mut conversation, Key::Up),
         "Up with no row selected is the composer's"
@@ -313,4 +313,142 @@ fn another_key_or_a_draft_leaves_the_runs_rows_alone() {
     assert!(conversation.background_input(&Input::Key(Key::Down), true, now));
     assert!(!conversation.background_input(&Input::Key(Key::Char('a')), true, now));
     assert_eq!(conversation.workflows.selected(), None);
+    // x with no row selected is typed, and stops nothing.
+    assert!(!conversation.background_input(&Input::Key(Key::Char('x')), true, now));
+    assert_eq!(conversation.workflows.pending(), 1);
+}
+
+/// x on a run's row, as `footer:close` calls `OCe` (chunk-7efwbsvy.js): a running run is stopped
+/// and keeps its row, which is selected still. An ended run's task is dismissed, so its row is
+/// cleared and its call points at /workflows, though an end not told yet still comes; the row that
+/// takes its place is selected, the one before for the last one (the effect that keeps
+/// `workflowFooterIndex` inside the list).
+#[test]
+fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
+    let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    for (task, name, state) in [
+        ("w1", "done-run", State::Completed),
+        ("w2", "failed-run", State::Failed),
+        ("w3", "going-run", State::Running),
+    ] {
+        let watch = Watch::standing(task, name, state);
+        conversation.workflows.launched.lock().unwrap().push(watch);
+    }
+    conversation.workflows.take_up();
+    let now = Instant::now();
+    let going = conversation.workflows.runs[2].watch.clone();
+    let press = |conversation: &mut Conversation, key: Key| {
+        conversation.background_input(&Input::Key(key), true, now)
+    };
+    // The mode row, and the names of the runs' rows, `>` on the selected one.
+    let shown = |conversation: &Conversation| {
+        let footer = conversation.shell_footer(Mode::Default, true, 120, false);
+        let pointer = format!("{} ", glyphs().pointer);
+        let circle = format!(" {} ", glyphs().circle);
+        let runs: Vec<String> = (footer.lines())
+            .filter_map(|row| {
+                let (before, after) = row.split_once(&circle)?;
+                let pointed = if before == pointer.trim_end() {
+                    ">"
+                } else {
+                    ""
+                };
+                Some(format!("{pointed}{}", after.split_whitespace().next()?))
+            })
+            .collect();
+        (footer.lines().next().unwrap_or_default().to_owned(), runs)
+    };
+    let runs = |names: &[&str]| {
+        names
+            .iter()
+            .map(|&name| name.to_owned())
+            .collect::<Vec<_>>()
+    };
+    let clear = "  enter to view · x to clear";
+    let stop = "  enter to view · x to stop";
+    let mut transcript = vec![Entry::Workflow {
+        title: "Workflow(a)".into(),
+        detail: "Workflow(a)".into(),
+        task: Some("w2".into()),
+        result: Vec::new(),
+    }];
+
+    // The second of three: the next one takes its place.
+    assert!(press(&mut conversation, Key::Down));
+    assert!(press(&mut conversation, Key::Down));
+    assert_eq!(shown(&conversation).0, clear);
+    assert!(press(&mut conversation, Key::Char('x')), "x is the row's");
+    let left = runs(&["done-run", ">going-run"]);
+    assert_eq!(shown(&conversation), (stop.to_owned(), left.clone()));
+    conversation.workflows.refresh(now, &mut transcript);
+    assert_eq!(
+        rows_of(transcript.remove(0)),
+        ["/workflows to view dynamic workflow runs"]
+    );
+    assert_eq!(conversation.workflows.pending(), 3, "each end still comes");
+
+    // A running run is stopped, keeps its row and is selected still.
+    assert!(press(&mut conversation, Key::Char('x')));
+    assert_eq!(shown(&conversation), (clear.to_owned(), left.clone()));
+    assert_eq!(conversation.workflows.pending(), 2, "a stop is not told");
+
+    // While its agents still end, x signals them again and the row stays.
+    assert!(press(&mut conversation, Key::Char('x')));
+    assert_eq!(shown(&conversation), (clear.to_owned(), left));
+    going.exit();
+
+    // The last one: the one before it is selected.
+    assert!(press(&mut conversation, Key::Char('x')));
+    assert_eq!(
+        shown(&conversation),
+        (clear.to_owned(), runs(&[">done-run"]))
+    );
+    // The only one: nothing is selected, and x is the composer's again.
+    assert!(press(&mut conversation, Key::Char('x')));
+    let (mode, rows) = shown(&conversation);
+    assert!(
+        mode != clear && mode != stop && rows.is_empty(),
+        "{mode:?} {rows:?}"
+    );
+    assert!(!press(&mut conversation, Key::Char('x')));
+}
+
+/// 30 s after a run ended its row leaves, and the row that takes its place is selected, the one
+/// before for the last (chunk-7efwbsvy.js, the effect that keeps `workflowFooterIndex` inside the
+/// list); a stopped run's row stays while its agents still end (chunk-s8tbmrxs.js `B`, `tU`).
+#[test]
+fn the_row_after_one_that_left_is_selected() {
+    let mut runs = Workflows::default();
+    let names = ["w1", "w2", "w3"];
+    let watches = names.map(|name| Watch::standing(name, name, State::Running));
+    let listed = watches.iter().cloned();
+    runs.launched.lock().unwrap().extend(listed);
+    runs.take_up();
+    let row = |runs: &Workflows| runs.focused().zip(runs.focus.clone());
+    let selected = |at: usize, task: &str| Some((at, task.to_owned()));
+    assert!(runs.select_next() && runs.select_next());
+    assert_eq!(row(&runs), selected(1, "w2"));
+
+    assert!(runs.close_selected().is_some());
+    let later = Instant::now() + KEPT;
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), selected(1, "w2"), "its agents still end");
+    assert!(runs.deadline(later).is_some_and(|at| at > later));
+    watches[1].exit();
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), selected(1, "w3"));
+
+    assert!(runs.close_selected().is_some());
+    watches[2].exit();
+    let later = Instant::now() + KEPT;
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), selected(0, "w1"));
+
+    assert!(runs.close_selected().is_some());
+    watches[0].exit();
+    let later = Instant::now() + KEPT;
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), None);
+    assert_eq!(runs.deadline(later), None);
 }

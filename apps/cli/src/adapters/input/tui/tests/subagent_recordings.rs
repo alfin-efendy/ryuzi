@@ -1165,7 +1165,7 @@ fn kill_row(step: &Value, row: usize) -> String {
 }
 
 /// Ctrl+X then Ctrl+K, both read at `at`.
-fn stop_chord(shell: &mut Shell, at: Instant) {
+pub(super) fn stop_chord(shell: &mut Shell, at: Instant) {
     let mut parser = keys::Parser::default();
     let mut inputs = parser.push("\x18\x0b");
     inputs.extend(parser.flush());

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/73
 type: story
 title: "Stop a workflow run from its row with x"
-status: ready-for-agent
+status: done
 blocked_by: [53, 59]
 covers: [R66]
 areas: [workflow-shell]
