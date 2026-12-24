@@ -28,7 +28,8 @@ use common::shell::{
     acting, assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width,
     drawn_rows, ending_at, exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys,
     keys_apart, paste, quick, raw, row, sleep, text, wait_exit, wait_for, wait_for_inverse,
-    wait_for_rows, wait_gone, wide_cells, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    wait_for_not_inverse, wait_for_rows, wait_gone, wide_cells, Capture, Probe, Step, LOGO,
+    PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -1107,6 +1108,17 @@ fn esc_pairs_and_the_keys_after_esc() {
         let label = format!("pair-{name}");
         let pair = keys_apart(&label, &["Esc", key], *gap);
         match pair_frame(key, joined) {
+            // The Esc hint lasts 800 ms from the Esc, so no quiet wait may spend that time: the
+            // snapshot is taken as soon as the rows and the new cursor cell are drawn and the
+            // cell that held the cursor before the pair is not.
+            Some((rows, cursor)) if rows.contains(&(35, ending_at(ESC_HINT, 118))) => {
+                steps.extend([
+                    acting(pair),
+                    quick(wait_for_rows(&format!("{label} rows"), &rows, SIZE.1)),
+                    quick(wait_for_inverse(&format!("{label} cursor"), 37, cursor)),
+                    quick(wait_for_not_inverse(&label, 37, 13)),
+                ]);
+            }
             Some((rows, cursor)) => {
                 let shown = format!("{label} rows");
                 steps.extend([
@@ -1118,8 +1130,13 @@ fn esc_pairs_and_the_keys_after_esc() {
             None if *key == "p" && joined => {
                 steps.extend([acting(pair), wait_for(&label, "Select model")]);
             }
-            // Submitting waits for M2: only the Esc hint of this frame is compared.
-            None => steps.extend([acting(pair), wait_for(&label, ESC_HINT)]),
+            // Submitting waits for M2: only the Esc hint of this frame is compared. Enter is
+            // drawn when the cursor is back at the empty draft's start.
+            None => steps.extend([
+                acting(pair),
+                quick(wait_for_inverse(&format!("{label} cursor"), 37, 2)),
+                quick(wait_for(&label, ESC_HINT)),
+            ]),
         }
         let esc = keys(&format!("esc-{name}"), &["Esc"]);
         match (*key, joined) {
