@@ -2288,10 +2288,10 @@ fn cursor_wait(label: &str, step: &Json) -> Step {
 
 /// Replays `name` of fixtures/terminal/composer-kill-yank-120x40.json against a mock Provider:
 /// every step's input, a wait for the draft rows it changed and its cursor (or for the reply after
-/// Enter, or the recorded 5000 ms where it sent nothing), then the rows from the notice row's rule down and the
-/// drawn cursor as recorded. The notice row is compared where it shows the Ctrl+U hint or the
-/// stop chord's notice; after a Ctrl+U the recording shows without the hint, and after the
-/// recorded wait, the hint must be gone. Then the submitted prompts as recorded.
+/// Enter, or the recorded 5000 ms where it sent nothing), then the rows from the notice row's rule
+/// down and the drawn cursor as recorded. The notice row is compared where it shows the Ctrl+U
+/// hint or the stop chord's notice; after a Ctrl+U the recording shows without the hint, and after
+/// the recorded wait, the hint must be gone. Then the submitted prompts as recorded.
 fn replay_kill_yank(name: &str) {
     let fixture = common::fixture("terminal/composer-kill-yank-120x40.json");
     let case = fixture["cases"]
@@ -5408,8 +5408,9 @@ fn rows_from_rule(step: &Json) -> Vec<(usize, String)> {
 
 /// Replays `name` of fixtures/terminal/multiline-history-keys-120x40.json against a mock
 /// Provider: the three seeded prompts (the second of two lines), then every recorded step's
-/// input and a wait for the draft rows it changed (or for the reply after Enter), then the rows
-/// from the rule above the draft down and the drawn cursor as recorded, and the prompts sent.
+/// input and a wait for the draft rows it changed and its cursor (or for the reply after Enter),
+/// then the rows from the rule above the draft down and the drawn cursor as recorded, and the
+/// prompts sent.
 fn replay_history_keys(name: &str) {
     let fixture = common::fixture("terminal/multiline-history-keys-120x40.json");
     let case = fixture["cases"]
@@ -5472,11 +5473,10 @@ fn replay_history_keys(name: &str) {
             }
         }
         // The sent prompts stay in the transcript above, so a wait reads the label, or a line
-        // of the draft no prompt holds, and then the cursor, which is all a move changes. A key
-        // that changes neither draws nothing to wait for, so its snapshot is taken on a quiet
-        // screen. The last such line
-        // is drawn when all of the typed text is: the first can be drawn while the rest still
-        // waits on a busy machine.
+        // of the draft no prompt holds, and then the cursor, which is all a move changes. The last
+        // such line is drawn when all of the typed text is: the first can be drawn while the rest
+        // still waits on a busy machine. A key that changes neither text nor cursor draws nothing
+        // to wait for, so its snapshot is taken on a quiet screen.
         let now = shown(step);
         let new_line = now.1.iter().rev().find(|line| {
             !line.is_empty() && !before.1.contains(line) && !seeded.contains(&line.as_str())
