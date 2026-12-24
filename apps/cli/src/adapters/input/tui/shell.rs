@@ -15,6 +15,7 @@ use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
+use super::grouped;
 use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
@@ -3461,7 +3462,7 @@ impl Shell<'_> {
                     .transcript
                     .last()
                     .filter(|entry| {
-                        matches!(entry, Entry::Group(_))
+                        matches!(entry, Entry::Group(members) if !grouped::silent(members))
                             && !frame.detailed
                             && self.conversation.turn_running()
                             && !self.conversation.folding()
@@ -3494,29 +3495,30 @@ impl Shell<'_> {
                         *drawn += 1;
                     }
                 }
-                printed.extend(
-                    entries
-                        .iter()
-                        .filter(|entry| {
-                            !matches!(
-                                entry,
-                                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
-                            )
-                        })
-                        .flat_map(|entry| {
-                            let mut rows = match entry {
-                                Entry::Reply { text, .. } => view::classic_reply_rows(
-                                    text,
-                                    width,
-                                    frame.colours,
-                                    frame.plain_code,
-                                ),
-                                _ => entry.transcript_rows(width, frame.verbose, true),
-                            };
-                            rows.push(String::new());
-                            rows
-                        }),
-                );
+                let shown = entries.iter().filter(|entry| match entry {
+                    Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => false,
+                    Entry::Group(members) => !grouped::silent(members),
+                    _ => true,
+                });
+                for entry in shown {
+                    // A call's own error goes under what precedes it, over the blank row printed
+                    // after that.
+                    if matches!(entry, Entry::CallError { .. })
+                        && !frame.detailed
+                        && printed.pop().is_none()
+                        && !switching
+                        && drawing.printed > 0
+                    {
+                        *drawn += 1;
+                    }
+                    printed.extend(match entry {
+                        Entry::Reply { text, .. } => {
+                            view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
+                        }
+                        _ => entry.transcript_rows(width, frame.verbose, true),
+                    });
+                    printed.push(String::new());
+                }
                 // The detailed frame replaces even the rows already printed above the draft.
                 if frame.detailed {
                     *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));

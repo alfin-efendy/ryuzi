@@ -15,6 +15,19 @@ pub enum Kind {
     List,
     /// A shell command that does none of the others.
     Command,
+    /// A Task call that ran: the group counts and draws nothing of it, but the classic renderer's
+    /// detailed transcript names it (fixtures/terminal/grouped-other-tools-120x40.json).
+    Unshown,
+}
+
+/// Whether `tool` is a Task call, which leaves no row of its own.
+pub fn is_task(tool: &str) -> bool {
+    matches!(tool, "TaskCreate" | "TaskGet" | "TaskList" | "TaskUpdate")
+}
+
+/// Whether a group holds nothing but calls it draws no row of.
+pub fn silent(members: &[Folded]) -> bool {
+    members.iter().all(|m| m.kind == Kind::Unshown)
 }
 
 /// One call of a group.
@@ -145,7 +158,8 @@ pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str
 /// The group's rows. The fullscreen renderer draws its one row. The detailed transcript draws each
 /// call's row and result, a blank row between them (calls without a result share a row). The
 /// classic renderer draws a shell command that does none of the others as its own call, and each
-/// run of the others as one row with '(ctrl+o to expand)' after it.
+/// run of the others as one row with '(ctrl+o to expand)' after it. A group of Task calls alone
+/// has no row outside the classic renderer's detailed transcript.
 pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Vec<String> {
     laid(members, width, verbose, classic).rows
 }
@@ -153,7 +167,10 @@ pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> V
 /// [`rows`] with what a selection copies of them.
 pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Laid {
     if !verbose && !classic {
-        return vec![summary(members)].into();
+        return match silent(members) {
+            true => Laid::default(),
+            false => vec![summary(members)].into(),
+        };
     }
     let mut parts: Vec<Laid> = Vec::new();
     let mut run: Vec<Folded> = Vec::new();
@@ -169,6 +186,13 @@ pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: boo
         }
     };
     for member in members {
+        if member.kind == Kind::Unshown {
+            if let Some((title, _)) = member.detail.as_ref().filter(|_| verbose && classic) {
+                flush(&mut run, &mut parts);
+                parts.push(vec![title.clone()].into());
+            }
+            continue;
+        }
         let own = match (&member.detail, verbose) {
             (Some(detail), true) => Some(detail),
             (Some(detail), false) if member.kind == Kind::Command && !member.failed => Some(detail),
@@ -313,6 +337,30 @@ mod tests {
             classic_active(&[failed], &bash("grep needle sample.txt", &[]), 120, "● "),
             ["● Searching for 1 pattern, reading 1 file… (ctrl+o to expand)"]
         );
+    }
+
+    /// grouped-other-tools-120x40.json, one, two and classic-two: a Task call counts nothing and
+    /// only the classic detailed transcript names it.
+    #[test]
+    fn a_task_call_is_named_only_in_the_classic_detail() {
+        let task = Folded {
+            detail: Some(("● TaskList".to_owned(), Vec::new())),
+            ..call(Kind::Unshown)
+        };
+        let members = [read("sample.txt"), task.clone()];
+        assert_eq!(rows(&members, 120, false, false), ["  Read 1 file"]);
+        assert_eq!(
+            rows(&members, 120, true, true),
+            [
+                "● Read(sample.txt)",
+                "  ⎿ \u{a0}Read 3 lines",
+                "",
+                "● TaskList"
+            ]
+        );
+        for (verbose, classic) in [(false, false), (true, false), (false, true)] {
+            assert!(rows(std::slice::from_ref(&task), 120, verbose, classic).is_empty());
+        }
     }
 
     /// grouped-bash-120x40.json, classic c4-done and c4-detail: a plain shell command breaks the

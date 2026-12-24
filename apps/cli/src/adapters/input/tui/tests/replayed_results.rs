@@ -273,6 +273,69 @@ fn a_reopened_call_without_a_recorded_change_keeps_its_row() {
     );
 }
 
+/// A reopened Session shows the calls without a row of their own as they showed live
+/// (fixtures/terminal/grouped-other-tools-120x40.json): Task calls leave none and no count,
+/// their input's error and a removed tool's stand under what precedes them, and a refused Skill
+/// call says why.
+#[test]
+fn a_reopened_call_of_another_tool_shows_as_it_did_live() {
+    let removed = |tool: &str| {
+        format!(
+            "<tool_use_error>Error: No such tool available: {tool}. {tool} is disabled for this \
+             session, in subagents as well as here.</tool_use_error>"
+        )
+    };
+    let invalid = "<tool_use_error>InputValidationError: TaskUpdate failed due to the following \
+                   issue:\nThe required parameter `taskId` is missing</tool_use_error>";
+    let calls = [
+        ("a", "TaskList", serde_json::json!({})),
+        (
+            "b",
+            "TaskUpdate",
+            serde_json::json!({"status": "completed"}),
+        ),
+        ("c", "TaskUpdate", serde_json::json!({"taskId": "99"})),
+        ("d", "TaskStop", serde_json::json!({"task_id": "nothing9"})),
+        ("e", "Skill", serde_json::json!({"skill": "no-such-skill"})),
+        ("f", "Skill", serde_json::json!({"skill": "probe-skill"})),
+    ];
+    let results = [
+        ToolResult::ran("a", "[]", None),
+        ToolResult::not_run("b", invalid),
+        ToolResult::not_run("c", "Task #99 not found"),
+        ToolResult::not_run("d", removed("TaskStop")),
+        ToolResult::not_run(
+            "e",
+            "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>",
+        ),
+        ToolResult::not_run("f", "Permission to use Skill has been denied."),
+    ];
+    let calls = calls.map(|(id, tool, input)| tool_call(id, tool, input));
+    let entries = crate::adapters::input::tui::conversation::preview(&[
+        Record::Message(Message::User("Run it.".into())),
+        Record::Message(Message::AssistantBlocks(calls.to_vec())),
+        Record::Message(Message::UserBlocks(
+            results.map(Content::ToolResult).to_vec(),
+        )),
+    ]);
+    let rows: Vec<String> = entries[1..]
+        .iter()
+        .flat_map(|entry| entry.rows(WIDTH))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "  ⎿ \u{a0}Invalid tool parameters",
+            "  ⎿ \u{a0}Error: No such tool available: TaskStop. TaskStop is disabled for this \
+             session, in subagents as well as here.",
+            "● Skill(no-such-skill)",
+            "  ⎿ \u{a0}Error: Unknown skill: no-such-skill",
+            "● Skill(probe-skill)",
+            "  ⎿ \u{a0}Error: Skill execution blocked by permission rules",
+        ]
+    );
+}
+
 /// The screen of the focus view after `call` ran over note.txt holding `before`, and the screens
 /// after a click on its summary and a second click on what that opened.
 fn focused(name: &str, before: &str, call: impl Fn(&str) -> Content) -> [Vec<String>; 3] {

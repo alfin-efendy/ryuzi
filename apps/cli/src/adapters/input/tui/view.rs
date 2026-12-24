@@ -769,6 +769,13 @@ pub enum Entry {
     Folded(Box<Entry>),
     /// A tool refusal shown directly below the preceding entry.
     Refusal(String),
+    /// The error of a call that leaves no row of its own, directly below the preceding entry
+    /// (fixtures/terminal/grouped-other-tools-120x40.json): `shown`, and in the detailed
+    /// transcript `detail`.
+    CallError {
+        shown: String,
+        detail: Vec<String>,
+    },
     /// The chip of an image a submitted prompt carries, as a result row directly below the
     /// prompt's entry, one for each image (fixtures/terminal/image-paste-120x40.json).
     Pasted(String),
@@ -945,7 +952,7 @@ impl Entry {
             Entry::ToolError(lines) => result_rows(lines, width),
             // The detailed transcript draws what it holds instead.
             Entry::Folded(_) => Laid::default(),
-            Entry::Refusal(line) | Entry::Pasted(line) => {
+            Entry::Refusal(line) | Entry::Pasted(line) | Entry::CallError { shown: line, .. } => {
                 result_rows(std::slice::from_ref(line), width)
             }
             Entry::Summary(summary) => {
@@ -1266,7 +1273,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Cut(_)
         | Entry::Rows(_)
         | Entry::Answered { .. } => roles.fill(Role::Calls),
-        Entry::Refusal(_) => roles.fill(Role::Result),
+        Entry::Refusal(_) | Entry::CallError { .. } => roles.fill(Role::Result),
         _ => {}
     }
     roles
@@ -1295,7 +1302,9 @@ pub fn export(
         let entry = match entry {
             Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
-            Entry::Refusal(text) => Entry::Refusal(redact(text)),
+            Entry::Refusal(text) | Entry::CallError { shown: text, .. } => {
+                Entry::Refusal(redact(text))
+            }
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
             Entry::Tool { .. } | Entry::Group(_) => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
@@ -2273,7 +2282,7 @@ impl Frame<'_> {
     fn above(&self, width: usize) -> Rc<Above> {
         let reveal = hidden::shown();
         let Some(cache) = self.layout else {
-            return Rc::new(self.above_with(width, reveal));
+            return Rc::new(self.above_with(width, reveal, false));
         };
         let inputs = LayoutInputs {
             width,
@@ -2303,7 +2312,7 @@ impl Frame<'_> {
                 return Rc::clone(&last.above);
             }
         }
-        let above = Rc::new(self.above_with(width, reveal));
+        let above = Rc::new(self.above_with(width, reveal, false));
         cache.0.replace(Some(CachedLayout {
             entries: self.transcript.to_vec(),
             inputs,
@@ -2313,7 +2322,7 @@ impl Frame<'_> {
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
-    fn above_with(&self, width: usize, reveal: bool) -> Above {
+    fn above_with(&self, width: usize, reveal: bool, classic: bool) -> Above {
         #[cfg(test)]
         LAYOUTS.set(LAYOUTS.get() + 1);
         let mut above = vec![String::new()];
@@ -2400,6 +2409,10 @@ impl Frame<'_> {
                     &rendered
                 }
                 Entry::Folded(folded) if self.detailed => folded,
+                Entry::CallError { detail, .. } if self.detailed => {
+                    rendered = Entry::ToolError(detail.clone());
+                    &rendered
+                }
                 _ => entry,
             };
             roles.resize(above.len(), Role::Plain);
@@ -2410,9 +2423,18 @@ impl Frame<'_> {
             {
                 continue;
             }
+            // A group of Task calls alone draws nothing, not even the blank row above it.
+            if matches!(entry, Entry::Group(members) if grouped::silent(members))
+                && !(self.detailed && classic)
+            {
+                continue;
+            }
             if !matches!(
                 entry,
-                Entry::ToolError(_) | Entry::Refusal(_) | Entry::Pasted(_)
+                Entry::ToolError(_)
+                    | Entry::Refusal(_)
+                    | Entry::CallError { .. }
+                    | Entry::Pasted(_)
             ) {
                 above.push(agent_label.take().unwrap_or_default());
             }
@@ -2520,7 +2542,9 @@ impl Frame<'_> {
                         _ => 0,
                     };
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
-                        let mut laid = entry.laid(width, verbose, false);
+                        // Only the classic detailed transcript names a group's Task calls.
+                        let named = classic && matches!(entry, Entry::Group(_));
+                        let mut laid = entry.laid(width, verbose, named);
                         // A file result opened under a summary keeps its rows together
                         // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
                         if opened && file && in_summary.is_none() {
@@ -3357,7 +3381,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             ..frame.clone()
         };
         // The classic renderer's hidden characters are not measured: no markers there.
-        let mut rows = capped.above_with(width, false).rows;
+        let mut rows = capped.above_with(width, false, true).rows;
         rows.remove(0);
         if hidden > 0 {
             let action = if frame.show_all { "hide" } else { "show" };
