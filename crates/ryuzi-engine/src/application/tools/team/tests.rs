@@ -193,10 +193,43 @@ fn the_lead_gets_a_teammates_messages_before_its_notice() {
     assert_eq!(
         mail_rows(&mail).unwrap(),
         [
-            "\u{203a} Message from @alpha (ctrl+o to expand)",
-            "\u{25cf} Teammate @alpha finished\nALPHA-ONE"
+            Told::Message {
+                from: "alpha".into(),
+                summary: "a finding".into(),
+                text: "FROM_ALPHA".into(),
+            },
+            Told::Row("\u{25cf} Teammate @alpha finished\nALPHA-ONE".into()),
         ]
-        .map(|row| Told::Row(row.into()))
+    );
+}
+
+/// A message's summary is read back from the wrapper's attribute; a message sent without one has
+/// its words on one line (screen-reader-background-entries-120x40.json, teammate-bare).
+#[test]
+fn a_teammates_message_keeps_its_summary_and_its_text() {
+    let (team, _) = team();
+    let send = |summary, text| {
+        team.send(Sender::Teammate("alpha"), "team-lead", summary, text)
+            .unwrap();
+    };
+    send(Some("\"quoted\" <b> & more"), "first\n\nsecond");
+    send(None, "BARE-LINE of\na message.");
+    send(None, &"word ".repeat(60));
+    let told = mail_rows(&team.take_mail().unwrap()).unwrap();
+    let message = |summary: &str, text: &str| Told::Message {
+        from: "alpha".into(),
+        summary: summary.into(),
+        text: text.into(),
+    };
+    let long = "word ".repeat(60);
+    let cut = format!("{}\u{2026}", &long[..199]);
+    assert_eq!(
+        told,
+        [
+            message("\"quoted\" <b> & more", "first\n\nsecond"),
+            message("BARE-LINE of a message.", "BARE-LINE of\na message."),
+            message(&cut, &long),
+        ]
     );
 }
 

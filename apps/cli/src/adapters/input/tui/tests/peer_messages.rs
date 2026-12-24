@@ -25,6 +25,7 @@ fn a_received_message_is_dim_and_markdown_in_the_detailed_transcript() {
     shell.conversation = shell.conversation.with_theme(theme::Theme::true_colour());
     shell.transcript = vec![Entry::PeerMessage {
         name: "beta".into(),
+        summary: None,
         body: "Some **bold** text\n\nMore".into(),
     }];
     let row = |shell: &Shell, text: &str| {

@@ -793,9 +793,11 @@ pub enum Entry {
     Cut(String),
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
     /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
-    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message has a
+    /// `summary`: it is drawn as its row alone, and only the screen-reader mode reads its body.
     PeerMessage {
         name: String,
+        summary: Option<String>,
         body: String,
     },
     /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
@@ -1015,7 +1017,15 @@ impl Entry {
             }
             Entry::Framed { title, parts } => framed(title, parts, width).into(),
             Entry::Cut(row) => vec![cut(row, width)].into(),
-            Entry::PeerMessage { name, body } if verbose => {
+            Entry::PeerMessage {
+                name,
+                summary: Some(_),
+                ..
+            } => wrapped_at_words(
+                &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
+                width,
+            ),
+            Entry::PeerMessage { name, body, .. } if verbose => {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1031,7 +1041,7 @@ impl Entry {
                     .extend(body.into_iter().map(|row| format!("  {row}")));
                 laid
             }
-            Entry::PeerMessage { name, body } => {
+            Entry::PeerMessage { name, body, .. } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
                 let line = line.unwrap_or_default().split_whitespace();
                 let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
@@ -1269,6 +1279,9 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Waiting { .. }
         | Entry::Workflow { .. }
         | Entry::Wrapped(_)
+        | Entry::PeerMessage {
+            summary: Some(_), ..
+        }
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1326,8 +1339,13 @@ pub fn export(
                     .collect(),
             },
             Entry::Cut(row) => Entry::Cut(redact(row)),
-            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+            Entry::PeerMessage {
+                name,
+                summary,
+                body,
+            } => Entry::PeerMessage {
                 name: redact(name),
+                summary: summary.as_deref().map(redact),
                 body: redact(body),
             },
             Entry::Rows(rows)
@@ -2545,7 +2563,7 @@ impl Frame<'_> {
                             laid.insert_blank(laid.rows.len() - errors);
                         }
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
-                        if matches!(entry, Entry::PeerMessage { .. }) {
+                        if matches!(entry, Entry::PeerMessage { summary: None, .. }) {
                             match verbose {
                                 true => entry_roles[0] = Role::Sender,
                                 false => entry_roles.fill(Role::Received),

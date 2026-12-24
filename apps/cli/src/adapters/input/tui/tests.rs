@@ -15528,6 +15528,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
         view::Entry::Cut(p()),
         view::Entry::PeerMessage {
             name: p(),
+            summary: Some(p()),
             body: p(),
         },
         view::Entry::AgentPrompt {

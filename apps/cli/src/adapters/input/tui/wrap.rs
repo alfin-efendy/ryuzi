@@ -57,6 +57,17 @@ pub fn hard(text: &str, width: usize) -> Vec<String> {
 }
 
 fn hard_line(line: &str, width: usize) -> Vec<String> {
+    let mut rows = spaced(line, width);
+    for row in rows.iter_mut().skip(1) {
+        *row = unseen_space(std::mem::take(row));
+    }
+    rows
+}
+
+/// [`hard`] of one line with every space it has, the one after a full row among them, as a
+/// terminal is written it.
+pub fn spaced(line: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
     let mut rows = vec![String::new()];
     let mut words = Vec::new();
     let mut start = 0;
@@ -91,9 +102,6 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
             rows.push(String::new());
         }
         push(&mut rows, word);
-    }
-    for row in rows.iter_mut().skip(1) {
-        *row = unseen_space(std::mem::take(row));
     }
     rows
 }

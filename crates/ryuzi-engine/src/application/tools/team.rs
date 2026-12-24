@@ -738,6 +738,12 @@ impl Team {
 pub enum Told {
     /// A row, its later lines under the first.
     Row(String),
+    /// A teammate's message: its sender, its short preview and its text.
+    Message {
+        from: String,
+        summary: String,
+        text: String,
+    },
     /// A frame around these parts, under its title.
     Framed { title: String, parts: Vec<Part> },
 }
@@ -752,7 +758,7 @@ pub enum Part {
 }
 
 /// What a transcript shows for a prompt that [`Team::take_mail`] made, in the order of its
-/// messages: a teammate's message by its sender, its idle notice with what it says, a rejected
+/// messages: a teammate's message, its idle notice with what it says, a rejected
 /// shutdown and a teammate's end in a frame, and nothing for an approved shutdown
 /// (fixtures/background/team-in-process-120x40.json, t-life `noted` and t-message `settled`, and
 /// team-shutdown-120x40.json; chunk-d6s07s7y.js `ki`, `ax` and `px`). None for any other prompt.
@@ -761,7 +767,7 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
     let rows = body.split("<teammate-message teammate_id=\"").skip(1);
     let rows = rows.filter_map(|message| {
         let (from, rest) = message.split_once('"')?;
-        let (_, text) = rest.split_once(">\n")?;
+        let (attributes, text) = rest.split_once(">\n")?;
         let (text, _) = text.rsplit_once("\n</teammate-message>")?;
         let notice = serde_json::from_str::<Value>(text).unwrap_or_default();
         let said = |key: &str| notice[key].as_str().unwrap_or_default();
@@ -771,8 +777,13 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
             "shutdown_rejected" => return Some(shutdown::rejected(from, said("reason"))),
             "teammate_terminated" => return Some(shutdown::terminated(from, said("message"))),
             _ => {
-                let row = format!("\u{203a} Message from @{from} (ctrl+o to expand)");
-                return Some(Told::Row(row));
+                let (from, text) = (from.to_owned(), text.to_owned());
+                let summary = summary(attributes, &text);
+                return Some(Told::Message {
+                    from,
+                    summary,
+                    text,
+                });
             }
         }
         let failed = notice["idleReason"] == "failed";
@@ -788,6 +799,26 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
         Some(Told::Row(row))
     });
     Some(rows.collect())
+}
+
+/// The preview a wrapper's `attributes` hold, as [`Mail::wrapped`] wrote it, or for a message
+/// sent without one its `text` on one line.
+fn summary(attributes: &str, text: &str) -> String {
+    let written = attributes
+        .split_once(" summary=\"")
+        .and_then(|(_, rest)| rest.split_once('"'));
+    match written {
+        // `&amp;` last, so that an entity the text itself held stays one.
+        Some((written, _)) => written
+            .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+        None => {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            cut(&words.join(" "), PREVIEW)
+        }
+    }
 }
 
 /// The description of the teammate a TaskStop result says it stopped, for the rows a Client

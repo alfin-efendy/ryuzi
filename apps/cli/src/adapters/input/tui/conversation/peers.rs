@@ -71,6 +71,7 @@ pub(super) fn message_entry(content: &str) -> Entry {
     let body = envelope.map(|envelope| envelope.body);
     Entry::PeerMessage {
         name: from.unwrap_or_else(|| "peer".into()),
+        summary: None,
         body: legible(body.as_deref().unwrap_or(content)),
     }
 }
