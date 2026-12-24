@@ -996,6 +996,7 @@ impl Outgoing {
             provider,
             credential,
             &mut request,
+            &self.removed_images,
             &mut |_| {},
             event,
             &interrupt.for_turn(Some(Arc::new(turn))),
