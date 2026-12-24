@@ -104,15 +104,25 @@ fn plain_prefix_word(word: &str) -> bool {
 /// with a wildcard (`Bash(ping *)`, fixtures/authorization/bash-repeat-approval-120x40.json), or
 /// its first two words when a single command begins with two plain words separated by a space
 /// (`Bash({w1} {w2} *)`, fixtures/authorization/prompt-choice-wrap-120x40-80x24.json; comparator
-/// `d9s`/`eMr`/`tMr` in `chunk-apeq4vjx.js`). A command whose text hides what it does gets none,
-/// since the rule would not allow it.
+/// `d9s`/`eMr`/`tMr` in `chunk-apeq4vjx.js`). The words are the command's after the assignments it
+/// begins with, which the rule keeps before them as written, so that it allows no other command
+/// behind them; assignments with no command after them get none (comparator `ipe`,
+/// option-label-urls-120x40.json, permission_plain). A command whose text hides what it does gets
+/// none, since the rule would not allow it.
 fn lasting_rule(part: &str, single_command: bool) -> Option<Rule> {
     if permission::hidden(part) {
         return None;
     }
-    let first = part.split_whitespace().next()?;
+    let (assignments, command) = permission::leading_assignments(part.trim_start());
+    let first = command.split_whitespace().next()?;
+    let rule = |prefix: String| {
+        Some(Rule {
+            tool: "Bash".to_owned(),
+            content: Some(format!("{assignments}{prefix} *")),
+        })
+    };
     if single_command && plain_prefix_word(first) {
-        if let Some(after_first) = part
+        if let Some(after_first) = command
             .strip_prefix(first)
             .and_then(|rest| rest.strip_prefix(' '))
         {
@@ -122,18 +132,12 @@ fn lasting_rule(part: &str, single_command: bool) -> Option<Rule> {
                         .strip_prefix(second)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
                 {
-                    return Some(Rule {
-                        tool: "Bash".to_owned(),
-                        content: Some(format!("{first} {second} *")),
-                    });
+                    return rule(format!("{first} {second}"));
                 }
             }
         }
     }
-    Some(Rule {
-        tool: "Bash".to_owned(),
-        content: Some(format!("{first} *")),
-    })
+    rule(first.to_owned())
 }
 
 /// The first input member `call` carries that its tool's schema in [`TOOLS`] does not name, for
@@ -2108,5 +2112,186 @@ mod tests {
                 ),
             }
         }
+    }
+
+    fn assignment_places() -> Places {
+        Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: None,
+        }
+    }
+
+    /// What the prompt for the Bash `command` offers as its second choice, from no rule.
+    fn offered(command: &str) -> Offer {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), assignment_places(), &mut memory);
+        let input = serde_json::json!({ "command": command }).to_string();
+        let Check::Ask(question) = actions.check(&call("t1", "Bash", &input)) else {
+            panic!("{command} needs approval")
+        };
+        question.offer
+    }
+
+    /// The commands of `commands` that `rule`, saved for the Session, allows.
+    fn allowed_by<'a>(rule: &Rule, commands: &[&'a str]) -> Vec<&'a str> {
+        let mut policy = Policy::default();
+        policy.add(permission::Kind::Allow, rule.clone(), Source::Session);
+        let places = assignment_places();
+        let allows = |command: &&str| {
+            let decision = policy.decide(permission::Call::Bash(command), &places);
+            matches!(decision, Decision::Allow(_))
+        };
+        commands.iter().copied().filter(allows).collect()
+    }
+
+    /// The comparator offers the assignments before a command as written, joined by a blank, and
+    /// then the command's own prefix (chunk-apeq4vjx.js `ipe`, the assignments from
+    /// chunk-10hp9tet.js `dr`): each rule allows its command and none outside its prefix.
+    #[test]
+    fn a_rule_behind_assignments_keeps_them_and_the_commands_own_prefix() {
+        for (asked, rule, also, outside) in [
+            (
+                "A=1 B=two ./run.sh",
+                "Bash(A=1 B=two ./run.sh *)",
+                "A=1 B=two ./run.sh --fast",
+                ["A=1 B=two rm -rf x", "A=1 B=two sh -c id", "./run.sh"],
+            ),
+            (
+                r#"MSG="a b" ./run.sh"#,
+                r#"Bash(MSG="a b" ./run.sh *)"#,
+                r#"MSG="a b" ./run.sh --fast"#,
+                [
+                    r#"MSG="a b" rm -rf x"#,
+                    "MSG=a rm -rf x",
+                    r#"MSG="a b" sh -c id"#,
+                ],
+            ),
+            (
+                "NOTE='x y' COUNT+=2 ./run.sh",
+                "Bash(NOTE='x y' COUNT+=2 ./run.sh *)",
+                "NOTE='x y' COUNT+=2 ./run.sh --fast",
+                [
+                    "NOTE='x y' COUNT+=2 rm -rf x",
+                    "NOTE='x y' rm -rf x",
+                    "NOTE='x y' COUNT+=2 sh -c id",
+                ],
+            ),
+            (
+                "ITEMS[0]=a ./run.sh",
+                "Bash(ITEMS[0]=a ./run.sh *)",
+                "ITEMS[0]=a ./run.sh --fast",
+                ["ITEMS[0]=a rm -rf x", "ITEMS[0]=a sh -c id", "./run.sh"],
+            ),
+            // A single command whose own prefix takes two words keeps both (chunk-apeq4vjx.js
+            // `d9s`, as recorded without an assignment in prompt-option-clicks-120x40.json:
+            // `npm run *` for `npm run build`).
+            (
+                "APP_MODE=test npm run build",
+                "Bash(APP_MODE=test npm run *)",
+                "APP_MODE=test npm run lint",
+                [
+                    "APP_MODE=test npm install x",
+                    "APP_MODE=test rm -rf x",
+                    "npm run build",
+                ],
+            ),
+            (
+                "APP_MODE=test git commit -m note",
+                "Bash(APP_MODE=test git commit *)",
+                "APP_MODE=test git commit -m other",
+                [
+                    "APP_MODE=test git push",
+                    "APP_MODE=test sh -c id",
+                    "git commit -m note",
+                ],
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &[asked, also]), [asked, also]);
+            assert_eq!(allowed_by(&offered, &outside), [""; 0], "{asked}");
+        }
+    }
+
+    /// In a compound command the comparator reads the assignments of each part with that part
+    /// (chunk-apeq4vjx.js `Zod` calls `ipe` for each part): the part that is asked about keeps its
+    /// own, and the assignments of another part are not offered.
+    #[test]
+    fn a_rule_for_one_part_keeps_that_parts_assignments() {
+        for (asked, rule, outside) in [
+            (
+                "API_URL=https://example.invalid/a ./run.sh && ./other.sh",
+                "Bash(API_URL=https://example.invalid/a ./run.sh *)",
+                "API_URL=https://example.invalid/a rm -rf x",
+            ),
+            (
+                "echo ok && API_URL=https://example.invalid/a ./run.sh",
+                "Bash(API_URL=https://example.invalid/a ./run.sh *)",
+                "API_URL=https://example.invalid/a sh -c id",
+            ),
+            (
+                "API_URL=https://example.invalid/a ./run.sh | ./other.sh",
+                "Bash(API_URL=https://example.invalid/a ./run.sh *)",
+                "API_URL=https://example.invalid/a curl https://example.invalid/b",
+            ),
+            (
+                "./other.sh; API_URL=https://example.invalid/a ./run.sh",
+                "Bash(./other.sh *)",
+                "rm -rf x",
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &[outside]), [""; 0], "{asked}");
+        }
+    }
+
+    /// Assignments with no command after them have no command prefix, and the comparator offers
+    /// no prefix rule for them (chunk-apeq4vjx.js `ipe`: `commandPrefix:null` without a command
+    /// node).
+    #[test]
+    fn assignments_alone_offer_no_rule() {
+        for asked in ["API_URL=https://example.invalid/a", "A=1 B=two"] {
+            assert_eq!(offered(asked), Offer::Nothing, "{asked}");
+        }
+    }
+
+    /// option-label-urls-120x40.json, permission_plain: behind an assignment the comparator offers
+    /// the assignment and the command's own prefix (chunk-apeq4vjx.js `ipe`), so its rule allows no
+    /// other command there.
+    #[test]
+    fn a_rule_offered_behind_an_assignment_allows_no_other_command() {
+        let places = Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: None,
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places.clone(), &mut memory);
+        let asked = "API_URL=https://example.invalid/a ./run.sh";
+        let input = format!(r#"{{"command": "{asked}"}}"#);
+        let Check::Ask(question) = actions.check(&call("t1", "Bash", &input)) else {
+            panic!("the script needs approval")
+        };
+        let Offer::Rule(rule) = question.offer else {
+            panic!("no rule offered: {:?}", question.offer)
+        };
+        let mut policy = Policy::default();
+        policy.add(permission::Kind::Allow, rule.clone(), Source::Session);
+        let allowed = |command: &&str| {
+            let decision = policy.decide(permission::Call::Bash(command), &places);
+            matches!(decision, Decision::Allow(_))
+        };
+        assert!(allowed(&asked));
+        let others = [
+            "API_URL=https://example.invalid/a rm -rf x",
+            "API_URL=https://example.invalid/a curl https://example.invalid/b",
+            "API_URL=https://example.invalid/a sh -c id",
+        ];
+        let others: Vec<_> = others.into_iter().filter(allowed).collect();
+        assert!(others.is_empty(), "{rule:?} allows {others:?}");
     }
 }
