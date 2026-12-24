@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/125
 type: task
 title: "Scrolling, selection and tool row tests wait for their frame"
-status: ready-for-agent
+status: done
 blocked_by: [123]
 covers: []
 areas: [terminal/tool-row-test-waits]
