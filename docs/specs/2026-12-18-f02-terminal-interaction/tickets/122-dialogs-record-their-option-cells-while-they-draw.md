@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/122
 type: task
 title: "Dialogs record their option cells while they draw"
-status: ready-for-agent
+status: done
 blocked_by: [121]
 covers: []
 areas: [dialogs/option-cells]
