@@ -14,7 +14,7 @@ use super::composer::EXIT_WINDOW;
 use super::keys::{Input, Key};
 use super::shell::{backend, size};
 use super::terminal::{Console, Event};
-use super::{quit, view, wrap, Boot, Ending};
+use super::{printable, quit, view, wrap, Boot, Ending};
 use crate::adapters::output::settings;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
@@ -71,7 +71,7 @@ pub(super) enum Answer {
 
 impl Dialog<'_> {
     pub(super) fn rows(&self, width: usize, focus: usize, armed: bool) -> Vec<String> {
-        match self {
+        let mut rows = match self {
             Dialog::Bypass => view::bypass_dialog(width, focus, armed),
             Dialog::ApiKey { variable, tail } => {
                 view::api_key_dialog(width, variable, tail, focus, armed)
@@ -98,7 +98,9 @@ impl Dialog<'_> {
                 view::external_imports_dialog(width, imports, focus, armed)
             }
             Dialog::ProjectMcp(name) => view::mcp_dialog(width, name, focus, armed),
-        }
+        };
+        rows.iter_mut().for_each(printable::visible);
+        rows
     }
 
     pub(super) fn choices(&self) -> usize {

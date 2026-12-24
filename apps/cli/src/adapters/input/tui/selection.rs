@@ -106,6 +106,10 @@ pub struct Selection {
     pub hinted: usize,
     /// The screen's width and height at the press.
     pub screen: (usize, usize),
+    /// The press brought the window to the front: it is no click of a double or triple one
+    /// (chunk-jejvrp4j.js `pressIsWindowActivation`), and its click chooses no option and opens
+    /// no link.
+    pub activating: bool,
     last_press: Option<(Instant, Cell)>,
     clicks: usize,
 }
@@ -185,8 +189,12 @@ impl Selection {
         self.clear();
         self.screen = screen;
         self.inset = inset;
-        self.clicks = self.count(cell, at);
-        self.last_press = Some((at, cell));
+        if self.activating {
+            self.clicks = 0;
+        } else {
+            self.clicks = self.count(cell, at);
+            self.last_press = Some((at, cell));
+        }
         self.dragging = true;
         self.scrolls = view.holds(cell.row);
         let base = self.base(view);

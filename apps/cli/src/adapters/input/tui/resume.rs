@@ -6,7 +6,7 @@ use super::draft::Draft;
 use super::grouped;
 use super::keybindings::{self, file::Profile, Chords, Context, Resolved};
 use super::shell::backend;
-use super::{conversation, process, profile, settings, terminal, view, wrap};
+use super::{conversation, printable, process, profile, settings, terminal, view, wrap};
 use super::{
     Chat, Console, Entry, Event, Input, Key, Line, ModelSources, Models, Paragraph, Terminal,
 };
@@ -283,6 +283,8 @@ pub(super) fn choose_masked(
                 let before: String = draft.chars()[..draft.cursor()].iter().collect();
                 (row, 4 + wrap::cells(&before))
             });
+        // The names, branches and Model ids of the saved Sessions come from their journals.
+        rows.iter_mut().for_each(printable::row);
         draw(rows, cursor)?;
         if first {
             console.first_frame()?;
@@ -677,7 +679,8 @@ fn list_rows(list: &List, width: usize, height: usize) -> Vec<String> {
     let first = (focus + 1).saturating_sub(visible);
     for (i, item) in items.iter().enumerate().skip(first).take(visible) {
         let marker = if i == focus { '❯' } else { ' ' };
-        let name = item.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = printable::line(item.name.clone());
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         rows.push(format!(
             "  {marker} {}",
             view::cut(&name, width.saturating_sub(4))
@@ -1348,6 +1351,54 @@ mod tests {
             format!("{:?}", reopened.records.first())
         });
         (frames, first)
+    }
+
+    /// A Session's title, its branch and its first prompt come from its journal. The classic
+    /// renderer prints the picker's rows as they are, and so does a Paragraph's backend.
+    #[test]
+    fn no_control_character_of_a_saved_session_reaches_the_picker() {
+        use crate::adapters::output::journal::Entrypoint;
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("picker-controls");
+        let store = Projects {
+            data: scratch.0.join("profile"),
+            workspace: scratch.0.join("ws"),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        let hostile = |name: &str| format!("{name}[\x1b]52;c;cnl1emk=\x07\x1b[7C\u{9b}\u{202e}]");
+        let mut titled = store.create("titled");
+        titled
+            .append(&Record::Message(Message::User(hostile("PROMPT"))))
+            .unwrap();
+        titled.append(&Record::Title(hostile("TITLE"))).unwrap();
+        store
+            .create("untitled")
+            .append(&Record::Message(Message::User(hostile("PROMPT"))))
+            .unwrap();
+        let mut frames = Vec::new();
+        // Down, the preview and back, and the rename field, which shows the name.
+        choose(
+            &mut terminal::scripted("\x1b[B \x1b\0\x12\x1b\0\x03\x03"),
+            &super::super::Boot::default(),
+            &store.workspace,
+            Some(&store),
+            None,
+            |_| Some(hostile("MODEL")),
+            |rows, _| {
+                frames.push(rows);
+                Ok(())
+            },
+        )
+        .unwrap();
+        for shown in ["TITLE[\u{fffd}]", "PROMPT[\u{fffd}]", "MODEL[\u{fffd}]"] {
+            let drawn = |rows: &Vec<String>| rows.iter().any(|row| row.contains(shown));
+            assert!(frames.iter().any(drawn), "{shown}: {frames:#?}");
+        }
+        for row in frames.iter().flatten() {
+            let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
+            assert_eq!(found, None, "{row:?}");
+        }
     }
 
     fn focused(rows: &[String]) -> &str {

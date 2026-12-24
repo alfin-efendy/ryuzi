@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/118
 type: story
 title: "Long table cells wrap inside their column"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R13, R22]
 areas: [reply/table-wraps]

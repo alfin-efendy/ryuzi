@@ -1779,16 +1779,19 @@ impl Call {
             self.result = Some(tool_error(content));
             return;
         }
+        // A command's control characters stay for the entry's filter, which takes them out as
+        // they are drawn or read (fixtures/terminal/control-characters-120x40.json, bash-*).
         if self.failed && self.tool == "Bash" {
             let error = format!("Error: {content}");
-            self.result = Some(web_permission_text(&error, true).into_owned());
+            self.result = Some(permission_rows::result_text(&error).into_owned());
             return;
         }
         if self.failed {
             return;
         }
         match self.tool.as_str() {
-            "Bash" | "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
+            "Bash" => self.result = Some(permission_rows::result_text(content).into_owned()),
+            "Grep" => self.result = Some(web_permission_text(content, true).into_owned()),
             // The screen reader counts the files a Glob found over their names
             // (screen-reader-details-120x40.json, missing). The notice of a timed-out search
             // stands above them, a blank line between, and the one of a cut search below them.
@@ -1859,7 +1862,7 @@ impl Call {
 }
 
 fn tool_error(content: &str) -> String {
-    format!("Error: {}", web_permission_text(unwrapped(content), true))
+    format!("Error: {}", permission_rows::result_text(unwrapped(content)))
 }
 
 fn unwrapped(content: &str) -> &str {

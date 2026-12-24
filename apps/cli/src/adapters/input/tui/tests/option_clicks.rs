@@ -22,7 +22,7 @@ pub(super) fn row_of(shell: &Shell, text: &str) -> usize {
 }
 
 /// Runs the shell to its prompt and publishes the prompt's frame at `shown`.
-fn publish(shell: &mut Shell, shown: Instant) {
+pub(super) fn publish(shell: &mut Shell, shown: Instant) {
     shell.take_until(|s| s.conversation.undrawn_prompt());
     shell.screen();
     shell.conversation.drawn_at(1, shown);
@@ -809,4 +809,221 @@ fn a_click_is_dropped_until_the_prompt_is_300_ms_old() {
     let mut shell = planning(&mut boot, PLAN);
     shell.enter("Plan it.");
     check(shell, "2. Yes, manually approve edits");
+}
+
+const URL_CLICKS: &str =
+    include_str!("../../../../../../../tests/fixtures/terminal/option-label-urls-120x40.json");
+
+/// A published prompt of option-label-urls-120x40.json.
+fn url_prompt<'a>(boot: &'a mut Boot, prompt: &str) -> (Shell<'a>, ToolRecord, Instant) {
+    let question = |text: &str, label: &str, description: &str| {
+        serde_json::json!({"question": text, "header": "Link", "multiSelect": false,
+            "options": [{"label": label, "description": description},
+                        {"label": "Blue", "description": "The cold one"}]})
+    };
+    let question = match prompt {
+        "label" => question("Which link?", "https://example.invalid/a", "The first one"),
+        "description" => question("Which link?", "Red", "Read https://example.invalid/d"),
+        "text" => question(
+            "Is https://example.invalid/q the one?",
+            "Red",
+            "The warm one",
+        ),
+        "envvar" => {
+            let command = "API_URL=https://example.invalid/a ./run.sh";
+            let turns = vec![
+                vec![bash_call("c1", command, "Fetch the page")],
+                text("Done."),
+            ];
+            let (mut shell, record) = tool_shell(boot, turns, Policy::default(), None);
+            shell.enter("Go.");
+            let shown = Instant::now();
+            publish(&mut shell, shown);
+            return (shell, record, shown);
+        }
+        other => panic!("{other}"),
+    };
+    questioned(boot, &[question])
+}
+
+/// Ryuzi's words for a recorded row, or nothing for a row it has not: its Bash prompt has no
+/// auto-mode choice, so "No" is its third, and the rule it offers for this command is its own.
+fn ryuzi_row(recorded: &str) -> Option<String> {
+    let row = recorded
+        .replace("./run.sh *", "*")
+        .replace("4. No", "3. No");
+    (!recorded.contains("switch to auto mode")).then_some(row)
+}
+
+/// The screen row that is Ryuzi's for the row `recorded` of the recording.
+fn row_of_recorded(screen: &[String], recorded: &str, name: &str) -> usize {
+    let text = ryuzi_row(recorded).unwrap_or_else(|| panic!("{name}: {recorded:?}"));
+    (screen.iter().position(|row| *row == text))
+        .unwrap_or_else(|| panic!("{name}: no row {text:?} in {screen:#?}"))
+}
+
+/// Makes the click of the recorded case `name` on the cell of its row's text, and compares what
+/// follows with the recording: the rows and the focus of the prompt, the answer and what the
+/// stand-in browser was given.
+fn replay_url_click(name: &str) {
+    let recording: serde_json::Value = serde_json::from_str(URL_CLICKS).unwrap();
+    let case = &recording["cases"][name];
+    let screen_of = |key: &str| &recording["screens"][case[key].as_str().unwrap()];
+    let after = screen_of("after");
+    // An early case recorded no screen before its click, which it did not change.
+    let before = match case["before"].is_string() {
+        true => screen_of("before"),
+        false => after,
+    };
+    let number = |value: &serde_json::Value| value.as_u64().unwrap() as usize;
+    let mut boot = Boot::default();
+    let (mut shell, record, shown) = url_prompt(&mut boot, case["prompt"].as_str().unwrap());
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let log = opened.clone();
+    shell.links.open = Box::new(move |url| log.lock().unwrap().push(url.to_owned()));
+    // The test may itself run in VS Code's terminal.
+    shell.links.vscode = false;
+
+    // Ryuzi's prompts are not as tall as the comparator's: the click takes its row by its text.
+    let text = before["rows"][number(&case["cell"][0]).to_string()]
+        .as_str()
+        .unwrap();
+    let row = row_of_recorded(&shell.screen(), text, name);
+    let report = format!(";{}M", number(&case["cell"][0]) + 1);
+    let write = case["write"]
+        .as_str()
+        .unwrap()
+        .replace(&report, &format!(";{}M", row + 1))
+        .replace(&report.to_lowercase(), &format!(";{}m", row + 1));
+    let at = match case["afterPromptMs"].as_u64() {
+        Some(after) => shown + Duration::from_millis(after),
+        None => shown + Duration::from_secs(1),
+    };
+    for input in keys::Parser::default().push(&write) {
+        shell.input(input, at, WIDTH, HEIGHT);
+    }
+    shell.tick(at + Duration::from_secs(2));
+
+    let urls: Vec<_> = (case["opened"].as_array().unwrap().iter())
+        .map(|url| url.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(*opened.lock().unwrap(), urls, "{name}");
+    let answered = !case["toolResults"].as_array().unwrap().is_empty();
+    assert_eq!(shell.conversation.modal(), !answered, "{name}");
+    if answered {
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), number(&case["mainRequests"]), "{name}");
+    assert!(record.ran().is_empty(), "{name}");
+    if answered {
+        let answer = format!("{:?}", requests[1].messages.last());
+        let chosen = r#"\"Which link?\"=\"https://example.invalid/a\""#;
+        assert!(answer.contains(chosen), "{name}: {answer}");
+        return;
+    }
+    // The prompt as recorded, from the dialog's title or question down.
+    let screen = shell.screen();
+    let rows = after["rows"].as_object().unwrap();
+    for (recorded, text) in rows {
+        let text = text.as_str().unwrap();
+        let recorded: usize = recorded.parse().unwrap();
+        if recorded >= 27 && !text.starts_with('─') && ryuzi_row(text).is_some() {
+            row_of_recorded(&screen, text, name);
+        }
+    }
+    // The focus of the rule's input is at its end, however long Ryuzi's rule is.
+    let mut focused = Vec::new();
+    for cells in after["inverse"].as_array().unwrap() {
+        let text = rows[&number(&cells[0]).to_string()].as_str().unwrap();
+        let shorter = text.chars().count() - ryuzi_row(text).unwrap().chars().count();
+        let row = row_of_recorded(&screen, text, name);
+        let columns = number(&cells[1]) - shorter..number(&cells[2]) - shorter;
+        focused.extend(columns.map(|column| (row, column)));
+    }
+    assert_eq!(shell.inverse(), focused, "{name}: {screen:#?}");
+}
+
+/// option-label-urls-120x40.json, the label and permission cases: the option takes the click, with
+/// or without Ctrl or Alt, and no URL is opened. The rule that can be edited takes the focus.
+#[test]
+fn a_click_on_a_url_in_a_choice_chooses_it_and_opens_nothing() {
+    for name in [
+        "label_plain",
+        "label_ctrl",
+        "label_alt",
+        "permission_plain",
+        "permission_ctrl",
+        "permission_alt",
+    ] {
+        replay_url_click(name);
+    }
+}
+
+/// option-label-urls-120x40.json, label_early and permission_early: a prompt that drops the click
+/// keeps it from the URL too.
+#[test]
+fn a_ctrl_click_on_a_url_in_a_choice_before_300_ms_does_nothing() {
+    for name in ["label_early", "permission_early"] {
+        replay_url_click(name);
+    }
+}
+
+/// option-label-urls-120x40.json: a choice of one's description, the question and the command are
+/// no choice, so Ctrl or Alt open their URL and a plain click does nothing.
+#[test]
+fn a_url_in_a_row_that_is_no_choice_opens_with_ctrl_or_alt() {
+    for name in [
+        "description_plain",
+        "description_ctrl",
+        "description_alt",
+        "text_plain",
+        "text_ctrl",
+        "command_ctrl",
+    ] {
+        replay_url_click(name);
+    }
+}
+
+/// No recording clicks a URL there. The description of an option of several is drawn inside the
+/// option (chunk-w66j2zem.js `IJ`), which takes the click and never looks at its link, so the click
+/// toggles the option as prompt-option-clicks-120x40.json, multi-o1-desc, shows without a URL.
+#[test]
+fn a_click_on_a_url_in_a_several_choice_description_toggles_the_option() {
+    let question = serde_json::json!({"question": "Which parts?", "header": "Parts",
+        "multiSelect": true,
+        "options": [{"label": "A", "description": "Read https://example.invalid/d"},
+                    {"label": "B", "description": "B option"}]});
+    // The button of a plain, a Ctrl and an Alt click, and one dropped as too early.
+    for (button, after, toggled) in [
+        (0, 300, true),
+        (16, 300, true),
+        (8, 300, true),
+        (16, 299, false),
+    ] {
+        let case = format!("button {button} after {after} ms");
+        let mut boot = Boot::default();
+        let (mut shell, record, shown) = questioned(&mut boot, std::slice::from_ref(&question));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let log = opened.clone();
+        shell.links.open = Box::new(move |url| log.lock().unwrap().push(url.to_owned()));
+        shell.links.vscode = false;
+        let row = row_of(&shell, "Read https://example.invalid/d");
+        assert_eq!(shell.screen()[row - 1], "❯ 1. [ ] A");
+        let column = shell.screen()[row].find("example").unwrap();
+        let at = shown + Duration::from_millis(after);
+        let cell = format!("{button};{};{}", column + 1, row + 1);
+        for input in keys::Parser::default().push(&format!("[<{cell}M[<{cell}m")) {
+            shell.input(input, at, WIDTH, HEIGHT);
+        }
+        shell.tick(at + Duration::from_secs(2));
+        assert_eq!(*opened.lock().unwrap(), Vec::<String>::new(), "{case}");
+        let mark = if toggled { "✔" } else { " " };
+        assert_eq!(
+            shell.screen()[row - 1],
+            format!("❯ 1. [{mark}] A"),
+            "{case}"
+        );
+        assert_eq!(record.provider.requests().len(), 1, "{case}");
+    }
 }

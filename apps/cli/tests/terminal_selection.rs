@@ -1660,22 +1660,13 @@ fn copy_soft_wraps(name: &str) {
         steps.push(raw(&format!("open-{i}"), click.str()));
         steps.push(wait_for(&format!("opened-{i}"), "⎿"));
     }
-    // Ryuzi draws each row of a table on one screen row, cut at the screen's edge (the gap of
-    // R22): the recorded drags over its wrapped cell are not replayed, and the rows under the
-    // table are one higher.
-    let table = name == "table";
-    let up = |row: usize| if table && row >= 16 { row - 1 } else { row };
-    let drags: Vec<&Json> = case["steps"]
-        .array()
-        .iter()
-        .filter(|drag| !table || drag["from"][0].integer() >= 16)
-        .collect();
+    let drags = case["steps"].array();
     // A click on the blank row under the header, before each drag so that a press near the one
     // before it is not the second of a double click, and before the exit keys so that they exit.
     let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
-    for drag in &drags {
+    for drag in drags {
         let report = |button: u8, end: char, at: &Json| {
-            let (row, column) = (up(at[0].integer() as usize), at[1].integer());
+            let (row, column) = (at[0].integer(), at[1].integer());
             format!("[<{button};{};{}{end}", column + 1, row + 1)
         };
         let (from, to) = (&drag["from"], &drag["to"]);
@@ -1685,7 +1676,7 @@ fn copy_soft_wraps(name: &str) {
             report(0, 'm', to),
         ]
         .concat();
-        assert!(table || sent == drag["raw"].str(), "{name}: {sent:?}");
+        assert_eq!(sent, drag["raw"].str(), "{name}");
         steps.push(raw(drag["label"].str(), &format!("{clear}{sent}")));
     }
     steps.push(raw("cleared", clear));
@@ -1715,10 +1706,7 @@ fn copy_soft_wraps(name: &str) {
     };
     for (at, recorded) in rows {
         let at: usize = at.parse().unwrap();
-        if table && (8..16).contains(&at) {
-            continue;
-        }
-        let drawn = mask(&row(first, up(at)));
+        let drawn = mask(&row(first, at));
         // The rows of [`drawn_apart`] differ in their indent alone.
         let indented = matches!(
             (name, at),
@@ -1740,10 +1728,7 @@ fn copy_soft_wraps(name: &str) {
     for (index, drag) in drags.iter().enumerate() {
         let label = drag["label"].str();
         let drawn = selection(capture.screen(label));
-        let recorded: Vec<_> = recorded_selection(drag)
-            .into_iter()
-            .map(|(row, from, to)| (up(row), from, to))
-            .collect();
+        let recorded = recorded_selection(drag);
         if drawn != recorded {
             wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
         }
@@ -2638,6 +2623,62 @@ fn dialog_clicks_on_rewind_choices_over_files() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn dialog_clicks_on_the_fullscreen_offer() {
     dialog_clicks::offer();
+}
+
+/// window-activation-clicks-120x40.json, perm_early (f02-terminal-interaction R65): the click
+/// that comes with the window's focus leaves the Bash prompt as it was, and the next one answers
+/// it. The focus report and the click are one write, so that no wait separates them.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_that_brings_the_window_to_the_front_answers_no_prompt() {
+    let probe = Probe::with_short_home();
+    // Long enough that the prompt's second choice wraps, as the recording's does. Ryuzi's prompt
+    // has no auto mode choice, so "1. Yes" is drawn one row lower than recorded.
+    let workspace = probe.dir_of_length(72);
+    probe.seed_profile(&[&workspace]);
+    let root = probe.dir("mock");
+    let call = r#"{"command":"mkdir m1","description":"Create directory m1"}"#;
+    let scripts = [
+        tool_use_script("msg_call", "toolu_1", "Bash", call),
+        text_script("msg_done", "DONE-1."),
+    ];
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let click = "\x1b[<0;8;35M\x1b[<0;8;35m";
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("go", "Go."),
+        keys("enter", &["Enter"]),
+        wait_for("prompt", "Do you want to proceed?"),
+        // A prompt takes no click in its first 300 ms.
+        sleep("settled", 400),
+        raw("away", "\x1b[O"),
+        raw("activate", &format!("\x1b[I{click}")),
+        // Longer than an answer takes to close the prompt.
+        sleep("activated", 700),
+        raw("again", click),
+        wait_for("done", "DONE-1."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    assert_eq!(row(capture.screen("prompt"), 34), " ❯ 1. Yes");
+    assert!(shows(
+        capture.screen("activated"),
+        "Do you want to proceed?"
+    ));
+    assert!(workspace.join("m1").is_dir(), "the second click ran it");
 }
 
 /// A wrapped Workflow call row is copied as one line
