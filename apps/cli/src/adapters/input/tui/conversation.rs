@@ -2761,6 +2761,20 @@ impl Conversation {
         }
     }
 
+    /// Whether the focus of a numbered prompt is on a text field: a permission choice's words
+    /// or the plan's feedback.
+    pub fn field_focused(&self) -> bool {
+        match &self.panel {
+            Some(Panel::Permission(prompt)) => {
+                let rule_words = prompt.is_rule(prompt.focus)
+                    && matches!(&prompt.question.offer, Offer::Rule(rule) if rule.content.is_some());
+                rule_words || prompt.input(prompt.focus).is_some()
+            }
+            Some(Panel::Plan(dialog)) => dialog.on_feedback(),
+            _ => false,
+        }
+    }
+
     /// The running call's group in the screen-reader mode once the call ran, as the classic
     /// renderer draws it while it is active, and whether a call of it failed: the group then
     /// stands for the call (screen-reader-questions-and-groups-120x40.json, r1-active and

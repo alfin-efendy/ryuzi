@@ -464,8 +464,11 @@ impl Shell<'_> {
             // (fixtures/terminal/screen-reader-120x40.json, ask and answer-1).
             state.keyed = true;
             if let (Some(_), Input::Key(key)) = (self.conversation.numbered_panel(), &input) {
+                // A text field that has the focus takes its digit first (chunk-yvcsrpsf.js,
+                // `if(F)` above `Nq`).
+                let field = self.conversation.field_focused();
                 match key.folded_digit() {
-                    Key::Char(digit) if digit.is_ascii_digit() => {
+                    Key::Char(digit) if digit.is_ascii_digit() && !field => {
                         state.digits.push(digit);
                         return Vec::new();
                     }

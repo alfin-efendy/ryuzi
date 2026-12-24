@@ -158,6 +158,10 @@ impl Dialog {
         }
     }
 
+    pub fn on_feedback(&self) -> bool {
+        self.has_plan() && self.focus == 2
+    }
+
     pub fn invalidate(&mut self) {
         self.drawn = false;
     }

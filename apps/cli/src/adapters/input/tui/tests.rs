@@ -9468,6 +9468,65 @@ fn screen_reader_keeps_early_digits_out_of_the_answer() {
     assert!(record.ran().is_empty());
 }
 
+/// In the screen-reader mode a text field that has the focus takes a typed digit, a full-width
+/// one as typed; the answer line takes none (chunk-yvcsrpsf.js, `if(F)` above `Nq`). The words
+/// of the rule, then the words of a No.
+#[test]
+fn screen_reader_permission_words_keep_a_typed_digit() {
+    for (keys, words) in [
+        (&[Key::Down][..], " 1１"),
+        (&[Key::Up, Key::Tab][..], "no 1１"),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, record) =
+            tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+        shell.reader = Some(shell::Reader::new(
+            reader::Settings::read(true, |_| None).unwrap(),
+        ));
+        shell.enter("Ping it.");
+        shell.take_until(|s| s.conversation.undrawn_prompt());
+        shell.conversation.show_waiting_prompt();
+        shell.conversation.drawn();
+        for &key in keys {
+            shell.key(key);
+        }
+        for c in words.chars() {
+            shell.key(Key::Char(c));
+        }
+        let screen = shell.screen();
+        shell.key(Key::Esc);
+        shell.wait(|s| !s.conversation.busy());
+        assert!(record.ran().is_empty());
+        assert!(
+            screen.iter().any(|row| row.contains(words)),
+            "{words:?}: {screen:#?}"
+        );
+    }
+}
+
+/// The same source: the plan's feedback field takes a typed digit in the screen-reader mode.
+#[test]
+fn screen_reader_plan_feedback_keeps_a_typed_digit() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    for c in "add 1１".chars() {
+        shell.key(Key::Char(c));
+    }
+    let screen = shell.screen();
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(
+        screen.iter().any(|row| row.contains("add 1１")),
+        "{screen:#?}"
+    );
+}
+
 #[test]
 fn screen_reader_waits_for_the_flat_prompt_before_taking_answers() {
     let mut boot = Boot::default();
