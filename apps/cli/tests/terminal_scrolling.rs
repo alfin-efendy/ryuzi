@@ -476,6 +476,8 @@ fn wheel_launch(
     ];
     let home = probe.profile.parent().unwrap().display().to_string();
     extra.extend([("USERPROFILE", home.clone()), ("HOME", home)]);
+    let reads = wheel_read_log(&probe).display().to_string();
+    extra.push(("WHEEL_READ_LOG", reads));
     extra.extend(variables.iter().cloned());
     let capture = probe.launch_with(
         &["--permission-mode", "default"],
@@ -492,6 +494,21 @@ fn wheel_launch(
 /// The recorded SGR report of one notch up or down.
 fn notch(f: &Json, up: bool) -> String {
     f["notch"]["sent"][usize::from(!up)].str().to_owned()
+}
+
+/// The file the test build writes the time of each wheel report it scrolls by to.
+fn wheel_read_log(probe: &Probe) -> std::path::PathBuf {
+    probe.profile.join("wheel-reads.log")
+}
+
+/// The times, in milliseconds, at which the launch's shell read the wheel reports it scrolled
+/// the transcript by, in order.
+fn wheel_reads(probe: &Probe) -> Vec<f64> {
+    fs::read_to_string(wheel_read_log(probe))
+        .unwrap_or_default()
+        .lines()
+        .map(|nanos| nanos.parse::<i64>().unwrap() as f64 / 1e6)
+        .collect()
 }
 
 fn settings_file(probe: &Probe) -> std::path::PathBuf {
@@ -631,16 +648,16 @@ fn recorded_base(variable: &Json) -> f64 {
     }
 }
 
-/// The rows the reference's decay curve moves for notches written at `times` (ms) in the
+/// The rows the reference's decay curve moves for notches read at `times` (ms) in the
 /// directions `dirs` (-1 up), the first after a pause, at the speed `base` (chunk-7efwbsvy.js
 /// `eio`).
-fn decay_curve(base: f64, times: &[i64], dirs: &[i64]) -> i64 {
+fn decay_curve(base: f64, times: &[f64], dirs: &[i64]) -> i64 {
     let (mut mult, mut frac, mut moved) = (base, 0.0f64, 0);
     for (i, (&at, &dir)) in times.iter().zip(dirs).enumerate() {
         let gap = if i == 0 {
             f64::INFINITY
         } else {
-            (at - times[i - 1]) as f64
+            at - times[i - 1]
         };
         let same = i > 0 && dirs[i - 1] == dir;
         let rows = if same && gap < 5.0 {
@@ -665,7 +682,7 @@ fn decay_curve(base: f64, times: &[i64], dirs: &[i64]) -> i64 {
 
 /// AC2 and AC3 at AS2: each recorded variable and acceleration setting moves the transcript by
 /// the recorded rows for single notches, slow bursts and bursts in one write; a fast burst and a
-/// fast direction change move as the decay curve gives for the harness's own write times, within
+/// fast direction change move as the decay curve gives for the times the shell read them, within
 /// the one row by which the reference's read times also differed (wheel-scroll-120x40.json,
 /// series). The dialog opens at the variable's speed and closes as recorded.
 #[test]
@@ -716,22 +733,35 @@ fn wheel_speed_follows_the_variable_and_the_acceleration_setting() {
         let settings = settings_file(&probe);
         let mut previous = top(capture.screen("baseline"));
         assert_eq!(previous, variant["baseline"].integer(), "{name} baseline");
+        let reads = wheel_reads(&probe);
+        let notches = |step: &Json| -> usize {
+            let writes = step["notches"].strings();
+            writes.iter().map(|write| write.split(' ').count()).sum()
+        };
+        let sent: usize = series["steps"].array().iter().map(notches).sum();
+        assert_eq!(
+            reads.len(),
+            sent,
+            "{name}: the wheel reports the shell read"
+        );
+        let mut read = 0;
         for step in series["steps"].array() {
             let label = step["label"].str();
             let recorded = &variant["steps"][label];
             let now = top(capture.screen(label));
             let delta = now - previous;
             previous = now;
+            let times = &reads[read..read + notches(step)];
+            read += times.len();
             if accel && matches!(label, "s2" | "s4" | "s7") {
-                let mut times = Vec::new();
-                for i in 1..=step["notches"].array().len() {
-                    times.extend(capture.input_times(&format!("{label}-n{i}")));
-                }
                 let dirs: Vec<i64> = recorded["dirs"].array().iter().map(Json::integer).collect();
-                let expected = decay_curve(recorded_base(&variant["env"]), &times, &dirs);
+                // The transcript ends at the rows it showed before any notch: after slower
+                // reads moved fewer rows up, the way down is that much shorter than the curve's.
+                let room = variant["baseline"].integer() - (now - delta);
+                let expected = decay_curve(recorded_base(&variant["env"]), times, &dirs).min(room);
                 assert!(
                     (delta - expected).abs() <= 1,
-                    "{name} {label}: moved {delta}, the curve gives {expected} for writes at {times:?}"
+                    "{name} {label}: moved {delta}, the curve gives {expected} for reads at {times:?}"
                 );
             } else {
                 assert_eq!(delta, recorded["delta"].integer(), "{name} {label}");

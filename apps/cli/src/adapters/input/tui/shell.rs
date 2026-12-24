@@ -2063,6 +2063,7 @@ impl Shell<'_> {
         // (fixtures/terminal/wheel-scroll-120x40.json).
         let moved = match key {
             Key::WheelUp | Key::WheelDown if !panel => {
+                process::report_wheel_read(read);
                 let rows = self.conversation.wheel.rows(key == Key::WheelUp, read);
                 Some(if key == Key::WheelUp {
                     start.min(limit).saturating_sub(rows)

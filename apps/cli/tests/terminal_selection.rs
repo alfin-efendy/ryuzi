@@ -142,6 +142,16 @@ fn run(
 
 /// Clear with a click after the last action so that the exit keys cannot copy.
 fn select(reply: &str, actions: Vec<Step>, case: Option<&Json>) -> (Capture, Vec<String>) {
+    select_clearing(reply, actions, Vec::new(), case)
+}
+
+/// [`select`] with the waits for what the clearing click changes.
+fn select_clearing(
+    reply: &str,
+    actions: Vec<Step>,
+    cleared: Vec<Wait>,
+    case: Option<&Json>,
+) -> (Capture, Vec<String>) {
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         text("prompt", "Say the words."),
@@ -149,7 +159,8 @@ fn select(reply: &str, actions: Vec<Step>, case: Option<&Json>) -> (Capture, Vec
         wait_for("done", " · done "),
     ];
     steps.extend(actions);
-    steps.push(raw("clear", "\x1b[<0;35;13M\x1b[<0;35;13m"));
+    let clear = raw("clear", "\x1b[<0;35;13M\x1b[<0;35;13m");
+    push_waited(&mut steps, "clear", clear, cleared);
     steps.extend(exit_by_ctrl_c_twice());
     launch(reply, &steps, case)
 }
@@ -167,17 +178,25 @@ fn mouse_selection_writes_at_release_before_any_copy_key() {
         }
         let mut actions = Vec::new();
         let mut expected = None;
+        let mut before = Shown::default();
         for step in case["steps"].array() {
             let label = step["label"].str();
             if label.starts_with("sel-") {
-                actions.push(raw(label, step["input"]["raw"].str()));
+                // The highlight before the release, and after it the copy's notice and hint.
+                let after = Shown::of(step);
+                let action = raw(label, step["input"]["raw"].str());
+                let waits = changes(label, &before, &after, false);
+                push_waited(&mut actions, label, action, waits);
+                before = after;
                 if label == "sel-release" {
                     expected = Some(step["writes"].strings());
                     break;
                 }
             }
         }
-        let (capture, writes) = select(fixture["reply"].str(), actions, Some(case));
+        let cleared = cell_waits(&before.selection, &[]);
+        let (capture, writes) =
+            select_clearing(fixture["reply"].str(), actions, cleared, Some(case));
         assert!(selection(capture.screen("clear")).is_empty());
         assert_eq!(writes, expected.expect("recorded release"), "{name}");
     }
@@ -388,22 +407,26 @@ fn asked(name: &str, presses: usize) -> (Capture, Vec<String>, Json) {
         MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
     // Each script is six events: a tick of six releases a whole reply.
     let tick = format!("{}/__mock/tick?n=6", mock.base_url());
-    let drag: Vec<Step> = case["steps"]
-        .array()
-        .iter()
-        .filter(|step| step["label"].str().starts_with("sel-"))
-        .map(|step| {
-            let mouse = &step["input"][0]["mouse"];
-            let end = if mouse["release"].bool() { 'm' } else { 'M' };
-            let report = mouse::report(
-                mouse["button"].integer(),
-                mouse["row"].integer(),
-                mouse["column"].integer(),
-                end,
-            );
-            raw(step["label"].str(), &report)
-        })
-        .collect();
+    let mut drag: Vec<Step> = Vec::new();
+    let mut selected = Vec::new();
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        if !label.starts_with("sel-") {
+            continue;
+        }
+        let mouse = &step["input"][0]["mouse"];
+        let end = if mouse["release"].bool() { 'm' } else { 'M' };
+        let report = mouse::report(
+            mouse["button"].integer(),
+            mouse["row"].integer(),
+            mouse["column"].integer(),
+            end,
+        );
+        let after = fixture_selection(step);
+        let waits = cell_waits(&selected, &after);
+        push_waited(&mut drag, label, raw(label, &report), waits);
+        selected = after;
+    }
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         text("prompt", "Say the words."),
@@ -417,8 +440,12 @@ fn asked(name: &str, presses: usize) -> (Capture, Vec<String>, Json) {
     steps.extend(drag);
     steps.push(post("ask", &tick));
     steps.push(wait_for("dialog", "Which colour fits?"));
+    let mut selected = fixture_selection(recorded_step(&case, "dialog"));
     for label in ["copy", "again"].into_iter().take(presses) {
-        steps.push(keys(label, &["Ctrl+C"]));
+        let after = fixture_selection(recorded_step(&case, label));
+        let waits = cell_waits(&selected, &after);
+        push_waited(&mut steps, label, keys(label, &["Ctrl+C"]), waits);
+        selected = after;
     }
     steps.extend([
         keys("esc", &["Esc"]),
@@ -634,28 +661,77 @@ impl Shown {
     }
 }
 
+/// The cells of inverse runs given as (row, first column, column after the last).
+fn cells(runs: &[(usize, usize, usize)]) -> BTreeSet<(usize, usize)> {
+    runs.iter()
+        .flat_map(|&(row, from, to)| (from..to).map(move |column| (row, column)))
+        .collect()
+}
+
+fn inverse((row, column): (usize, usize)) -> Wait {
+    Box::new(move |label| wait_for_inverse(label, row, column))
+}
+
+fn plain((row, column): (usize, usize)) -> Wait {
+    Box::new(move |label| wait_for_not_inverse(label, row, column))
+}
+
+/// The waits for the far cell of what appears in inverse video and of what disappears, from the
+/// recorded runs `before` an input to those `after` it.
+fn cell_waits(before: &[(usize, usize, usize)], after: &[(usize, usize, usize)]) -> Vec<Wait> {
+    let (was, is) = (cells(before), cells(after));
+    let mut waits: Vec<Wait> = Vec::new();
+    waits.extend(is.difference(&was).last().map(|&cell| inverse(cell)));
+    waits.extend(was.difference(&is).last().map(|&cell| plain(cell)));
+    waits
+}
+
+/// The wait for a text the recording shows after an input and not before it (`has`), or the
+/// other way round (`had`).
+fn text_wait(text: &str, had: bool, has: bool) -> Option<Wait> {
+    let text = text.to_owned();
+    match (had, has) {
+        (false, true) => Some(Box::new(move |label| wait_for(label, &text))),
+        (true, false) => Some(Box::new(move |label| wait_gone(label, &text))),
+        _ => None,
+    }
+}
+
+/// Adds `action`, a step labelled `label`, its snapshot taken once `waits` have seen what it
+/// changes; with none, once the screen is quiet. Returns the label of the input's write.
+fn push_waited(steps: &mut Vec<Step>, label: &str, action: Step, waits: Vec<Wait>) -> String {
+    if waits.is_empty() {
+        steps.push(action);
+        return label.to_owned();
+    }
+    steps.push(acting(action));
+    push_waits(steps, label, waits);
+    format!("{label} input")
+}
+
+/// Adds `waits`, the last under `label`: its snapshot is taken once every one has passed.
+fn push_waits(steps: &mut Vec<Step>, label: &str, waits: Vec<Wait>) {
+    let last = waits.len() - 1;
+    for (n, wait) in waits.iter().enumerate() {
+        steps.push(if n == last {
+            wait(label)
+        } else {
+            quick(wait(&format!("{label} {n}")))
+        });
+    }
+}
+
 /// The waits for what the recording says the input of `label` changes from the snapshot before
 /// it, so that the step's snapshot is not taken before the redraw: the selection, the copy
 /// notice, the footer's copy and shortcuts hints, and the scrolled hint. Empty when the
 /// recording says none of them changes.
 fn changes(label: &str, before: &Shown, after: &Shown, tall: bool) -> Vec<Wait> {
-    let cells = |runs: &[(usize, usize, usize)]| -> BTreeSet<(usize, usize)> {
-        runs.iter()
-            .flat_map(|&(row, from, to)| (from..to).map(move |column| (row, column)))
-            .collect()
-    };
-    let (was, is) = (cells(&before.selection), cells(&after.selection));
-    let inverse = |(row, column): (usize, usize)| -> Wait {
-        Box::new(move |label| wait_for_inverse(label, row, column))
-    };
-    let plain = |(row, column): (usize, usize)| -> Wait {
-        Box::new(move |label| wait_for_not_inverse(label, row, column))
-    };
     let mut waits: Vec<Wait> = Vec::new();
     if tall && matches!(label, "wheel" | "wheel-down") {
         // How far a notch scrolls is not compared, so the rows of a scrolled selection are not
         // known. The screen cell where it starts unscrolled is: a wheel step moves the
         // selection off that cell and back to it, however far.
+        let (was, is) = (cells(&before.selection), cells(&after.selection));
         if let Some(&anchor) = was.union(&is).next() {
             waits.push(if is.contains(&anchor) {
                 inverse(anchor)
@@ -664,9 +740,7 @@ fn changes(label: &str, before: &Shown, after: &Shown, tall: bool) -> Vec<Wait> 
             });
         }
     } else {
-        // The far cell of what appears and of what disappears.
-        waits.extend(is.difference(&was).last().map(|&cell| inverse(cell)));
-        waits.extend(was.difference(&is).last().map(|&cell| plain(cell)));
+        waits.extend(cell_waits(&before.selection, &after.selection));
     }
     if let Some(notice) = after
         .notice
@@ -682,11 +756,7 @@ fn changes(label: &str, before: &Shown, after: &Shown, tall: bool) -> Vec<Wait> 
         ("? for shortcuts", &before.footer, &after.footer),
         ("Jump to bottom", &before.row34, &after.row34),
     ] {
-        match (had.contains(text), has.contains(text)) {
-            (false, true) => waits.push(Box::new(move |label| wait_for(label, text))),
-            (true, false) => waits.push(Box::new(move |label| wait_gone(label, text))),
-            _ => {}
-        }
+        waits.extend(text_wait(text, had.contains(text), has.contains(text)));
     }
     waits
 }
@@ -759,21 +829,7 @@ fn replay(name: &str) {
         before.notice = shown.clone();
         let waits = changes(label, &before, &after, tall);
         before = after;
-        let sent = if waits.is_empty() {
-            steps.push(action);
-            label.to_owned()
-        } else {
-            steps.push(acting(action));
-            let last = waits.len() - 1;
-            for (n, wait) in waits.iter().enumerate() {
-                steps.push(if n == last {
-                    wait(label)
-                } else {
-                    quick(wait(&format!("{label} {n}")))
-                });
-            }
-            format!("{label} input")
-        };
+        let sent = push_waited(&mut steps, label, action, waits);
         checked.push(Checked {
             step,
             before: shown.clone(),
@@ -1343,6 +1399,23 @@ fn scrolled_runs(step: &Json) -> Vec<(usize, usize, usize)> {
         .collect()
 }
 
+/// The waits for what the recording says changes from the snapshot `before` to that of `step`:
+/// the cells in inverse video, the transcript's first and last row and the footer's copy hint.
+fn scrolled_waits(before: &Json, step: &Json) -> Vec<Wait> {
+    let mut waits = cell_waits(&scrolled_runs(before), &scrolled_runs(step));
+    for end in ["first", "last"] {
+        let (was, is) = (&before[end], &step[end]);
+        if was[1].str() != is[1].str() {
+            let rows = [(is[0].integer() as usize, is[1].str().to_owned())];
+            waits.push(Box::new(move |label| wait_for_rows(label, &rows, 40)));
+        }
+    }
+    let hint = " · ctrl+c to copy";
+    let hinted = |step: &Json| step["footer"].str().ends_with(hint);
+    waits.extend(text_wait(hint, hinted(before), hinted(step)));
+    waits
+}
+
 /// A cell of `step` that is not inverse in `before`, which shows that the step's input is drawn.
 fn newly_inverse(before: &Json, step: &Json) -> Option<(usize, usize)> {
     let before = scrolled_runs(before);
@@ -1422,31 +1495,27 @@ fn scrolled_case(fixture: &Json, case: &Json) {
     for (index, step) in recorded.iter().enumerate() {
         let label = step["label"].str();
         let before = &case["steps"].array()[draft + index];
-        // An input whose step selects a new cell is waited for at that cell; any other, until
-        // the screen is quiet.
-        let drawn = newly_inverse(before, step);
+        // Each step's snapshot waits for what the recording says its input changes. Where it
+        // changes nothing on the screen, there is nothing to wait for but a quiet screen.
+        let mut waits = scrolled_waits(before, step);
         for input in step["inputs"].array() {
             if let Some(Json::Number(_)) = input.get("tick") {
                 ticks += 1;
                 let last = format!("Line{:03} sierra tango", 60 + 3 * ticks);
-                steps.extend([post("tick", &tick(3)), wait_for(label, &last)]);
+                waits.insert(0, Box::new(move |label| wait_for(label, &last)));
+                steps.push(post("tick", &tick(3)));
+                push_waits(&mut steps, label, std::mem::take(&mut waits));
                 continue;
             }
-            let send = |label: &str| {
-                if let Some(Json::String(report)) = input.get("raw") {
-                    return raw(label, report);
+            let action = match input.get("raw") {
+                Some(Json::String(report)) => raw(label, report),
+                _ => {
+                    let names = input["keys"].strings();
+                    let names: Vec<_> = names.iter().map(String::as_str).collect();
+                    keys(label, &names)
                 }
-                let names = input["keys"].strings();
-                let names: Vec<_> = names.iter().map(String::as_str).collect();
-                keys(label, &names)
             };
-            match drawn {
-                Some((row, column)) => steps.extend([
-                    quick(send(&format!("{label}-input"))),
-                    wait_for_inverse(label, row, column),
-                ]),
-                None => steps.push(send(label)),
-            }
+            push_waited(&mut steps, label, action, std::mem::take(&mut waits));
         }
     }
     steps.extend([
@@ -1649,6 +1718,7 @@ fn copy_soft_wraps(name: &str) {
     // A click on the blank row under the header, before each drag so that a press near the one
     // before it is not the second of a double click, and before the exit keys so that they exit.
     let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
+    let mut selected = Vec::new();
     for drag in drags {
         let report =
             |button, end, at: &Json| mouse::report(button, at[0].integer(), at[1].integer(), end);
@@ -1660,7 +1730,12 @@ fn copy_soft_wraps(name: &str) {
         ]
         .concat();
         assert_eq!(sent, drag["raw"].str(), "{name}");
-        steps.push(raw(drag["label"].str(), &format!("{clear}{sent}")));
+        let label = drag["label"].str();
+        let after = recorded_selection(drag);
+        let waits = cell_waits(&selected, &after);
+        let action = raw(label, &format!("{clear}{sent}"));
+        push_waited(&mut steps, label, action, waits);
+        selected = after;
     }
     steps.push(raw("cleared", clear));
     steps.extend(exit_by_ctrl_c_twice());
@@ -2247,6 +2322,9 @@ fn recorded_rows(step: &Json, workspace: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// The marks of a right-click step's footer row that are compared.
+const FOOTER_MARKS: [&str; 2] = ["ctrl+c to copy", "paste again to expand"];
+
 fn replay_right_click(name: &str) {
     let fixture = common::fixture(RIGHT_CLICK);
     let case = fixture["cases"]
@@ -2298,6 +2376,7 @@ fn replay_right_click(name: &str) {
         .any(|reply| reply.get("heldMs").is_some());
     let mut steps: Vec<Step> = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
     let mut before: Vec<(usize, String)> = Vec::new();
+    let (mut selected, mut footer) = (Vec::new(), "");
     for step in case["steps"].array() {
         let label = step["label"].str();
         let rows = recorded_rows(step, &shown);
@@ -2317,6 +2396,8 @@ fn replay_right_click(name: &str) {
                 actions.push(wait_for(&format!("{id} running"), "esc to interrupt"));
             }
         }
+        let inverse_after = scrolled_runs(step);
+        let footer_after = step["footer"].str();
         if let Some(waited) = step.get("waitFor") {
             steps.extend(actions);
             steps.push(wait_for(label, waited.str()));
@@ -2324,12 +2405,21 @@ fn replay_right_click(name: &str) {
             steps.push(sleep(&format!("{label} quiet"), CONSENT_QUIET_MS));
         } else if let Some(last) = actions.pop() {
             steps.extend(actions);
+            let mut waits = cell_waits(&selected, &inverse_after);
+            for mark in FOOTER_MARKS {
+                let (had, has) = (footer.contains(mark), footer_after.contains(mark));
+                waits.extend(text_wait(mark, had, has));
+            }
             if rows != before && rows.iter().any(|(_, row)| !row.is_empty()) {
-                steps.push(quick(last));
-                steps.push(wait_for_rows(label, &rows, 40));
-            } else {
+                let rows = rows.clone();
+                waits.push(Box::new(move |label| wait_for_rows(label, &rows, 40)));
+            }
+            if waits.is_empty() {
                 steps.push(last);
                 steps.push(sleep(label, 0));
+            } else {
+                steps.push(quick(last));
+                push_waits(&mut steps, label, waits);
             }
         } else if held {
             steps.push(post("release", &release));
@@ -2339,6 +2429,8 @@ fn replay_right_click(name: &str) {
             steps.push(sleep(label, 1_500));
         }
         before = rows;
+        selected = inverse_after;
+        footer = footer_after;
     }
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
@@ -2388,7 +2480,7 @@ fn replay_right_click(name: &str) {
             .find(|row| !row.trim().is_empty())
             .unwrap_or_default();
         let footer = step["footer"].str();
-        for mark in ["ctrl+c to copy", "paste again to expand"] {
+        for mark in FOOTER_MARKS {
             assert_eq!(
                 drawn.contains(mark),
                 footer.contains(mark),

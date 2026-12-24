@@ -255,7 +255,8 @@ fn searches_collapse_to_their_group_in_every_mode() {
             wait_for("composer", mode),
             text("prompt", "Search."),
             keys("send", &["Enter"]),
-            wait_for("done", "SEARCH-DONE"),
+            quick(wait_for("reply", "SEARCH-DONE")),
+            wait_for("done", "  Searched for 2 patterns"),
         ]);
         steps.extend(exit_by_ctrl_c_twice());
         let capture = probe.launch_with(
@@ -1454,6 +1455,65 @@ mod result_kinds {
     use super::*;
     use serde_json::json;
 
+    /// The rows of a recorded step that are compared, with the folder the recording names
+    /// `<run>` still under that name.
+    fn compared_rows(step: &Json) -> Vec<(usize, String)> {
+        step["rows"]
+            .array()
+            .iter()
+            .map(|pair| (pair[0].integer() as usize, pair[1].str().to_owned()))
+            .filter(|(_, want)| {
+                want.starts_with("  ⎿ ")
+                    || want.starts_with("     ")
+                        && !want.contains("{stamp}")
+                        && !want.contains("/effort")
+                    || want.starts_with("● ") && want.contains('(')
+                    || want.starts_with("  Read 1")
+                    || want.starts_with("  Ran 1")
+                    || want.starts_with("! ")
+            })
+            .collect()
+    }
+
+    /// `screen` with a file call's head row whose path wrapped joined back into one row, the rows
+    /// below moved up with their styles: a test folder with a longer path than the recording's
+    /// takes more rows for the same head, and the rows compared are the same either way.
+    fn unwrapped(screen: &Json) -> Json {
+        let mut screen = screen.clone();
+        let Json::Object(members) = &mut screen else {
+            return screen;
+        };
+        let mut removed = Vec::new();
+        if let Some((_, Json::Array(rows))) = members.iter_mut().find(|(name, _)| name == "rows") {
+            let text = |row: &Json| row.str().trim_end_matches(' ').to_owned();
+            if let Some(at) = rows.iter().position(|row| row.str().starts_with("● Read(")) {
+                while !text(&rows[at]).ends_with(')') && !text(&rows[at + 1]).is_empty() {
+                    let rest = text(&rows.remove(at + 1));
+                    let head = text(&rows[at]);
+                    rows[at] = Json::String(head + rest.trim_start());
+                    rows.push(Json::String(String::new()));
+                    removed.push(at + 1);
+                }
+            }
+        }
+        if let Some((_, Json::Array(runs))) = members.iter_mut().find(|(name, _)| name == "styles")
+        {
+            for row in removed {
+                let row = row as i64;
+                runs.retain(|run| run[0].integer() != row);
+                for run in runs.iter_mut() {
+                    let at = run[0].integer();
+                    if let Json::Array(run) = run {
+                        if at > row {
+                            run[0] = Json::Number((at - 1) as f64);
+                        }
+                    }
+                }
+            }
+        }
+        screen
+    }
+
     fn replay(name: &str, closed: &str, opened: Option<&str>) {
         let fixture = common::fixture("terminal/result-kinds-120x40.json");
         let case = clicks_case(&fixture, name);
@@ -1617,6 +1677,29 @@ mod result_kinds {
                 wait_gone("cleared", "probe-one-two"),
             ]);
         }
+        // Each compared step's snapshot also waits for the rows compared on it.
+        let folder = run.display().to_string();
+        for recorded in case["steps"].array() {
+            let label = recorded["label"].str();
+            if label.starts_with("send-") {
+                continue;
+            }
+            // A row that names the test folder wraps with its path's length: the wait is for
+            // the others, drawn in the same frame.
+            let mut rows = compared_rows(recorded);
+            if rows.iter().any(|(_, text)| !text.contains("<run>")) {
+                rows.retain(|(_, text)| !text.contains("<run>"));
+            }
+            for (_, text) in &mut rows {
+                *text = text.replace("<run>", &folder);
+            }
+            let at = steps
+                .iter()
+                .position(|step| step.label() == label)
+                .unwrap_or_else(|| panic!("no step {label}"));
+            let waits = common::shell::drawn_rows(steps.remove(at), &rows, 40);
+            steps.splice(at..at, waits);
+        }
         steps.extend(exit_by_ctrl_c_twice());
         let capture = probe.launch_coloured(
             &["--permission-mode", "default"],
@@ -1639,7 +1722,7 @@ mod result_kinds {
             if label.starts_with("send-") {
                 continue;
             }
-            let screen = capture.screen(label);
+            let screen = &unwrapped(capture.screen(label));
             if label == "first-click" {
                 let rows: &[i64] = match name {
                     "sixty" | "huge" => &[9, 30],
@@ -1657,20 +1740,7 @@ mod result_kinds {
                 }
             }
             let mut checked = 0;
-            for pair in step["rows"].array() {
-                let at = pair[0].integer() as usize;
-                let want = pair[1].str();
-                if !(want.starts_with("  ⎿ ")
-                    || want.starts_with("     ")
-                        && !want.contains("{stamp}")
-                        && !want.contains("/effort")
-                    || want.starts_with("● ") && want.contains('(')
-                    || want.starts_with("  Read 1")
-                    || want.starts_with("  Ran 1")
-                    || want.starts_with("! "))
-                {
-                    continue;
-                }
+            for (at, want) in compared_rows(step) {
                 let actual = row(screen, at).replace(&run.display().to_string(), "<run>");
                 assert_eq!(actual, want, "{name} {label} row {at}");
                 checked += 1;

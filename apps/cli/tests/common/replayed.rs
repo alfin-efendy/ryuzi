@@ -127,7 +127,6 @@ fn body(rows: &[String]) -> Vec<String> {
 fn launch_steps(case: &Json, launch: &Json) -> Vec<Step> {
     let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
     let mut before = vec![String::new(); 40];
-    let mut picked = false;
     let reopens = launch["argv"].strings().iter().any(|arg| arg == "--resume");
     for step in launch["steps"].array() {
         let label = step["label"].str();
@@ -174,12 +173,11 @@ fn launch_steps(case: &Json, launch: &Json) -> Vec<Step> {
         } else if label.ends_with("-back") {
             wait_gone(label, DETAILED)
         } else if label == "picker" {
-            picked = true;
             wait_for(label, "Resume session")
         } else if label == "start" && !reopens {
             // A new Session's first screen holds only what varies with the product.
             sleep(label, 300)
-        } else if label == "start" || label.ends_with("-before") && picked {
+        } else if label == "start" || label.ends_with("-before") {
             wait_for(label, "CASE-DONE")
         } else if let Some(new) = new {
             wait_for(label, new)

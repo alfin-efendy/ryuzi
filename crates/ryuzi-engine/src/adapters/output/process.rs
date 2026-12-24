@@ -26,6 +26,31 @@ pub(super) fn unit_test() -> bool {
     cfg!(test)
 }
 
+/// The test build appends to the file `WHEEL_READ_LOG` names, when it is set, one line for each
+/// wheel report that scrolls the transcript: the nanoseconds from the first one to `read`, the
+/// time the shell read it. The wheel's acceleration goes by these times, which a test cannot
+/// take from its own side of the console. Any other build does nothing.
+pub fn report_wheel_read(read: std::time::Instant) {
+    #[cfg(feature = "testing")]
+    if let Some(log) = std::env::var_os("WHEEL_READ_LOG") {
+        use std::io::Write;
+        static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let nanos = read
+            .saturating_duration_since(*FIRST.get_or_init(|| read))
+            .as_nanos();
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log);
+        // A test that misses a line fails on the count.
+        if let Ok(mut file) = file {
+            let _ = writeln!(file, "{nanos}");
+        }
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = read;
+}
+
 /// The user explicitly selected the clipboard in the export dialog, or copied a mouse selection.
 /// The test build writes to the synthetic clipboard `CLIPBOARD_STAND_IN_LOG` names, when it is
 /// set, one JSON line per write in the form of tools/clipboard-stand-in's log.
