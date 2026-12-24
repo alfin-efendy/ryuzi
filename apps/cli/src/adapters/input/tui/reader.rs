@@ -173,12 +173,18 @@ pub(super) fn lines(
         let older = !frame.detailed && latest_shell.is_some_and(|last| index < last);
         match older.then(|| view::shell_preview(entry, width)).flatten() {
             Some(folded) => {
-                lines.extend(entry_lines(&folded, width, code, false));
+                lines.extend(entry_lines(&folded, width, code, false, frame.verbose));
                 if let Some(more) = lines.last_mut() {
                     more.push_str(EXPAND);
                 }
             }
-            None => lines.extend(entry_lines(entry, width, code, frame.detailed)),
+            None => lines.extend(entry_lines(
+                entry,
+                width,
+                code,
+                frame.detailed,
+                frame.verbose,
+            )),
         }
     }
     // A running group is read as one call: its count and hint, `tool error:` once a call of it
@@ -191,18 +197,17 @@ pub(super) fn lines(
         }
         (None, _) if !extra.ran.is_empty() => {
             lines.extend(
-                extra
-                    .ran
-                    .iter()
-                    .flat_map(|entry| entry_lines(entry, width, code, frame.detailed)),
+                extra.ran.iter().flat_map(|entry| {
+                    entry_lines(entry, width, code, frame.detailed, frame.verbose)
+                }),
             );
         }
         (None, Some((call, state))) => {
-            // A running command is cut as an ended one is, outside the detailed transcript
-            // (chunk-da1c6w77.js `x`, chunk-d6s07s7y.js).
+            // A running command is cut as an ended one is, outside the detailed transcript and
+            // the verbose view (chunk-da1c6w77.js `x`, chunk-d6s07s7y.js).
             let command = (call.strip_prefix("Bash ("))
                 .and_then(|rest| rest.strip_suffix(')'))
-                .filter(|_| !frame.detailed);
+                .filter(|_| !frame.detailed && !frame.verbose);
             let call = match command {
                 Some(command) => format!("Bash ({})", view::shortened_command(command)),
                 None => call.clone(),
@@ -280,8 +285,15 @@ pub(super) fn lines(
 /// a row of its own when `code` finds no grammar for it
 /// (fixtures/terminal/mermaid-fences-120x40.json, `seed-reader-*` and `default-reader-*`).
 /// `detailed` reads what the collapsed rows leave out
-/// (fixtures/terminal/screen-reader-details-120x40.json).
-fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool) -> Vec<String> {
+/// (fixtures/terminal/screen-reader-details-120x40.json). The `verbose` view reads a command
+/// whole.
+fn entry_lines(
+    entry: &Entry,
+    width: usize,
+    code: markdown::Code,
+    detailed: bool,
+    verbose: bool,
+) -> Vec<String> {
     let entry = printable::entry(entry, printable::Place::Read);
     let entry = entry.as_ref();
     match entry {
@@ -291,7 +303,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             .collect(),
         Entry::Summary(_) => Vec::new(),
         // A folded /loop tick is read only with the detailed transcript, as it is drawn.
-        Entry::Folded(folded) if detailed => entry_lines(folded, width, code, detailed),
+        Entry::Folded(folded) if detailed => entry_lines(folded, width, code, detailed, verbose),
         Entry::ToolError(error) if detailed => error.clone(),
         Entry::ToolError(_) => vec!["Invalid tool parameters".into()],
         Entry::CallError { detail, .. } if detailed => detail.clone(),
@@ -361,7 +373,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             result,
             ..
         } if title.starts_with("● Bash(") => {
-            let title = match detailed {
+            let title = match detailed || verbose {
                 true => title.into(),
                 false => view::shortened(title),
             };
@@ -379,7 +391,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             lines.extend(rows.filter_map(|row| flat(row)));
             lines
         }
-        Entry::Group(members) => group_lines(members, detailed),
+        Entry::Group(members) => group_lines(members, detailed, verbose),
         // A question's answers keep their bullets (screen-reader-questions-and-groups-120x40.json,
         // q-done and e-esc). A file change that no longer applied is a failed call.
         Entry::Answered { row, result } => {
@@ -573,7 +585,7 @@ fn result_lines(call: &str, result: &[String], failed: bool) -> Vec<String> {
 /// groups-120x40.json, r1 to r4 and b3). The detailed transcript reads each call with its
 /// result, without the space between its name and what it acts on
 /// (screen-reader-details-120x40.json, group and missing).
-fn group_lines(members: &[Folded], detailed: bool) -> Vec<String> {
+fn group_lines(members: &[Folded], detailed: bool, verbose: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let mut run: Vec<Folded> = Vec::new();
     let flush = |run: &mut Vec<Folded>, lines: &mut Vec<String>| {
@@ -593,7 +605,10 @@ fn group_lines(members: &[Folded], detailed: bool) -> Vec<String> {
             }
             Some((title, result)) if member.kind == Kind::Command => {
                 flush(&mut run, &mut lines);
-                let title = view::shortened(title);
+                let title = match verbose {
+                    true => title.into(),
+                    false => view::shortened(title),
+                };
                 lines.extend(call_lines(&title, result, member.failed));
             }
             _ if member.kind == Kind::Unshown => {}
@@ -1400,7 +1415,7 @@ mod tests {
     #[test]
     fn calls_and_groups_are_read_as_recorded() {
         let read = |path, failed| member(Kind::Read, path, failed);
-        let group = |members: &[Folded]| group_lines(members, false);
+        let group = |members: &[Folded]| group_lines(members, false, false);
         assert_eq!(
             group(&[
                 read(Some("sample.txt"), false),
@@ -1441,6 +1456,7 @@ mod tests {
                 &entry("  Ran 1 shell command", "● Bash(mkdir made)", &[NO_OUTPUT]),
                 120,
                 code,
+                false,
                 false
             ),
             ["tool: Bash (mkdir made)", "Done"]
@@ -1450,6 +1466,7 @@ mod tests {
                 &entry("  Ran 1 shell command", "● Bash(printf hello)", &["hello"]),
                 120,
                 code,
+                false,
                 false
             ),
             ["tool: Bash (printf hello)", "hello"]
@@ -1466,6 +1483,7 @@ mod tests {
                 ),
                 120,
                 code,
+                false,
                 false
             ),
             [
@@ -1496,7 +1514,7 @@ mod tests {
             theme: Some("dark"),
             level: Level::None,
         };
-        let read = |text: &str| entry_lines(&Entry::reply(text.into()), 120, code, false);
+        let read = |text: &str| entry_lines(&Entry::reply(text.into()), 120, code, false, false);
         assert_eq!(
             read("Before flow\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter flow"),
             [
@@ -1529,7 +1547,7 @@ mod tests {
             theme: Some("dark"),
             level: Level::None,
         };
-        entry_lines(entry, 120, code, detailed)
+        entry_lines(entry, 120, code, detailed, false)
     }
 
     fn change(path: &str, rows: &[&str], full: Option<Vec<String>>) -> Entry {
@@ -2119,6 +2137,46 @@ mod tests {
         let (lines, caret) = lines(&Frame::default(), &extra, 120);
         assert_eq!(lines[1..], ["$\u{a0} one", "two"]);
         assert_eq!(caret, Some((2, 2)));
+    }
+
+    /// chunk-da1c6w77.js `x` cuts only without `verbose`, which `G_` (chunk-d6s07s7y.js) passes
+    /// on: the verbose view mode reads a command whole, on its own, in its group and while it
+    /// runs.
+    #[test]
+    fn the_verbose_view_reads_a_whole_command() {
+        let title = "● Bash(: a\n: b\n: c)".to_owned();
+        let transcripts = [
+            Entry::Tool {
+                summary: "  Ran 1 shell command".into(),
+                title: title.clone(),
+                result: owned(&["out"]),
+                loaded: Vec::new(),
+            },
+            Entry::Group(vec![Folded {
+                kind: Kind::Command,
+                path: None,
+                failed: false,
+                detail: Some((title, owned(&["out"]))),
+            }]),
+        ];
+        let running = Extra {
+            call: Some(("Bash (: a\n: b\n: c)".into(), "Running…")),
+            ..Extra::default()
+        };
+        let read = |transcript: &[Entry], extra: &Extra| {
+            let frame = Frame {
+                verbose: true,
+                transcript,
+                ..Frame::default()
+            };
+            lines(&frame, extra, 200).0.join("\n")
+        };
+        for entry in transcripts {
+            let read = read(std::slice::from_ref(&entry), &Extra::default());
+            assert!(read.contains(": c)"), "{read:?}");
+        }
+        let read = read(&[], &running);
+        assert!(read.contains(": c)\nRunning…"), "{read:?}");
     }
 
     /// chunk-da1c6w77.js `x`: without the detailed transcript a command is read with two lines
