@@ -1284,13 +1284,16 @@ mod tests {
     /// `GIT_SSH`, `ssh`.
     #[test]
     fn a_fetch_on_windows_runs_the_users_ssh_in_batch_mode() {
-        let cases: &[(
-            Option<&str>,
-            Option<&str>,
-            Option<&str>,
-            Option<&str>,
-            Option<&str>,
-        )] = &[
+        /// `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_SSH_VARIANT`, what `core.sshCommand` says, and the
+        /// command ssh is started with.
+        type Case = (
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
+        );
+        let cases: &[Case] = &[
             // The variable's command is extended, and beats the configuration and GIT_SSH.
             (
                 Some("ssh -i key"),
