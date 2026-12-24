@@ -738,7 +738,7 @@ impl Team {
 pub enum Told {
     /// A row, its later lines under the first.
     Row(String),
-    /// A teammate's message: its sender, its short preview and its text.
+    /// A teammate's message: its sender, its one-line preview and its text.
     Message {
         from: String,
         summary: String,
@@ -801,24 +801,23 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
     Some(rows.collect())
 }
 
-/// The preview a wrapper's `attributes` hold, as [`Mail::wrapped`] wrote it, or for a message
-/// sent without one its `text` on one line.
+/// The first line of the preview a wrapper's `attributes` hold, as [`Mail::wrapped`] wrote it, or
+/// of the `text` of a message sent without one (chunk-tpy2495e.js `derive_summary` and `stt`).
 fn summary(attributes: &str, text: &str) -> String {
     let written = attributes
         .split_once(" summary=\"")
         .and_then(|(_, rest)| rest.split_once('"'));
-    match written {
+    let whole = match written {
         // `&amp;` last, so that an entity the text itself held stays one.
         Some((written, _)) => written
             .replace("&quot;", "\"")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&amp;", "&"),
-        None => {
-            let words: Vec<&str> = text.split_whitespace().collect();
-            cut(&words.join(" "), PREVIEW)
-        }
-    }
+        None => text.to_owned(),
+    };
+    let first = whole.trim().lines().next().unwrap_or_default();
+    cut(first.trim_end(), PREVIEW)
 }
 
 /// The description of the teammate a TaskStop result says it stopped, for the rows a Client

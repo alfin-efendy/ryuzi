@@ -1921,6 +1921,8 @@ const BACKGROUND: &str = "terminal/screen-reader-background-entries-120x40.json"
 const MATE: &str = "You are a teammate in a team of agents";
 /// What only a Workflow agent's request holds: the first sentence of its instructions.
 const AGENT: &str = "You are an agent that a workflow script started.";
+/// The prompt's line, which a transcript starts with.
+const PROMPT: &str = "you: Run it.";
 
 /// One launch in the screen-reader mode that sends `Run it.` and runs `steps`: the mock answers
 /// `replies`, each script under the directive lines it opens with, the Workspace's local settings
@@ -1974,15 +1976,6 @@ fn ended(label: &str, reply: &str) -> [Step; 2] {
     ]
 }
 
-/// The end of the Turn that tells the lead of its run. A launched run leaves earlier frames' rows
-/// on the screen, so its end is the Turn's own row and not the absence of one.
-fn told(label: &str, reply: &str) -> [Step; 2] {
-    [
-        wait_for_within(&format!("{label}-reply"), reply, 30_000),
-        wait_for_within(label, "· done ", 30_000),
-    ]
-}
-
 /// Ctrl+O and Ctrl+O again, as the steps `<tag>detail` and `<tag>back`.
 fn toggle(tag: &str) -> [Step; 4] {
     [
@@ -2017,8 +2010,9 @@ fn untold(line: &str) -> String {
     }
 }
 
-/// From the last line that starts with `from`, the newest copy of it, the screen after `step`
-/// shows `count` lines of the recorded snapshot `label` of the launch `name`.
+/// From the only line that starts with `from`, the screen after `step` shows `count` lines of the
+/// recorded snapshot `label` of the launch `name`: the lines under them, with no row of an earlier
+/// frame left on the screen.
 fn assert_span(
     capture: &Capture,
     step: &str,
@@ -2026,19 +2020,25 @@ fn assert_span(
     from: &str,
     count: usize,
     ws: &Path,
-) {
-    let span = |lines: Vec<String>, from: &str| {
-        let at = (lines.iter().rposition(|line| line.starts_with(from)))
+) -> Vec<String> {
+    let span = |mut lines: Vec<String>, from: &str| {
+        let starts = |line: &String| line.starts_with(from);
+        let at = (lines.iter().position(starts))
             .unwrap_or_else(|| panic!("{name}, {step}: no line {from:?} in {lines:#?}"));
-        lines.into_iter().skip(at).take(count).collect::<Vec<_>>()
+        let last = lines.iter().rposition(starts);
+        assert_eq!(last, Some(at), "{name}, {step}: {from:?} twice: {lines:#?}");
+        let mut lines = lines.split_off(at);
+        let under = lines.split_off(count.min(lines.len()));
+        (lines, under)
     };
-    let want = span(recorded_lines(name, label), from);
+    let (want, _) = span(recorded_lines(name, label), from);
     let shown: Vec<String> = capture.screen(step)["rows"]
         .array()
         .iter()
         .map(|row| row.str().trim_end().to_owned())
+        .filter(|line| !is_effort(line))
         .collect();
-    let shown = span(shown, &ours(from, ws));
+    let (shown, under) = span(shown, &ours(from, ws));
     assert_eq!(shown.len(), want.len(), "{name}, {step}: {shown:#?}");
     for (actual, want) in shown.iter().zip(&want) {
         let want = untold(&ours(want, ws));
@@ -2048,13 +2048,7 @@ fn assert_span(
             "{name}, {step}: {shown:#?}, recorded {want:?}"
         );
     }
-}
-
-/// A collapsed call and, from its row that starts with `row`, that row and the two lines under it.
-/// The two are compared apart: a launched run leaves rows of an earlier frame between them.
-fn assert_call(capture: &Capture, step: &str, recorded: (&str, &str), row: &str, ws: &Path) {
-    assert_span(capture, step, recorded, "tool: Workflow", 1, ws);
-    assert_span(capture, step, recorded, row, 3, ws);
+    under
 }
 
 /// A tool call as a reply of the lead or of a teammate.
@@ -2110,20 +2104,24 @@ fn ctrl_o_reads_a_teammates_message() {
     let (capture, ws) = background_run(&replies, "Agent", &teams, steps);
     let row = "Message from @alpha";
     for step in ["before", "back"] {
-        assert_span(&capture, step, ("teammate", "before"), row, 3, &ws);
+        // Its rows to the last under the footer, then the draft's. The notice of a teammate that
+        // started stands above that for a time, which the recording's snapshots come after.
+        let under = assert_span(&capture, step, ("teammate", "before"), row, 7, &ws);
+        let under: Vec<&str> = under.iter().map(String::as_str).collect();
+        let under = under
+            .strip_prefix(&["1 teammate started"])
+            .unwrap_or(&under);
+        assert_eq!(under[0], "$", "{step}: {under:#?}");
     }
     let detail = ("teammate", "detail");
-    assert_span(&capture, "detail", detail, "@ alpha", 7, &ws);
+    let under = assert_span(&capture, "detail", detail, "@ alpha", 7, &ws);
     // The long line stands without the indent of the list the reference keeps it in: Ryuzi's
     // Markdown ends the list at a line that is not indented.
-    let rows = capture.screen("detail")["rows"].array();
-    let rows: Vec<&str> = rows.iter().map(Json::str).collect();
-    let at = (rows.iter().rposition(|row| row.starts_with("@ alpha"))).unwrap();
     let recorded = recorded_lines(detail.0, detail.1);
-    for (actual, want) in rows[at + 7..at + 9].iter().zip(&recorded[15..17]) {
-        assert_eq!(actual.trim_end(), want.trim_start(), "{rows:#?}");
+    for (actual, want) in under[..2].iter().zip(&recorded[15..17]) {
+        assert_eq!(actual, want.trim_start(), "{under:#?}");
     }
-    assert_eq!(rows[at + 9].trim_end(), recorded[17], "{rows:#?}");
+    assert_eq!(under[2..4], recorded[17..19], "{under:#?}");
 }
 
 /// A Workflow's call is read after `tool:`, or `tool error:` when it launched none, its row after
@@ -2138,32 +2136,33 @@ fn ctrl_o_reads_a_workflows_script_under_its_label() {
         let meta = format!("name: '{name}', description: '{description}', phases: []");
         format!("export const meta = {{ {meta} }};\n{body}\n")
     };
+    // The rows compared of each transcript: the failed run's to its completion row, whose words
+    // hold a stack of the reference's own.
     let ran = [
         (
             "workflow-ok",
-            "done: ",
+            (11, 13),
             script("ok-one", "Succeeding flow", "return { a: 1 };"),
         ),
         (
             "workflow-fail",
-            "failed: ",
+            (5, 8),
             script("fail-one", "Failing flow", "throw new Error('BOOM-FAIL');"),
         ),
     ];
-    let call = "tool: Workflow";
-    for (name, row, script) in ran {
+    for (name, (collapsed, detailed), script) in ran {
         let replies = [
             workflow_call(&script),
             lead_says("", "LAUNCHED-ONE"),
             lead_says("", "NOTIFIED-ONE"),
         ];
-        let mut steps = told("before", "NOTIFIED-ONE").to_vec();
+        let mut steps = ended("before", "NOTIFIED-ONE").to_vec();
         steps.extend(toggle(""));
         let (capture, ws) = background_run(&replies, "Workflow", &[], steps);
         for step in ["before", "back"] {
-            assert_call(&capture, step, (name, "before"), row, &ws);
+            assert_span(&capture, step, (name, "before"), PROMPT, collapsed, &ws);
         }
-        assert_span(&capture, "detail", (name, "detail"), call, 7, &ws);
+        assert_span(&capture, "detail", (name, "detail"), PROMPT, detailed, &ws);
     }
     let invalid =
         "export const meta = { name: 'bad-one', description: 'Broken flow' };\nreturn {;\n";
@@ -2174,12 +2173,9 @@ fn ctrl_o_reads_a_workflows_script_under_its_label() {
     let call = "tool error: Workflow";
     // The words after the error's name are the compiler's own.
     for (step, count) in [("before", 1), ("detail", 3)] {
-        assert_span(&capture, step, ("workflow-invalid", step), call, count, &ws);
-        let rows = capture.screen(step)["rows"].array();
-        let rows: Vec<&str> = rows.iter().map(Json::str).collect();
-        let at = (rows.iter().rposition(|row| row.starts_with(call))).unwrap();
+        let under = assert_span(&capture, step, ("workflow-invalid", step), call, count, &ws);
         let error = "Error: Invalid workflow script: ";
-        assert!(rows[at + count].starts_with(error), "{step}: {rows:#?}");
+        assert!(under[0].starts_with(error), "{step}: {under:#?}");
     }
 }
 
@@ -2206,20 +2202,18 @@ fn ctrl_o_reads_a_wait_while_it_waits_and_after_it_ended() {
         30_000,
     )];
     steps.extend(toggle("held-"));
-    steps.extend(told("before", "NOTIFIED-ONE"));
+    steps.extend(ended("before", "NOTIFIED-ONE"));
     steps.extend(toggle(""));
     let (capture, ws) = background_run(&replies, "Workflow", &[], steps);
-    let call = "tool: Workflow";
     for step in ["held-before", "held-back"] {
         let recorded = ("waiting", "held-before");
-        assert_call(&capture, step, recorded, "Running in background", &ws);
+        assert_span(&capture, step, recorded, PROMPT, 8, &ws);
     }
     let held = ("waiting", "held-detail");
-    assert_span(&capture, "held-detail", held, call, 8, &ws);
-    // The wait's earlier frames push the call's line off the screen; the held steps read it.
+    assert_span(&capture, "held-detail", held, PROMPT, 10, &ws);
     for step in ["before", "back"] {
-        assert_span(&capture, step, ("waiting", "before"), "done: ", 3, &ws);
+        assert_span(&capture, step, ("waiting", "before"), PROMPT, 11, &ws);
     }
     let detail = ("waiting", "detail");
-    assert_span(&capture, "detail", detail, call, 8, &ws);
+    assert_span(&capture, "detail", detail, PROMPT, 14, &ws);
 }

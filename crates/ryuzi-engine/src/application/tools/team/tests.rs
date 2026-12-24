@@ -203,8 +203,9 @@ fn the_lead_gets_a_teammates_messages_before_its_notice() {
     );
 }
 
-/// A message's summary is read back from the wrapper's attribute; a message sent without one has
-/// its words on one line (screen-reader-background-entries-120x40.json, teammate-bare).
+/// A message's summary is the first line of the wrapper's attribute, or of its text when it was
+/// sent without one, in at most 200 characters (chunk-tpy2495e.js `derive_summary` and `stt`;
+/// screen-reader-background-entries-120x40.json, teammate-bare).
 #[test]
 fn a_teammates_message_keeps_its_summary_and_its_text() {
     let (team, _) = team();
@@ -213,7 +214,8 @@ fn a_teammates_message_keeps_its_summary_and_its_text() {
             .unwrap();
     };
     send(Some("\"quoted\" <b> & more"), "first\n\nsecond");
-    send(None, "BARE-LINE of\na message.");
+    send(Some(" one\ntwo"), "text");
+    send(None, "\n BARE-LINE of  it \na message.");
     send(None, &"word ".repeat(60));
     let told = mail_rows(&team.take_mail().unwrap()).unwrap();
     let message = |summary: &str, text: &str| Told::Message {
@@ -227,7 +229,8 @@ fn a_teammates_message_keeps_its_summary_and_its_text() {
         told,
         [
             message("\"quoted\" <b> & more", "first\n\nsecond"),
-            message("BARE-LINE of a message.", "BARE-LINE of\na message."),
+            message("one", "text"),
+            message("BARE-LINE of  it", "\n BARE-LINE of  it \na message."),
             message(&cut, &long),
         ]
     );

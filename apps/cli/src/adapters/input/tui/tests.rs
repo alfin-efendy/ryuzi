@@ -15532,6 +15532,11 @@ fn every_kind_of_entry_loses_its_control_characters() {
             summary: Some(p()),
             body: p(),
         },
+        view::Entry::PeerMessage {
+            name: p(),
+            summary: None,
+            body: p(),
+        },
         view::Entry::AgentPrompt {
             from_main: true,
             prompt: p(),

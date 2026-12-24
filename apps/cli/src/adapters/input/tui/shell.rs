@@ -3603,7 +3603,7 @@ impl Shell<'_> {
                     call: self.conversation.reader_call(),
                     digits,
                     permission: numbered == Some(true),
-                    draft: (draft.text(), wrap::cells(&before)),
+                    draft: (draft.text(), before),
                     question: self.conversation.reader_question(),
                     group: self.conversation.reader_group(
                         Instant::now(),
