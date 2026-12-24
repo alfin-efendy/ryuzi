@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/74
 type: story
 title: "Show a running sub-agent's spinner and progress summary in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [06, 72]
 covers: [R8, R22]
 areas: [tui-agent-views, agent-progress]
