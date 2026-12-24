@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: the mermaid ADR renumbered 0089 to 0090 because main took 0089; no other content changed)"
-approved_digest: "sha256:b16af3a1b22920b11c7db9809a5ef75eb91797e9d1ae210c31938e531397c030"
+approved: "2026-12-24 by alfin-efendy (delegated to the orchestrator: R43 now says 'in; Deviates: ADR 0095', written by F12's image-resize hot fix de56c58f; no other content changed)"
+approved_digest: "sha256:a6c80045854fa433c5d7c50fd34c7424a0302fa7e957ac8a59a791f70746db22"
 language: id
 published: []
 tickets: ""
