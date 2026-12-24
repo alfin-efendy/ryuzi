@@ -1643,22 +1643,13 @@ fn copy_soft_wraps(name: &str) {
         steps.push(raw(&format!("open-{i}"), click.str()));
         steps.push(wait_for(&format!("opened-{i}"), "⎿"));
     }
-    // Ryuzi draws each row of a table on one screen row, cut at the screen's edge (the gap of
-    // R22): the recorded drags over its wrapped cell are not replayed, and the rows under the
-    // table are one higher.
-    let table = name == "table";
-    let up = |row: usize| if table && row >= 16 { row - 1 } else { row };
-    let drags: Vec<&Json> = case["steps"]
-        .array()
-        .iter()
-        .filter(|drag| !table || drag["from"][0].integer() >= 16)
-        .collect();
+    let drags = case["steps"].array();
     // A click on the blank row under the header, before each drag so that a press near the one
     // before it is not the second of a double click, and before the exit keys so that they exit.
     let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
-    for drag in &drags {
+    for drag in drags {
         let report = |button: u8, end: char, at: &Json| {
-            let (row, column) = (up(at[0].integer() as usize), at[1].integer());
+            let (row, column) = (at[0].integer(), at[1].integer());
             format!("[<{button};{};{}{end}", column + 1, row + 1)
         };
         let (from, to) = (&drag["from"], &drag["to"]);
@@ -1668,7 +1659,7 @@ fn copy_soft_wraps(name: &str) {
             report(0, 'm', to),
         ]
         .concat();
-        assert!(table || sent == drag["raw"].str(), "{name}: {sent:?}");
+        assert_eq!(sent, drag["raw"].str(), "{name}");
         steps.push(raw(drag["label"].str(), &format!("{clear}{sent}")));
     }
     steps.push(raw("cleared", clear));
@@ -1698,10 +1689,7 @@ fn copy_soft_wraps(name: &str) {
     };
     for (at, recorded) in rows {
         let at: usize = at.parse().unwrap();
-        if table && (8..16).contains(&at) {
-            continue;
-        }
-        let drawn = mask(&row(first, up(at)));
+        let drawn = mask(&row(first, at));
         // The header names the workspace and the product.
         let same = match recorded.str() {
             "{completion}" => drawn.starts_with("✻ "),
@@ -1717,10 +1705,7 @@ fn copy_soft_wraps(name: &str) {
     for (index, drag) in drags.iter().enumerate() {
         let label = drag["label"].str();
         let drawn = selection(capture.screen(label));
-        let recorded: Vec<_> = recorded_selection(drag)
-            .into_iter()
-            .map(|(row, from, to)| (up(row), from, to))
-            .collect();
+        let recorded = recorded_selection(drag);
         if drawn != recorded {
             wrong.push(format!("{label}: inverse {drawn:?}, recorded {recorded:?}"));
         }

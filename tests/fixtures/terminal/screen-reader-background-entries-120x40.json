@@ -1,0 +1,1211 @@
+{
+ "case": "screen-reader-background-entries-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "b4e6a0d2-31c5-4f8e-9a77-2d5c8e1f6b90",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set by the harness.",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "userSettings": {
+  "theme": "auto",
+  "disableAutoMode": "disable"
+ },
+ "localSettings": "each launch allows the tools it calls: Agent and SendMessage (teammate), Workflow (workflow and waiting cases), none (peer)",
+ "placeholders": "{productName} v{version} is the reference's name and version; {pastVerb} a random past-tense verb; {seconds} elapsed whole seconds; {clock} the local time as h:mm AM/PM; {stamp} the local time as hh:mm AM/PM before a reply's Model; {bundle} a file of the reference's own bundle in a script's stack. 'claude:' labels the reference's replies, 'done:' and 'failed:' stand for the tick and the cross of a run's row, 'tool:' and 'tool error:' for a call's bullet.",
+ "recording": "driver/f02_115_cases.py of the comparator harness's case folder f02-115, one run per case with pwsh -NoProfile -File stock-run.ps1 -Dir <case folder> -File driver/f02_115_cases.py -Case <case>; smoke check pin 22c67de30d21ccd5; built by driver/f02_115_build.py. Every launch runs with --ax-screen-reader. Snapshots hold the non-blank rows (trimmed at the end; a row number that is missing is a blank row), the cursor and, in scrolledOff, the lines that left the screen since the snapshot before.",
+ "coverage": "Recorded, each before Ctrl+O, after it and after a second Ctrl+O: a teammate's message with a summary (Markdown, a list and a line wider than the screen) and one sent without a summary; a message of another session with the same kind of body; a Workflow that succeeds, one whose run fails and one whose script its input check refuses; a Workflow with one agent, while the lead waits for it and after it ended. Not recorded: a teammate's or a session's message that arrives during a running Turn, several messages of one sender in one mail, a message of a session without a name, a Workflow refused by the launch's compile check, denied, rejected, stopped or cancelled, a Workflow of a reopened session, a wait for background agents, Ctrl+O while a Turn runs or a prompt is open, the verbose setting and every size other than 120x40.",
+ "launches": [
+  {
+   "name": "teammate",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "agent teams on, teammateMode in-process. Lead: Agent {name: 'alpha', description: 'Worker Alpha', subagent_type: 'general-purpose'}, then replies SPAWNED, NOTED-ONE. Teammate alpha, its first reply held 5 s: SendMessage {to: 'team-lead', summary: 'alpha reports', message: 'MATE-FIRST line of the report.\\n\\nIt has **bold** words and `code`.\\n\\n- item one\\n- item two\\nmate01 mate02 mate03 mate04 mate05 mate06 mate07 mate08 mate09 mate10 mate11 mate12 mate13 mate14 mate15 mate16 mate17 mate18 mate19 mate20 mate21 mate22 mate23 mate24 mate25 mate26 mate27 mate28 mate29 mate30'}, then reply ALPHA-ONE.",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for NOTED-ONE, snapshot run 4 s later",
+    "6 s idle",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6453,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "go",
+     "atMs": 18007,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "claude: SPAWNED",
+      "7": "Message from @alpha (ctrl+o to expand)",
+      "8": "Teammate @alpha finished",
+      "9": "ALPHA-ONE",
+      "10": "claude: NOTED-ONE",
+      "11": "manual mode on  ·  ↓ to manage",
+      "12": "● main",
+      "13": "◯  alpha Worker Alpha idle",
+      "14": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 27439,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "claude: SPAWNED",
+      "7": "Message from @alpha (ctrl+o to expand)",
+      "8": "Teammate @alpha finished",
+      "9": "ALPHA-ONE",
+      "10": "claude: NOTED-ONE",
+      "11": "manual mode on  ·  ↓ to manage",
+      "12": "● main",
+      "13": "◯  alpha Worker Alpha idle",
+      "14": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 31336,
+     "cursor": {
+      "row": 21,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "{stamp} claude-opus-5-5",
+      "7": "claude: SPAWNED",
+      "8": "@ alpha  alpha reports",
+      "9": "MATE-FIRST line of the report.",
+      "11": "It has bold words and code.",
+      "13": "- item one",
+      "14": "- item two",
+      "15": "  mate01 mate02 mate03 mate04 mate05 mate06 mate07 mate08 mate09 mate10 mate11 mate12 mate13 mate14 mate15 mate16 mate17",
+      "16": " mate18 mate19 mate20 mate21 mate22 mate23 mate24 mate25 mate26 mate27 mate28 mate29 mate30",
+      "17": "Teammate @alpha finished",
+      "18": "ALPHA-ONE",
+      "19": "{stamp} claude-opus-5-5",
+      "20": "claude: NOTED-ONE",
+      "21": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 35259,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "claude: SPAWNED",
+      "7": "Message from @alpha (ctrl+o to expand)",
+      "8": "Teammate @alpha finished",
+      "9": "ALPHA-ONE",
+      "10": "claude: NOTED-ONE",
+      "11": "manual mode on  ·  ↓ to manage",
+      "12": "● main",
+      "13": "◯  alpha Worker Alpha idle",
+      "14": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 35818,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "teammate-bare",
+   "run": 2,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "agent teams on, teammateMode in-process. Lead: Agent {name: 'alpha', description: 'Worker Alpha', subagent_type: 'general-purpose'}, then replies SPAWNED, NOTED-ONE. Teammate alpha, its first reply held 5 s: SendMessage {to: 'team-lead', message: 'BARE-LINE of a message.'}, without a summary, then reply ALPHA-ONE.",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for NOTED-ONE, snapshot run 4 s later",
+    "6 s idle",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6448,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "go",
+     "atMs": 18114,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "claude: SPAWNED",
+      "7": "Message from @alpha (ctrl+o to expand)",
+      "8": "Teammate @alpha finished",
+      "9": "ALPHA-ONE",
+      "10": "claude: NOTED-ONE",
+      "11": "manual mode on  ·  ↓ to manage",
+      "12": "● main",
+      "13": "◯  alpha Worker Alpha idle",
+      "14": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 27531,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "claude: SPAWNED",
+      "7": "Message from @alpha (ctrl+o to expand)",
+      "8": "Teammate @alpha finished",
+      "9": "ALPHA-ONE",
+      "10": "claude: NOTED-ONE",
+      "11": "manual mode on  ·  ↓ to manage",
+      "12": "● main",
+      "13": "◯  alpha Worker Alpha idle",
+      "14": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 31431,
+     "cursor": {
+      "row": 14,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "{stamp} claude-opus-5-5",
+      "7": "claude: SPAWNED",
+      "8": "@ alpha  BARE-LINE of a message.",
+      "9": "BARE-LINE of a message.",
+      "10": "Teammate @alpha finished",
+      "11": "ALPHA-ONE",
+      "12": "{stamp} claude-opus-5-5",
+      "13": "claude: NOTED-ONE",
+      "14": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 35335,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Agent (Worker Alpha)",
+      "6": "claude: SPAWNED",
+      "7": "Message from @alpha (ctrl+o to expand)",
+      "8": "Teammate @alpha finished",
+      "9": "ALPHA-ONE",
+      "10": "claude: NOTED-ONE",
+      "11": "manual mode on  ·  ↓ to manage",
+      "12": "● main",
+      "13": "◯  alpha Worker Alpha idle",
+      "14": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 35970,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "peer",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "replies PEER-NOTED. 9 s after the session registered its inbox in its profile, the driver wrote to that pipe the auth line and one user message from 'uds:\\\\.\\pipe\\LOCAL\\f02115-peer': <cross-session-message from=... from-name=\"builder\" from-mode=\"prompting\"> with the body 'PEER-FIRST line of the message.\\n\\nIt has **bold** words and `code`.\\n\\n- item one\\n- item two\\npeer01 peer02 peer03 peer04 peer05 peer06 peer07 peer08 peer09 peer10 peer11 peer12 peer13 peer14 peer15 peer16 peer17 peer18 peer19 peer20 peer21 peer22 peer23 peer24 peer25 peer26 peer27 peer28 peer29 peer30'",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "wait for PEER-NOTED, snapshot got 4 s later",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6440,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "got",
+     "atMs": 15044,
+     "cursor": {
+      "row": 8,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Message from @builder: PEER-FIRST line of the message. (ctrl+o to expand)",
+      "5": "claude: PEER-NOTED",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 18457,
+     "cursor": {
+      "row": 8,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Message from @builder: PEER-FIRST line of the message. (ctrl+o to expand)",
+      "5": "claude: PEER-NOTED",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 22342,
+     "cursor": {
+      "row": 16,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "@ builder",
+      "5": "PEER-FIRST line of the message.",
+      "7": "It has bold words and code.",
+      "9": "- item one",
+      "10": "- item two",
+      "11": "  peer01 peer02 peer03 peer04 peer05 peer06 peer07 peer08 peer09 peer10 peer11 peer12 peer13 peer14 peer15 peer16 peer17",
+      "12": " peer18 peer19 peer20 peer21 peer22 peer23 peer24 peer25 peer26 peer27 peer28 peer29 peer30",
+      "13": "{stamp} claude-opus-5-5",
+      "14": "claude: PEER-NOTED",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 26228,
+     "cursor": {
+      "row": 8,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Message from @builder: PEER-FIRST line of the message. (ctrl+o to expand)",
+      "5": "claude: PEER-NOTED",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 26755,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "workflow-ok",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Workflow {script: \"export const meta = { name: 'ok-one', description: 'Succeeding flow', phases: [] };\\nreturn { a: 1 };\\n\"}, then replies LAUNCHED-ONE and NOTIFIED-ONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for NOTIFIED-ONE, snapshot run 4 s later",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6429,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 12499,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Succeeding flow)",
+      "6": "done: Completed in {seconds}s",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Succeeding flow\" completed · {seconds}s",
+      "10": "claude: NOTIFIED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "◯  ok-one 0%  {seconds}s",
+      "14": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 15929,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Succeeding flow)",
+      "6": "done: Completed in {seconds}s",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Succeeding flow\" completed · {seconds}s",
+      "10": "claude: NOTIFIED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "◯  ok-one 0%  {seconds}s",
+      "14": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 19823,
+     "cursor": {
+      "row": 16,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (export const meta = { name: 'ok-one', description: 'Succeeding flow', phases: [] };",
+      "6": "return { a: 1 };",
+      "7": ")",
+      "8": "done: Completed in {seconds}s",
+      "9": "{stamp} claude-opus-5-5",
+      "10": "claude: LAUNCHED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "Dynamic workflow \"Succeeding flow\" completed · {seconds}s",
+      "13": "{stamp} claude-opus-5-5",
+      "14": "claude: NOTIFIED-ONE",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 23719,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Succeeding flow)",
+      "6": "done: Completed in {seconds}s",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Succeeding flow\" completed · {seconds}s",
+      "10": "claude: NOTIFIED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "◯  ok-one 0%  {seconds}s",
+      "14": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 24245,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "workflow-fail",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Workflow {script: \"export const meta = { name: 'fail-one', description: 'Failing flow', phases: [] };\\nthrow new Error('BOOM-FAIL');\\n\"}, then replies LAUNCHED-ONE and NOTIFIED-ONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for NOTIFIED-ONE, snapshot run 4 s later",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6447,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 12500,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Failing flow)",
+      "6": "failed: Failed in {seconds}s",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Failing flow\" failed: Error: BOOM-FAIL at <anonymous> (workflow.js:2:7) at workflow.js:4:1271 at",
+      "10": "runInContext (native) at s$r ({bundle}.js:111:8646) at <anonymous>",
+      "11": "({bundle}.js:5:12661) · {seconds}s",
+      "12": "claude: NOTIFIED-ONE",
+      "13": "{pastVerb} for {seconds}s · done {clock}",
+      "14": "manual mode on",
+      "15": "◯  fail-one 0%  {seconds}s",
+      "16": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 15921,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Failing flow)",
+      "6": "failed: Failed in {seconds}s",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Failing flow\" failed: Error: BOOM-FAIL at <anonymous> (workflow.js:2:7) at workflow.js:4:1271 at",
+      "10": "runInContext (native) at s$r ({bundle}.js:111:8646) at <anonymous>",
+      "11": "({bundle}.js:5:12661) · {seconds}s",
+      "12": "claude: NOTIFIED-ONE",
+      "13": "{pastVerb} for {seconds}s · done {clock}",
+      "14": "manual mode on",
+      "15": "◯  fail-one 0%  {seconds}s",
+      "16": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 19793,
+     "cursor": {
+      "row": 18,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (export const meta = { name: 'fail-one', description: 'Failing flow', phases: [] };",
+      "6": "throw new Error('BOOM-FAIL');",
+      "7": ")",
+      "8": "failed: Failed in {seconds}s",
+      "9": "{stamp} claude-opus-5-5",
+      "10": "claude: LAUNCHED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "Dynamic workflow \"Failing flow\" failed: Error: BOOM-FAIL at <anonymous> (workflow.js:2:7) at workflow.js:4:1271 at",
+      "13": "runInContext (native) at s$r ({bundle}.js:111:8646) at <anonymous>",
+      "14": "({bundle}.js:5:12661) · {seconds}s",
+      "15": "{stamp} claude-opus-5-5",
+      "16": "claude: NOTIFIED-ONE",
+      "17": "{pastVerb} for {seconds}s · done {clock}",
+      "18": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 23675,
+     "cursor": {
+      "row": 16,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Failing flow)",
+      "6": "failed: Failed in {seconds}s",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Failing flow\" failed: Error: BOOM-FAIL at <anonymous> (workflow.js:2:7) at workflow.js:4:1271 at",
+      "10": "runInContext (native) at s$r ({bundle}.js:111:8646) at <anonymous>",
+      "11": "({bundle}.js:5:12661) · {seconds}s",
+      "12": "claude: NOTIFIED-ONE",
+      "13": "{pastVerb} for {seconds}s · done {clock}",
+      "14": "manual mode on",
+      "15": "◯  fail-one 0%  {seconds}s",
+      "16": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 24247,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "workflow-invalid",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Workflow {script: \"export const meta = { name: 'bad-one', description: 'Broken flow' };\\nreturn {;\\n\"}, which its input check refuses, then reply CASE-DONE",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for CASE-DONE, snapshot run 4 s later",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6428,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 12455,
+     "cursor": {
+      "row": 17,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Workflow (export const meta = { name: 'bad-one', description: 'Broken flow' }; … +2 lines)",
+      "6": "Error: Invalid workflow script: Script parse error: Unexpected token (2:8)",
+      "8": "return {;",
+      "9": "        ^",
+      "11": "Workflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces, generics)",
+      "12": " and broken string quoting or escaping.",
+      "13": "Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "14": "claude: CASE-DONE",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "manual mode on",
+      "17": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 15866,
+     "cursor": {
+      "row": 17,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Workflow (export const meta = { name: 'bad-one', description: 'Broken flow' }; … +2 lines)",
+      "6": "Error: Invalid workflow script: Script parse error: Unexpected token (2:8)",
+      "8": "return {;",
+      "9": "        ^",
+      "11": "Workflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces, generics)",
+      "12": " and broken string quoting or escaping.",
+      "13": "Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "14": "claude: CASE-DONE",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "manual mode on",
+      "17": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 19751,
+     "cursor": {
+      "row": 19,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Workflow (export const meta = { name: 'bad-one', description: 'Broken flow' };",
+      "6": "return {;",
+      "7": ")",
+      "8": "Error: Invalid workflow script: Script parse error: Unexpected token (2:8)",
+      "10": "return {;",
+      "11": "        ^",
+      "13": "Workflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces, generics)",
+      "14": " and broken string quoting or escaping.",
+      "15": "Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "16": "{stamp} claude-opus-5-5",
+      "17": "claude: CASE-DONE",
+      "18": "{pastVerb} for {seconds}s · done {clock}",
+      "19": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 23640,
+     "cursor": {
+      "row": 17,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool error: Workflow (export const meta = { name: 'bad-one', description: 'Broken flow' }; … +2 lines)",
+      "6": "Error: Invalid workflow script: Script parse error: Unexpected token (2:8)",
+      "8": "return {;",
+      "9": "        ^",
+      "11": "Workflow scripts must be plain JavaScript — common causes are TypeScript syntax (type annotations, interfaces, generics)",
+      "12": " and broken string quoting or escaping.",
+      "13": "Load the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.",
+      "14": "claude: CASE-DONE",
+      "15": "{pastVerb} for {seconds}s · done {clock}",
+      "16": "manual mode on",
+      "17": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 24172,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "waiting",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "provider": "Workflow {script: \"export const meta = { name: 'wait-one', description: 'Waiting flow', phases: [] };\\nconst r = await agent('WFAGENT: answer with one word');\\nreturn r;\\n\"}, then replies LAUNCHED-ONE and NOTIFIED-ONE. The workflow's agent: its reply AGENT-DONE held 25 s.",
+   "stepsLegend": [
+    "first: 6 s idle, snapshot start",
+    "type 'Run it.', Enter, wait for LAUNCHED-ONE, snapshot run 4 s later",
+    "while the workflow runs: snapshot held-before, Ctrl+O, snapshot held-detail, Ctrl+O, snapshot held-back",
+    "wait for NOTIFIED-ONE, snapshot ended 4 s later",
+    "snapshot before",
+    "Ctrl+O, snapshot detail 3 s later",
+    "Ctrl+O, snapshot back 3 s later",
+    "Ctrl+C twice"
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6431,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "run",
+     "atMs": 13602,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Waiting flow)",
+      "6": "Running in background · /workflows to monitor and save · medium size (/config)",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "manual mode on",
+      "10": "◯  wait-one 0%  0/1 · {seconds}s",
+      "11": "$"
+     }
+    },
+    {
+     "label": "held-before",
+     "atMs": 16111,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Waiting flow)",
+      "6": "Running in background · /workflows to monitor and save · medium size (/config)",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "manual mode on",
+      "10": "◯  wait-one 0%  0/1 · {seconds}s",
+      "11": "$"
+     }
+    },
+    {
+     "label": "held-detail",
+     "atMs": 19005,
+     "cursor": {
+      "row": 13,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (export const meta = { name: 'wait-one', description: 'Waiting flow', phases: [] };",
+      "6": "const r = await agent('WFAGENT: answer with one word');",
+      "7": "return r;",
+      "8": ")",
+      "9": "Running in background · /workflows to monitor and save · medium size (/config)",
+      "10": "{stamp} claude-opus-5-5",
+      "11": "claude: LAUNCHED-ONE",
+      "12": "Waiting for 1 dynamic workflow to finish",
+      "13": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "held-back",
+     "atMs": 21883,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Waiting flow)",
+      "6": "Running in background · /workflows to monitor and save · medium size (/config)",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "manual mode on",
+      "10": "◯  wait-one 0%  0/1 · {seconds}s",
+      "11": "$"
+     }
+    },
+    {
+     "label": "ended",
+     "atMs": 37461,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Waiting flow)",
+      "6": "done: Completed in {seconds}s · 1 agent · 13 tokens",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Waiting flow\" completed · {seconds}s",
+      "10": "claude: NOTIFIED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "◯  wait-one 100%  1/1 · {seconds}s · ↓ 13 tokens",
+      "14": "$"
+     }
+    },
+    {
+     "label": "before",
+     "atMs": 40876,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Waiting flow)",
+      "6": "done: Completed in {seconds}s · 1 agent · 13 tokens",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Waiting flow\" completed · {seconds}s",
+      "10": "claude: NOTIFIED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "◯  wait-one 100%  1/1 · {seconds}s · ↓ 13 tokens",
+      "14": "$"
+     }
+    },
+    {
+     "label": "detail",
+     "atMs": 44755,
+     "cursor": {
+      "row": 17,
+      "col": 75,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (export const meta = { name: 'wait-one', description: 'Waiting flow', phases: [] };",
+      "6": "const r = await agent('WFAGENT: answer with one word');",
+      "7": "return r;",
+      "8": ")",
+      "9": "done: Completed in {seconds}s · 1 agent · 13 tokens",
+      "10": "{stamp} claude-opus-5-5",
+      "11": "claude: LAUNCHED-ONE",
+      "12": "{pastVerb} for {seconds}s · done {clock}",
+      "13": "Dynamic workflow \"Waiting flow\" completed · {seconds}s",
+      "14": "{stamp} claude-opus-5-5",
+      "15": "claude: NOTIFIED-ONE",
+      "16": "{pastVerb} for {seconds}s · done {clock}",
+      "17": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+     }
+    },
+    {
+     "label": "back",
+     "atMs": 48658,
+     "cursor": {
+      "row": 14,
+      "col": 1,
+      "visible": true
+     },
+     "alternateScreen": false,
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Run it.",
+      "5": "tool: Workflow (Waiting flow)",
+      "6": "done: Completed in {seconds}s · 1 agent · 13 tokens",
+      "7": "claude: LAUNCHED-ONE",
+      "8": "Waiting for 1 dynamic workflow to finish",
+      "9": "Dynamic workflow \"Waiting flow\" completed · {seconds}s",
+      "10": "claude: NOTIFIED-ONE",
+      "11": "{pastVerb} for {seconds}s · done {clock}",
+      "12": "manual mode on",
+      "13": "◯  wait-one 100%  1/1 · {seconds}s · ↓ 13 tokens",
+      "14": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 49187,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  }
+ ]
+}

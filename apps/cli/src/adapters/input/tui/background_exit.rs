@@ -56,11 +56,6 @@ impl Dialog {
         false
     }
 
-    /// The cells of the two choices: the rows above the footer and its blank row.
-    pub fn options(&self, width: usize) -> Options {
-        Options::list(self.rows(width).len() - 4, 2, width, 2)
-    }
-
     pub fn focus_on(&mut self, option: usize) {
         self.focus = match option {
             0 => Choice::Exit,
@@ -69,6 +64,11 @@ impl Dialog {
     }
 
     pub fn rows(&self, width: usize) -> Vec<String> {
+        self.rows_in(width, &mut Options::default())
+    }
+
+    /// The dialog's rows, and in `options` the cells of the two choices.
+    pub fn rows_in(&self, width: usize, options: &mut Options) -> Vec<String> {
         let mut rows = vec![
             String::new(),
             "─".repeat(width),
@@ -80,15 +80,18 @@ impl Dialog {
             rows.push(format!("  {description}"));
         }
         rows.push(String::new());
-        for (choice, label) in [
+        let choices = [
             (Choice::Exit, "1. Exit and stop tasks"),
             (Choice::Stay, "2. Stay"),
-        ] {
+        ];
+        for (option, (choice, label)) in choices.into_iter().enumerate() {
             let mark = if choice == self.focus { "❯" } else { " " };
-            rows.push(format!("  {mark} {label}"));
+            options.draw(&mut rows, format!("  {mark} {label}"), width, 2, option);
         }
         rows.push(String::new());
         rows.push("  Enter to confirm · Esc to cancel".into());
+        #[cfg(test)]
+        super::option_clicks::row_below(&mut rows);
         rows
     }
 }

@@ -98,6 +98,7 @@ mod skill_tool;
 mod slash_recordings;
 mod status;
 mod subagent_recordings;
+mod table_wraps;
 mod vim_turn_keys;
 mod window_activation;
 
@@ -15528,6 +15529,12 @@ fn every_kind_of_entry_loses_its_control_characters() {
         view::Entry::Cut(p()),
         view::Entry::PeerMessage {
             name: p(),
+            summary: Some(p()),
+            body: p(),
+        },
+        view::Entry::PeerMessage {
+            name: p(),
+            summary: None,
             body: p(),
         },
         view::Entry::AgentPrompt {

@@ -793,9 +793,11 @@ pub enum Entry {
     Cut(String),
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
     /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
-    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message has a
+    /// `summary`: it is drawn as its row alone, and only the screen-reader mode reads its body.
     PeerMessage {
         name: String,
+        summary: Option<String>,
         body: String,
     },
     /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
@@ -1020,7 +1022,15 @@ impl Entry {
             }
             Entry::Framed { title, parts } => framed(title, parts, width).into(),
             Entry::Cut(row) => vec![cut(row, width)].into(),
-            Entry::PeerMessage { name, body } if verbose => {
+            Entry::PeerMessage {
+                name,
+                summary: Some(_),
+                ..
+            } => wrapped_at_words(
+                &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
+                width,
+            ),
+            Entry::PeerMessage { name, body, .. } if verbose => {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1028,7 +1038,8 @@ impl Entry {
                     theme: Some("dark"),
                     level: theme::Level::None,
                 };
-                let (body, _, soft) = markdown::layout(&body, column, prose, false, code);
+                let (body, _, soft) =
+                    markdown::layout(&body, column, prose, false, code, markdown::Tables::Fitted);
                 let mut laid = Laid::from(vec![format!("@ {name}❯")]);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
@@ -1036,7 +1047,7 @@ impl Entry {
                     .extend(body.into_iter().map(|row| format!("  {row}")));
                 laid
             }
-            Entry::PeerMessage { name, body } => {
+            Entry::PeerMessage { name, body, .. } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
                 let line = line.unwrap_or_default().split_whitespace();
                 let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
@@ -1383,6 +1394,9 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Waiting { .. }
         | Entry::Workflow { .. }
         | Entry::Wrapped(_)
+        | Entry::PeerMessage {
+            summary: Some(_), ..
+        }
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1440,8 +1454,13 @@ pub fn export(
                     .collect(),
             },
             Entry::Cut(row) => Entry::Cut(redact(row)),
-            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+            Entry::PeerMessage {
+                name,
+                summary,
+                body,
+            } => Entry::PeerMessage {
                 name: redact(name),
+                summary: summary.as_deref().map(redact),
                 body: redact(body),
             },
             Entry::Rows(rows)
@@ -1612,7 +1631,8 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
         level: theme::Level::None,
     };
     let prose = max_prose.unwrap_or(column);
-    let (rows, _, soft) = markdown::layout(&text, column, prose, false, code);
+    let (rows, _, soft) =
+        markdown::layout(&text, column, prose, false, code, markdown::Tables::Fitted);
     let mut laid = Laid::default();
     // The reply's rows start after its two cells.
     laid.copying.append(soft, 0, 2);
@@ -1622,7 +1642,12 @@ fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
 
 fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
     let column = width.saturating_sub(2);
-    bulleted(markdown::marked(text, column, max_prose.unwrap_or(column), false, false).0)
+    let prose = max_prose.unwrap_or(column);
+    let code = markdown::Code {
+        theme: Some("dark"),
+        level: theme::Level::None,
+    };
+    bulleted(markdown::layout(text, column, prose, false, code, markdown::Tables::Fitted).0)
 }
 
 /// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen
@@ -1644,7 +1669,8 @@ pub(super) fn classic_reply_rows(
     };
     let text = printable::text(text, printable::Rule::Reply);
     let text = mermaid::shown(&text, Some(width));
-    let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
+    let (rows, marks, _) =
+        markdown::layout(&text, column, prose, false, code, markdown::Tables::Fitted);
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
     };
@@ -2633,8 +2659,14 @@ impl Frame<'_> {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, mut row_marks, soft) =
-                        markdown::layout(text, width, prose, self.colours.struck, code);
+                    let (rows, mut row_marks, soft) = markdown::layout(
+                        text,
+                        width,
+                        prose,
+                        self.colours.struck,
+                        code,
+                        markdown::Tables::Fitted,
+                    );
                     // The reply's rows start after its two cells.
                     copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
@@ -2702,7 +2734,7 @@ impl Frame<'_> {
                             laid.insert_blank(laid.rows.len() - errors);
                         }
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
-                        if matches!(entry, Entry::PeerMessage { .. }) {
+                        if matches!(entry, Entry::PeerMessage { summary: None, .. }) {
                             match verbose {
                                 true => entry_roles[0] = Role::Sender,
                                 false => entry_roles.fill(Role::Received),

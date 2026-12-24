@@ -1602,6 +1602,7 @@ fn run<E: Effects>(
                                 Ok(reply) => reply,
                                 Err(error) => {
                                     if let TurnError::Dropped { usage, .. }
+                                    | TurnError::Stalled { usage, .. }
                                     | TurnError::StreamStopped {
                                         partial: Some(usage),
                                         ..

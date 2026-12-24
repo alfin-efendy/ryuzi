@@ -52,8 +52,21 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
 pub fn hard(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     text.split('\n')
-        .flat_map(|line| hard_line(line, width))
+        .flat_map(|line| {
+            let mut rows = hard_line(line, width);
+            for row in rows.iter_mut().skip(1) {
+                *row = unseen_space(std::mem::take(row));
+            }
+            rows
+        })
         .collect()
+}
+
+/// The rows of the one line `line` as [`hard`] breaks it, but with the space that starts a row
+/// after a full one drawn, as the comparator wraps a table's cell
+/// (fixtures/terminal/table-cell-wraps-120x40.json, two).
+pub fn kept(line: &str, width: usize) -> Vec<String> {
+    hard_line(line, width.max(1))
 }
 
 fn hard_line(line: &str, width: usize) -> Vec<String> {
@@ -91,9 +104,6 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
             rows.push(String::new());
         }
         push(&mut rows, word);
-    }
-    for row in rows.iter_mut().skip(1) {
-        *row = unseen_space(std::mem::take(row));
     }
     rows
 }

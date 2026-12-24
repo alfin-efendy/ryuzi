@@ -766,7 +766,8 @@ fn dispatch(
     let mut reply = match provider.stream(request, key, delta, event, interrupt) {
         Ok(reply) => reply,
         Err(mut error) => {
-            if let TurnError::Dropped { usage, .. } = &mut error {
+            if let TurnError::Dropped { usage, .. } | TurnError::Stalled { usage, .. } = &mut error
+            {
                 usage.limits = limits;
             }
             return Err(error);
