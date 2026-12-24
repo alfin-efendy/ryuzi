@@ -356,9 +356,6 @@ impl Turn<'_> {
                 let label = format!("key-{k}-{i}");
                 steps.push(match key.str().strip_prefix("text:") {
                     Some(words) => text(&label, words),
-                    // The recording takes the first of several choices with its digit, which
-                    // Ryuzi's keys do not do; Space takes it here, on the focused one.
-                    None if key.str() == "1" && self.prompt == "multi" => keys(&label, &["Space"]),
                     None => keys(&label, &[key.str()]),
                 });
             }

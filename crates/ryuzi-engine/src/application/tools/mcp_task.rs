@@ -1,13 +1,17 @@
-//! A tool server's long call that print mode moves to the background as an MCP task (F12 R36):
-//! the delay after which a call of the main conversation moves, the Session's moved calls, which
-//! a local ID looks up, and the texts of a move and of its end
-//! (fixtures/background/bg-mcp-task-print.json).
+//! A tool server's long call that moves to the background as an MCP task (F12 R36): the delay
+//! after which a call of the main conversation moves, the Session's moved calls, which a local ID
+//! looks up, and the texts of a move and of its end (fixtures/background/bg-mcp-task-print.json
+//! and bg-mcp-task-tty-120x40.json).
 //!
 //! In print mode the comparator never asks a server for a Task: `initialize` declares no tasks
 //! capability and `tools/call` carries no task member, whatever the server offers (the recording;
 //! chunk-ca120nz4.js `zO` needs the entrypoint `cli`, and print mode's is `sdk-cli`). A moved call
 //! is the client's own task: its server ID is its local ID (chunk-27yn9ex2.js `WGr`,
 //! `mcpTaskId: o ?? e`), and the call's ordinary answer is its result.
+//!
+//! The shell declares the Tasks extension of the 2026-07-28 revision. A server that answers a call
+//! with a Task of its own moves it at once, and the client asks it about the Task until it ends
+//! (the tty recording; a server of an earlier revision is never asked for one).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,10 +24,11 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::bash::{utf16_len, utf16_prefix};
-use super::mcp::CallResult;
+use super::mcp::{Answer, CallResult, ServerTask, Tasks};
 use super::monitor::escape;
 use super::{Actions, Background, Cancel, Effects, Notification, RunningShell, Task, Told};
 use crate::domain::retry::js_integer;
+use crate::domain::session::Entrypoint;
 use crate::domain::turn::reminder;
 
 /// The task type of a moved call in print mode's records.
@@ -98,23 +103,108 @@ pub(super) fn refusal(name: &str, child: bool) -> Option<String> {
 /// asks for. The variables are the comparator's `CLAUDE_*` names (ADR 0004), read as its
 /// switches and integers are.
 pub fn auto_background(var: impl Fn(&str) -> Option<String>) -> Option<Duration> {
-    let truthy = |name: &str| {
-        var(name).is_some_and(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-    };
-    if truthy("RYUZI_DISABLE_BACKGROUND_TASKS") || !truthy("RYUZI_AUTO_BACKGROUND_TASKS") {
+    if truthy(&var, "RYUZI_DISABLE_BACKGROUND_TASKS")
+        || !truthy(&var, "RYUZI_AUTO_BACKGROUND_TASKS")
+    {
         return None;
     }
+    delay_after(&var)
+}
+
+/// Whether the switch `name` is on, read as the comparator reads its switches.
+pub(crate) fn truthy(var: &impl Fn(&str) -> Option<String>, name: &str) -> bool {
+    var(name).is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// The delay `RYUZI_MCP_AUTO_BACKGROUND_MS` sets, else two minutes; none for 0.
+fn delay_after(var: &impl Fn(&str) -> Option<String>) -> Option<Duration> {
     let ms = var("RYUZI_MCP_AUTO_BACKGROUND_MS").map_or(f64::NAN, |value| js_integer(&value));
     let ms = match ms.is_finite() {
         true => ms.clamp(0.0, MOST_MS as f64) as u64,
         false => DEFAULT_MS,
     };
     (ms > 0).then(|| Duration::from_millis(ms))
+}
+
+/// How the shell runs a call of a tool server apart, as the variables set it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShellMcp {
+    /// After how long a call of the main conversation moves; none never moves one.
+    pub delay: Option<Duration>,
+    /// What a server's Task of a call may do.
+    pub tasks: Tasks,
+}
+
+/// How the shell runs a call apart, as the variables `var` reads set it (the tty recording). It
+/// moves a call of the main conversation without any switch, after
+/// `RYUZI_MCP_AUTO_BACKGROUND_MS` milliseconds, else two minutes, and never with 0 (ms-zero) or
+/// with `RYUZI_DISABLE_BACKGROUND_TASKS` true (chunk-t1jddts1.js `he`, read from the source).
+/// `RYUZI_DISABLE_MCP_TASKS` declares no Tasks extension (tasks-off);
+/// `RYUZI_DISABLE_MCP_TASK_BACKGROUND`, or a shell that moves nothing, follows a server's Task as
+/// part of the call (task-bg-off, task-ms-zero).
+pub fn shell_move(var: impl Fn(&str) -> Option<String>) -> ShellMcp {
+    let delay = match truthy(&var, "RYUZI_DISABLE_BACKGROUND_TASKS") {
+        true => None,
+        false => delay_after(&var),
+    };
+    let tasks = if truthy(&var, "RYUZI_DISABLE_MCP_TASKS") {
+        Tasks::Off
+    } else if delay.is_none() || truthy(&var, "RYUZI_DISABLE_MCP_TASK_BACKGROUND") {
+        Tasks::Inline
+    } else {
+        Tasks::Apart
+    };
+    ShellMcp { delay, tasks }
+}
+
+/// A moved call as the shell lists it.
+#[derive(Clone)]
+pub struct McpRow {
+    pub id: String,
+    /// `server/tool`.
+    pub description: String,
+    /// The server's Task of the call: its ID, and how long it is left between two questions.
+    pub server_task: Option<(String, Duration)>,
+    /// When the call moved.
+    pub started: Instant,
+}
+
+/// What stopping a moved call in the shell leaves to tell with the next prompt.
+pub struct StoppedByPerson {
+    /// The row the shell shows under that prompt.
+    pub row: String,
+    /// What the Model is told with it.
+    pub note: String,
+}
+
+/// The result of a call that the server made its Task `server` of, moved at once as task `id`:
+/// Ryuzi's own words with the recorded facts (the tty recording, slow-modern-tasks, request 3):
+/// the call, the server's Task, the task, that it goes on running on the server and that a
+/// notification brings its result, and that TaskStop stops it.
+pub fn moved_to_server(description: &str, server: &str, id: &str) -> String {
+    let server = shown_id(server);
+    format!(
+        "MCP tool \"{description}\" started the server-side task {server}, which is now \
+         followed in the background as task {id}. It keeps running on the server, and a \
+         notification will bring its result once it completes; other work can go on meanwhile. \
+         TaskStop with task_id \"{id}\" stops it."
+    )
+}
+
+/// The most characters of a server's Task ID that are shown (chunk-j3jw9afn.js `bYe`).
+const ID_MOST: usize = 128;
+
+/// A server's Task ID, all printable ASCII, as Ryuzi shows it: cut when it is long.
+fn shown_id(id: &str) -> String {
+    match id.len() > ID_MOST {
+        true => format!("{}...", &id[..id.floor_char_boundary(ID_MOST - 3)]),
+        false => id.to_owned(),
+    }
 }
 
 /// How a moved call stands.
@@ -128,6 +218,8 @@ pub enum Status {
     Failed,
     /// TaskStop stopped it: its answer is never told.
     Stopped,
+    /// The server cancelled its Task of the call.
+    Cancelled,
 }
 
 impl Status {
@@ -138,6 +230,7 @@ impl Status {
             Status::Completed => "completed",
             Status::Failed => "failed",
             Status::Stopped => "killed",
+            Status::Cancelled => "cancelled",
         }
     }
 }
@@ -161,15 +254,19 @@ pub struct McpTask {
     result: Option<Result<String, String>>,
     /// The blocks the server answered with, for the notification.
     content: Vec<Value>,
-    answer: Receiver<Result<CallResult, String>>,
+    answer: Receiver<Answer>,
     cancel: Cancel,
+    /// The Task the server made of the call.
+    remote: Option<ServerTask>,
+    /// The shell moved it, whose end tells its servers nothing.
+    kept: bool,
 }
 
 impl McpTask {
-    /// The ID the server knows the task by: a moved call has no Task on the server, so it is the
+    /// The ID the server knows the task by: the server's Task of the call, or, without one, the
     /// local ID (chunk-27yn9ex2.js `WGr`).
     pub fn server_id(&self) -> &str {
-        &self.id
+        self.remote.as_ref().map_or(&self.id, |task| &task.id)
     }
 
     /// `server/tool`, the task's description.
@@ -187,7 +284,17 @@ impl McpTask {
             return self.status;
         }
         let answer = match self.answer.try_recv() {
-            Ok(answer) => answer,
+            Ok(Answer::Done(answer)) => answer,
+            Ok(Answer::Cancelled(why)) => {
+                self.status = Status::Cancelled;
+                self.result = Some(Err(why));
+                return self.status;
+            }
+            Ok(Answer::Task(task)) => {
+                // The call moved at its delay before the server made its Task of it.
+                self.remote = Some(task);
+                return self.poll();
+            }
             Err(TryRecvError::Empty) => return self.status,
             Err(TryRecvError::Disconnected) => Err("MCP call stopped".to_owned()),
         };
@@ -210,7 +317,11 @@ impl McpTask {
         self.cancel.cancel();
         if self.status == Status::Working {
             self.status = Status::Stopped;
-            let _ = self.answer.recv_timeout(STOP_WAIT);
+            let until = Instant::now() + STOP_WAIT;
+            let left = || until.saturating_duration_since(Instant::now());
+            while let Ok(Answer::Task(task)) = self.answer.recv_timeout(left()) {
+                self.remote = Some(task);
+            }
         }
     }
 }
@@ -307,12 +418,17 @@ fn bounded(text: &str, most: usize) -> String {
 #[derive(Default)]
 pub struct McpTasks {
     pub(super) delay: Option<Duration>,
+    pub(super) shell: ShellMcp,
     tasks: Vec<McpTask>,
 }
 
-/// The end of the Session stops its moved calls while their servers still run.
+/// The end of the Session stops its moved calls while their servers still run. The shell's end
+/// tells its servers nothing (the tty recording, exit-stop and task-exit-stop): an ordinary call
+/// it moved is left unanswered, and a server's Task runs on.
 impl Drop for McpTasks {
     fn drop(&mut self) {
+        self.tasks
+            .retain(|task| !task.kept || task.remote.is_some());
         self.stop_all();
     }
 }
@@ -353,18 +469,26 @@ impl McpTasks {
         Some(self.tasks.remove(at))
     }
 
-    /// Stops the moved call `id` names and takes it out ([`McpTask::cancel`]).
+    /// Stops the moved call `id` names and takes it out ([`McpTask::cancel`]): the server is
+    /// told the operation was aborted (the tty recording, stop), or to cancel its Task.
     pub(super) fn stop(&mut self, id: &str) -> Option<McpTask> {
         let at = self.tasks.iter().position(|task| task.id == id)?;
         let mut task = self.tasks.remove(at);
+        task.cancel.stop();
         task.cancel();
         Some(task)
     }
 
-    /// Stops every moved call at once, as the Session's end does, and gives them.
+    /// Stops every moved call at once, as the Session's end does, and gives them. A server's
+    /// Task of a call stays on the server.
     pub(super) fn stop_all(&mut self) -> Vec<McpTask> {
         let mut tasks = std::mem::take(&mut self.tasks);
-        for task in &tasks {
+        for task in &mut tasks {
+            // A Task made since the last look is one of the server's too.
+            task.poll();
+            if let Some(remote) = &task.remote {
+                remote.left.store(true, Ordering::SeqCst);
+            }
             task.cancel.cancel();
         }
         tasks.iter_mut().for_each(McpTask::cancel);
@@ -379,36 +503,51 @@ pub(super) enum Waited {
     Answered(Result<CallResult, String>),
     /// The delay passed, after this long since the call began.
     Moved(Duration),
+    /// The server made a Task of the call.
+    Task(ServerTask),
 }
 
-/// Waits for the `answer` of a call that began at `began` until `delay` has passed since then.
+/// Waits for the `answer` of a call that began at `began` until `delay`, if any, has passed
+/// since then, or the server makes a Task of it.
 /// While it waits, the Turn's `interrupt` cancels the call through `cancel`, the call's own
 /// handle: before its move a call follows its Turn's interrupt, and after it it no longer does
 /// (chunk-t1jddts1.js `ze`: the call's signal is linked to the Turn's until the move unlinks it).
 /// An answer already there when the delay passes wins over the move, so that no result is told
 /// twice.
 pub(super) fn wait(
-    answer: &Receiver<Result<CallResult, String>>,
+    answer: &Receiver<Answer>,
     began: Instant,
-    delay: Duration,
+    delay: Option<Duration>,
     interrupt: &Cancel,
     cancel: &Cancel,
 ) -> Waited {
+    let ended = |answer| match answer {
+        Answer::Done(answer) => Waited::Answered(answer),
+        Answer::Task(task) => Waited::Task(task),
+        Answer::Cancelled(why) => Waited::Answered(Err(why)),
+    };
     loop {
         if interrupt.stopped() || interrupt.is_cancelled() {
             cancel.cancel();
-            let cancelled = answer.recv().unwrap_or_else(|_| Err(CANCELLED.to_owned()));
+            // A Task told before the cancel was seen is followed by the call's end.
+            let cancelled = loop {
+                match answer.recv() {
+                    Ok(Answer::Task(_)) => continue,
+                    Ok(Answer::Done(cancelled)) => break cancelled,
+                    _ => break Err(CANCELLED.to_owned()),
+                }
+            };
             return Waited::Answered(cancelled);
         }
-        let left = delay.saturating_sub(began.elapsed());
+        let left = delay.map_or(POLL, |delay| delay.saturating_sub(began.elapsed()));
         if left.is_zero() {
             return match answer.try_recv() {
-                Ok(answer) => Waited::Answered(answer),
+                Ok(answer) => ended(answer),
                 Err(_) => Waited::Moved(began.elapsed()),
             };
         }
         match answer.recv_timeout(left.min(POLL)) {
-            Ok(answer) => return Waited::Answered(answer),
+            Ok(answer) => return ended(answer),
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => {
                 return Waited::Answered(Err(CANCELLED.to_owned()))
@@ -426,7 +565,7 @@ pub(super) fn task(
     tool: String,
     call: String,
     file: impl FnOnce(&str) -> PathBuf,
-    answer: Receiver<Result<CallResult, String>>,
+    answer: Receiver<Answer>,
     cancel: Cancel,
     start_ms: u64,
 ) -> McpTask {
@@ -444,6 +583,8 @@ pub(super) fn task(
         content: Vec::new(),
         answer,
         cancel,
+        remote: None,
+        kept: false,
     }
 }
 
@@ -496,8 +637,21 @@ pub fn notice(
     result: &Result<String, String>,
     note: Option<&str>,
 ) -> String {
+    element(id, &summary(id, description, status), status, result, note)
+}
+
+/// [`notice`] of task `id` with `summary`, which names a server's Task by the server's ID (the tty
+/// recording, task-quick): `Task failed: ` and why, or `Task cancelled: ` and why, else the text.
+fn element(
+    id: &str,
+    summary: &str,
+    status: Status,
+    result: &Result<String, String>,
+    note: Option<&str>,
+) -> String {
     let body = match result {
         Ok(text) => text.clone(),
+        Err(why) if status == Status::Cancelled => format!("Task cancelled: {}", reason(why)),
         Err(why) => format!("Task failed: {}", reason(why)),
     };
     let note = note.map_or(String::new(), |note| format!("\n\n{}", escape(note)));
@@ -506,9 +660,35 @@ pub fn notice(
         "{NOTICE}\n\n<task-notification>\n<task-id>{id}</task-id>\n<status>{}</status>\n\
          <summary>{}</summary>\n<result>\n{body}{note}\n</result>\n</task-notification>",
         status.word(),
-        escape(&summary(id, description, status))
+        escape(summary)
     )
 }
+
+/// The row the shell shows for a moved call the person stopped, which is also its summary, word
+/// for word as recorded (the tty recording, stop and task-stop): for a server's Task, also how
+/// long after it started, left out past 30 days (chunk `_Gr`, read from the source).
+fn stopped_row(description: &str, after: Option<Duration>) -> String {
+    let after = after.filter(|after| *after <= Duration::from_secs(30 * 24 * 3600));
+    let after = after.map_or(String::new(), |after| {
+        let seconds = (after.as_millis() + 500) / 1000;
+        let (count, unit) = match seconds < 120 {
+            true => (seconds, "second"),
+            false => ((seconds + 30) / 60, "minute"),
+        };
+        let s = if count == 1 { "" } else { "s" };
+        format!("That was {count} {unit}{s} after the task started. ")
+    });
+    format!(
+        "Task \"{description}\" was stopped by the user. {after}No result will follow. The MCP \
+         server may already have done some of the work, or may still finish it."
+    )
+}
+
+/// What the Model is told of a moved call the person stopped, before its element: Ryuzi's own
+/// words with the recorded facts, that it is no user input and comes with the user's message.
+const STOP_NOTICE: &str = "The user stopped a tool server's call that ran in the background. This \
+                           notice is not user input: Ryuzi sends it with the user's message, and \
+                           it neither answers a question nor approves anything.";
 
 /// The prompt a task's [`notice`] sends when no Turn runs: a system reminder.
 pub fn notification(notice: &str) -> String {
@@ -536,29 +716,68 @@ impl<E: Effects> Actions<E> {
         self
     }
 
+    /// How the shell runs a call apart ([`shell_move`]).
+    pub fn with_shell_mcp(mut self, plan: ShellMcp) -> Self {
+        self.mcp_tasks.shell = plan;
+        self
+    }
+
+    /// The moved calls, in the order they moved, as the shell lists them.
+    pub fn mcp_rows(&self) -> Vec<McpRow> {
+        let row = |task: &McpTask| McpRow {
+            id: task.id.clone(),
+            description: task.description(),
+            server_task: (task.remote.as_ref()).map(|remote| (shown_id(&remote.id), remote.poll)),
+            started: task.started,
+        };
+        self.mcp_tasks.running().map(row).collect()
+    }
+
+    /// Stops the moved call `id` names, for the shell's user: what the next prompt tells of it.
+    /// Its end is never told.
+    pub fn stop_mcp_by_person(&mut self, id: &str) -> Option<StoppedByPerson> {
+        // How long it ran when the person stopped it, before the stop is waited for.
+        let after = self.mcp_tasks.get(id)?.started.elapsed();
+        let stopped = self.mcp_tasks.stop(id)?;
+        let after = stopped.remote.is_some().then_some(after);
+        let row = stopped_row(&stopped.description(), after);
+        let note = format!(
+            "{STOP_NOTICE}\n\n<task-notification>\n<task-id>{}</task-id>\n\
+             <tool-use-id>{}</tool-use-id>\n<status>{}</status>\n<summary>{}</summary>\n\
+             </task-notification>",
+            stopped.id,
+            escape(&stopped.call),
+            Status::Stopped.word(),
+            escape(&row)
+        );
+        Some(StoppedByPerson { row, note })
+    }
+
     /// The call print mode moved to the background as task `id`, by its local ID: its server ID,
     /// its status, its result once it ended, and its stop.
     pub fn mcp_task(&mut self, id: &str) -> Option<&mut McpTask> {
         self.mcp_tasks.tasks.iter_mut().find(|task| task.id == id)
     }
 
-    /// Holds the call `call` to `tool` of `server`, which ran for `elapsed` and whose
-    /// `answer` is still to come, as moved to the background, stopped through `cancel`: the
-    /// call's result ([`moved`]).
+    /// Holds the call `call` to `tool` of `server`, whose `answer` is still to come, as moved to
+    /// the background, stopped through `cancel`: the call's result ([`moved`] after `elapsed`, or
+    /// [`moved_to_server`] for the server's Task `remote` of it).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn move_mcp(
         &mut self,
         server: String,
         tool: String,
         call: &str,
-        answer: Receiver<Result<CallResult, String>>,
+        answer: Receiver<Answer>,
         cancel: Cancel,
         elapsed: Duration,
+        remote: Option<ServerTask>,
     ) -> String {
         let cwd = self.cwd();
         let session = (self.session.as_ref()).map_or(String::new(), |(id, _)| id.clone());
         let effects = &self.effects;
         let file = |id: &str| (effects.agent_output_path(id, &cwd, &session)).unwrap_or_default();
-        let task = task(
+        let mut task = task(
             server,
             tool,
             call.to_owned(),
@@ -567,7 +786,12 @@ impl<E: Effects> Actions<E> {
             cancel,
             epoch_ms(),
         );
-        let text = moved(&task.description(), elapsed, &task.id);
+        let text = match &remote {
+            Some(remote) => moved_to_server(&task.description(), &remote.id, &task.id),
+            None => moved(&task.description(), elapsed, &task.id),
+        };
+        task.remote = remote;
+        task.kept = self.judged().entrypoint() == Entrypoint::Shell;
         self.mcp_tasks.register(task);
         text
     }
@@ -595,12 +819,13 @@ impl<E: Effects> Actions<E> {
             }
         };
         let status = ended.status();
-        let notice = notice(&ended.id, &description, status, &result, note.as_deref());
+        let summary = summary(&shown_id(ended.server_id()), &description, status);
+        let notice = element(&ended.id, &summary, status, &result, note.as_deref());
         Some(Notification {
             told: Told::Ended,
             prompt: notification(&notice),
             notice,
-            summary: summary(&ended.id, &description, ended.status()),
+            summary,
             code: i32::from(ended.status() != Status::Completed),
             ended: Background {
                 running: self.running_tasks(),
@@ -705,6 +930,12 @@ fn shell(task: &McpTask) -> RunningShell {
         started: task.started,
         moved_at_timeout: None,
     }
+}
+
+/// Whether `task`, one of the running tasks a stop lists, stands for a moved call: it runs no
+/// command, and its ID is a moved call's.
+pub fn is_moved_call(task: &RunningShell) -> bool {
+    task.command.is_empty() && task.id.len() == 9 && task.id.starts_with('k')
 }
 
 /// A moved call as a background task, with the start time its records name.
@@ -937,7 +1168,11 @@ mod tests {
         }
     }
 
-    fn moved_task(answer: Receiver<Result<CallResult, String>>) -> McpTask {
+    fn done(text: &str, is_error: bool) -> Answer {
+        Answer::Done(Ok(reply(text, is_error)))
+    }
+
+    fn moved_task(answer: Receiver<Answer>) -> McpTask {
         task(
             "peer".into(),
             "slow".into(),
@@ -968,7 +1203,7 @@ mod tests {
         );
         assert!(tasks.began("toolu_2").is_none());
         assert!(tasks.ended().is_none());
-        send.send(Ok(reply("slow done: one", false))).unwrap();
+        send.send(done("slow done: one", false)).unwrap();
         let ended = tasks.ended().unwrap();
         assert_eq!(ended.status(), Status::Completed);
         assert_eq!(ended.result(), Some(&Ok("slow done: one".to_owned())));
@@ -988,7 +1223,7 @@ mod tests {
         let stopped = tasks.stop(&id).unwrap();
         assert_eq!(stopped.status(), Status::Stopped);
         assert!(cancel.is_cancelled());
-        let _ = send.send(Ok(reply("late", false)));
+        let _ = send.send(done("late", false));
         assert!(tasks.ended().is_none());
         assert!(tasks.stop(&id).is_none());
     }
@@ -1023,12 +1258,13 @@ mod tests {
             while !watcher.is_cancelled() {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            send.send(Err("MCP call cancelled".into())).unwrap();
+            send.send(Answer::Done(Err("MCP call cancelled".into())))
+                .unwrap();
         });
         let waited = wait(
             &answer,
             Instant::now(),
-            Duration::from_secs(5),
+            Some(Duration::from_secs(5)),
             &interrupt,
             &own,
         );
@@ -1036,29 +1272,18 @@ mod tests {
         assert!(matches!(waited, Waited::Answered(Err(error)) if error == "MCP call cancelled"));
 
         let (send, answer) = mpsc::channel();
-        send.send(Ok(reply("in time", false))).unwrap();
+        send.send(done("in time", false)).unwrap();
         let began = Instant::now() - Duration::from_secs(3);
-        let waited = wait(
-            &answer,
-            began,
-            Duration::from_secs(2),
-            &Cancel::default(),
-            &own,
-        );
+        let two = Some(Duration::from_secs(2));
+        let waited = wait(&answer, began, two, &Cancel::default(), &own);
         assert!(matches!(waited, Waited::Answered(Ok(_))));
 
         let (_send, answer) = mpsc::channel();
-        let waited = wait(
-            &answer,
-            began,
-            Duration::from_secs(2),
-            &Cancel::default(),
-            &own,
-        );
+        let waited = wait(&answer, began, two, &Cancel::default(), &own);
         assert!(matches!(waited, Waited::Moved(elapsed) if elapsed >= Duration::from_secs(3)));
     }
 
-    use super::super::mcp::{Mcp, Server, Tool};
+    use super::super::mcp::{Mcp, Server, Tasks, Tool};
     use super::super::tests::{call, places, reply as turn_reply, run_turn, Memory};
     use super::super::Step;
     use crate::domain::action::{Content, ToolUse};
@@ -1066,12 +1291,17 @@ mod tests {
     use crate::domain::session::Message;
     use std::sync::{Arc, Mutex};
 
+    use super::super::mcp::ServerTask;
+    use crate::application::client::ClientCapabilities;
+    use serde_json::Value;
+
     /// A tool server with one tool, `peer/slow`, whose call runs apart: its answer is what the
     /// test sends, and `handle` shows the call's own handle once the call started.
     struct Slow {
         servers: [Server; 1],
-        answers: Option<Receiver<Result<CallResult, String>>>,
+        answers: Option<Receiver<Answer>>,
         handle: Arc<Mutex<Option<Cancel>>>,
+        asked: Arc<Mutex<Option<Tasks>>>,
     }
 
     impl Mcp for Slow {
@@ -1087,14 +1317,16 @@ mod tests {
             tool: &str,
             _call: &ToolUse,
             cancel: &Cancel,
-        ) -> Option<Receiver<Result<CallResult, String>>> {
+            tasks: Tasks,
+        ) -> Option<Receiver<Answer>> {
             assert_eq!((server, tool), ("peer", "slow"));
             *self.handle.lock().unwrap() = Some(cancel.clone());
+            *self.asked.lock().unwrap() = Some(tasks);
             self.answers.take()
         }
     }
 
-    fn slow(answers: Receiver<Result<CallResult, String>>) -> (Slow, Arc<Mutex<Option<Cancel>>>) {
+    fn slow(answers: Receiver<Answer>) -> (Slow, Arc<Mutex<Option<Cancel>>>) {
         let handle = Arc::new(Mutex::new(None));
         let server = Server {
             name: "peer".into(),
@@ -1112,6 +1344,7 @@ mod tests {
             servers: [server],
             answers: Some(answers),
             handle: handle.clone(),
+            asked: Arc::default(),
         };
         (fake, handle)
     }
@@ -1179,7 +1412,7 @@ mod tests {
         assert_eq!(task.server_id(), id.as_str());
         assert_eq!(task.poll(), Status::Working);
         assert!(actions.notification().is_none());
-        send.send(Ok(reply("slow done: one", false))).unwrap();
+        send.send(done("slow done: one", false)).unwrap();
         let told = actions.notification().unwrap();
         assert_eq!(told.ended.task.id, *id);
         assert_eq!(
@@ -1212,7 +1445,7 @@ mod tests {
             while !own.is_cancelled() {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            send.send(Err(CANCELLED.into())).unwrap();
+            send.send(Answer::Done(Err(CANCELLED.into()))).unwrap();
         });
         let started = Instant::now();
         let (text, began) = one_call(&mut actions, &interrupt);
@@ -1236,7 +1469,7 @@ mod tests {
         interrupt.stop();
         let handle = handle.lock().unwrap().clone().unwrap();
         assert!(!handle.is_cancelled() && actions.running());
-        send.send(Ok(reply("slow done: one", false))).unwrap();
+        send.send(done("slow done: one", false)).unwrap();
         assert!(actions.notification().is_some());
         assert!(actions.notification().is_none(), "told once");
     }
@@ -1250,10 +1483,10 @@ mod tests {
         let mut actions = print_actions(&mut memory, Some(1)).with_mcp(fake);
         actions.set_session("s1", saved.to_path_buf());
         one_call(&mut actions, &Cancel::default());
-        send.send(Ok(CallResult {
+        send.send(Answer::Done(Ok(CallResult {
             content,
             ..reply("", false)
-        }))
+        })))
         .unwrap();
         let notice = actions.notification().unwrap().notice;
         let (_, result) = notice.split_once("<result>\n").unwrap();
@@ -1339,6 +1572,380 @@ mod tests {
         drop(actions);
         let handle = handle.lock().unwrap().clone().unwrap();
         assert_eq!((ceiling, handle.is_cancelled()), (true, true));
+    }
+
+    /// bg-mcp-task-tty-120x40.json: slow (two minutes without any switch), short (3000), ms-zero
+    /// and short-disabled (never, but a server's Task is still followed as part of the call),
+    /// tasks-off (nothing declared), task-bg-off (the Task is followed as part of the call).
+    #[test]
+    fn the_shell_moves_and_follows_tasks_as_the_recorded_switches_set_it() {
+        let plan = |pairs: &[(&str, &str)]| shell_move(env(pairs));
+        let two = Some(Duration::from_millis(120_000));
+        let shell = |delay, tasks| ShellMcp { delay, tasks };
+        assert_eq!(plan(&[]), shell(two, Tasks::Apart));
+        let auto = ("RYUZI_AUTO_BACKGROUND_TASKS", "1");
+        assert_eq!(plan(&[auto]), shell(two, Tasks::Apart));
+        let ms = |ms| ("RYUZI_MCP_AUTO_BACKGROUND_MS", ms);
+        let three = Some(Duration::from_millis(3000));
+        assert_eq!(plan(&[ms("3000")]), shell(three, Tasks::Apart));
+        assert_eq!(plan(&[ms("0")]), shell(None, Tasks::Inline));
+        let off = ("RYUZI_DISABLE_BACKGROUND_TASKS", "1");
+        assert_eq!(plan(&[off, ms("3000")]), shell(None, Tasks::Inline));
+        let no_tasks = ("RYUZI_DISABLE_MCP_TASKS", "1");
+        assert_eq!(plan(&[no_tasks]), shell(two, Tasks::Off));
+        assert_eq!(plan(&[no_tasks, ms("0")]), shell(None, Tasks::Off));
+        let inline = ("RYUZI_DISABLE_MCP_TASK_BACKGROUND", "1");
+        assert_eq!(plan(&[inline, ms("3000")]), shell(three, Tasks::Inline));
+    }
+
+    fn shell_actions(
+        memory: &mut Memory,
+        delay: Option<u64>,
+        tasks: Tasks,
+    ) -> Actions<&mut Memory> {
+        let mut policy = Policy::default();
+        policy.allow(Rule::parse("mcp__peer__slow").unwrap(), Source::CliArg);
+        let delay = delay.map(Duration::from_millis);
+        Actions::new(policy, places(), memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell)
+            .with_shell_mcp(ShellMcp { delay, tasks })
+    }
+
+    /// AC1: the shell moves a call at its delay without print mode's switch; print mode's delay
+    /// is none of its concern.
+    #[test]
+    fn the_shell_moves_a_call_at_its_delay() {
+        let (send, answers) = mpsc::channel();
+        let (fake, _) = slow(answers);
+        let asked = fake.asked.clone();
+        let mut memory = Memory::default();
+        let mut actions = shell_actions(&mut memory, Some(50), Tasks::Apart).with_mcp(fake);
+        let (text, began) = one_call(&mut actions, &Cancel::default());
+        assert_eq!(*asked.lock().unwrap(), Some(Tasks::Apart));
+        // The shell lists its tasks itself and tells no start.
+        assert!(began.is_empty(), "{began:?}");
+        let rows = actions.mcp_rows();
+        let [row] = rows.as_slice() else {
+            panic!("one row: {text}")
+        };
+        let id = row.id.clone();
+        assert!(text.contains(&format!("task {id}")), "{text}");
+        assert_eq!(row.description, "peer/slow");
+        assert!(row.server_task.is_none());
+        send.send(done("slow done: one", false)).unwrap();
+        let told = actions.notification().unwrap();
+        assert_eq!(
+            told.summary,
+            format!("MCP task {id} (peer/slow) completed.")
+        );
+        assert!(actions.mcp_rows().is_empty());
+    }
+
+    /// With the delay off the call runs apart only for a server's Task, which it follows as part
+    /// of the call: its result is the call's (the recording, task-ms-zero). A sub-agent's call
+    /// never moves (chunk-bh762e2f.js: `!te.agentId`), and a sub-agent's Task is followed so too.
+    #[test]
+    fn without_a_move_the_call_waits_for_its_answer() {
+        for (delay, child) in [(None, false), (Some(1), true)] {
+            let (send, answers) = mpsc::channel();
+            let (fake, _) = slow(answers);
+            let asked = fake.asked.clone();
+            let mut memory = Memory::default();
+            let mut actions = shell_actions(&mut memory, delay, Tasks::Apart).with_mcp(fake);
+            if child {
+                actions.judged().agents =
+                    super::super::agent::Scope::Child(vec!["mcp__peer__slow"]);
+            }
+            let late = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                send.send(done("slow done: one", false)).unwrap();
+            });
+            let (text, began) = one_call(&mut actions, &Cancel::default());
+            late.join().unwrap();
+            assert_eq!(text, "slow done: one", "child {child}");
+            assert!(began.is_empty());
+            let tasks = match child {
+                true => Tasks::Inline,
+                false => Tasks::Apart,
+            };
+            assert_eq!(*asked.lock().unwrap(), Some(tasks));
+        }
+    }
+
+    /// The facts of the move of a call the server made a Task of (the recording,
+    /// slow-modern-tasks, request 3), in Ryuzi's words.
+    #[test]
+    fn a_server_tasks_move_result_carries_the_recorded_facts() {
+        let text = moved_to_server("peer/slow", "peer-task-1", "k1234abcd");
+        assert!(text.contains("\"peer/slow\""), "{text}");
+        assert!(text.contains("server-side task peer-task-1"), "{text}");
+        assert!(text.contains("task k1234abcd"), "{text}");
+        assert!(text.contains("keeps running on the server"), "{text}");
+        assert!(
+            text.contains("notification will bring its result"),
+            "{text}"
+        );
+        assert!(text.contains("other work can go on"), "{text}");
+        assert!(
+            text.contains("TaskStop with task_id \"k1234abcd\""),
+            "{text}"
+        );
+        assert!(!text.contains("ends with this session"), "{text}");
+    }
+
+    fn server_task(left: &Arc<std::sync::atomic::AtomicBool>) -> Answer {
+        Answer::Task(ServerTask {
+            id: "peer-task-1".into(),
+            poll: Duration::from_millis(5000),
+            left: left.clone(),
+        })
+    }
+
+    /// The element the recording's `case` sends with request 4, its task ID `id`.
+    fn recorded_element(case: &str, id: &str) -> Value {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/bg-mcp-task-tty-120x40.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        let case = cases.iter().find(|c| c["name"] == case).unwrap();
+        let requests = case["expect"]["requests"].as_array().unwrap();
+        let request = requests.iter().find(|r| r["request"] == 4).unwrap();
+        let mut element = request["notifications"][0]["element"].clone();
+        element["task-id"] = id.into();
+        element
+    }
+
+    /// A Task the server made of a call moves it at once, whatever the delay; the shell lists it
+    /// with the server's ID and poll; its end is told under the server's ID in the summary and
+    /// the local one in the element (slow-modern-tasks, task-failed, task-cancelled).
+    #[test]
+    fn a_server_task_moves_at_once_and_ends_as_recorded() {
+        let ends = [
+            (done("slow done: one", false), "completed", "slow done: one"),
+            (
+                Answer::Done(Err("slow broke: one".into())),
+                "failed",
+                "Task failed: slow broke: one",
+            ),
+            (
+                Answer::Cancelled("the operator ended it".into()),
+                "cancelled",
+                "Task cancelled: the operator ended it",
+            ),
+        ];
+        for (end, status, result) in ends {
+            let (send, answers) = mpsc::channel();
+            let (fake, _) = slow(answers);
+            let mut memory = Memory::default();
+            let mut actions = shell_actions(&mut memory, Some(60_000), Tasks::Apart).with_mcp(fake);
+            let left = Arc::default();
+            send.send(server_task(&left)).unwrap();
+            let started = Instant::now();
+            let (text, _) = one_call(&mut actions, &Cancel::default());
+            assert!(started.elapsed() < Duration::from_secs(30), "{status}");
+            let rows = actions.mcp_rows();
+            let id = &rows.first().expect(&text).id;
+            assert_eq!(text, moved_to_server("peer/slow", "peer-task-1", id));
+            let server = rows[0].server_task.clone();
+            assert_eq!(server, Some(("peer-task-1".into(), Duration::from_secs(5))));
+            assert_eq!(actions.mcp_task(id).unwrap().server_id(), "peer-task-1");
+            send.send(end).unwrap();
+            let told = actions.notification().unwrap();
+            let summary = format!("MCP task peer-task-1 (peer/slow) {status}.");
+            assert_eq!(told.summary, summary);
+            let element = format!(
+                "<task-id>{id}</task-id>\n<status>{status}</status>\n<summary>{summary}</summary>"
+            );
+            assert!(told.notice.contains(&element), "{}", told.notice);
+            assert!(
+                told.notice.contains(&format!("<result>\n{result}")),
+                "{}",
+                told.notice
+            );
+            if status == "completed" {
+                let recorded = recorded_element("slow-modern-tasks", id);
+                for (name, value) in recorded.as_object().unwrap() {
+                    let value = value.as_str().unwrap();
+                    assert!(told.notice.contains(&format!("<{name}>")), "{name}");
+                    assert!(told.notice.contains(value), "{name} {value}");
+                }
+            }
+        }
+    }
+
+    /// A server that makes its Task of a call that already moved at its delay: the row and the
+    /// call's end then name that Task, and its stop tells how long after the start it came
+    /// (chunk-7meashx7.js `gYs`, `adoptRegistryId`; read from the source, not recorded).
+    #[test]
+    fn a_moved_call_takes_up_the_task_its_server_makes_later() {
+        for stop in [false, true] {
+            let (send, answers) = mpsc::channel();
+            let (fake, _) = slow(answers);
+            let mut memory = Memory::default();
+            let mut actions = shell_actions(&mut memory, Some(1), Tasks::Apart).with_mcp(fake);
+            one_call(&mut actions, &Cancel::default());
+            let id = actions.mcp_rows()[0].id.clone();
+            assert!(actions.mcp_rows()[0].server_task.is_none());
+            send.send(server_task(&Arc::default())).unwrap();
+            if stop {
+                let late = std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    send.send(done("late", false)).is_ok()
+                });
+                let stopped = actions.stop_mcp_by_person(&id).unwrap();
+                assert!(late.join().unwrap(), "the stop waits for the call's thread");
+                assert!(
+                    stopped.row.contains("after the task started"),
+                    "{}",
+                    stopped.row
+                );
+                continue;
+            }
+            assert!(actions.notification().is_none());
+            let server = actions.mcp_rows()[0].server_task.clone();
+            assert_eq!(server, Some(("peer-task-1".into(), Duration::from_secs(5))));
+            send.send(done("slow done: one", false)).unwrap();
+            let told = actions.notification().unwrap();
+            assert_eq!(
+                told.summary,
+                "MCP task peer-task-1 (peer/slow) completed.".to_owned()
+            );
+        }
+    }
+
+    /// A Session left just after the server made its Task of a moved call, before the shell looked
+    /// again, leaves that Task on the server as any other.
+    #[test]
+    fn a_task_made_just_before_the_session_is_left_stays_on_the_server() {
+        let (send, answers) = mpsc::channel();
+        let (fake, handle) = slow(answers);
+        let mut memory = Memory::default();
+        let mut actions = shell_actions(&mut memory, Some(1), Tasks::Apart).with_mcp(fake);
+        one_call(&mut actions, &Cancel::default());
+        let left = Arc::default();
+        send.send(server_task(&left)).unwrap();
+        actions.leave_session();
+        assert!(handle.lock().unwrap().as_ref().unwrap().is_cancelled());
+        assert!(left.load(Ordering::SeqCst), "the server is told nothing");
+    }
+
+    /// A server's long Task ID is shown cut to 128 characters wherever the client writes it, and
+    /// kept whole for the server (chunk-j3jw9afn.js `bYe`; read from the source, not recorded).
+    #[test]
+    fn a_long_server_task_id_is_cut_where_it_is_shown() {
+        let long = "t".repeat(1024);
+        let cut = format!("{}...", "t".repeat(125));
+        let (send, answers) = mpsc::channel();
+        let (fake, _) = slow(answers);
+        let mut memory = Memory::default();
+        let mut actions = shell_actions(&mut memory, None, Tasks::Apart).with_mcp(fake);
+        let task = ServerTask {
+            id: long.clone(),
+            poll: Duration::from_secs(5),
+            left: Arc::default(),
+        };
+        send.send(Answer::Task(task)).unwrap();
+        let (text, _) = one_call(&mut actions, &Cancel::default());
+        assert!(text.contains(&format!("task {cut},")), "{text}");
+        let row = actions.mcp_rows().remove(0);
+        assert_eq!(row.server_task.unwrap().0, cut);
+        assert_eq!(actions.mcp_task(&row.id).unwrap().server_id(), long);
+        send.send(done("slow done: one", false)).unwrap();
+        let told = actions.notification().unwrap();
+        assert_eq!(
+            told.summary,
+            format!("MCP task {cut} (peer/slow) completed.")
+        );
+    }
+
+    /// The row the recording's `case` shows after its next prompt, its wrapped lines joined.
+    fn recorded_stop_row(case: &str) -> String {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/bg-mcp-task-tty-120x40.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        let case = cases.iter().find(|c| c["name"] == case).unwrap();
+        let screens = case["expect"]["screens"].as_array().unwrap();
+        let done = screens.iter().find(|s| s["label"] == "done").unwrap();
+        let rows: Vec<&str> = (done["rows"].as_array().unwrap().iter())
+            .filter(|row| matches!(row[0].as_u64(), Some(20 | 21)))
+            .map(|row| row[1].as_str().unwrap().trim())
+            .collect();
+        rows.join(" ").strip_prefix("● ").unwrap().to_owned()
+    }
+
+    /// x in the shell's list stops a moved call: it leaves the list, its handle is stopped (the
+    /// client then says the operation was aborted), no end is told, and the next prompt carries
+    /// the recorded row and the element (stop, task-stop).
+    #[test]
+    fn a_call_stopped_by_the_person_is_told_with_the_next_prompt() {
+        for case in ["stop", "task-stop"] {
+            let (send, answers) = mpsc::channel();
+            let (fake, handle) = slow(answers);
+            let mut memory = Memory::default();
+            let mut actions = shell_actions(&mut memory, Some(1), Tasks::Apart).with_mcp(fake);
+            let server = case == "task-stop";
+            if server {
+                send.send(server_task(&Arc::default())).unwrap();
+            }
+            one_call(&mut actions, &Cancel::default());
+            let id = actions.mcp_rows()[0].id.clone();
+            if server {
+                // The recording stopped it five seconds after it started.
+                let task = actions.mcp_task(&id).unwrap();
+                task.started = Instant::now() - Duration::from_secs(5);
+            }
+            let stopped = actions.stop_mcp_by_person(&id).expect("stopped");
+            assert!(actions.stop_mcp_by_person(&id).is_none());
+            assert!(actions.mcp_rows().is_empty() && !actions.running());
+            let handle = handle.lock().unwrap().clone().unwrap();
+            assert!(handle.stopped(), "{case}");
+            assert_eq!(stopped.row, recorded_stop_row(case), "{case}");
+            let element = format!(
+                "<task-notification>\n<task-id>{id}</task-id>\n\
+                 <tool-use-id>toolu_1</tool-use-id>\n<status>killed</status>\n\
+                 <summary>{}</summary>\n</task-notification>",
+                stopped.row.replace('"', "&quot;")
+            );
+            let summary = element.replace("&quot;", "\"");
+            assert!(stopped.note.contains(&summary), "{}", stopped.note);
+            assert!(stopped.note.contains("not user input"), "{}", stopped.note);
+            assert!(
+                stopped.note.contains("with the user's message"),
+                "{}",
+                stopped.note
+            );
+            let _ = send.send(done("late", false));
+            assert!(actions.notification().is_none());
+        }
+    }
+
+    /// The shell's end tells its servers nothing (exit-stop, task-exit-stop): a moved call is
+    /// neither cancelled, and a server's Task is left running on the server.
+    #[test]
+    fn the_shells_end_tells_no_server() {
+        for server in [false, true] {
+            let (send, answers) = mpsc::channel();
+            let (fake, handle) = slow(answers);
+            let mut memory = Memory::default();
+            let mut actions = shell_actions(&mut memory, Some(1), Tasks::Apart).with_mcp(fake);
+            let left = Arc::default();
+            if server {
+                send.send(server_task(&left)).unwrap();
+            }
+            one_call(&mut actions, &Cancel::default());
+            drop(actions);
+            let handle = handle.lock().unwrap().clone().unwrap();
+            let left = left.load(Ordering::SeqCst);
+            assert_eq!(left, server);
+            assert_eq!(
+                handle.is_cancelled(),
+                server,
+                "an ordinary call is not cancelled"
+            );
+        }
     }
 
     /// Without a delay, as without print mode's switches, the call is made as before.

@@ -24,6 +24,9 @@ pub enum Event {
 /// What the reader thread sends.
 pub(super) enum Received {
     Text(u64, String, Read),
+    /// A focus record of the Windows console: whether the window got the focus, and when.
+    #[cfg_attr(unix, allow(dead_code))] // Unix reports the focus in the text.
+    Focus(bool, Instant),
     Boundary,
     #[cfg_attr(unix, allow(dead_code))] // Unix reports resizes through SIGWINCH.
     Resize,
@@ -225,8 +228,9 @@ impl Console {
                             // Still quarantine a delayed paste opener for consent.
                             self.parser.discard();
                         } else {
-                            self.parser = Parser::default();
+                            self.parser.reset();
                         }
+                        self.parser.key_read(self.last_read);
                         self.buffered.push_front(Received::Text(frame, text, read));
                         return Ok(Some(Event::Input(Input::Key(Key::Esc))));
                     }
@@ -236,10 +240,19 @@ impl Console {
                     }
                     self.last_read = at;
                     if let Some(ready) = self.history_ready {
+                        // A focus report is no key: it answers nothing and starts no quiet
+                        // period.
+                        if self.parser.focus_only(&text, at) {
+                            if gap > RESUME_AFTER {
+                                self.resume()?;
+                            }
+                            self.held = None;
+                            continue;
+                        }
                         // Only consent needs a quiet, fresh read. A cancellation may
                         // already be queued when the dialog or a resize is published.
                         if gap >= PASTE_IDLE && read.lone_interrupt {
-                            self.parser = Parser::default();
+                            self.parser.reset();
                         }
                         if !self.parser.pasting()
                             && (Parser::starts_escape(&text) || Parser::interrupts(&text))
@@ -260,6 +273,7 @@ impl Console {
                             || at < ready
                             || (self.held.is_none() && self.parser.continues_history(&text))
                         {
+                            self.parser.note_history(&text, at);
                             self.parser.discard_history(&text);
                             self.held = None;
                         } else {
@@ -268,7 +282,7 @@ impl Console {
                             }
                             self.input_frame = frame;
                             let reports = (self.history_clicks)
-                                .then(|| self.parser.history_mouse(&text))
+                                .then(|| self.parser.history_mouse(&text, at))
                                 .flatten();
                             if let Some(reports) = reports {
                                 // No new quiet period: a click's release can follow at once.
@@ -276,7 +290,7 @@ impl Console {
                                 self.held = (self.parser.holding()).then(|| at + ESCAPE_HOLD);
                                 continue;
                             }
-                            let key = self.parser.history_key(&text, partial);
+                            let key = self.parser.history_key(&text, partial, at);
                             // A continuation never buys the key another hold.
                             self.held = self
                                 .parser
@@ -294,7 +308,7 @@ impl Console {
                     // Only a lone interrupt after silence can abandon a paste.
                     // The interrupt itself belongs to this read, even across a frame.
                     if gap >= PASTE_IDLE && self.parser.pasting() && read.lone_interrupt {
-                        self.parser = Parser::default();
+                        self.parser.reset();
                         self.partial_char = false;
                         if text.starts_with(char::REPLACEMENT_CHARACTER) {
                             text.remove(0);
@@ -306,14 +320,14 @@ impl Console {
                         && (frame < self.discard_before || self.input_frame < frame)
                     {
                         if self.held.is_some_and(|until| at >= until) {
-                            self.parser = Parser::default();
+                            self.parser.reset();
                         } else {
-                            let used = self.parser.finish_prefix(&text);
+                            let used = self.parser.finish_prefix(&text, at);
                             text.drain(..used);
                             if self.parser.prefix() && partial {
                                 // The decoder has already seen a non-ASCII unit.
                                 // Its character starts in this read, not the prefix's.
-                                self.parser = Parser::default();
+                                self.parser.reset();
                             } else if self.parser.prefix() {
                                 if used > 0 {
                                     self.held = Some(at + ESCAPE_HOLD);
@@ -382,6 +396,7 @@ impl Console {
                         return Ok(None);
                     }
                 }
+                Ok(Received::Focus(gained, at)) => self.parser.focus(gained, at),
                 Ok(Received::Resize) => return Ok(Some(Event::Resize)),
                 Ok(Received::Wake) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => {
@@ -395,7 +410,7 @@ impl Console {
                         if (self.before_prompt() || self.prompt_deadline.is_some())
                             && self.parser.in_sequence()
                         {
-                            self.parser = Parser::default();
+                            self.parser.reset();
                             self.held = None;
                             continue;
                         }
@@ -564,7 +579,7 @@ impl Console {
     pub fn with_editor(&mut self, run: impl FnOnce() -> io::Result<i32>) -> io::Result<i32> {
         let reader = self.reader.lock().unwrap();
         write(concat!(
-            "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
+            "\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
             "\x1b[?2004l\x1b[?2031l\x1b[<u\x1b[?25h\x1b[2J\x1b[H"
         ))?;
         self.modes.cooked();
@@ -572,7 +587,7 @@ impl Console {
         let raw = mode::resume_raw();
         let mouse = if self.alternate { mouse() } else { "" };
         write(&format!(
-            "\x1b[2J\x1b[H\x1b[?25l\x1b[>5u\x1b[?2031h\x1b[?2004h{mouse}"
+            "\x1b[2J\x1b[H\x1b[?25l\x1b[>5u\x1b[?2031h\x1b[?2004h{mouse}\x1b[?1004h"
         ))?;
         raw?;
         drop(reader);

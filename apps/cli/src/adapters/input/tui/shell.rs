@@ -20,6 +20,7 @@ use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
 use super::option_clicks::Clicked;
+use super::printable;
 use super::question::Route;
 use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
@@ -1236,14 +1237,12 @@ impl Shell<'_> {
             let rows = self.conversation.list_rows(width, self.composer.classic)?;
             Some(start.min(rows.len().saturating_sub(height)))
         });
-        let option = after_prompt
-            .filter(|_| self.export.is_none())
-            .and_then(|read| {
-                let row = frame.panel_row(mouse.row, height)?;
-                Some(match paged {
-                    Some(start) => (read, row + start, usize::MAX),
-                    None => (read, row, height),
-                })
+        let option = (self.export.is_none())
+            .then(|| frame.panel_row(mouse.row, height))
+            .flatten()
+            .map(|row| match paged {
+                Some(start) => (row + start, usize::MAX),
+                None => (row, height),
             });
         let (_, skipped, shown) = &view;
         let cell = Cell {
@@ -1269,6 +1268,7 @@ impl Shell<'_> {
             MouseAction::Press => {
                 self.expanded.pressed_on_selection = self.selection.shown();
                 self.selection.copy_on_select = profile::copy_on_select();
+                self.selection.activating = mouse.activation;
                 let inset = self.conversation.selection_inset(
                     mouse.row.saturating_sub(*shown),
                     mouse.column,
@@ -1292,21 +1292,27 @@ impl Shell<'_> {
                     // A click on a link passes through an openable result, which it neither
                     // opens nor closes, and only Ctrl or Alt open the link
                     // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
+                    // A click whose press brought the window to the front chooses no option
+                    // and opens no link (window-activation-clicks-120x40.json).
+                    let activating = self.selection.activating;
                     if let Some(url) = link {
-                        if mouse.ctrl_or_alt {
+                        if mouse.ctrl_or_alt && !activating {
                             self.links.click(url, now);
                         }
                         return None;
                     }
-                    if let Some((read, row, height)) = option {
+                    if let Some((row, height)) = option {
                         let cell = (row, mouse.column);
                         let screen = (width, height);
+                        let read = after_prompt.filter(|_| !activating);
                         let transcript = &mut self.transcript;
                         let composer = &mut self.composer;
                         match (self.conversation)
                             .click_option(cell, screen, read, composer, transcript)
                         {
                             Clicked::Nothing => {}
+                            // The next press there is a first click.
+                            Clicked::Stray => self.selection.other_press(),
                             // As a key does.
                             Clicked::Taken => {
                                 self.panel_scroll = 0;
@@ -2986,6 +2992,11 @@ impl Shell<'_> {
             None => self.conversation.panel_styles(width),
         };
         if let Some(rows) = &mut panel {
+            // A panel hides nothing of the text it shows. The help panel draws its selected tab
+            // itself, and its list's entries have passed [`printable`].
+            if !self.conversation.help_open() {
+                rows.iter_mut().for_each(printable::visible);
+            }
             let hint = if let Some(dialog) = self.dismissal() {
                 self.cancellation.hint(dialog)
             } else if self.conversation.background_exit_open() {
@@ -3012,7 +3023,7 @@ impl Shell<'_> {
             }
             if let Some(name) = self.conversation.name_under_question() {
                 if width > 4 && rows.len() < height {
-                    rows.push(view::named_rule(width, &name));
+                    rows.push(view::named_rule(width, &printable::line(name)));
                 }
             }
         }
@@ -3153,7 +3164,16 @@ impl Shell<'_> {
             .map(|line| line.rows(width, height, self.conversation.colours()))
             .unwrap_or_default();
         for warning in &self.workflow_warnings {
-            status_rows.extend(super::workflow_warning::rows(warning, width));
+            let warning = printable::line(warning.clone());
+            status_rows.extend(super::workflow_warning::rows(&warning, width));
+        }
+        // What a running Turn shows of tools and files passes the filter the transcript's
+        // entries pass ([`printable`]).
+        if let Some(group) = &mut group {
+            group.rows.iter_mut().for_each(printable::row);
+        }
+        for text in [&mut spinner, &mut tip].into_iter().flatten() {
+            printable::row(text);
         }
         let mut shown = Shown {
             status_rows,
@@ -3165,7 +3185,7 @@ impl Shell<'_> {
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_name(self.conversation.shown_name())
+                .with_name(self.conversation.shown_name().map(printable::line))
                 .with_placeholder(agent_hint.as_deref().or(placeholder))
                 .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),
@@ -3175,7 +3195,8 @@ impl Shell<'_> {
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
                 .or_else(|| self.conversation.dismissal())
-                .or_else(|| self.conversation.teammate_notice()),
+                .or_else(|| self.conversation.teammate_notice())
+                .map(printable::line),
             footer: self.prefilled(
                 self.composer
                     .footer()
@@ -3191,7 +3212,7 @@ impl Shell<'_> {
             ),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
-            startup: self.conversation.startup(),
+            startup: self.conversation.startup().map(printable::line),
             spinner,
             tip,
             scroll: if panel.is_some() && scroll_test.is_none() {
@@ -3244,10 +3265,12 @@ impl Shell<'_> {
             status_rows: shown.status_rows.clone(),
             shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),
-            info: self.info.clone(),
+            info: self.info.clone().map(printable::line),
             startup: shown.startup.clone(),
-            announcement: self.conversation.announcement.clone(),
-            hidden_notices: self.conversation.hidden_notices(),
+            announcement: self.conversation.announcement.clone().map(printable::line),
+            hidden_notices: (self.conversation.hidden_notices().into_iter())
+                .map(printable::line)
+                .collect(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),

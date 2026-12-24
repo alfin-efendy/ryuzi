@@ -22,7 +22,7 @@ pub(super) fn row_of(shell: &Shell, text: &str) -> usize {
 }
 
 /// Runs the shell to its prompt and publishes the prompt's frame at `shown`.
-fn publish(shell: &mut Shell, shown: Instant) {
+pub(super) fn publish(shell: &mut Shell, shown: Instant) {
     shell.take_until(|s| s.conversation.undrawn_prompt());
     shell.screen();
     shell.conversation.drawn_at(1, shown);

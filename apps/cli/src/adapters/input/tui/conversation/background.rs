@@ -1,6 +1,6 @@
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
-use super::super::{background_panel, Input};
+use super::super::{background_panel, printable, Input};
 use super::subagent_view::{Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
@@ -9,6 +9,7 @@ use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{
     Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
 };
+use crate::application::tools::mcp_task::{is_moved_call, McpRow};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,22 +17,49 @@ use unicode_segmentation::UnicodeSegmentation;
 
 impl Conversation {
     // A Turn holds the Actions lock across Provider requests. Never wait on it from input.
-    fn shells(&self) -> Option<Vec<tools::RunningShell>> {
+    /// The background commands and the moved MCP calls that run, each newest first.
+    fn work(&self) -> Option<(Vec<tools::RunningShell>, Vec<McpRow>)> {
         let (actions, _) = self.actions.as_ref()?;
         let actions = actions.try_lock().ok()?;
-        // two-shells-120x40.json opens A from the second row after starting A then B.
-        Some(actions.shells().rev().cloned().collect())
+        // two-shells-120x40.json opens A from the second row after starting A then B, and
+        // bg-mcp-task-tty-120x40.json (two) lists the later call above.
+        Some((
+            actions.shells().rev().cloned().collect(),
+            actions.mcp_rows().into_iter().rev().collect(),
+        ))
+    }
+
+    /// [`Self::work`], or while a Turn holds the Actions what the footer last saw.
+    fn work_or_last(&self) -> (Vec<tools::RunningShell>, Vec<McpRow>) {
+        self.work()
+            .unwrap_or_else(|| (self.footer_shells.clone(), self.footer_mcp.clone()))
     }
 
     pub(super) fn snapshot_shells(&mut self) {
-        if let Some(shells) = self.shells() {
+        if let Some((shells, calls)) = self.work() {
             self.footer_shells = shells;
+            self.footer_mcp = calls;
         }
     }
 
-    pub(super) fn shells_changed(&mut self, transcript: &mut [Entry]) {
+    /// What the footer counts changed, by a task's end when `ended`.
+    pub(super) fn shells_changed(&mut self, transcript: &mut [Entry], ended: bool) {
         self.snapshot_shells();
-        shells_left(&self.footer_shells, &mut self.shell_focus, transcript);
+        shells_left(
+            &self.footer_shells,
+            &mut self.shell_focus,
+            transcript,
+            ended,
+        );
+    }
+
+    /// The rows of the calls the person stopped, once a Turn started that tells the Model of
+    /// them: they follow its prompt (bg-mcp-task-tty-120x40.json, stop).
+    pub(super) fn show_stop_rows(&mut self, transcript: &mut Vec<Entry>) {
+        if self.running.is_some() {
+            let rows = self.stop_rows.drain(..);
+            transcript.extend(rows.map(|row| stop_row(&row)));
+        }
     }
 
     pub(in super::super) fn ask_background_exit(&mut self) -> bool {
@@ -39,11 +67,11 @@ impl Conversation {
             return false;
         }
         self.snapshot_shells();
-        if self.footer_shells.is_empty() {
+        if self.footer_shells.is_empty() && self.footer_mcp.is_empty() {
             return false;
         }
         self.panel = Some(Panel::BackgroundExit(
-            super::super::background_exit::Dialog::open(&self.footer_shells),
+            super::super::background_exit::Dialog::open(&self.footer_shells, &self.footer_mcp),
         ));
         true
     }
@@ -73,16 +101,18 @@ impl Conversation {
     }
 
     pub(in super::super) fn show_tasks(&mut self, now: Instant) {
-        let shells = self.shells().unwrap_or_else(|| self.footer_shells.clone());
+        let (shells, calls) = self.work_or_last();
         let agents = self
             .agents
             .active
             .iter()
             .chain(self.agents.finished.iter().rev());
-        let panel = background_panel::Panel::open(shells).with_agents(
-            agents.cloned().collect(),
-            self.chat.model_id().unwrap_or_default(),
-        );
+        let panel = background_panel::Panel::open(shells)
+            .with_agents(
+                agents.cloned().collect(),
+                self.chat.model_id().unwrap_or_default(),
+            )
+            .with_calls(calls);
         self.agents.managed = true;
         self.panel = Some(Panel::Background(panel));
         self.refresh_background(now);
@@ -102,21 +132,23 @@ impl Conversation {
             self.workflows.unselect();
             return false;
         }
-        let shells = self.background_count().unwrap_or(self.footer_shells.len()) > 0;
-        if self.workflow_input(input, shells || focused) {
+        let (shells, calls) = self.footer_counts();
+        if self.workflow_input(input, shells + calls > 0 || focused) {
             return true;
         }
         match input {
             Input::Key(Key::Down) => {
-                self.shell_focus = self.background_count().unwrap_or(self.footer_shells.len()) > 0;
+                let (shells, calls) = self.footer_counts();
+                self.shell_focus = shells + calls > 0;
                 self.shell_focus
             }
             Input::Key(Key::Enter) if focused => {
-                let shells = self.shells().unwrap_or_else(|| self.footer_shells.clone());
-                if shells.is_empty() {
+                let (shells, calls) = self.work_or_last();
+                if shells.is_empty() && calls.is_empty() {
                     return false;
                 }
-                self.panel = Some(Panel::Background(background_panel::Panel::open(shells)));
+                let panel = background_panel::Panel::open(shells).with_calls(calls);
+                self.panel = Some(Panel::Background(panel));
                 self.refresh_background(now);
                 true
             }
@@ -125,8 +157,8 @@ impl Conversation {
         }
     }
 
-    /// A key on the workflow runs' rows under the composer while no background command has the
-    /// footer (`shells`), as fixtures/background/workflow-shell-120x40.json records it: Down
+    /// A key on the workflow runs' rows under the composer while no background command or moved
+    /// MCP call has the footer (`shells`), as fixtures/background/workflow-shell-120x40.json records it: Down
     /// selects the first row and then the next, Up the one before and none from the first,
     /// Escape none, and Enter opens the selected run's view in /workflows. Any other key leaves
     /// the rows to the composer. Whether the key was taken.
@@ -193,23 +225,50 @@ impl Conversation {
                     stopped(
                         &mut self.panel,
                         &mut self.footer_shells,
+                        &mut self.footer_mcp,
                         &mut self.shell_focus,
                         left,
                         transcript,
                     );
+                    // The commands left name no moved call.
+                    self.snapshot_shells();
                 }
             }
+            background_panel::Action::StopCall(id) => self.stop_call(&id, transcript),
         }
+    }
+
+    /// Stops the moved MCP call `id` for the person: the panel stays, and the next prompt tells
+    /// the Model, under its row. A Turn holds the Actions, so nothing is stopped during one.
+    fn stop_call(&mut self, id: &str, transcript: &mut [Entry]) {
+        let Some((actions, _)) = &self.actions else {
+            return;
+        };
+        let stopped = actions.try_lock().ok().and_then(|mut actions| {
+            let stopped = actions.stop_mcp_by_person(id)?;
+            Some((stopped, actions.mcp_rows()))
+        });
+        let Some((stopped, left)) = stopped else {
+            return;
+        };
+        self.chat.note_prompt_context(Message::System(stopped.note));
+        self.stop_rows.push(stopped.row);
+        self.footer_mcp = left.into_iter().rev().collect();
+        if let Some(Panel::Background(panel)) = &mut self.panel {
+            panel.stopped_call(id);
+        }
+        shells_left(&self.footer_shells, &mut self.shell_focus, transcript, true);
     }
 }
 
-/// A background command was stopped, by the user in the background panel or by the Model's
-/// TaskStop during a Turn: the background panel closes, the footer counts the commands `left`,
-/// as the Actions list them, and with none left the completion rows lose their tail. A Turn
-/// holds the Actions, so the stop's own list stands for them.
+/// A background task was stopped, a command by the user in the background panel, or any by the
+/// Model's TaskStop during a Turn: the background panel closes, the footer counts what is
+/// `left`, as the Actions list it, and the completion rows lose their tail. A Turn holds the
+/// Actions, so the stop's own list stands for them.
 pub(super) fn stopped(
     panel: &mut Option<Panel>,
     footer: &mut Vec<tools::RunningShell>,
+    calls: &mut Vec<McpRow>,
     focus: &mut bool,
     left: Vec<tools::RunningShell>,
     transcript: &mut [Entry],
@@ -217,22 +276,62 @@ pub(super) fn stopped(
     if matches!(panel, Some(Panel::Background(_))) {
         *panel = None;
     }
+    calls.retain(|call| left.iter().any(|task| task.id == call.id));
     // two-shells-120x40.json opens A from the second row after starting A then B.
-    *footer = left.into_iter().rev().collect();
-    shells_left(footer, focus, transcript);
+    let commands = left.into_iter().rev().filter(|task| !is_moved_call(task));
+    *footer = commands.collect();
+    shells_left(footer, focus, transcript, true);
 }
 
-/// The footer's shells changed to `left`: its focus goes, and with none left the completion
-/// rows lose their tail.
-fn shells_left(left: &[tools::RunningShell], focus: &mut bool, transcript: &mut [Entry]) {
+/// What the footer counts changed, `left` being its commands: its focus goes, and the
+/// completion rows lose their tail, one of commands alone once none is left, and one that counts
+/// a moved call once any task `ended` (bg-mcp-task-tty-120x40.json, two).
+fn shells_left(
+    left: &[tools::RunningShell],
+    focus: &mut bool,
+    transcript: &mut [Entry],
+    ended: bool,
+) {
     *focus = false;
-    if left.is_empty() {
-        for entry in transcript.iter_mut().rev() {
-            if let Entry::Row(row) = entry {
-                if row.starts_with("✻ Worked for ") && row.ends_with(STILL_RUNNING) {
-                    row.truncate(row.len() - STILL_RUNNING.len());
-                }
-            }
+    for entry in transcript.iter_mut() {
+        let Entry::Row(row) = entry else {
+            continue;
+        };
+        if !row.starts_with("✻ Worked for ") {
+            continue;
+        }
+        if left.is_empty() && row.ends_with(STILL_RUNNING) {
+            row.truncate(row.len() - STILL_RUNNING.len());
+        }
+        if let Some(at) = moved_tail(row).filter(|_| ended) {
+            row.truncate(at);
+        }
+    }
+}
+
+/// Where the tail of the completion row `row` that counts a moved call starts.
+fn moved_tail(row: &str) -> Option<usize> {
+    let counted = row.strip_suffix(" still running")?;
+    let at = counted.rfind(" · ")?;
+    [" MCP task", " MCP tasks", " background tasks"]
+        .iter()
+        .any(|kind| counted[at..].ends_with(kind))
+        .then_some(at)
+}
+
+/// The row of a call the person stopped, as the transcript shows it: its server named the tool,
+/// so a control character stays visible.
+fn stop_row(row: &str) -> Entry {
+    Entry::Wrapped(format!("● {}", web_permission_text(row, false)))
+}
+
+/// The tail of a completion row while `shells` commands and `calls` moved MCP calls run. Commands
+/// alone are counted only when there is one.
+pub(super) fn still_running(shells: usize, calls: usize) -> Option<String> {
+    match calls {
+        0 => (shells == 1).then(|| STILL_RUNNING.to_owned()),
+        _ => {
+            background_panel::counted(shells, calls).map(|what| format!(" · {what} still running"))
         }
     }
 }
@@ -618,17 +717,7 @@ impl Agents {
 /// A row's decoration as one line of at most `room` cells: escape sequences and other controls
 /// left out, cut with an ellipsis (fixtures/terminal/subagent-status-line-120x40.json `main`).
 fn decoration(content: &str, room: usize) -> String {
-    let mut plain = String::new();
-    let mut chars = content.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if chars.next_if_eq(&'[').is_some() {
-                while chars.next().is_some_and(|c| !c.is_ascii_alphabetic()) {}
-            }
-        } else if !c.is_control() {
-            plain.push(c);
-        }
-    }
+    let plain = printable::line(content.replace('\n', ""));
     if wrap::cells(&plain) <= room {
         return plain;
     }
@@ -1360,5 +1449,75 @@ impl Transcript for AgentJournal {
             let notice = driver::Event::Notice(error.to_string());
             let _ = self.send.send((self.id.clone(), notice));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_decoration_holds_no_sequence_and_no_direction_mark() {
+        let content = "\x1b[31mred\x1b[0m \x1b]0;title\x07t \u{202e}rlo a\x07b";
+        assert_eq!(decoration(content, 40), "red t \u{fffd}rlo ab");
+        assert_eq!(decoration(content, 6), "red t…");
+    }
+
+    /// A server names its tools: a control character in one stays visible in the row of its
+    /// stopped call instead of reaching the terminal.
+    #[test]
+    fn a_stopped_calls_row_shows_the_controls_in_its_tools_name() {
+        let Entry::Wrapped(row) = stop_row("Task \"peer/sl\u{1b}[2Jow\nx\" was stopped") else {
+            panic!("a wrapped row");
+        };
+        assert_eq!(row, r#"● Task "peer/sl\u{1b}[2Jow\nx" was stopped"#);
+    }
+
+    /// A TaskStop during a Turn lists every task left, a moved call among them without a
+    /// command, one that moved in that Turn too: none is counted as a command, the stopped call
+    /// leaves the footer's, and the row that counted three loses its tail.
+    #[test]
+    fn a_task_stop_keeps_moved_calls_apart_from_commands() {
+        let task = |id: &str, command: &str| tools::RunningShell {
+            id: id.into(),
+            description: String::new(),
+            command: command.into(),
+            started: Instant::now(),
+            moved_at_timeout: None,
+        };
+        let call = |id: &str| McpRow {
+            id: id.into(),
+            description: "peer/slow".into(),
+            server_task: None,
+            started: Instant::now(),
+        };
+        let mut panel = None;
+        let mut footer = Vec::new();
+        let mut calls = vec![call("kaaaaaaaa"), call("kbbbbbbbb")];
+        let mut focus = true;
+        let row = "✻ Worked for 3s · 3 background tasks still running";
+        let mut transcript = vec![Entry::Row(row.into())];
+        let left = vec![
+            task("b1", "sleep 40"),
+            task("kbbbbbbbb", ""),
+            task("kcccccccc", ""),
+        ];
+        stopped(
+            &mut panel,
+            &mut footer,
+            &mut calls,
+            &mut focus,
+            left,
+            &mut transcript,
+        );
+        let commands: Vec<_> = footer.iter().map(|task| task.id.as_str()).collect();
+        assert_eq!(commands, ["b1"]);
+        let calls: Vec<_> = calls.iter().map(|call| call.id.as_str()).collect();
+        assert_eq!(calls, ["kbbbbbbbb"]);
+        assert!(!focus);
+        let [Entry::Row(row)] = &transcript[..] else {
+            panic!("one row");
+        };
+        assert_eq!(row, "✻ Worked for 3s");
     }
 }

@@ -22,6 +22,7 @@ use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
+use super::printable;
 use super::result_clicks::{blank, Hover, Target};
 use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
@@ -748,7 +749,7 @@ impl DraftView {
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
         if let (Some(hint), [row]) = (hint, self.rows.as_mut_slice()) {
             row.push(' ');
-            row.push_str(&hint);
+            row.push_str(&printable::line(hint));
         }
         self
     }
@@ -924,6 +925,12 @@ impl Entry {
 
     /// [`Entry::transcript_rows`] with what a selection copies of them.
     pub(super) fn laid(&self, width: usize, verbose: bool, classic: bool) -> Laid {
+        printable::entry(self, printable::Place::Drawn { reveal: false })
+            .laid_held(width, verbose, classic)
+    }
+
+    /// [`Entry::laid`] of the text the entry holds, which has passed [`printable`] already.
+    pub(super) fn laid_held(&self, width: usize, verbose: bool, classic: bool) -> Laid {
         match self {
             Entry::Agent {
                 managed: true, row, ..
@@ -1429,7 +1436,10 @@ pub fn export(
         };
         // File and clipboard exports keep the redacted Markdown source of a diagram.
         let rendered = match &entry {
-            Entry::Reply { text, .. } => markdown_rows(text, WIDTH, MAX_PROSE_WIDTH.get()),
+            Entry::Reply { text, .. } => {
+                let text = printable::text(text, printable::Rule::Reply);
+                markdown_rows(&text, WIDTH, MAX_PROSE_WIDTH.get())
+            }
             _ => entry.rows(WIDTH),
         };
         rows.push(String::new());
@@ -1548,7 +1558,8 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]). With them, what a
 /// selection copies of them.
 fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
-    let text = mermaid::shown(text, Some(width));
+    let text = printable::text(text, printable::Rule::Reply);
+    let text = mermaid::shown(&text, Some(width));
     let column = width.saturating_sub(2);
     let code = markdown::Code {
         theme: Some("dark"),
@@ -1585,7 +1596,8 @@ pub(super) fn classic_reply_rows(
         theme: (!plain_code).then(|| colours.theme_name()),
         level: colours.level,
     };
-    let text = mermaid::shown(text, Some(width));
+    let text = printable::text(text, printable::Rule::Reply);
+    let text = mermaid::shown(&text, Some(width));
     let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
@@ -2469,6 +2481,8 @@ impl Frame<'_> {
                 Entry::Folded(folded) if self.detailed => folded,
                 _ => entry,
             };
+            let filtered = printable::entry(entry, printable::Place::Drawn { reveal });
+            let entry = filtered.as_ref();
             roles.resize(above.len(), Role::Plain);
             if matches!(
                 entry,
@@ -3310,25 +3324,28 @@ pub fn classic_header(
     startup: Option<&str>,
     announcement: Option<&str>,
 ) -> Vec<String> {
-    let mut rows = header(width, workspace, model);
+    let shown = |text: Option<&str>| text.map(|text| printable::line(text.to_owned()));
+    let [model, info, startup, announcement] = [model, info, startup, announcement].map(shown);
+    let workspace = printable::line(workspace.to_owned());
+    let mut rows = header(width, &workspace, model.as_deref());
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
         rows.push(String::new());
     }
-    let info = info_rows(info, width);
+    let info = info_rows(info.as_deref(), width);
     if !info.is_empty() {
         rows.extend(info);
         rows.push(String::new());
     }
-    let startup = startup_rows(startup, width);
+    let startup = startup_rows(startup.as_deref(), width);
     if !startup.is_empty() {
         rows.extend(startup);
         rows.push(String::new());
     }
     // The announcement takes the second blank row's place
     // (fixtures/terminal/company-announcements-120x40.json, ann-one-classic).
-    rows.extend(announcement_rows(announcement, width));
+    rows.extend(announcement_rows(announcement.as_deref(), width));
     rows.push(String::new());
     rows
 }
@@ -5416,6 +5433,40 @@ pub(super) mod tests {
             };
             let rows = classic_frame(120, 40, &frame);
             assert_eq!(rows.last().unwrap(), recorded.as_str().unwrap());
+        }
+    }
+
+    /// The classic renderer prints its header and the draft's row as they are: neither holds a
+    /// control character of a setting, a Model's id or a command's file.
+    #[test]
+    fn the_classic_header_and_the_hint_hold_no_control_characters() {
+        let hostile = |name: &str| format!("{name}[\x1b]52;c;cnl1emk=\x07\x1b[7C\u{9b}\u{202e}]");
+        let header = classic_header(
+            120,
+            &hostile("WS"),
+            None,
+            Some(&hostile("MODEL")),
+            Some(&hostile("INFO")),
+            Some(&hostile("STARTUP")),
+            Some(&hostile("ANNOUNCED")),
+        );
+        let hinted = DraftView::new(&draft("/x "), 120).with_hint(Some(hostile("HINT")));
+        let frame = Frame {
+            workspace: "w",
+            draft: hinted,
+            ..Default::default()
+        };
+        let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+        let rows: Vec<String> = (header.iter().chain(&classic_frame(120, 24, &frame)))
+            .map(|row| style.replace_all(row, "").into_owned())
+            .collect();
+        for name in ["WS", "MODEL", "INFO", "STARTUP", "ANNOUNCED", "HINT"] {
+            let shown = format!("{name}[\u{fffd}]");
+            assert!(rows.iter().any(|row| row.contains(&shown)), "{rows:#?}");
+        }
+        for row in &rows {
+            let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
+            assert_eq!(found, None, "{row:?}");
         }
     }
 
