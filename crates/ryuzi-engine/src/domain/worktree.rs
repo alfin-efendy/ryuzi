@@ -255,10 +255,10 @@ pub enum Unmade {
     Failed(String),
 }
 
-/// Why a worktree removal did not finish. ExitWorktree brings the Session back in both cases.
-/// With `Worktree` the worktree stays and the call succeeds, as the comparator's does
+/// Why a worktree removal did not finish. ExitWorktree brings the Session back in both cases and
+/// the call succeeds, as the comparator's does. With `Worktree` the worktree stays
 /// ([`not_removed`]); with `Branch` the directory is already gone, only the branch stays, and the
-/// call fails.
+/// comparator counts that as removed ([`removed`]).
 #[derive(Debug)]
 pub enum RemovalError {
     Worktree(String),

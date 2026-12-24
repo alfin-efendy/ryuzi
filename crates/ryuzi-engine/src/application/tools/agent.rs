@@ -2729,11 +2729,9 @@ fn settle<E: Effects>(
             .is_some_and(|changes| !changes.any())
     {
         match actions.effects.remove_worktree(&made, false) {
-            Ok(()) => return None,
-            Err(worktree::RemovalError::Branch(detail)) => {
-                warn(detail);
-                return None;
-            }
+            // The reference counts the worktree as removed whatever its branch delete gives, and
+            // only logs it (chunk-nxp9v23a.js, `jSe`, `ht`, by static reading).
+            Ok(()) | Err(worktree::RemovalError::Branch(_)) => return None,
             // Git deletes the folder before its own records: after a late failure only the
             // branch is left to name.
             Err(worktree::RemovalError::Worktree(detail))

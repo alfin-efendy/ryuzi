@@ -336,7 +336,11 @@ impl<E: Effects> Actions<E> {
             return failed(worktree::unconfirmed(discarded, branch));
         }
         match self.effects.remove_worktree(&entered, discard) {
-            Ok(()) => {}
+            // A branch git would not delete once the folder is gone is a removal all the same: the
+            // reference counts the worktree as removed whatever its branch delete gave after one
+            // more try, and answers as for any removal (chunk-nxp9v23a.js, `Ai`, `ht`;
+            // chunk-706v46py.js, `Exited and removed`).
+            Ok(()) | Err(worktree::RemovalError::Branch(_)) => {}
             // As in the reference, a removal that could not be done does not fail the call: the
             // Session goes back, the worktree stays and nothing is discarded. The reference
             // unlocks the worktree before it tries and does not lock it again, and its release
@@ -352,10 +356,6 @@ impl<E: Effects> Actions<E> {
                 });
                 self.move_out(&entered);
                 return (ToolResult::ran(&call.id, text, None), report(record));
-            }
-            Err(worktree::RemovalError::Branch(error)) => {
-                self.move_out(&entered);
-                return failed(error);
             }
         }
         let text = worktree::removed(&entered.path, discarded, &entered.original);
@@ -602,5 +602,55 @@ mod tests {
         );
         assert_eq!(actions.cwd(), entered.original);
         assert!(actions.worktree.is_none());
+    }
+
+    /// The reference counts a worktree as removed once git has removed it, whether or not its
+    /// branch could then be deleted: `Ai` tries the branch once more, ignores what that gives and
+    /// answers true (chunk-nxp9v23a.js, `Ai`, `ht`), so ExitWorktree answers with the text of a
+    /// removal that went through, and not as an error. The branch stays; nothing else of the
+    /// worktree does.
+    #[test]
+    fn a_branch_git_will_not_delete_does_not_fail_the_removal() {
+        let mut memory = Memory::default();
+        memory.tree_changes = Some(worktree::Changes::default());
+        memory.removal_refused = Some(worktree::RemovalError::Branch(
+            "Removed the worktree but could not delete branch worktree-test: busy".into(),
+        ));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let entered = entered_worktree(&mut actions);
+        let remove = call("exit", "ExitWorktree", r#"{"action":"remove"}"#);
+        let (result, report) = actions.run_worktree(&remove, Grant::Workspace);
+
+        let text = worktree::removed(
+            &entered.path,
+            worktree::Changes::default(),
+            &entered.original,
+        );
+        assert_eq!(result.content, text);
+        assert_eq!(result.outcome, Outcome::Ran(None));
+        let Report::Worktree { record, .. } = report else {
+            panic!("{report:?}");
+        };
+        assert_eq!(
+            record,
+            json!({
+                "action": "remove",
+                "originalCwd": entered.original.display().to_string(),
+                "worktreePath": entered.path.display().to_string(),
+                "worktreeBranch": "worktree-test",
+                "discardedFiles": 0,
+                "discardedCommits": 0,
+                "restoredCwd": entered.original.display().to_string(),
+                "originalCwdMissing": false,
+                "message": text,
+            })
+        );
+        assert_eq!(actions.cwd(), entered.original);
+        assert!(actions.worktree.is_none());
+        assert_eq!(
+            actions.take_moved(),
+            Some(worktree::moved_out(&entered.original, &entered.path))
+        );
+        assert!(memory.unlocked.is_empty(), "the worktree is gone");
     }
 }
