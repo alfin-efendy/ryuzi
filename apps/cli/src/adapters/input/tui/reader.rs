@@ -540,8 +540,6 @@ fn call_lines(title: &str, result: &[String], failed: bool) -> Vec<String> {
 
 /// [`call_lines`] with the call's words as they are read.
 fn result_lines(call: &str, result: &[String], failed: bool) -> Vec<String> {
-    // One line, whatever the command's own lines are.
-    let call = call.replace('\n', "\\n");
     let mut lines = vec![format!("{} {call}", label(failed))];
     let output: Vec<String> = match result {
         [only] if only == NO_OUTPUT => Vec::new(),
