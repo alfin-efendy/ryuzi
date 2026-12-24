@@ -1,3 +1,4 @@
+use super::super::printable;
 use super::*;
 
 /// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
@@ -213,17 +214,24 @@ pub(super) fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> 
                 Kind::Added => '+',
                 Kind::Context => ' ',
             };
-            let pieces = match width {
-                Some(width) => wrap::hard(&line.text, width.saturating_sub(digits + 4).max(1)),
-                None => vec![line.text.clone()],
+            // Only a permission prompt has a width: it wraps and shows control characters.
+            let parts = match width {
+                Some(_) => prompt_line(&line.text, line.kind == Kind::Added),
+                None => vec![printable::tabbed(&line.text).into_owned()],
             };
-            for (at, piece) in pieces.iter().enumerate() {
-                let number = (at == 0).then_some(number);
-                rows.push(format!(
-                    "{}{}{sign}{piece}",
-                    " ".repeat(indent),
-                    gutter(number, digits)
-                ));
+            for part in parts {
+                let pieces = match width {
+                    Some(width) => wrap::hard(&part, width.saturating_sub(digits + 4).max(1)),
+                    None => vec![part],
+                };
+                for (at, piece) in pieces.iter().enumerate() {
+                    let number = (at == 0).then_some(number);
+                    rows.push(format!(
+                        "{}{}{sign}{piece}",
+                        " ".repeat(indent),
+                        gutter(number, digits)
+                    ));
+                }
             }
         }
     }
@@ -251,23 +259,43 @@ pub(super) fn written_rows(text: &str) -> Vec<String> {
 }
 
 /// The rows of a file's `text`, `indent` cells in, each line numbered with the diff's gutter and
-/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'). A
-/// Create prompt's preview shows every line.
+/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'), its
+/// tabs counted from its own start.
 pub(super) fn content_rows(text: &str, indent: usize) -> Vec<String> {
+    numbered_rows(text, indent, |line| {
+        vec![printable::tabbed(line.trim_end_matches('\r')).into_owned()]
+    })
+}
+
+/// [`content_rows`] for a permission prompt, which shows every line and its control characters. In
+/// text the call has `added`, the further rows of a broken line stand under the same number.
+fn prompt_rows(text: &str, indent: usize, added: bool) -> Vec<String> {
+    numbered_rows(text, indent, |line| prompt_line(line, added))
+}
+
+/// A line of a file as a permission prompt shows it, without the carriage return of its end: only
+/// one that is `added` is broken (chunk-cmf2dtz3.js `hZt`).
+fn prompt_line(line: &str, added: bool) -> Vec<String> {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    match added {
+        true => printable::consent_rows(line),
+        false => vec![printable::consent(line)],
+    }
+}
+
+fn numbered_rows(text: &str, indent: usize, parts: impl Fn(&str) -> Vec<String>) -> Vec<String> {
     let lines: Vec<&str> = text
         .split_inclusive('\n')
-        .map(|line| line.trim_end_matches('\n').trim_end_matches('\r'))
+        .map(|line| line.trim_end_matches('\n'))
         .collect();
     let digits = lines.len().max(1).to_string().len();
     lines
         .iter()
         .enumerate()
-        .map(|(at, line)| {
-            format!(
-                "{}{}{line}",
-                " ".repeat(indent),
-                gutter(Some(at + 1), digits)
-            )
+        .flat_map(|(at, line)| {
+            let gutter = gutter(Some(at + 1), digits);
+            (parts(line).into_iter())
+                .map(move |part| format!("{}{gutter}{part}", " ".repeat(indent)))
         })
         .collect()
 }
@@ -345,7 +373,7 @@ fn change_rows(
         ),
         ("Write", None) => (
             " Create file".to_owned(),
-            content_rows(&String::from_utf8_lossy(&change.after), 1),
+            prompt_rows(&String::from_utf8_lossy(&change.after), 1, true),
             format!("Do you want to create {name}?"),
         ),
         _ => (
@@ -366,14 +394,31 @@ pub(super) fn search_summary(call: &ToolUse, pattern: &str) -> String {
     summary
 }
 
+static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
+});
+
+/// A Bash call's result and a tool's error: the control characters and direction marks stay for
+/// the entry's filter ([`printable`]), and every other format character, which no recording
+/// shows, stays visible as in a consent panel.
+pub(super) fn result_text(text: &str) -> std::borrow::Cow<'_, str> {
+    CONTROLS.replace_all(text, |capture: &regex::Captures<'_>| {
+        let found = &capture[0];
+        match found
+            .chars()
+            .all(|c| c.is_control() || printable::direction(c))
+        {
+            true => found.to_owned(),
+            false => found.chars().flat_map(char::escape_default).collect(),
+        }
+    })
+}
+
 /// Keep controls and Unicode format characters visible in consent panels.
 pub(in super::super) fn web_permission_text(
     text: &str,
     multiline: bool,
 ) -> std::borrow::Cow<'_, str> {
-    static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
-    });
     CONTROLS.replace_all(text, |capture: &regex::Captures<'_>| {
         let control = &capture[0];
         if multiline && matches!(control, "\r\n" | "\n") {
@@ -630,7 +675,8 @@ pub(super) fn permission_rows_from(
             );
             rows.push(String::new());
             rows.push("╌".repeat(width));
-            rows.extend(command_rows(text("command"), width));
+            let command = printable::consent(text("command"));
+            rows.extend(command_rows(&command, width));
             rows.push("╌".repeat(width));
             let reason = match &prompt.question.ask {
                 Ask::UnclearArithmetic => Some(format!(
@@ -663,12 +709,12 @@ pub(super) fn permission_rows_from(
             let (operation, preview, question) = match text("edit_mode") {
                 "insert" => (
                     "Insert new cell",
-                    content_rows(text("new_source"), 1),
+                    prompt_rows(text("new_source"), 1, true),
                     format!("Do you want to insert this cell into {file}?"),
                 ),
                 "delete" => (
                     "Delete cell",
-                    content_rows(cell.map_or("", |cell| &cell.old_source), 1),
+                    prompt_rows(cell.map_or("", |cell| &cell.old_source), 1, false),
                     format!("Do you want to delete this cell from {file}?"),
                 ),
                 _ => (
@@ -930,6 +976,49 @@ pub(super) fn prompt_cursor(
     let rows = permission_rows(prompt, width, height);
     let at = rows.iter().position(|shown| shown.starts_with(&first))?;
     Some((at + row, column))
+}
+
+/// A command's control characters stand on its own rows, and only what a call would add to a file
+/// is broken at them (chunk-3ng23a62.js `gg`, chunk-cmf2dtz3.js `hZt` and `m`).
+#[test]
+fn only_added_lines_break_at_a_control_character() {
+    let hostile = "a\rb\u{85}c\u{2028}d\u{200b}e\x0c";
+    let shown = "a\u{fffd}b\u{fffd}c<U+2028>d<U+200B>e\u{fffd}";
+    let broken = [
+        "a\u{fffd}",
+        "[line break] b\u{fffd}",
+        "[line break] c<U+2028>",
+        "[line break] d<U+200B>e\u{fffd}",
+    ];
+    assert_eq!(
+        command_rows(&printable::consent(&format!("{hostile}\n\tx")), 60),
+        [format!(" │ {shown}"), " │         x".to_owned()]
+    );
+    assert_eq!(prompt_rows(hostile, 0, false), [format!(" 1 {shown}")]);
+    assert_eq!(
+        prompt_rows(hostile, 0, true),
+        broken.map(|row| format!(" 1 {row}"))
+    );
+    let line = |kind| patch::Line {
+        kind,
+        text: hostile.to_owned(),
+    };
+    let hunk = Hunk {
+        old_start: 1,
+        lines: vec![line(Kind::Removed), line(Kind::Added), line(Kind::Context)],
+    };
+    let mut drawn = vec![format!(" 1 -{shown}")];
+    drawn.extend(broken.map(|row| format!(" 1 +{row}")));
+    drawn.push(format!(" 2  {shown}"));
+    assert_eq!(diff_rows(&[hunk], 0, Some(60)), drawn);
+    // A line that starts as a broken one's further row does is told apart from it.
+    assert_eq!(
+        prompt_rows("\u{200b}[line break] x\n[line break] y\r\n", 0, true),
+        [
+            " 1 <U+200B>\u{fffd}line break] x",
+            " 2 \u{fffd}line break] y"
+        ]
+    );
 }
 
 #[test]

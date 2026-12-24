@@ -1,0 +1,1541 @@
+{
+ "case": "missing-tool-after-change-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "e032a0aa-a3e8-4ff9-bf77-843b48742268",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "acceptEdits"
+ ],
+ "conditions": [
+  "Stock f02-116 (driver/f02_116_cases.py, label f02-116), one launch per case, measured on the host. Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"} (plus {\"tui\":\"default\"} in the classic cases), so the default renderer is fullscreen. NO_COLOR set except in write-click-colour (FORCE_COLOR=3, COLORTERM=truecolor). Paths are masked as <run>, completion rows as {completion}, reply stamps as {stamp}."
+ ],
+ "workspaceFiles": {
+  "old.txt": "line 01 before\nline 02 before\nline 03 before\nline 04 before\nline 05 before\nline 06 before\nline 07 before\nline 08 before\nline 09 before\nline 10 before\nline 11 before\nline 12 before\nline 13 before\nline 14 before\nline 15 before\nline 16 before\nline 17 before\nline 18 before\nline 19 before\nline 20 before\nline 21 before\nline 22 before\nline 23 before\nline 24 before\nline 25 before\nline 26 before\nline 27 before\nline 28 before\nline 29 before\nline 30 before\nline 31 before\nline 32 before\nline 33 before\nline 34 before\nline 35 before\nline 36 before\nline 37 before\nline 38 before\nline 39 before\nline 40 before\n"
+ },
+ "coverage": [
+  "A Write of 60 lines and an Edit of 30 of 40 lines, each followed by a call of MultiEdit; a Write followed by MultiEdit and NotebookRead: the short rows, the detailed transcript (bottom, and top after Home), the result opened by a click on a code row and closed by a second, a click on the error row (opens nothing), and the classic renderer's short and detailed rows.",
+  "An Edit that shows its whole diff opens nothing on a click. The classic renderer reports no clicks, and the top of its detailed transcript is in the scrollback, which is not recorded. A huge diff (cut behind its size) with a missing tool after it is not recorded."
+ ],
+ "cases": [
+  {
+   "name": "write",
+   "run": "f02-116/write/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_write_w",
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "content": "row 01 alpha\nrow 02 alpha\nrow 03 alpha\nrow 04 alpha\nrow 05 alpha\nrow 06 alpha\nrow 07 alpha\nrow 08 alpha\nrow 09 alpha\nrow 10 alpha\nrow 11 alpha\nrow 12 alpha\nrow 13 alpha\nrow 14 alpha\nrow 15 alpha\nrow 16 alpha\nrow 17 alpha\nrow 18 alpha\nrow 19 alpha\nrow 20 alpha\nrow 21 alpha\nrow 22 alpha\nrow 23 alpha\nrow 24 alpha\nrow 25 alpha\nrow 26 alpha\nrow 27 alpha\nrow 28 alpha\nrow 29 alpha\nrow 30 alpha\nrow 31 alpha\nrow 32 alpha\nrow 33 alpha\nrow 34 alpha\nrow 35 alpha\nrow 36 alpha\nrow 37 alpha\nrow 38 alpha\nrow 39 alpha\nrow 40 alpha\nrow 41 alpha\nrow 42 alpha\nrow 43 alpha\nrow 44 alpha\nrow 45 alpha\nrow 46 alpha\nrow 47 alpha\nrow 48 alpha\nrow 49 alpha\nrow 50 alpha\nrow 51 alpha\nrow 52 alpha\nrow 53 alpha\nrow 54 alpha\nrow 55 alpha\nrow 56 alpha\nrow 57 alpha\nrow 58 alpha\nrow 59 alpha\nrow 60 alpha\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_write_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_write",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "detailed",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "rows": {
+      "0": "      30 row 30 alpha",
+      "1": "      31 row 31 alpha",
+      "2": "      32 row 32 alpha",
+      "3": "      33 row 33 alpha",
+      "4": "      34 row 34 alpha",
+      "5": "      35 row 35 alpha",
+      "6": "      36 row 36 alpha",
+      "7": "      37 row 37 alpha",
+      "8": "      38 row 38 alpha",
+      "9": "      39 row 39 alpha",
+      "10": "      40 row 40 alpha",
+      "11": "      41 row 41 alpha",
+      "12": "      42 row 42 alpha",
+      "13": "      43 row 43 alpha",
+      "14": "      44 row 44 alpha",
+      "15": "      45 row 45 alpha",
+      "16": "      46 row 46 alpha",
+      "17": "      47 row 47 alpha",
+      "18": "      48 row 48 alpha",
+      "19": "      49 row 49 alpha",
+      "20": "      50 row 50 alpha",
+      "21": "      51 row 51 alpha",
+      "22": "      52 row 52 alpha",
+      "23": "      53 row 53 alpha",
+      "24": "      54 row 54 alpha",
+      "25": "      55 row 55 alpha",
+      "26": "      56 row 56 alpha",
+      "27": "      57 row 57 alpha",
+      "28": "      58 row 58 alpha",
+      "29": "      59 row 59 alpha",
+      "30": "      60 row 60 alpha",
+      "31": "  ⎿  Error: No such tool available: MultiEdit",
+      "33": "{stamp} claude-opus-5-5",
+      "34": "● TURN-DONE",
+      "36": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "label": "detailed-top",
+     "input": {
+      "keys": [
+       "Home"
+      ]
+     },
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(<run>\\ws\\new.txt)",
+      "9": "  ⎿  Wrote 60 lines to <run>\\ws\\new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "      11 row 11 alpha",
+      "21": "      12 row 12 alpha",
+      "22": "      13 row 13 alpha",
+      "23": "      14 row 14 alpha",
+      "24": "      15 row 15 alpha",
+      "25": "      16 row 16 alpha",
+      "26": "      17 row 17 alpha",
+      "27": "      18 row 18 alpha",
+      "28": "      19 row 19 alpha",
+      "29": "      20 row 20 alpha",
+      "30": "      21 row 21 alpha",
+      "31": "      22 row 22 alpha",
+      "32": "      23 row 23 alpha",
+      "33": "      24 row 24 alpha",
+      "34": "      25 row 25 alpha",
+      "35": "      26 row 26 alpha",
+      "36": "      27 row 27 alpha",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "label": "back",
+     "input": {
+      "keys": [
+       "Escape"
+      ]
+     },
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "name": "edit",
+   "run": "f02-116/edit/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_edit_r",
+      "name": "Read",
+      "input": {
+       "file_path": "{workspace}\\old.txt"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_edit_e",
+      "name": "Edit",
+      "input": {
+       "file_path": "{workspace}\\old.txt",
+       "old_string": "line 05 before\nline 06 before\nline 07 before\nline 08 before\nline 09 before\nline 10 before\nline 11 before\nline 12 before\nline 13 before\nline 14 before\nline 15 before\nline 16 before\nline 17 before\nline 18 before\nline 19 before\nline 20 before\nline 21 before\nline 22 before\nline 23 before\nline 24 before\nline 25 before\nline 26 before\nline 27 before\nline 28 before\nline 29 before\nline 30 before\nline 31 before\nline 32 before\nline 33 before\nline 34 before\n",
+       "new_string": "line 05 after\nline 06 after\nline 07 after\nline 08 after\nline 09 after\nline 10 after\nline 11 after\nline 12 after\nline 13 after\nline 14 after\nline 15 after\nline 16 after\nline 17 after\nline 18 after\nline 19 after\nline 20 after\nline 21 after\nline 22 after\nline 23 after\nline 24 after\nline 25 after\nline 26 after\nline 27 after\nline 28 after\nline 29 after\nline 30 after\nline 31 after\nline 32 after\nline 33 after\nline 34 after\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_edit_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\old.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_edit",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "0": "       8 +line 08 after",
+      "1": "       9 +line 09 after",
+      "2": "      10 +line 10 after",
+      "3": "      11 +line 11 after",
+      "4": "      12 +line 12 after",
+      "5": "      13 +line 13 after",
+      "6": "      14 +line 14 after",
+      "7": "      15 +line 15 after",
+      "8": "      16 +line 16 after",
+      "9": "      17 +line 17 after",
+      "10": "      18 +line 18 after",
+      "11": "      19 +line 19 after",
+      "12": "      20 +line 20 after",
+      "13": "      21 +line 21 after",
+      "14": "      22 +line 22 after",
+      "15": "      23 +line 23 after",
+      "16": "      24 +line 24 after",
+      "17": "      25 +line 25 after",
+      "18": "      26 +line 26 after",
+      "19": "      27 +line 27 after",
+      "20": "      28 +line 28 after",
+      "21": "      29 +line 29 after",
+      "22": "      30 +line 30 after",
+      "23": "      31 +line 31 after",
+      "24": "      32 +line 32 after",
+      "25": "      33 +line 33 after",
+      "26": "      34 +line 34 after",
+      "27": "      35  line 35 before",
+      "28": "      36  line 36 before",
+      "29": "      37  line 37 before",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "● TURN-DONE",
+      "34": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "detailed",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "rows": {
+      "0": "       7 +line 07 after",
+      "1": "       8 +line 08 after",
+      "2": "       9 +line 09 after",
+      "3": "      10 +line 10 after",
+      "4": "      11 +line 11 after",
+      "5": "      12 +line 12 after",
+      "6": "      13 +line 13 after",
+      "7": "      14 +line 14 after",
+      "8": "      15 +line 15 after",
+      "9": "      16 +line 16 after",
+      "10": "      17 +line 17 after",
+      "11": "      18 +line 18 after",
+      "12": "      19 +line 19 after",
+      "13": "      20 +line 20 after",
+      "14": "      21 +line 21 after",
+      "15": "      22 +line 22 after",
+      "16": "      23 +line 23 after",
+      "17": "      24 +line 24 after",
+      "18": "      25 +line 25 after",
+      "19": "      26 +line 26 after",
+      "20": "      27 +line 27 after",
+      "21": "      28 +line 28 after",
+      "22": "      29 +line 29 after",
+      "23": "      30 +line 30 after",
+      "24": "      31 +line 31 after",
+      "25": "      32 +line 32 after",
+      "26": "      33 +line 33 after",
+      "27": "      34 +line 34 after",
+      "28": "      35  line 35 before",
+      "29": "      36  line 36 before",
+      "30": "      37  line 37 before",
+      "31": "  ⎿  Error: No such tool available: MultiEdit",
+      "33": "{stamp} claude-opus-5-5",
+      "34": "● TURN-DONE",
+      "36": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "label": "detailed-top",
+     "input": {
+      "keys": [
+       "Home"
+      ]
+     },
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Read(<run>\\ws\\old.txt)",
+      "9": "  ⎿  Read 40 lines",
+      "11": "● Update(<run>\\ws\\old.txt)",
+      "12": "  ⎿  Added 30 lines, removed 30 lines",
+      "13": "       2  line 02 before",
+      "14": "       3  line 03 before",
+      "15": "       4  line 04 before",
+      "16": "       5 -line 05 before",
+      "17": "       6 -line 06 before",
+      "18": "       7 -line 07 before",
+      "19": "       8 -line 08 before",
+      "20": "       9 -line 09 before",
+      "21": "      10 -line 10 before",
+      "22": "      11 -line 11 before",
+      "23": "      12 -line 12 before",
+      "24": "      13 -line 13 before",
+      "25": "      14 -line 14 before",
+      "26": "      15 -line 15 before",
+      "27": "      16 -line 16 before",
+      "28": "      17 -line 17 before",
+      "29": "      18 -line 18 before",
+      "30": "      19 -line 19 before",
+      "31": "      20 -line 20 before",
+      "32": "      21 -line 21 before",
+      "33": "      22 -line 22 before",
+      "34": "      23 -line 23 before",
+      "35": "      24 -line 24 before",
+      "36": "      25 -line 25 before",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    }
+   ]
+  },
+  {
+   "name": "two",
+   "run": "f02-116/two/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_two_w",
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "content": "row 01 alpha\nrow 02 alpha\nrow 03 alpha\nrow 04 alpha\nrow 05 alpha\nrow 06 alpha\nrow 07 alpha\nrow 08 alpha\nrow 09 alpha\nrow 10 alpha\nrow 11 alpha\nrow 12 alpha\nrow 13 alpha\nrow 14 alpha\nrow 15 alpha\nrow 16 alpha\nrow 17 alpha\nrow 18 alpha\nrow 19 alpha\nrow 20 alpha\nrow 21 alpha\nrow 22 alpha\nrow 23 alpha\nrow 24 alpha\nrow 25 alpha\nrow 26 alpha\nrow 27 alpha\nrow 28 alpha\nrow 29 alpha\nrow 30 alpha\nrow 31 alpha\nrow 32 alpha\nrow 33 alpha\nrow 34 alpha\nrow 35 alpha\nrow 36 alpha\nrow 37 alpha\nrow 38 alpha\nrow 39 alpha\nrow 40 alpha\nrow 41 alpha\nrow 42 alpha\nrow 43 alpha\nrow 44 alpha\nrow 45 alpha\nrow 46 alpha\nrow 47 alpha\nrow 48 alpha\nrow 49 alpha\nrow 50 alpha\nrow 51 alpha\nrow 52 alpha\nrow 53 alpha\nrow 54 alpha\nrow 55 alpha\nrow 56 alpha\nrow 57 alpha\nrow 58 alpha\nrow 59 alpha\nrow 60 alpha\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_two_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_two_0",
+      "name": "NotebookRead",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_two",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "22": "  ⎿  Error: No such tool available: NotebookRead",
+      "24": "● TURN-DONE",
+      "26": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "detailed",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "rows": {
+      "0": "      31 row 31 alpha",
+      "1": "      32 row 32 alpha",
+      "2": "      33 row 33 alpha",
+      "3": "      34 row 34 alpha",
+      "4": "      35 row 35 alpha",
+      "5": "      36 row 36 alpha",
+      "6": "      37 row 37 alpha",
+      "7": "      38 row 38 alpha",
+      "8": "      39 row 39 alpha",
+      "9": "      40 row 40 alpha",
+      "10": "      41 row 41 alpha",
+      "11": "      42 row 42 alpha",
+      "12": "      43 row 43 alpha",
+      "13": "      44 row 44 alpha",
+      "14": "      45 row 45 alpha",
+      "15": "      46 row 46 alpha",
+      "16": "      47 row 47 alpha",
+      "17": "      48 row 48 alpha",
+      "18": "      49 row 49 alpha",
+      "19": "      50 row 50 alpha",
+      "20": "      51 row 51 alpha",
+      "21": "      52 row 52 alpha",
+      "22": "      53 row 53 alpha",
+      "23": "      54 row 54 alpha",
+      "24": "      55 row 55 alpha",
+      "25": "      56 row 56 alpha",
+      "26": "      57 row 57 alpha",
+      "27": "      58 row 58 alpha",
+      "28": "      59 row 59 alpha",
+      "29": "      60 row 60 alpha",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "31": "  ⎿  Error: No such tool available: NotebookRead",
+      "33": "{stamp} claude-opus-5-5",
+      "34": "● TURN-DONE",
+      "36": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "label": "back",
+     "input": {
+      "keys": [
+       "Escape"
+      ]
+     },
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "22": "  ⎿  Error: No such tool available: NotebookRead",
+      "24": "● TURN-DONE",
+      "26": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "name": "write-click",
+   "run": "f02-116/write-click/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_click_w",
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "content": "row 01 alpha\nrow 02 alpha\nrow 03 alpha\nrow 04 alpha\nrow 05 alpha\nrow 06 alpha\nrow 07 alpha\nrow 08 alpha\nrow 09 alpha\nrow 10 alpha\nrow 11 alpha\nrow 12 alpha\nrow 13 alpha\nrow 14 alpha\nrow 15 alpha\nrow 16 alpha\nrow 17 alpha\nrow 18 alpha\nrow 19 alpha\nrow 20 alpha\nrow 21 alpha\nrow 22 alpha\nrow 23 alpha\nrow 24 alpha\nrow 25 alpha\nrow 26 alpha\nrow 27 alpha\nrow 28 alpha\nrow 29 alpha\nrow 30 alpha\nrow 31 alpha\nrow 32 alpha\nrow 33 alpha\nrow 34 alpha\nrow 35 alpha\nrow 36 alpha\nrow 37 alpha\nrow 38 alpha\nrow 39 alpha\nrow 40 alpha\nrow 41 alpha\nrow 42 alpha\nrow 43 alpha\nrow 44 alpha\nrow 45 alpha\nrow 46 alpha\nrow 47 alpha\nrow 48 alpha\nrow 49 alpha\nrow 50 alpha\nrow 51 alpha\nrow 52 alpha\nrow 53 alpha\nrow 54 alpha\nrow 55 alpha\nrow 56 alpha\nrow 57 alpha\nrow 58 alpha\nrow 59 alpha\nrow 60 alpha\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_click_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_click",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;11;13M\u001b[<0;11;13m"
+     },
+     "rows": {
+      "0": "      32 row 32 alpha",
+      "1": "      33 row 33 alpha",
+      "2": "      34 row 34 alpha",
+      "3": "      35 row 35 alpha",
+      "4": "      36 row 36 alpha",
+      "5": "      37 row 37 alpha",
+      "6": "      38 row 38 alpha",
+      "7": "      39 row 39 alpha",
+      "8": "      40 row 40 alpha",
+      "9": "      41 row 41 alpha",
+      "10": "      42 row 42 alpha",
+      "11": "      43 row 43 alpha",
+      "12": "      44 row 44 alpha",
+      "13": "      45 row 45 alpha",
+      "14": "      46 row 46 alpha",
+      "15": "      47 row 47 alpha",
+      "16": "      48 row 48 alpha",
+      "17": "      49 row 49 alpha",
+      "18": "      50 row 50 alpha",
+      "19": "      51 row 51 alpha",
+      "20": "      52 row 52 alpha",
+      "21": "      53 row 53 alpha",
+      "22": "      54 row 54 alpha",
+      "23": "      55 row 55 alpha",
+      "24": "      56 row 56 alpha",
+      "25": "      57 row 57 alpha",
+      "26": "      58 row 58 alpha",
+      "27": "      59 row 59 alpha",
+      "28": "      60 row 60 alpha",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "● TURN-DONE",
+      "34": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "open-pageup",
+     "input": {
+      "keys": [
+       "PageUp"
+      ]
+     },
+     "rows": {
+      "0": "❯ Change the file.",
+      "1": "      16 row 16 alpha",
+      "2": "      17 row 17 alpha",
+      "3": "      18 row 18 alpha",
+      "4": "      19 row 19 alpha",
+      "5": "      20 row 20 alpha",
+      "6": "      21 row 21 alpha",
+      "7": "      22 row 22 alpha",
+      "8": "      23 row 23 alpha",
+      "9": "      24 row 24 alpha",
+      "10": "      25 row 25 alpha",
+      "11": "      26 row 26 alpha",
+      "12": "      27 row 27 alpha",
+      "13": "      28 row 28 alpha",
+      "14": "      29 row 29 alpha",
+      "15": "      30 row 30 alpha",
+      "16": "      31 row 31 alpha",
+      "17": "      32 row 32 alpha",
+      "18": "      33 row 33 alpha",
+      "19": "      34 row 34 alpha",
+      "20": "      35 row 35 alpha",
+      "21": "      36 row 36 alpha",
+      "22": "      37 row 37 alpha",
+      "23": "      38 row 38 alpha",
+      "24": "      39 row 39 alpha",
+      "25": "      40 row 40 alpha",
+      "26": "      41 row 41 alpha",
+      "27": "      42 row 42 alpha",
+      "28": "      43 row 43 alpha",
+      "29": "      44 row 44 alpha",
+      "30": "      45 row 45 alpha",
+      "31": "      46 row 46 alpha",
+      "32": "      47 row 47 alpha",
+      "33": "      48 row 48 alpha",
+      "34": "      49 row 49 alpha                          Jump to bottom (ctrl+End) ↓",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "open-pagedown",
+     "input": {
+      "keys": [
+       "PageDown"
+      ]
+     },
+     "rows": {
+      "0": "      32 row 32 alpha",
+      "1": "      33 row 33 alpha",
+      "2": "      34 row 34 alpha",
+      "3": "      35 row 35 alpha",
+      "4": "      36 row 36 alpha",
+      "5": "      37 row 37 alpha",
+      "6": "      38 row 38 alpha",
+      "7": "      39 row 39 alpha",
+      "8": "      40 row 40 alpha",
+      "9": "      41 row 41 alpha",
+      "10": "      42 row 42 alpha",
+      "11": "      43 row 43 alpha",
+      "12": "      44 row 44 alpha",
+      "13": "      45 row 45 alpha",
+      "14": "      46 row 46 alpha",
+      "15": "      47 row 47 alpha",
+      "16": "      48 row 48 alpha",
+      "17": "      49 row 49 alpha",
+      "18": "      50 row 50 alpha",
+      "19": "      51 row 51 alpha",
+      "20": "      52 row 52 alpha",
+      "21": "      53 row 53 alpha",
+      "22": "      54 row 54 alpha",
+      "23": "      55 row 55 alpha",
+      "24": "      56 row 56 alpha",
+      "25": "      57 row 57 alpha",
+      "26": "      58 row 58 alpha",
+      "27": "      59 row 59 alpha",
+      "28": "      60 row 60 alpha",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "● TURN-DONE",
+      "34": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "close",
+     "input": {
+      "raw": "\u001b[<0;11;13M\u001b[<0;11;13m"
+     },
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "name": "write-click-error",
+   "run": "f02-116/write-click-error/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_cerr_w",
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "content": "row 01 alpha\nrow 02 alpha\nrow 03 alpha\nrow 04 alpha\nrow 05 alpha\nrow 06 alpha\nrow 07 alpha\nrow 08 alpha\nrow 09 alpha\nrow 10 alpha\nrow 11 alpha\nrow 12 alpha\nrow 13 alpha\nrow 14 alpha\nrow 15 alpha\nrow 16 alpha\nrow 17 alpha\nrow 18 alpha\nrow 19 alpha\nrow 20 alpha\nrow 21 alpha\nrow 22 alpha\nrow 23 alpha\nrow 24 alpha\nrow 25 alpha\nrow 26 alpha\nrow 27 alpha\nrow 28 alpha\nrow 29 alpha\nrow 30 alpha\nrow 31 alpha\nrow 32 alpha\nrow 33 alpha\nrow 34 alpha\nrow 35 alpha\nrow 36 alpha\nrow 37 alpha\nrow 38 alpha\nrow 39 alpha\nrow 40 alpha\nrow 41 alpha\nrow 42 alpha\nrow 43 alpha\nrow 44 alpha\nrow 45 alpha\nrow 46 alpha\nrow 47 alpha\nrow 48 alpha\nrow 49 alpha\nrow 50 alpha\nrow 51 alpha\nrow 52 alpha\nrow 53 alpha\nrow 54 alpha\nrow 55 alpha\nrow 56 alpha\nrow 57 alpha\nrow 58 alpha\nrow 59 alpha\nrow 60 alpha\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_cerr_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_cerr",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;11;22M\u001b[<0;11;22m"
+     },
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    }
+   ]
+  },
+  {
+   "name": "edit-click",
+   "run": "f02-116/edit-click/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_eclick_r",
+      "name": "Read",
+      "input": {
+       "file_path": "{workspace}\\old.txt"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_eclick_e",
+      "name": "Edit",
+      "input": {
+       "file_path": "{workspace}\\old.txt",
+       "old_string": "line 05 before\nline 06 before\nline 07 before\nline 08 before\nline 09 before\nline 10 before\nline 11 before\nline 12 before\nline 13 before\nline 14 before\nline 15 before\nline 16 before\nline 17 before\nline 18 before\nline 19 before\nline 20 before\nline 21 before\nline 22 before\nline 23 before\nline 24 before\nline 25 before\nline 26 before\nline 27 before\nline 28 before\nline 29 before\nline 30 before\nline 31 before\nline 32 before\nline 33 before\nline 34 before\n",
+       "new_string": "line 05 after\nline 06 after\nline 07 after\nline 08 after\nline 09 after\nline 10 after\nline 11 after\nline 12 after\nline 13 after\nline 14 after\nline 15 after\nline 16 after\nline 17 after\nline 18 after\nline 19 after\nline 20 after\nline 21 after\nline 22 after\nline 23 after\nline 24 after\nline 25 after\nline 26 after\nline 27 after\nline 28 after\nline 29 after\nline 30 after\nline 31 after\nline 32 after\nline 33 after\nline 34 after\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_eclick_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\old.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_eclick",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "0": "       8 +line 08 after",
+      "1": "       9 +line 09 after",
+      "2": "      10 +line 10 after",
+      "3": "      11 +line 11 after",
+      "4": "      12 +line 12 after",
+      "5": "      13 +line 13 after",
+      "6": "      14 +line 14 after",
+      "7": "      15 +line 15 after",
+      "8": "      16 +line 16 after",
+      "9": "      17 +line 17 after",
+      "10": "      18 +line 18 after",
+      "11": "      19 +line 19 after",
+      "12": "      20 +line 20 after",
+      "13": "      21 +line 21 after",
+      "14": "      22 +line 22 after",
+      "15": "      23 +line 23 after",
+      "16": "      24 +line 24 after",
+      "17": "      25 +line 25 after",
+      "18": "      26 +line 26 after",
+      "19": "      27 +line 27 after",
+      "20": "      28 +line 28 after",
+      "21": "      29 +line 29 after",
+      "22": "      30 +line 30 after",
+      "23": "      31 +line 31 after",
+      "24": "      32 +line 32 after",
+      "25": "      33 +line 33 after",
+      "26": "      34 +line 34 after",
+      "27": "      35  line 35 before",
+      "28": "      36  line 36 before",
+      "29": "      37  line 37 before",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "● TURN-DONE",
+      "34": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;21;11M\u001b[<0;21;11m"
+     },
+     "rows": {
+      "0": "       8 +line 08 after",
+      "1": "       9 +line 09 after",
+      "2": "      10 +line 10 after",
+      "3": "      11 +line 11 after",
+      "4": "      12 +line 12 after",
+      "5": "      13 +line 13 after",
+      "6": "      14 +line 14 after",
+      "7": "      15 +line 15 after",
+      "8": "      16 +line 16 after",
+      "9": "      17 +line 17 after",
+      "10": "      18 +line 18 after",
+      "11": "      19 +line 19 after",
+      "12": "      20 +line 20 after",
+      "13": "      21 +line 21 after",
+      "14": "      22 +line 22 after",
+      "15": "      23 +line 23 after",
+      "16": "      24 +line 24 after",
+      "17": "      25 +line 25 after",
+      "18": "      26 +line 26 after",
+      "19": "      27 +line 27 after",
+      "20": "      28 +line 28 after",
+      "21": "      29 +line 29 after",
+      "22": "      30 +line 30 after",
+      "23": "      31 +line 31 after",
+      "24": "      32 +line 32 after",
+      "25": "      33 +line 33 after",
+      "26": "      34 +line 34 after",
+      "27": "      35  line 35 before",
+      "28": "      36  line 36 before",
+      "29": "      37  line 37 before",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "● TURN-DONE",
+      "34": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    }
+   ]
+  },
+  {
+   "name": "write-click-colour",
+   "run": "f02-116/write-click-colour/run-1",
+   "settings": {
+    "theme": "auto"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_col_w",
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "content": "row 01 alpha\nrow 02 alpha\nrow 03 alpha\nrow 04 alpha\nrow 05 alpha\nrow 06 alpha\nrow 07 alpha\nrow 08 alpha\nrow 09 alpha\nrow 10 alpha\nrow 11 alpha\nrow 12 alpha\nrow 13 alpha\nrow 14 alpha\nrow 15 alpha\nrow 16 alpha\nrow 17 alpha\nrow 18 alpha\nrow 19 alpha\nrow 20 alpha\nrow 21 alpha\nrow 22 alpha\nrow 23 alpha\nrow 24 alpha\nrow 25 alpha\nrow 26 alpha\nrow 27 alpha\nrow 28 alpha\nrow 29 alpha\nrow 30 alpha\nrow 31 alpha\nrow 32 alpha\nrow 33 alpha\nrow 34 alpha\nrow 35 alpha\nrow 36 alpha\nrow 37 alpha\nrow 38 alpha\nrow 39 alpha\nrow 40 alpha\nrow 41 alpha\nrow 42 alpha\nrow 43 alpha\nrow 44 alpha\nrow 45 alpha\nrow 46 alpha\nrow 47 alpha\nrow 48 alpha\nrow 49 alpha\nrow 50 alpha\nrow 51 alpha\nrow 52 alpha\nrow 53 alpha\nrow 54 alpha\nrow 55 alpha\nrow 56 alpha\nrow 57 alpha\nrow 58 alpha\nrow 59 alpha\nrow 60 alpha\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_col_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_col",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Change the file.",
+      "8": "● Write(new.txt)",
+      "9": "  ⎿  Wrote 60 lines to new.txt",
+      "10": "       1 row 01 alpha",
+      "11": "       2 row 02 alpha",
+      "12": "       3 row 03 alpha",
+      "13": "       4 row 04 alpha",
+      "14": "       5 row 05 alpha",
+      "15": "       6 row 06 alpha",
+      "16": "       7 row 07 alpha",
+      "17": "       8 row 08 alpha",
+      "18": "       9 row 09 alpha",
+      "19": "      10 row 10 alpha",
+      "20": "     … +50 lines",
+      "21": "  ⎿  Error: No such tool available: MultiEdit",
+      "23": "● TURN-DONE",
+      "25": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "open",
+     "input": {
+      "raw": "\u001b[<0;11;13M\u001b[<0;11;13m"
+     },
+     "rows": {
+      "0": "      32 row 32 alpha",
+      "1": "      33 row 33 alpha",
+      "2": "      34 row 34 alpha",
+      "3": "      35 row 35 alpha",
+      "4": "      36 row 36 alpha",
+      "5": "      37 row 37 alpha",
+      "6": "      38 row 38 alpha",
+      "7": "      39 row 39 alpha",
+      "8": "      40 row 40 alpha",
+      "9": "      41 row 41 alpha",
+      "10": "      42 row 42 alpha",
+      "11": "      43 row 43 alpha",
+      "12": "      44 row 44 alpha",
+      "13": "      45 row 45 alpha",
+      "14": "      46 row 46 alpha",
+      "15": "      47 row 47 alpha",
+      "16": "      48 row 48 alpha",
+      "17": "      49 row 49 alpha",
+      "18": "      50 row 50 alpha",
+      "19": "      51 row 51 alpha",
+      "20": "      52 row 52 alpha",
+      "21": "      53 row 53 alpha",
+      "22": "      54 row 54 alpha",
+      "23": "      55 row 55 alpha",
+      "24": "      56 row 56 alpha",
+      "25": "      57 row 57 alpha",
+      "26": "      58 row 58 alpha",
+      "27": "      59 row 59 alpha",
+      "28": "      60 row 60 alpha",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "● TURN-DONE",
+      "34": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     },
+     "painted": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29
+     ]
+    }
+   ]
+  },
+  {
+   "name": "write-classic",
+   "run": "f02-116/write-classic/run-1",
+   "settings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_wc_w",
+      "name": "Write",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "content": "row 01 alpha\nrow 02 alpha\nrow 03 alpha\nrow 04 alpha\nrow 05 alpha\nrow 06 alpha\nrow 07 alpha\nrow 08 alpha\nrow 09 alpha\nrow 10 alpha\nrow 11 alpha\nrow 12 alpha\nrow 13 alpha\nrow 14 alpha\nrow 15 alpha\nrow 16 alpha\nrow 17 alpha\nrow 18 alpha\nrow 19 alpha\nrow 20 alpha\nrow 21 alpha\nrow 22 alpha\nrow 23 alpha\nrow 24 alpha\nrow 25 alpha\nrow 26 alpha\nrow 27 alpha\nrow 28 alpha\nrow 29 alpha\nrow 30 alpha\nrow 31 alpha\nrow 32 alpha\nrow 33 alpha\nrow 34 alpha\nrow 35 alpha\nrow 36 alpha\nrow 37 alpha\nrow 38 alpha\nrow 39 alpha\nrow 40 alpha\nrow 41 alpha\nrow 42 alpha\nrow 43 alpha\nrow 44 alpha\nrow 45 alpha\nrow 46 alpha\nrow 47 alpha\nrow 48 alpha\nrow 49 alpha\nrow 50 alpha\nrow 51 alpha\nrow 52 alpha\nrow 53 alpha\nrow 54 alpha\nrow 55 alpha\nrow 56 alpha\nrow 57 alpha\nrow 58 alpha\nrow 59 alpha\nrow 60 alpha\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_wc_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\new.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_wc",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Change the file.",
+      "7": "● Write(new.txt)",
+      "8": "  ⎿  Wrote 60 lines to new.txt",
+      "9": "       1 row 01 alpha",
+      "10": "       2 row 02 alpha",
+      "11": "       3 row 03 alpha",
+      "12": "       4 row 04 alpha",
+      "13": "       5 row 05 alpha",
+      "14": "       6 row 06 alpha",
+      "15": "       7 row 07 alpha",
+      "16": "       8 row 08 alpha",
+      "17": "       9 row 09 alpha",
+      "18": "      10 row 10 alpha",
+      "19": "     … +50 lines (ctrl+o to expand)",
+      "20": "  ⎿  Error: No such tool available: MultiEdit",
+      "22": "● TURN-DONE",
+      "24": "{completion}",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": "❯",
+      "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "29": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents                                            ◐ medium · /effort"
+     }
+    },
+    {
+     "label": "detailed",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "rows": {
+      "0": "      31 row 31 alpha",
+      "1": "      32 row 32 alpha",
+      "2": "      33 row 33 alpha",
+      "3": "      34 row 34 alpha",
+      "4": "      35 row 35 alpha",
+      "5": "      36 row 36 alpha",
+      "6": "      37 row 37 alpha",
+      "7": "      38 row 38 alpha",
+      "8": "      39 row 39 alpha",
+      "9": "      40 row 40 alpha",
+      "10": "      41 row 41 alpha",
+      "11": "      42 row 42 alpha",
+      "12": "      43 row 43 alpha",
+      "13": "      44 row 44 alpha",
+      "14": "      45 row 45 alpha",
+      "15": "      46 row 46 alpha",
+      "16": "      47 row 47 alpha",
+      "17": "      48 row 48 alpha",
+      "18": "      49 row 49 alpha",
+      "19": "      50 row 50 alpha",
+      "20": "      51 row 51 alpha",
+      "21": "      52 row 52 alpha",
+      "22": "      53 row 53 alpha",
+      "23": "      54 row 54 alpha",
+      "24": "      55 row 55 alpha",
+      "25": "      56 row 56 alpha",
+      "26": "      57 row 57 alpha",
+      "27": "      58 row 58 alpha",
+      "28": "      59 row 59 alpha",
+      "29": "      60 row 60 alpha",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "{stamp} claude-opus-5-5",
+      "33": "● TURN-DONE",
+      "35": "{completion}",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    },
+    {
+     "label": "back",
+     "input": {
+      "keys": [
+       "Escape"
+      ]
+     },
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Change the file.",
+      "7": "● Write(new.txt)",
+      "8": "  ⎿  Wrote 60 lines to new.txt",
+      "9": "       1 row 01 alpha",
+      "10": "       2 row 02 alpha",
+      "11": "       3 row 03 alpha",
+      "12": "       4 row 04 alpha",
+      "13": "       5 row 05 alpha",
+      "14": "       6 row 06 alpha",
+      "15": "       7 row 07 alpha",
+      "16": "       8 row 08 alpha",
+      "17": "       9 row 09 alpha",
+      "18": "      10 row 10 alpha",
+      "19": "     … +50 lines (ctrl+o to expand)",
+      "20": "  ⎿  Error: No such tool available: MultiEdit",
+      "22": "● TURN-DONE",
+      "24": "{completion}",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": "❯",
+      "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "29": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "name": "edit-classic",
+   "run": "f02-116/edit-classic/run-1",
+   "settings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "prompts": [
+    "Change the file."
+   ],
+   "scripts": [
+    {
+     "toolUse": {
+      "id": "toolu_f02116_ec_r",
+      "name": "Read",
+      "input": {
+       "file_path": "{workspace}\\old.txt"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_ec_e",
+      "name": "Edit",
+      "input": {
+       "file_path": "{workspace}\\old.txt",
+       "old_string": "line 05 before\nline 06 before\nline 07 before\nline 08 before\nline 09 before\nline 10 before\nline 11 before\nline 12 before\nline 13 before\nline 14 before\nline 15 before\nline 16 before\nline 17 before\nline 18 before\nline 19 before\nline 20 before\nline 21 before\nline 22 before\nline 23 before\nline 24 before\nline 25 before\nline 26 before\nline 27 before\nline 28 before\nline 29 before\nline 30 before\nline 31 before\nline 32 before\nline 33 before\nline 34 before\n",
+       "new_string": "line 05 after\nline 06 after\nline 07 after\nline 08 after\nline 09 after\nline 10 after\nline 11 after\nline 12 after\nline 13 after\nline 14 after\nline 15 after\nline 16 after\nline 17 after\nline 18 after\nline 19 after\nline 20 after\nline 21 after\nline 22 after\nline 23 after\nline 24 after\nline 25 after\nline 26 after\nline 27 after\nline 28 after\nline 29 after\nline 30 after\nline 31 after\nline 32 after\nline 33 after\nline 34 after\n"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f02116_ec_m",
+      "name": "MultiEdit",
+      "input": {
+       "file_path": "{workspace}\\old.txt",
+       "edits": [
+        {
+         "old_string": "a",
+         "new_string": "b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "text": {
+      "id": "msg_f02116_ec",
+      "text": "TURN-DONE"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "label": "turn",
+     "rows": {
+      "0": "       9 +line 09 after",
+      "1": "      10 +line 10 after",
+      "2": "      11 +line 11 after",
+      "3": "      12 +line 12 after",
+      "4": "      13 +line 13 after",
+      "5": "      14 +line 14 after",
+      "6": "      15 +line 15 after",
+      "7": "      16 +line 16 after",
+      "8": "      17 +line 17 after",
+      "9": "      18 +line 18 after",
+      "10": "      19 +line 19 after",
+      "11": "      20 +line 20 after",
+      "12": "      21 +line 21 after",
+      "13": "      22 +line 22 after",
+      "14": "      23 +line 23 after",
+      "15": "      24 +line 24 after",
+      "16": "      25 +line 25 after",
+      "17": "      26 +line 26 after",
+      "18": "      27 +line 27 after",
+      "19": "      28 +line 28 after",
+      "20": "      29 +line 29 after",
+      "21": "      30 +line 30 after",
+      "22": "      31 +line 31 after",
+      "23": "      32 +line 32 after",
+      "24": "      33 +line 33 after",
+      "25": "      34 +line 34 after",
+      "26": "      35  line 35 before",
+      "27": "      36  line 36 before",
+      "28": "      37  line 37 before",
+      "29": "  ⎿  Error: No such tool available: MultiEdit",
+      "31": "● TURN-DONE",
+      "33": "{completion}",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents                                            ◐ medium · /effort"
+     }
+    },
+    {
+     "label": "detailed",
+     "input": {
+      "keys": [
+       "Ctrl+O"
+      ]
+     },
+     "rows": {
+      "0": "       8 +line 08 after",
+      "1": "       9 +line 09 after",
+      "2": "      10 +line 10 after",
+      "3": "      11 +line 11 after",
+      "4": "      12 +line 12 after",
+      "5": "      13 +line 13 after",
+      "6": "      14 +line 14 after",
+      "7": "      15 +line 15 after",
+      "8": "      16 +line 16 after",
+      "9": "      17 +line 17 after",
+      "10": "      18 +line 18 after",
+      "11": "      19 +line 19 after",
+      "12": "      20 +line 20 after",
+      "13": "      21 +line 21 after",
+      "14": "      22 +line 22 after",
+      "15": "      23 +line 23 after",
+      "16": "      24 +line 24 after",
+      "17": "      25 +line 25 after",
+      "18": "      26 +line 26 after",
+      "19": "      27 +line 27 after",
+      "20": "      28 +line 28 after",
+      "21": "      29 +line 29 after",
+      "22": "      30 +line 30 after",
+      "23": "      31 +line 31 after",
+      "24": "      32 +line 32 after",
+      "25": "      33 +line 33 after",
+      "26": "      34 +line 34 after",
+      "27": "      35  line 35 before",
+      "28": "      36  line 36 before",
+      "29": "      37  line 37 before",
+      "30": "  ⎿  Error: No such tool available: MultiEdit",
+      "32": "{stamp} claude-opus-5-5",
+      "33": "● TURN-DONE",
+      "35": "{completion}",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    }
+   ]
+  }
+ ]
+}

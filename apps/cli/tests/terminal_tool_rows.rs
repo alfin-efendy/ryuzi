@@ -1822,3 +1822,170 @@ fn the_focus_summary_of_a_failed_edit() {
 fn the_focus_summary_of_an_edit_that_removes_lines() {
     replayed::replay("focus-removed", &["live", "resumed"]);
 }
+
+const MISSING: &str = "terminal/missing-tool-after-change-120x40.json";
+
+/// The rows of a recorded screen above the composer's rule, each row listed or blank, without the
+/// effort notice of the launch's first seconds.
+fn transcript_rows_of(step: &Json) -> Vec<String> {
+    let mut rows = vec![String::new(); 40];
+    for (at, text) in fixture_rows(&step["rows"], 120, "") {
+        rows[at] = text;
+    }
+    let end = rows
+        .iter()
+        .position(|row| row.starts_with("────"))
+        .unwrap_or(40);
+    rows.truncate(end);
+    for row in &mut rows {
+        if row.ends_with("◐ medium · /effort") {
+            row.clear();
+        }
+    }
+    rows
+}
+
+/// Replays a missing-tool case: the prompt against the case's scripted replies, then each recorded
+/// input, and compares the transcript's rows after each with the recording's.
+fn assert_missing_tool(name: &str) -> (Json, Capture) {
+    let fixture = common::fixture(MISSING);
+    let case = clicks_case(&fixture, name).clone();
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(&case["settings"].to_text());
+    fs::write(
+        ws.join("old.txt"),
+        fixture["workspaceFiles"]["old.txt"].str(),
+    )
+    .unwrap();
+    let workspace = ws.display().to_string().replace('\\', "\\\\");
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    for (index, script) in case["scripts"].array().iter().enumerate() {
+        let events = match script.get("toolUse") {
+            Some(call) => tool_use_script(
+                &format!("msg_{}", call["id"].str()),
+                call["id"].str(),
+                call["name"].str(),
+                &call["input"].to_text().replace("{workspace}", &workspace),
+            ),
+            None => text_script(script["text"]["id"].str(), script["text"]["text"].str()),
+        };
+        args.push("--queue-events".into());
+        args.push(queue(&probe, &format!("{name}-{index}"), events));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let recorded = case["steps"].array();
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Change the file."),
+        keys("send", &["Enter"]),
+        wait_for("turn", "TURN-DONE\n\n✻ "),
+    ];
+    let mut before = transcript_rows_of(&recorded[0]);
+    for step in &recorded[1..] {
+        let label = step["label"].str();
+        let sent = format!("{label} input");
+        let input = &step["input"];
+        steps.push(match input.get("raw") {
+            Some(seq) => quick(raw(&sent, seq.str())),
+            None => {
+                let names = input["keys"].strings();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                quick(keys(&sent, &names))
+            }
+        });
+        let mut after = transcript_rows_of(step);
+        after.resize(40, String::new());
+        before.resize(40, String::new());
+        steps.push(wait_after(label, &before, &after, None));
+        before = after;
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.into()),
+    ];
+    let launch = &["--permission-mode", "acceptEdits"];
+    let capture = if name == "write-click-colour" {
+        probe.launch_coloured(launch, &ws, (120, 40), &steps, &extra)
+    } else {
+        probe.launch_with(launch, &ws, (120, 40), &steps, &extra)
+    };
+    mock.finish();
+    let home = probe.home.display().to_string();
+    let mut failures = Vec::new();
+    for step in recorded {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        let differences = click_differences(screen, &transcript_rows_of(step), &home);
+        if !differences.is_empty() {
+            let rows: Vec<String> = (0..40)
+                .map(|at| format!("{at:2}|{}", row(screen, at).replace(&home, "<run>")))
+                .collect();
+            failures.push(format!(
+                "{name} {label}:\n{}\n{}",
+                differences.join("\n"),
+                rows.join("\n")
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(capture.exit_code(), 0);
+    (case, capture)
+}
+
+/// fixtures/terminal/missing-tool-after-change-120x40.json, write and two: the error of each
+/// missing tool stands under the Write's preview, and the detailed transcript shows the whole file
+/// with the errors under it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_missing_tools_error_stays_under_a_write_in_the_detailed_transcript() {
+    assert_missing_tool("write");
+    assert_missing_tool("two");
+}
+
+/// missing-tool-after-change, edit: the same after an Edit.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_missing_tools_error_stays_under_an_edit_in_the_detailed_transcript() {
+    assert_missing_tool("edit");
+}
+
+/// missing-tool-after-change, write-click, write-click-error and edit-click: a click opens the
+/// Write with the error under the opened box, a click on the error opens nothing, and the Edit,
+/// which shows its whole diff, has nothing to open.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_opens_the_change_above_a_missing_tools_error_as_recorded() {
+    assert_missing_tool("write-click");
+    assert_missing_tool("write-click-error");
+    assert_missing_tool("edit-click");
+}
+
+/// missing-tool-after-change, write-click-colour: the opened box takes its background through the
+/// blank row after the file, and the error under it takes none.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_opened_changes_background_stops_above_a_missing_tools_error() {
+    let (case, capture) = assert_missing_tool("write-click-colour");
+    let step = &case["steps"].array()[1];
+    let mut painted: Vec<i64> = capture.screen("open")["styles"]
+        .array()
+        .iter()
+        .filter(|run| run[3].str().contains("bg=#464646"))
+        .map(|run| run[0].integer())
+        .collect();
+    painted.dedup();
+    let recorded: Vec<i64> = step["painted"].array().iter().map(Json::integer).collect();
+    assert_eq!(painted, recorded);
+}
+
+/// missing-tool-after-change, write-classic and edit-classic: the classic renderer keeps the
+/// expand hint on the preview's '+N lines' row, above the error.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_renderer_shows_a_missing_tools_error_after_a_change_as_recorded() {
+    assert_missing_tool("write-classic");
+    assert_missing_tool("edit-classic");
+}

@@ -12,6 +12,14 @@ fn numbered_line(line: &str) -> (&str, &str) {
     line.split_at(gutter)
 }
 
+/// The errors of missing tools that joined a change's `rows` under its own
+/// (fixtures/terminal/missing-tool-after-change-120x40.json).
+pub(super) fn joined_errors(rows: &[String]) -> &[String] {
+    let joined = rows.iter().skip(2).rev();
+    let joined = joined.take_while(|row| row.starts_with("  ⎿ ")).count();
+    &rows[rows.len() - joined..]
+}
+
 /// The click predicate in chunk-bf09em2v.js ($e) measures the code before
 /// reserving the gutter. A long diff or Write already has its full rows saved.
 pub(super) fn expandable(entry: &Entry, width: usize) -> bool {
@@ -19,7 +27,7 @@ pub(super) fn expandable(entry: &Entry, width: usize) -> bool {
         Entry::FileChange { full: Some(_), .. } => true,
         Entry::FileChange { rows, .. } if rows[1].starts_with("  ⎿ \u{a0}Wrote ") => {
             let columns = width.saturating_sub(12).max(1);
-            rows[2..]
+            rows[2..rows.len() - joined_errors(rows).len()]
                 .iter()
                 .map(|row| wrap::cells(numbered_line(row).1).div_ceil(columns).max(1))
                 .sum::<usize>()
@@ -38,6 +46,9 @@ pub(super) fn file_rows(
     verbose: bool,
     classic: bool,
 ) -> Vec<String> {
+    // The change is laid out on its own: its full rows never hold the errors under it.
+    let errors = joined_errors(rows);
+    let rows = &rows[..rows.len() - errors.len()];
     let mut shown = rows[..2].to_vec();
     if verbose {
         if let Some((verb, _)) = shown[0].split_once('(') {
@@ -96,6 +107,7 @@ pub(super) fn file_rows(
             last.push_str(" (ctrl+o to expand)");
         }
     }
+    shown.extend_from_slice(errors);
     shown
 }
 
@@ -118,7 +130,8 @@ pub(super) fn file_gutters(rows: &[String]) -> Vec<(usize, usize)> {
         (digits > 0).then(|| row.len() - text.len() + digits + 1)
     });
     if let Some(numbers) = numbers {
-        let numbered = rows.iter().enumerate().skip(2);
+        let own = rows.len() - joined_errors(rows).len();
+        let numbered = rows[..own].iter().enumerate().skip(2);
         gutters.extend(
             numbered
                 .filter(|(_, row)| !row.starts_with("     … +"))
@@ -186,5 +199,54 @@ pub(super) fn mark_errors(
                 opened.is_some(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// fixtures/terminal/missing-tool-after-change-120x40.json, two: the errors of two missing
+    /// tools follow the whole file that stands for a preview cut short.
+    #[test]
+    fn two_missing_tools_errors_follow_the_whole_change() {
+        let errors = [
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "  ⎿ \u{a0}Error: No such tool available: NotebookRead",
+        ];
+        let owned = |rows: &[&str]| rows.iter().map(|row| row.to_string()).collect::<Vec<_>>();
+        let mut rows = owned(&[
+            "● Write(a.txt)",
+            "  ⎿ \u{a0}Wrote 2 lines to a.txt",
+            "      1 one",
+            "     … +1 line",
+        ]);
+        rows.extend(owned(&errors));
+        let full = owned(&["      1 one", "      2 two"]);
+        let shown = file_rows(&rows, "a.txt", Some(&full), 120, true, false);
+        assert_eq!(shown[2..4], full);
+        assert_eq!(shown[4..], errors);
+        let classic = file_rows(&rows, "a.txt", Some(&full), 120, false, true);
+        assert_eq!(classic[3], "     … +1 line (ctrl+o to expand)");
+        assert_eq!(classic[4..], errors);
+    }
+
+    /// Not recorded: an Edit whose diff is cut behind its size keeps its whole diff apart, as a
+    /// long Write keeps its file, and the error follows it.
+    #[test]
+    fn a_missing_tools_error_follows_an_edits_whole_diff() {
+        let owned = |rows: &[&str]| rows.iter().map(|row| row.to_string()).collect::<Vec<_>>();
+        let rows = owned(&[
+            "● Update(a.txt)",
+            "  ⎿ \u{a0}Added 1 line, removed 1 line",
+            "     … +2 lines (~240 KB)",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+        ]);
+        let full = owned(&["      1 -one", "      1 +two"]);
+        let shown = file_rows(&rows, "a.txt", Some(&full), 120, true, false);
+        assert_eq!(shown[2..4], full);
+        assert_eq!(shown[4..], rows[3..]);
+        let short = file_rows(&rows, "a.txt", Some(&full), 120, false, false);
+        assert_eq!(short, rows);
     }
 }

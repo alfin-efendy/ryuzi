@@ -17,8 +17,8 @@ use super::theme::{self, Theme};
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
-    memory, onboarding, permissions, powerup, quit, reader, resume, terminal, terminal_setup, Boot,
-    Ending, EnvironmentKey, Launched,
+    memory, onboarding, permissions, powerup, printable, quit, reader, resume, terminal,
+    terminal_setup, Boot, Ending, EnvironmentKey, Launched,
 };
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
@@ -234,6 +234,7 @@ pub(super) fn session<P: Profile>(
         // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
         if !matches!(decision, Some(Decision::Trust { .. })) {
             if let Err(reason) = &launch.opened {
+                let reason = printable::line(reason.to_string());
                 terminal::write(&format!("\x1b[H\x1b[J{reason}\r\n"))?;
                 return Ok(quit(1));
             }
@@ -377,7 +378,8 @@ pub(super) fn session<P: Profile>(
     // The main screen keeps a line naming the folders left out where the dialog was, which stays
     // there after the shell ends (differential, read-outside-prompt-120x40's cases[2]).
     if !left_out.is_empty() {
-        terminal::write(&format!("{}\r\n", view::starting_without(&left_out)))?;
+        let line = printable::line(view::starting_without(&left_out));
+        terminal::write(&format!("{line}\r\n"))?;
     }
     // A project file that imports from outside the workspace is asked about once, after the
     // trust and add-directory dialogs; the answer is kept in the project's entry, which the
@@ -590,6 +592,7 @@ pub(super) fn session<P: Profile>(
     let fallback = match fallback {
         Ok(fallback) => fallback,
         Err(message) => {
+            let message = printable::line(message);
             terminal::write(&format!("\x1b[H\x1b[J{message}\r\n"))?;
             return Ok(quit(1));
         }
@@ -785,6 +788,7 @@ pub(super) fn session<P: Profile>(
     let mut shell = Shell {
         first_composer: true,
         announcement_layout: None,
+        printed_errors: 0,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),

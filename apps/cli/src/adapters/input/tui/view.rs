@@ -22,6 +22,7 @@ use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
+use super::printable;
 use super::result_clicks::{blank, Hover, Target};
 use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
@@ -748,7 +749,7 @@ impl DraftView {
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
         if let (Some(hint), [row]) = (hint, self.rows.as_mut_slice()) {
             row.push(' ');
-            row.push_str(&hint);
+            row.push_str(&printable::line(hint));
         }
         self
     }
@@ -923,6 +924,12 @@ impl Entry {
 
     /// [`Entry::transcript_rows`] with what a selection copies of them.
     pub(super) fn laid(&self, width: usize, verbose: bool, classic: bool) -> Laid {
+        printable::entry(self, printable::Place::Drawn { reveal: false })
+            .laid_held(width, verbose, classic)
+    }
+
+    /// [`Entry::laid`] of the text the entry holds, which has passed [`printable`] already.
+    pub(super) fn laid_held(&self, width: usize, verbose: bool, classic: bool) -> Laid {
         match self {
             Entry::Agent {
                 managed: true, row, ..
@@ -1002,7 +1009,7 @@ impl Entry {
                 ..
             } => {
                 let title = if verbose { detail } else { title };
-                let mut laid = Laid::from(call_rows("● ", title, width)).selectable_call();
+                let mut laid = call_rows("● ", title, width).selectable_call();
                 laid.append(result_rows(result, width));
                 laid
             }
@@ -1122,7 +1129,7 @@ impl Entry {
                 laid.append(result_rows(result, width));
                 laid
             }
-            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()).into(),
+            Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
     }
 }
@@ -1272,6 +1279,14 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     roles
 }
 
+/// The errors of missing tools that joined `entry`, a file change.
+pub(super) fn joined_errors(entry: &Entry) -> &[String] {
+    match entry {
+        Entry::FileChange { rows, .. } => results::joined_errors(rows),
+        _ => &[],
+    }
+}
+
 /// The Session's header and visible transcript at the file export's fixed width.
 pub fn export(
     workspace: &str,
@@ -1353,7 +1368,10 @@ pub fn export(
         };
         // File and clipboard exports keep the redacted Markdown source of a diagram.
         let rendered = match &entry {
-            Entry::Reply { text, .. } => markdown_rows(text, WIDTH, MAX_PROSE_WIDTH.get()),
+            Entry::Reply { text, .. } => {
+                let text = printable::text(text, printable::Rule::Reply);
+                markdown_rows(&text, WIDTH, MAX_PROSE_WIDTH.get())
+            }
             _ => entry.rows(WIDTH),
         };
         rows.push(String::new());
@@ -1470,10 +1488,23 @@ pub(super) fn set_max_prose_width(width: Option<usize>) {
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
 /// prose in at most `max_prose` cells of it, the smaller of the two (chunk-jqy333nh.js,
 /// `Math.min(n-we, r.maxProseWidth??Infinity)`), '● ' before its first row and two spaces before
-/// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]).
-fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
-    let text = mermaid::shown(text, Some(width));
-    markdown_rows(&text, width, max_prose)
+/// the others; its Mermaid fences drawn at `width` columns ([`mermaid::shown`]). With them, what a
+/// selection copies of them.
+fn reply_rows(text: &str, width: usize, max_prose: Option<usize>) -> Laid {
+    let text = printable::text(text, printable::Rule::Reply);
+    let text = mermaid::shown(&text, Some(width));
+    let column = width.saturating_sub(2);
+    let code = markdown::Code {
+        theme: Some("dark"),
+        level: theme::Level::None,
+    };
+    let prose = max_prose.unwrap_or(column);
+    let (rows, _, soft) = markdown::layout(&text, column, prose, false, code);
+    let mut laid = Laid::default();
+    // The reply's rows start after its two cells.
+    laid.copying.append(soft, 0, 2);
+    laid.rows = bulleted(rows);
+    laid
 }
 
 fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<String> {
@@ -1498,7 +1529,8 @@ pub(super) fn classic_reply_rows(
         theme: (!plain_code).then(|| colours.theme_name()),
         level: colours.level,
     };
-    let text = mermaid::shown(text, Some(width));
+    let text = printable::text(text, printable::Rule::Reply);
+    let text = mermaid::shown(&text, Some(width));
     let (rows, marks) = markdown::marked_with(&text, column, prose, false, code);
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
@@ -2187,17 +2219,12 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
 /// A tool call's row whose title, `Name(arguments)`, is wider than the screen: the arguments
 /// broken at their words in a column that starts under their opening parenthesis, as their own
 /// lines are (fixtures/background/workflow-shell-120x40.json, r-rich and t-inline, verbose).
-pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Vec<String> {
+pub(super) fn call_rows(bullet: &str, title: &str, width: usize) -> Laid {
     let (name, arguments) = title.split_at(title.find('(').unwrap_or(title.len()));
     let indent = wrap::cells(bullet) + wrap::cells(name);
-    wrap::hard(arguments, width.saturating_sub(indent))
-        .into_iter()
-        .enumerate()
-        .map(|(index, line)| match index {
-            0 => format!("{bullet}{name}{line}"),
-            _ => format!("{}{line}", " ".repeat(indent)),
-        })
-        .collect()
+    let column = width.saturating_sub(indent);
+    let first = format!("{bullet}{name}");
+    Laid::wrapped(arguments, column, &first, &" ".repeat(indent))
 }
 
 /// The rows above the composer, with what [`Frame::above`] knows of each.
@@ -2389,6 +2416,8 @@ impl Frame<'_> {
                 Entry::Folded(folded) if self.detailed => folded,
                 _ => entry,
             };
+            let filtered = printable::entry(entry, printable::Place::Drawn { reveal });
+            let entry = filtered.as_ref();
             roles.resize(above.len(), Role::Plain);
             if matches!(
                 entry,
@@ -2501,6 +2530,11 @@ impl Frame<'_> {
                     };
                     let entry = preview.as_ref().unwrap_or(entry);
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
+                    // A missing tool's errors stand under the change, outside what a click opens.
+                    let errors = match entry {
+                        Entry::FileChange { rows, .. } => results::joined_errors(rows).len(),
+                        _ => 0,
+                    };
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
                         let mut laid = entry.laid(width, verbose, false);
                         // A file result opened under a summary keeps its rows together
@@ -2510,7 +2544,7 @@ impl Frame<'_> {
                         }
                         // fixtures/terminal/result-clicks-120x40.json, seq open.
                         if opened && in_summary.is_none_or(|(_, last)| index == last) {
-                            laid.push(String::new());
+                            laid.insert_blank(laid.rows.len() - errors);
                         }
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
                         if matches!(entry, Entry::PeerMessage { .. }) {
@@ -2543,7 +2577,8 @@ impl Frame<'_> {
                         } else {
                             Role::FoldedResult(index)
                         };
-                        for role in current.iter_mut().skip(usize::from(file && !opened)) {
+                        let own = current.len() - errors;
+                        for role in current[..own].iter_mut().skip(usize::from(file && !opened)) {
                             if *role != Role::ShellInput {
                                 *role = target;
                             }
@@ -2582,7 +2617,7 @@ impl Frame<'_> {
                             let end = usize::from(
                                 opened && file && in_summary.is_none_or(|(_, last)| index == last),
                             );
-                            for offset in header + 1..rows.len() - end {
+                            for offset in header + 1..rows.len() - end - errors {
                                 roles[above.len() + offset] = Role::CallResult(index, offset - gap);
                             }
                         }
@@ -2600,13 +2635,7 @@ impl Frame<'_> {
         above.extend(agent_label);
         if let Some(group) = &self.group {
             above.push(String::new());
-            // The cells a selection leaves out are those the rows' glyphs and indents say, in a
-            // waiting prompt too.
-            let joins = Copying {
-                joins: group.copying.joins.clone(),
-                gutters: Vec::new(),
-            };
-            copying.append(joins, above.len(), 0);
+            copying.append(group.copying.clone(), above.len(), 0);
             above.extend(group.iter().cloned());
         }
         if self.scroll_test == Some(true) && !self.detailed {
@@ -3219,25 +3248,28 @@ pub fn classic_header(
     startup: Option<&str>,
     announcement: Option<&str>,
 ) -> Vec<String> {
-    let mut rows = header(width, workspace, model);
+    let shown = |text: Option<&str>| text.map(|text| printable::line(text.to_owned()));
+    let [model, info, startup, announcement] = [model, info, startup, announcement].map(shown);
+    let workspace = printable::line(workspace.to_owned());
+    let mut rows = header(width, &workspace, model.as_deref());
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
         rows.push(String::new());
     }
-    let info = info_rows(info, width);
+    let info = info_rows(info.as_deref(), width);
     if !info.is_empty() {
         rows.extend(info);
         rows.push(String::new());
     }
-    let startup = startup_rows(startup, width);
+    let startup = startup_rows(startup.as_deref(), width);
     if !startup.is_empty() {
         rows.extend(startup);
         rows.push(String::new());
     }
     // The announcement takes the second blank row's place
     // (fixtures/terminal/company-announcements-120x40.json, ann-one-classic).
-    rows.extend(announcement_rows(announcement, width));
+    rows.extend(announcement_rows(announcement.as_deref(), width));
     rows.push(String::new());
     rows
 }
@@ -4617,7 +4649,7 @@ pub(super) mod tests {
         }
         let text = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
         assert_eq!(
-            reply_rows(text, 50, Some(60)),
+            reply_rows(text, 50, Some(60)).rows,
             [
                 "● alpha bravo charlie delta echo foxtrot golf",
                 "  hotel india juliet kilo lima",
@@ -5325,6 +5357,40 @@ pub(super) mod tests {
             };
             let rows = classic_frame(120, 40, &frame);
             assert_eq!(rows.last().unwrap(), recorded.as_str().unwrap());
+        }
+    }
+
+    /// The classic renderer prints its header and the draft's row as they are: neither holds a
+    /// control character of a setting, a Model's id or a command's file.
+    #[test]
+    fn the_classic_header_and_the_hint_hold_no_control_characters() {
+        let hostile = |name: &str| format!("{name}[\x1b]52;c;cnl1emk=\x07\x1b[7C\u{9b}\u{202e}]");
+        let header = classic_header(
+            120,
+            &hostile("WS"),
+            None,
+            Some(&hostile("MODEL")),
+            Some(&hostile("INFO")),
+            Some(&hostile("STARTUP")),
+            Some(&hostile("ANNOUNCED")),
+        );
+        let hinted = DraftView::new(&draft("/x "), 120).with_hint(Some(hostile("HINT")));
+        let frame = Frame {
+            workspace: "w",
+            draft: hinted,
+            ..Default::default()
+        };
+        let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+        let rows: Vec<String> = (header.iter().chain(&classic_frame(120, 24, &frame)))
+            .map(|row| style.replace_all(row, "").into_owned())
+            .collect();
+        for name in ["WS", "MODEL", "INFO", "STARTUP", "ANNOUNCED", "HINT"] {
+            let shown = format!("{name}[\u{fffd}]");
+            assert!(rows.iter().any(|row| row.contains(&shown)), "{rows:#?}");
+        }
+        for row in &rows {
+            let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
+            assert_eq!(found, None, "{row:?}");
         }
     }
 

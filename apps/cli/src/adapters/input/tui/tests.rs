@@ -60,6 +60,7 @@ mod connect_tests;
 mod default_footer;
 mod description_recordings;
 mod dialog_clicks;
+mod dialog_digits;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;
@@ -98,6 +99,7 @@ mod slash_recordings;
 mod status;
 mod subagent_recordings;
 mod vim_turn_keys;
+mod window_activation;
 mod workflow_rows;
 
 const WIDTH: usize = 120;
@@ -475,6 +477,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
         first_composer: true,
         announcement_layout: None,
+        printed_errors: 0,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
@@ -15200,6 +15203,73 @@ fn classic_keeps_a_group_in_the_frame_between_calls() {
     assert_eq!(frame[0], read);
 }
 
+/// missing-tool-after-change-120x40.json, write-classic: a missing tool's error that joins a
+/// printed change is printed once, over the blank row under the change, and not again when an
+/// entry printed below the change is taken back.
+#[test]
+fn classic_prints_a_joined_error_once() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    shell.composer.classic = true;
+    shell.transcript = vec![Entry::FileChange {
+        rows: vec![
+            "● Write(a.txt)".into(),
+            "  ⎿ \u{a0}Wrote 1 line to a.txt".into(),
+            "      1 one".into(),
+        ],
+        full: None,
+        path: "a.txt".into(),
+        added: 1,
+        removed: 0,
+    }];
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    // The rows printed above the frame, and how many rows over the last frame they start.
+    let mut draw = |shell: &mut Shell| {
+        let mut above = Vec::new();
+        let mut over = 0;
+        let Screen::Classic(frame) = drawing.screen else {
+            unreachable!("the classic renderer")
+        };
+        drawing.shown = None;
+        shell
+            .draw_with(
+                &mut drawing,
+                || Ok((WIDTH, HEIGHT)),
+                |drawn, printed, rows| {
+                    above.extend_from_slice(printed);
+                    over = *drawn - frame;
+                    *drawn = rows.len();
+                    Ok(())
+                },
+            )
+            .unwrap();
+        (above, over)
+    };
+    let error = |tool: &str| format!("  ⎿ \u{a0}Error: No such tool available: {tool}");
+    let join = |shell: &mut Shell, tool: &str| {
+        let Entry::FileChange { rows, .. } = &mut shell.transcript[0] else {
+            unreachable!("the change")
+        };
+        rows.push(error(tool));
+    };
+    let (change, _) = draw(&mut shell);
+    assert_eq!(change[2..], ["      1 one", ""]);
+    for tool in ["MultiEdit", "NotebookRead"] {
+        join(&mut shell, tool);
+        assert_eq!(draw(&mut shell), (vec![error(tool), String::new()], 1));
+        assert_eq!(draw(&mut shell), (Vec::new(), 0));
+    }
+    shell.transcript.push(Entry::Row("below".into()));
+    assert_eq!(draw(&mut shell), (vec!["below".into(), String::new()], 0));
+    shell.transcript.pop();
+    assert_eq!(draw(&mut shell), (Vec::new(), 0));
+}
+
 /// Not recorded: classic cannot redraw rows that scrolled off the screen, so a group that does
 /// not fit above the frame is printed between calls, as before the group was kept in the frame,
 /// and stays printed once the screen grows. With verbose on, a group's rows hold each call's
@@ -15252,4 +15322,319 @@ fn classic_prints_a_group_too_tall_for_the_screen_once() {
     assert!(!tall.iter().any(|row| row == "     60"), "{tall:?}");
     let last = fixed.iter().filter(|row| *row == "     60").count();
     assert_eq!(last, 1, "{fixed:?}");
+}
+
+/// The lines of the recording's ctl.txt, one for each control character
+/// (fixtures/terminal/control-characters-120x40.json).
+const CONTROLS: &str =
+    include_str!("../../../../../../tests/fixtures/terminal/control-characters-120x40.json");
+
+/// Whether a row of the recording's lines is one of `ctl.txt`'s, or one a permission prompt
+/// breaks off.
+fn control_row(row: &str) -> bool {
+    row.contains(" k0") || row.contains(" k1") || row.contains("[line break]")
+}
+
+/// The recording's rows of `ctl.txt`'s lines in `case` at `step`.
+fn recorded_controls(case: &str, step: &str) -> Vec<String> {
+    let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
+    let steps = fixture["cases"][case]["steps"].as_array().unwrap();
+    let step = steps.iter().find(|s| s["label"] == step).unwrap();
+    let mut rows: Vec<(usize, String)> = step["rows"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(row, text)| (row.parse().unwrap(), text.as_str().unwrap().to_owned()))
+        .collect();
+    rows.sort_unstable();
+    rows.into_iter()
+        .map(|(_, row)| row)
+        .filter(|row| control_row(row))
+        .collect()
+}
+
+/// Asserts that `drawn` holds the recording's rows of `case` at `step` one after the other, and
+/// no control character or direction mark in any row, past the styles the shell adds itself.
+fn assert_controls_drawn(drawn: &[String], case: &str, step: &str) {
+    let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+    let drawn: Vec<String> = (drawn.iter())
+        .map(|row| {
+            assert!(!row.contains("\x1b[31m"), "{case} {step}: {row:?}");
+            style.replace_all(row, "").into_owned()
+        })
+        .collect();
+    for row in &drawn {
+        let found = row.chars().find(|c| {
+            c.is_control()
+                || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}'
+                | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        });
+        assert_eq!(found, None, "{case} {step}: {row:?}");
+    }
+    let drawn: Vec<String> = drawn
+        .iter()
+        .map(|row| row.trim_end().replace('\u{a0}', " "))
+        .filter(|row| control_row(row))
+        .collect();
+    let recorded = recorded_controls(case, step);
+    assert!(!recorded.is_empty(), "{case} {step}");
+    assert!(
+        drawn.windows(recorded.len()).any(|rows| rows == recorded),
+        "{case} {step}: drawn {drawn:#?}\nrecorded {recorded:#?}"
+    );
+}
+
+/// Every row the classic renderer prints and keeps in its frame now.
+fn classic_rows_now(shell: &mut Shell) -> Vec<String> {
+    shell.composer.classic = true;
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut drawn = Vec::new();
+    shell
+        .draw_with(
+            &mut drawing,
+            || Ok((WIDTH, HEIGHT)),
+            |_, printed, rows| {
+                drawn.extend(printed.iter().chain(rows).cloned());
+                Ok(())
+            },
+        )
+        .unwrap();
+    shell.composer.classic = false;
+    drawn
+}
+
+/// Control characters in what the tools read and write reach neither renderer, and a copy of the
+/// fullscreen screen holds none (fixtures/terminal/control-characters-120x40.json).
+#[test]
+#[cfg(windows)]
+fn tool_and_file_text_is_drawn_without_control_characters() {
+    let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
+    let text_of_file = fixture["inputs"]["ctl.txt"].as_str().unwrap().to_owned();
+    let osc = "\x1b]52;c;cnl1emktb3NjNTItcHJvYmU=\x07";
+    let path = r"D:\p\ws\new.txt";
+    let added = format!("k16 end {osc}\x1b[31mRED\x1b[0m \u{202e}abc EDITED");
+    let gone = format!("gone {osc} \x1b \x07 \u{9b} \u{202e} here");
+    let turns = vec![
+        vec![write_call("toolu_113_f1", path, &text_of_file)],
+        text("WRITE-DONE"),
+        vec![edit_call("toolu_113_f2", path, "k16 end", &added, None)],
+        text("EDIT-DONE"),
+        vec![edit_call("toolu_113_f3", path, &gone, "other", None)],
+        text("ERROR-DONE"),
+        text(&format!("REPLY-TOP\n\n{text_of_file}\nREPLY-BOTTOM")),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+
+    shell.enter("Write it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_controls_drawn(&classic_rows_now(&mut shell), "files-classic", "write");
+    assert_controls_drawn(&shell.screen(), "files-full", "write");
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.prompt("Break it.");
+    shell.prompt("Reply.");
+    // The file itself keeps its characters.
+    let file = record.file(path).unwrap();
+    assert!(
+        file.contains(&added) && file.contains("k07 cr[left\rRIGHT]cr"),
+        "{file:?}"
+    );
+    let result = text_of_file.trim_end().split('\n');
+    shell.transcript.push(view::Entry::Shell {
+        line: "cat ctl.txt".into(),
+        result: result
+            .map(|line| line.trim_end_matches('\r').to_owned())
+            .collect(),
+    });
+
+    let classic = classic_rows_now(&mut shell);
+    assert_controls_drawn(&classic, "files-classic", "written");
+    assert_controls_drawn(&classic, "files-classic", "edited");
+    assert_controls_drawn(&classic, "reply-classic", "reply");
+    assert_controls_drawn(&classic, "bang-classic", "exit0");
+    let error = "     String: gone   ere";
+    let detailed: Vec<String> = (shell.transcript.iter())
+        .flat_map(|entry| entry.transcript_rows(WIDTH, true, true))
+        .collect();
+    assert!(detailed.iter().any(|row| row == error), "{detailed:#?}");
+
+    let full = shell.screen_at(WIDTH, 200);
+    assert_controls_drawn(&full, "files-full", "written");
+    assert_controls_drawn(&full, "files-full", "edited");
+    assert_controls_drawn(&full, "reply-full", "reply");
+    assert_controls_drawn(&full, "bang-full", "exit0");
+}
+
+/// A drag over the whole screen copies what the renderer draws, not the text it had.
+#[test]
+fn a_copy_holds_no_control_character() {
+    let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
+    let text = fixture["inputs"]["ctl.txt"].as_str().unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.transcript.push(view::Entry::Shell {
+        line: "cat ctl.txt".into(),
+        result: text.lines().map(str::to_owned).collect(),
+    });
+    shell.screen();
+    for input in keys::Parser::default().push("\x1b[<0;1;1M") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    shell.selection.copy_on_select = Some(false);
+    for input in keys::Parser::default().push("\x1b[<32;120;40M\x1b[<0;120;40m") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    let copied = shell.selected_text();
+    assert!(copied.contains("k01 osc[]"), "{copied:?}");
+    let found = copied
+        .chars()
+        .find(|c| (c.is_control() && *c != '\n') || *c == '\u{202e}');
+    assert_eq!(found, None, "{copied:?}");
+}
+
+/// Every kind of transcript entry is drawn by both renderers and read by the screen reader
+/// without the control characters of its text (fixtures/terminal/control-characters-120x40.json).
+#[test]
+fn every_kind_of_entry_loses_its_control_characters() {
+    use super::grouped::{Folded, Kind};
+    use super::reader;
+    use crate::application::tools::team::Part;
+    let p = || "A\x1b[31mB\x1b]52;c;x\x07C\u{9d}D\u{9c}\u{202e}E\x1b".to_owned();
+    let v = || vec![p()];
+    let agent = |managed| view::Entry::Agent {
+        managed,
+        row: p(),
+        result: Some(p()),
+        prompt: p(),
+        label: p(),
+    };
+    let entries = [
+        view::Entry::Summary(p()),
+        view::Entry::ToolError(v()),
+        view::Entry::Folded(Box::new(view::Entry::Notice(p()))),
+        view::Entry::Refusal(p()),
+        view::Entry::Pasted(p()),
+        view::Entry::Notice(p()),
+        view::Entry::Row(p()),
+        view::Entry::Wrapped(p()),
+        view::Entry::Framed {
+            title: p(),
+            parts: vec![Part::Text(p()), Part::Ruled(p()), Part::Gap],
+        },
+        view::Entry::Cut(p()),
+        view::Entry::PeerMessage {
+            name: p(),
+            body: p(),
+        },
+        view::Entry::AgentPrompt {
+            from_main: true,
+            prompt: p(),
+        },
+        view::Entry::Group(vec![Folded {
+            kind: Kind::Command,
+            path: None,
+            failed: true,
+            detail: Some((p(), v())),
+        }]),
+        view::Entry::Rows(v()),
+        view::Entry::SuccessfulCall(v()),
+        view::Entry::FileError {
+            rows: vec![p(), p()],
+            path: p(),
+            error: p(),
+            lines: None,
+        },
+        view::Entry::FileChange {
+            rows: vec![p(), p()],
+            path: p(),
+            full: None,
+            added: 1,
+            removed: 0,
+        },
+        view::Entry::Tool {
+            summary: p(),
+            title: p(),
+            result: v(),
+            loaded: v(),
+        },
+        view::Entry::Workflow {
+            title: p(),
+            detail: p(),
+            task: None,
+            result: v(),
+        },
+        view::Entry::Waiting {
+            row: p(),
+            worked: p(),
+            settled: true,
+        },
+        agent(false),
+        agent(true),
+        view::Entry::ApprovedPlan {
+            text: p(),
+            path: Some(p()),
+        },
+        view::Entry::RejectedPlan {
+            preceding: v(),
+            text: p(),
+        },
+        view::Entry::Submitted {
+            line: p(),
+            result: v(),
+        },
+        view::Entry::Shell {
+            line: p(),
+            result: v(),
+        },
+        view::Entry::Answered {
+            row: p(),
+            result: v(),
+        },
+        view::Entry::Reply {
+            text: p(),
+            label: Some(p()),
+        },
+    ];
+    let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+    let clean = |context: &str, rows: &[String]| {
+        for row in rows {
+            assert!(!row.contains("[31m"), "{context}: {row:?}");
+            let row = style.replace_all(row, "");
+            let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
+            assert_eq!(found, None, "{context}: {row:?}");
+        }
+    };
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    for detailed in [false, true] {
+        if shell.conversation.detailed() != detailed {
+            shell.key(Key::CtrlO);
+        }
+        for entry in &entries {
+            shell.transcript = vec![entry.clone()];
+            let context = format!("detailed {detailed}, {entry:?}");
+            // What the classic renderer's rewrite_inline is given.
+            clean(&context, &classic_rows_now(&mut shell));
+            clean(&context, &shell.screen_at(WIDTH, 100));
+            let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
+            let (lines, caret) = reader::lines(&frame, &reader::Extra::default(), WIDTH);
+            clean(&context, &lines);
+            let now = Instant::now();
+            let settings = reader::Settings::read(true, |_| None).unwrap();
+            let mut writer = reader::Writer::new(settings, now, (WIDTH, HEIGHT));
+            writer.end_quiet();
+            let written = writer.render(lines, caret, (WIDTH, HEIGHT), now).text;
+            assert!(!written.contains("\x1b]"), "{context}: {written:?}");
+        }
+    }
 }
