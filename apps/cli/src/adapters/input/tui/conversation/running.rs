@@ -704,11 +704,7 @@ impl Running {
                     || !tools::TOOLS.iter().any(|tool| tool.name == call.tool) =>
             {
                 let removed = call.removed_by_rule(content);
-                let error = content
-                    .strip_prefix("<tool_use_error>")
-                    .and_then(|text| text.strip_suffix("</tool_use_error>"))
-                    .unwrap_or(content);
-                let error = web_permission_text(error, false);
+                let error = web_permission_text(unwrapped(content), false);
                 match transcript.last_mut() {
                     Some(
                         Entry::Rows(rows)

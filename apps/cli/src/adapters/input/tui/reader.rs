@@ -300,17 +300,16 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             .chain(result.iter().map(|row| row.trim_end()))
             .map(str::to_owned)
             .collect(),
-        Entry::FileChange { rows, .. } => {
-            // The error of a missing tool that joined the change's rows is not one of its lines.
-            let joined = |row: &&String| row.starts_with("  ⎿ ");
+        Entry::FileChange { .. } => {
+            // The error of a missing tool that joined the change's rows is not one of its lines;
+            // the laid rows end with those errors as the entry holds them.
+            let errors = view::joined_errors(entry);
             let mut lines = entry
                 .laid_held(width, detailed, false, view::Alone::Commands)
                 .rows;
-            let end = lines.iter().skip(2).position(|row| joined(&row));
-            lines.truncate(end.map_or(lines.len(), |end| end + 2));
-            let errors = rows.iter().skip(2).filter(joined);
+            lines.truncate(lines.len() - errors.len());
             let mut lines = change_lines(&lines);
-            lines.extend(errors.filter_map(|row| flat(row)));
+            lines.extend(errors.iter().filter_map(|row| flat(row)));
             lines
         }
         Entry::FileError {
