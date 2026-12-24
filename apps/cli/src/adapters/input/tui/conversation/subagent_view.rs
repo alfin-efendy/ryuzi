@@ -3,6 +3,7 @@
 //! that has no result yet drawn as running
 //! (fixtures/background/subagent-view-activity-120x40.json).
 
+use super::super::printable;
 use super::super::view::Laid;
 use super::running::{wrapped, Call};
 use super::*;
@@ -304,7 +305,8 @@ impl Conversation {
             (time.as_ref()).map_or_else(String::new, |time| format!("{before}{time}{after}"))
         };
         let blink = bullet(elapsed, still);
-        let command = web_permission_text(command, false);
+        // A command loses its control characters as its output does, on the one row.
+        let command = printable::line(command.replace('\n', "\\n"));
         if detailed {
             let mut rows = wrapped(&format!("{blink}Bash({command})"), 2, width);
             rows.push(format!("  ⎿ \u{a0}Running…{}", after(" (", ")")));

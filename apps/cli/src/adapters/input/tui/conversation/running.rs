@@ -1,4 +1,5 @@
 use super::super::highlight::edit::cut_hunks;
+use super::super::printable;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -1157,14 +1158,14 @@ impl Call {
         let Content::ToolUse(call) = block else {
             return None;
         };
-        let target = call
-            .text("command")
-            .or_else(|| call.file_path())
-            .unwrap_or("");
+        // A command loses its control characters as its output does, on the one row.
+        let target = match call.text("command") {
+            Some(command) => printable::line(command.replace('\n', "\\n")),
+            None => web_permission_text(call.file_path().unwrap_or(""), false).into_owned(),
+        };
         Some(format!(
-            "{}({})",
+            "{}({target})",
             web_permission_text(&call.name, false),
-            web_permission_text(target, false)
         ))
     }
 
@@ -1819,10 +1820,9 @@ impl Call {
                 None => "● Read".to_owned(),
             },
             "Grep" | "Glob" => format!("● Search({})", self.detail_target.as_ref()?),
-            "Bash" => format!(
-                "● Bash({})",
-                web_permission_text(self.command.as_ref()?, true)
-            ),
+            // The command as it is: the entry's filter takes its control characters out as
+            // it is drawn or read ([`printable`]).
+            "Bash" => format!("● Bash({})", self.command.as_ref()?),
             _ => return None,
         };
         Some((title, result.lines().map(str::to_owned).collect()))
@@ -1990,4 +1990,38 @@ pub(super) fn tool_marker(records: &[Record], at: usize) -> Option<Phase> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A command's call rows drop its control characters and show a direction mark that
+    /// reorders as U+FFFD, as its output does (chunk-jejvrp4j.js `Sc`). The Bash tool refuses
+    /// the control characters; a saved Session may hold them.
+    #[test]
+    fn a_commands_call_rows_drop_its_control_characters() {
+        let input = serde_json::json!({
+            "command": "echo a\u{7}b\u{1b}[31mc\u{9b}\u{202e}d\u{200b}e\nf"
+        });
+        let call = ToolUse {
+            id: "toolu_1".into(),
+            name: "Bash".into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let mut ran = Call::streaming("Bash".into(), Instant::now(), &McpTools::default());
+        ran.describe(&call, None);
+        ran.keep_result("out");
+        let mut transcript = Vec::new();
+        ran.record_run(&mut transcript);
+        let rows: Vec<String> = (transcript.iter())
+            .flat_map(|entry| entry.transcript_rows(120, true, true))
+            .collect();
+        let row = "● Bash(echo abc\u{fffd}d\u{200b}e";
+        assert!(rows.iter().any(|drawn| drawn == row), "{rows:#?}");
+        // The row a sub-agent's call takes under its Agent row.
+        let row = "Bash(echo abc\u{fffd}d\u{200b}e\\nf)";
+        let call = Content::ToolUse(call);
+        assert_eq!(Call::agent_progress(&call).as_deref(), Some(row));
+    }
 }
