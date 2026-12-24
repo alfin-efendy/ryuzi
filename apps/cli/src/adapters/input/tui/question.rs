@@ -826,8 +826,29 @@ impl Dialog {
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
         let max_focus = if multi { count + 2 } else { count + 1 };
-        // Numbered choices act like Enter. Other just takes focus, then digits are text.
         let key = match key {
+            // chunk-w66j2zem.js `Ve`: on a choice of several, a digit takes or leaves the box of
+            // its number, Other's too, and the focus stays. Its list is off on 'Chat about this',
+            // where only that row's number acts (chunk-7efwbsvy.js `Hde`), as it does on an
+            // option; the submit row still holds Other's input, which takes no digit
+            // (question-digit-toggles-120x40.json).
+            Key::Char(c @ '0'..='9') if multi && !self.on_other() => {
+                let number = usize::from(c as u8 - b'0');
+                let focus = self.states[self.page].focus;
+                if number == count + 2 && focus != count + 1 {
+                    self.states[self.page].focus = max_focus;
+                    Key::Enter
+                } else {
+                    let state = &mut self.states[self.page];
+                    if focus < count && (1..=count).contains(&number) {
+                        toggle(&mut state.selected, number - 1);
+                    } else if focus < count && number == count + 1 {
+                        state.other_selected = !state.other_selected;
+                    }
+                    return false;
+                }
+            }
+            // Of one choice, a number acts like Enter. Other just takes focus, then digits are text.
             Key::Char(c @ '1'..='9') if !multi && !self.on_other() => {
                 let index = c as usize - '1' as usize;
                 if index > max_focus {
@@ -2609,7 +2630,9 @@ mod tests {
                 options: (q["options"].as_array().unwrap().iter())
                     .map(|o| (text(&o["label"]), text(&o["description"])))
                     .collect(),
-                previews: Vec::new(),
+                previews: (q["options"].as_array().unwrap().iter())
+                    .map(|o| o["preview"].as_str().map(str::to_owned))
+                    .collect(),
                 multi_select: q["multiSelect"].as_bool().unwrap(),
             })
             .collect()
@@ -2697,7 +2720,10 @@ mod tests {
             "Ctrl+P" => Key::CtrlP,
             "Ctrl+U" => Key::CtrlU,
             "Ctrl+W" => Key::CtrlW,
-            other => panic!("{other}"),
+            other => match other.parse::<u8>() {
+                Ok(digit @ 0..=9) => Key::Char(char::from(b'0' + digit)),
+                _ => panic!("{other}"),
+            },
         }
     }
 
@@ -2800,6 +2826,16 @@ mod tests {
             assert_eq!(seen, cells, "{name} {label} inverse");
         }
         let sent = &case["request"]["afterDialog"];
+        // The values a recording lists apart, for an answer of several choices.
+        if let Ok(answers) = serde_json::from_value(case["request"]["answers"].clone()) {
+            let answer = match case["request"]["chat"] == true {
+                true => Answer::Chat(answers),
+                false => Answer::Selected(answers),
+            };
+            assert!(finished, "{name}");
+            assert_eq!(rx.recv().unwrap(), answer, "{name}");
+            return;
+        }
         if sent.is_null() || declined {
             if finished {
                 assert_eq!(rx.recv().unwrap(), Answer::No, "{name}");
@@ -2817,6 +2853,22 @@ mod tests {
             false => Answer::Pasted(Box::new(Answer::Selected(answers)), images),
         };
         assert_eq!(rx.recv().unwrap(), answer, "{name}");
+    }
+
+    /// Replays question-digit-toggles-120x40.json: in a question of several choices a digit
+    /// toggles the option with that number and leaves the focus, the chat row's number chooses
+    /// it, and in Other's input a digit is text. Every frame and the answer are the recorded ones.
+    #[test]
+    fn a_digit_toggles_an_option_of_several_choices_as_recorded() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/question-digit-toggles-120x40.json"
+        ))
+        .unwrap();
+        let cases = fixture["expected"]["cases"].as_object().unwrap();
+        assert_eq!(cases.len(), 10);
+        for name in cases.keys() {
+            replay_recorded(&fixture, name, keybindings::table(), true);
+        }
     }
 
     #[test]

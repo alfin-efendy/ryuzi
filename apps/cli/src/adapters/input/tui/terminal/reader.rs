@@ -19,6 +19,7 @@ mod windows {
     use std::os::windows::io::AsRawHandle;
     use std::sync::mpsc::Sender;
     use std::thread;
+    use std::time::Instant;
 
     use super::{Arc, Mutex, Reader, Received};
 
@@ -26,6 +27,7 @@ mod windows {
     const MOUSE_EVENT: u16 = 0x0002;
     const MOUSE_WHEELED: u32 = 0x0004;
     const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
+    const FOCUS_EVENT: u16 = 0x0010;
     const VK_MENU: u16 = 0x12;
 
     /// INPUT_RECORD with the KEY_EVENT_RECORD layout of the event union.
@@ -48,6 +50,21 @@ mod windows {
         /// key-up record carries it, one UTF-16 unit each.
         fn alt_up(&self) -> bool {
             self.key_down == 0 && self.virtual_key == VK_MENU
+        }
+
+        /// Sends a focus record after the text read before it. Its first field, whether the
+        /// window got the focus, lies where a key record has `key_down`.
+        fn focus(
+            &self,
+            units: &mut Vec<u16>,
+            sender: &Sender<Received>,
+            frame: u64,
+            prefix: usize,
+        ) -> bool {
+            send_text(units, sender, frame, prefix)
+                && sender
+                    .send(Received::Focus(self.key_down != 0, Instant::now()))
+                    .is_ok()
         }
 
         fn wheel(&self, delta: &mut i32, units: &mut Vec<u16>) {
@@ -90,6 +107,31 @@ mod windows {
             String::from_utf16(&units).unwrap(),
             "\x1b[<64;1;1M\x1b[<65;1;1M"
         );
+    }
+
+    /// A focus record reaches the shell in the order of the text around it.
+    #[test]
+    fn a_focus_record_is_sent_after_the_text_read_before_it() {
+        for gained in [false, true] {
+            let (sender, received) = std::sync::mpsc::channel();
+            let mut units: Vec<u16> = "a".encode_utf16().collect();
+            let record = InputRecord {
+                kind: FOCUS_EVENT,
+                key_down: i32::from(gained),
+                ..Default::default()
+            };
+            assert!(record.focus(&mut units, &sender, 3, 0));
+            assert!(units.is_empty());
+            let text = received.try_recv();
+            assert!(
+                matches!(&text, Ok(Received::Text(3, text, _)) if text == "a"),
+                "the text comes first"
+            );
+            assert!(
+                matches!(received.try_recv(), Ok(Received::Focus(focus, _)) if focus == gained),
+                "{gained}"
+            );
+        }
     }
 
     const INFINITE: u32 = 0xFFFF_FFFF;
@@ -172,6 +214,13 @@ mod windows {
                             units.extend(std::iter::repeat_n(record.unit, repeat));
                         }
                         MOUSE_EVENT => record.wheel(&mut wheel_delta, &mut units),
+                        FOCUS_EVENT => {
+                            let sent = record.focus(&mut units, sender, frame, prefix);
+                            prefix = units.len();
+                            if !sent {
+                                return;
+                            }
+                        }
                         WINDOW_BUFFER_SIZE_EVENT => {
                             let sent = send_text(&mut units, sender, frame, prefix)
                                 && sender.send(Received::Resize).is_ok();

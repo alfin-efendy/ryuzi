@@ -1855,3 +1855,63 @@ fn a_summary_and_a_validation_error_are_read_only_where_recorded() {
         );
     }
 }
+
+/// A file a Write makes holds an OSC 52: neither the prompt's preview nor the result's lines send
+/// the screen reader mode's terminal a sequence of the file's
+/// (fixtures/terminal/control-characters-120x40.json, files-reader).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_written_files_clipboard_sequence_never_reaches_the_screen_reader() {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let file = ws.join("new.txt");
+    let input = format!(
+        r#"{{"file_path":"{}","content":"before\u001b]52;c;cnl1emktb3NjNTItcHJvYmU=\u0007after\n"}}"#,
+        file.display().to_string().replace('\\', "\\\\"),
+    );
+    let call = tool_use_script("msg_f02113_1", "toolu_f02113_1", "Write", &input);
+    let call = queue(&probe, "write", call);
+    let done = text_script("msg_f02113_2", "WRITE-DONE");
+    let done = queue(&probe, "done", done);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--reply",
+            "ok",
+            "--target-model",
+            MODEL,
+            "--queue-events",
+            &call,
+            "--queue-events",
+            &done,
+        ],
+    );
+    let mut steps = vec![
+        wait_for("start", BANNER_FLAG),
+        text("type", "Write it."),
+        wait_for("typed", "Write it."),
+        keys("submit", &["Enter"]),
+        wait_for("ask", "Select with numbers"),
+        keys("answer-1", &["1"]),
+        keys("answer", &["Enter"]),
+        wait_for("done", "WRITE-DONE"),
+        wait_gone("ended", "esc to interrupt"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--ax-screen-reader"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    let written = fs::read(&file).unwrap();
+    assert!(written.windows(4).any(|bytes| bytes == b"\x1b]52"));
+    assert_eq!(capture.raw_count(b"\x1b]52"), 0);
+    assert!(capture.raw_count(b"beforeafter") > 0, "the line is read");
+}

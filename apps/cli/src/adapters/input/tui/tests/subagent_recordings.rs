@@ -5,6 +5,7 @@ use crate::application::tools::{self, search};
 use serde_json::Value;
 
 mod teammates;
+mod wraps;
 
 struct Offline {
     ran: Arc<Mutex<Vec<String>>>,

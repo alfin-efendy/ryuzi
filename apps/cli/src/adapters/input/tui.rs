@@ -45,6 +45,7 @@ mod permissions;
 mod plan;
 mod plugin_panel;
 mod powerup;
+mod printable;
 mod prompt_cleaning;
 mod question;
 mod reader;

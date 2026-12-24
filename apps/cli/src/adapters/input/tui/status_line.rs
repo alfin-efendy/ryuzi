@@ -1,6 +1,6 @@
 //! A trusted shell's status command (fixtures/terminal/status-line-120x40.json).
 use super::shell::Shell;
-use super::{theme::Colours, wrap};
+use super::{printable, theme::Colours, wrap};
 use crate::adapters::output::{hooks, journal, settings};
 use crate::application::retry::Interrupt;
 use crate::domain::permission::Mode;
@@ -164,7 +164,7 @@ impl StatusLine {
                 let mut pieces = text.split("\x1b[");
                 let first = pieces.next().unwrap_or_default();
                 let mut push = |text: &str, style: Style| {
-                    let plain: String = text.chars().filter(|c| !c.is_control()).collect();
+                    let plain = printable::line(text.to_owned());
                     if !plain.is_empty() {
                         spans.push(Span::styled(plain, style));
                     }
@@ -239,4 +239,19 @@ pub fn classic(line: &Line<'_>) -> String {
         }
     }
     row
+}
+
+#[test]
+fn the_rows_hold_no_sequence_and_no_direction_mark() {
+    let mut line = StatusLine::new(settings::StatusLine {
+        command: String::new(),
+        padding: 0,
+        refresh: None,
+        hide_vim: false,
+    });
+    line.output =
+        "\x1b[31mred\x1b[0m \x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\ \u{202e}rlo a\x07b".into();
+    let rows = line.rows(80, 24, Colours::default());
+    let text: Vec<String> = rows.iter().map(Line::to_string).collect();
+    assert_eq!(text, ["  red link \u{fffd}rlo ab"]);
 }
