@@ -1,10 +1,17 @@
-//! The pictures a request carries after a Provider refused one for its size. The Anthropic API
-//! refuses a request with many images when one of them is over a limit on a side (3000 pixels),
-//! though it takes the same picture in a request with few. Each picture in a user message whose
-//! header says a side over the limit is then replaced with a text that names the refusal, and the
-//! request goes again; failing that, the pictures of the latest message that carries any. The
-//! replaced pictures stay replaced for the rest of the conversation (chunk-apeq4vjx.js, `xar`,
-//! `Q2`, `EZt` and `Xxe`; chunk-649j6vtv.js, `WA`). Ryuzi resizes no picture.
+//! The pictures a conversation carries. A picture that a Read, a tool server or a paste brings in
+//! is first fitted to the reference's limits: one over 2000 pixels on a side is scaled down, and
+//! one over 512,000 bytes is sent as a JPEG (chunk-2x0z8mdn.js `sln`, `jJo`, `pUa` and `nLe`;
+//! chunk-70dq0r75.js `bT`; ADR 0095). The rules are here; the codec that applies them is an
+//! adapter's.
+//!
+//! A request a Provider refused for a picture's size is sent again: the Anthropic API refuses a
+//! request with many images when one of them is over a limit on a side (3000 pixels), though it
+//! takes the same picture in a request with few. Each picture in a user message whose header says
+//! a side over the limit is then replaced with a text that names the refusal, and the request goes
+//! again; failing that, the pictures of the latest message that carries any. The replaced pictures
+//! stay replaced for the rest of the conversation (chunk-apeq4vjx.js, `xar`, `Q2`, `EZt` and
+//! `Xxe`; chunk-649j6vtv.js, `WA`). That covers a picture brought in before it was fitted, as an
+//! older journal holds.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -15,6 +22,7 @@ use base64::Engine as _;
 use regex::Regex;
 
 use super::action::{Content, Image, ToolResult};
+use super::context::size_text;
 use super::session::Message;
 
 /// A picture's width and height in pixels, as its header says.
@@ -109,6 +117,265 @@ fn jpeg_frame(bytes: &[u8]) -> Option<usize> {
         at += 2 + length;
     }
     None
+}
+
+/// The largest width and height of a picture a conversation carries: the reference's for a Model
+/// it has no limits of its own for (chunk-70dq0r75.js `bT`, `maxWidth` and `maxHeight`;
+/// chunk-h430v4g9.js `bu`).
+pub const LIMIT: Size = Size {
+    width: 2000,
+    height: 2000,
+};
+
+/// The base64 characters past which a picture that cannot be decoded cannot be sent
+/// (chunk-70dq0r75.js `bT.maxBase64Size`, 5 MiB).
+pub const MOST_BASE64: usize = 5_242_880;
+
+/// The bytes past which a fitted picture is sent as the JPEG of the best quality that fits in them
+/// (chunk-70dq0r75.js `jie`; chunk-2x0z8mdn.js `qI` and `pUa`).
+pub const BUDGET: usize = 512_000;
+
+/// The quality of a scaled JPEG. The reference leaves it to its codec's default, which its source
+/// does not give; 80 is the first of its own JPEG qualities (chunk-2x0z8mdn.js `sln`). Not
+/// measured.
+pub const QUALITY: u8 = 80;
+
+/// A picture format the reference sends (chunk-2x0z8mdn.js `se`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+}
+
+impl Format {
+    /// The format a picture's first bytes say (chunk-649j6vtv.js `Sw`).
+    pub fn of(bytes: &[u8]) -> Option<Format> {
+        match bytes {
+            [0x89, b'P', b'N', b'G', ..] => Some(Format::Png),
+            [0xff, 0xd8, 0xff, ..] => Some(Format::Jpeg),
+            [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some(Format::Gif),
+            [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(Format::Webp),
+            _ => None,
+        }
+    }
+
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Format::Png => "image/png",
+            Format::Jpeg => "image/jpeg",
+            Format::Gif => "image/gif",
+            Format::Webp => "image/webp",
+        }
+    }
+}
+
+/// `side * most / over`, rounded half up as `Math.round` rounds a positive number.
+fn scaled(side: u32, most: u32, over: u32) -> u32 {
+    (f64::from(side) * f64::from(most) / f64::from(over)).round() as u32
+}
+
+/// The size a picture of `size` is scaled to: each side over [`LIMIT`] brought down to it, the
+/// other side scaled with it and rounded, half up (chunk-2x0z8mdn.js `jJo`). The note gives this
+/// size.
+pub fn fitted(size: Size) -> Size {
+    let Size {
+        mut width,
+        mut height,
+    } = size;
+    if width > LIMIT.width {
+        height = scaled(height, LIMIT.width, width);
+        width = LIMIT.width;
+    }
+    if height > LIMIT.height {
+        width = scaled(width, LIMIT.height, height);
+        height = LIMIT.height;
+    }
+    Size { width, height }
+}
+
+/// The pixels a picture of `original` is drawn at to fit inside `fitted`: both sides divided by the
+/// larger of their two ratios and rounded, so one side may come out a pixel short of `fitted`
+/// (the codec's `fit: "inside"`, chunk-2x0z8mdn.js `sln`; a 2600x2000 PNG was sent at 1999x1538,
+/// tests/fixtures/context/read-tool-results-more-print.json). Neither side is less than a pixel.
+pub fn drawn(original: Size, fitted: Size) -> Size {
+    let ratio = (f64::from(original.width) / f64::from(fitted.width))
+        .max(f64::from(original.height) / f64::from(fitted.height));
+    let side = |side: u32| ((f64::from(side) / ratio).round() as u32).max(1);
+    Size {
+        width: side(original.width),
+        height: side(original.height),
+    }
+}
+
+/// The format a scaled picture is encoded in: a JPEG and a WebP keep theirs, a PNG and a GIF become
+/// a PNG (chunk-2x0z8mdn.js `ue`).
+pub fn output(format: Format) -> Format {
+    match format {
+        Format::Jpeg | Format::Webp => format,
+        Format::Png | Format::Gif => Format::Png,
+    }
+}
+
+/// What the Model is told beside a picture: where it was saved, and, when it was scaled, its size
+/// before and as it is shown with the ratio of the widths, to two decimals with a tie rounded up
+/// as `toFixed` rounds it (chunk-2x0z8mdn.js `nLe`; chunk-12m9sbwe.js `Qxt`). None when there is
+/// neither.
+pub fn note(original: Size, displayed: Size, source: Option<&str>) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(source) = source {
+        parts.push(format!("source: {source}"));
+    }
+    if original != displayed {
+        let hundredths =
+            (f64::from(original.width) * 100.0 / f64::from(displayed.width)).round() as u64;
+        parts.push(format!(
+            "original {}x{}, displayed at {}x{}. Multiply coordinates by {}.{:02} to map to \
+             original image.",
+            original.width,
+            original.height,
+            displayed.width,
+            displayed.height,
+            hundredths / 100,
+            hundredths % 100
+        ));
+    }
+    (!parts.is_empty()).then(|| format!("[Image: {}]", parts.join(", ")))
+}
+
+/// The JPEG of a picture whose `bytes` are over [`BUDGET`], at the best quality the reference's
+/// search finds within it: 90, then halving the qualities left five times; failing that, the
+/// smallest encode, or none when no encode is smaller than `bytes` (chunk-2x0z8mdn.js `pUa`).
+/// `encode` gives the JPEG at a quality, none when it fails; `jpeg` says whether `bytes` are one.
+pub fn within_budget(
+    bytes: &[u8],
+    jpeg: bool,
+    mut encode: impl FnMut(u8) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    // The smallest encode so far, if one is smaller than the picture.
+    let mut smallest: Option<Vec<u8>> = None;
+    let mut keep = |encoded: &[u8]| {
+        if encoded.len() < smallest.as_ref().map_or(bytes.len(), Vec::len) {
+            smallest = Some(encoded.to_vec());
+        }
+    };
+    let mut high = 90;
+    if !jpeg {
+        if let Some(encoded) = encode(90) {
+            if encoded.len() <= BUDGET {
+                return Some(encoded);
+            }
+            keep(&encoded);
+        }
+        high = 89;
+    }
+    let (mut low, mut best) = (1, None);
+    for _ in 0..5 {
+        let quality = (low + high) / 2;
+        let encoded = encode(quality);
+        if let Some(encoded) = &encoded {
+            keep(encoded);
+        }
+        match encoded {
+            Some(encoded) if encoded.len() <= BUDGET => {
+                best = Some(encoded);
+                low = quality + 1;
+            }
+            _ => high = quality - 1,
+        }
+        if low > high {
+            break;
+        }
+    }
+    best.or(smallest)
+}
+
+/// Whether a picture the codec could not decode goes as it is: when its header gives a size within
+/// [`LIMIT`] and its base64 is within [`MOST_BASE64`]; else the reason it cannot be sent, as the
+/// reference words it with Ryuzi for the product (chunk-2x0z8mdn.js `sln` and `fe`). `damaged`
+/// says the codec found the bytes broken, as opposed to a picture too large for it to decode.
+pub fn undecoded(bytes: &[u8], damaged: bool) -> Result<(), String> {
+    let Some(header) = size(bytes) else {
+        return Err(
+            "Unable to resize image \u{2014} image processing is unavailable and \
+                    dimensions could not be read from the file header. Please convert the image \
+                    to PNG, JPEG, GIF, or WebP."
+                .to_owned(),
+        );
+    };
+    let base64 = (bytes.len() * 4).div_ceil(3);
+    let over = header.width > LIMIT.width || header.height > LIMIT.height;
+    if base64 <= MOST_BASE64 && !over {
+        return Ok(());
+    }
+    let limit = format!("{}x{}px", LIMIT.width, LIMIT.height);
+    let (raw, base64, most) = (
+        size_text(bytes.len() as u64),
+        size_text(base64 as u64),
+        size_text(MOST_BASE64 as u64),
+    );
+    Err(match (damaged, over) {
+        (true, over) => {
+            let why = if over {
+                format!(
+                    "at {}x{}px it is over the {limit} limit",
+                    header.width, header.height
+                )
+            } else {
+                format!("it is over the {most} API limit ({raw} raw, {base64} base64)")
+            };
+            format!(
+                "Unable to resize image \u{2014} its pixels could not be decoded (the file may be \
+                 damaged, or use an encoding Ryuzi cannot read), and {why}, so it cannot be sent. \
+                 Re-save it as a PNG or JPEG and try again."
+            )
+        }
+        (false, true) => format!(
+            "Unable to resize image \u{2014} dimensions exceed the {limit} limit and image \
+             processing failed. Please resize the image to reduce its pixel dimensions."
+        ),
+        (false, false) => format!(
+            "Unable to resize image ({raw} raw, {base64} base64). The image exceeds the {most} \
+             API limit and compression failed. Please resize the image manually or use a smaller \
+             image."
+        ),
+    })
+}
+
+/// A picture fitted to the limits: its bytes, its size, and the size it is shown at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fitted {
+    pub bytes: Vec<u8>,
+    pub original: Size,
+    pub displayed: Size,
+}
+
+impl Fitted {
+    /// The picture as a request carries it, its media type from its bytes (chunk-649j6vtv.js
+    /// `fWe`).
+    pub fn image(&self) -> Image {
+        Image {
+            media_type: Format::of(&self.bytes)
+                .map_or("image/png", Format::media_type)
+                .to_owned(),
+            data: base64::engine::general_purpose::STANDARD.encode(&self.bytes),
+        }
+    }
+
+    /// What the Model is told beside it ([`note`]).
+    pub fn note(&self, source: Option<&str>) -> Option<String> {
+        note(self.original, self.displayed, source)
+    }
+}
+
+/// What fits a picture's bytes to the limits: the fitted picture when it changed, none when the
+/// picture goes as it is, or the reason it cannot be sent.
+pub type Fit = fn(bytes: &[u8]) -> Result<Option<Fitted>, String>;
+
+/// The [`Fit`] of effects without a codec: every picture goes as it is.
+pub fn as_it_is(_bytes: &[u8]) -> Result<Option<Fitted>, String> {
+    Ok(None)
 }
 
 /// The size `image`'s header says: from its first bytes, or failing that from all of them.
@@ -313,6 +580,214 @@ mod tests {
         extended.extend([0x7f, 0x0c, 0x00, 0x63, 0x00, 0x00]);
         assert_eq!(size(&webp(b"VP8X", &extended)), at(3200, 100));
         assert_eq!(size(b"not a picture at all"), None);
+    }
+
+    fn sized(width: u32, height: u32) -> Size {
+        Size { width, height }
+    }
+
+    /// The four formats by their first bytes, as `Sw` tells them (chunk-649j6vtv.js), with their
+    /// media types; anything else, or too short, is none.
+    #[test]
+    fn a_pictures_format_is_read_from_its_first_bytes() {
+        let cases: [(&[u8], Option<Format>); 8] = [
+            (b"\x89PNG\r\n\x1a\n", Some(Format::Png)),
+            (&[0xff, 0xd8, 0xff, 0xe0], Some(Format::Jpeg)),
+            (b"GIF87a", Some(Format::Gif)),
+            (b"GIF89a", Some(Format::Gif)),
+            (b"RIFF\0\0\0\0WEBPVP8 ", Some(Format::Webp)),
+            (b"GIF88a", None),
+            (b"\x89PN", None),
+            (b"<html><body>", None),
+        ];
+        for (bytes, format) in cases {
+            assert_eq!(Format::of(bytes), format, "{bytes:?}");
+        }
+        let types = [Format::Png, Format::Jpeg, Format::Gif, Format::Webp].map(Format::media_type);
+        assert_eq!(
+            types,
+            ["image/png", "image/jpeg", "image/gif", "image/webp"]
+        );
+    }
+
+    /// `jJo` (chunk-2x0z8mdn.js): a width over 2000 comes down to 2000 first and the height with
+    /// it, rounded half up; then a height still over 2000; a picture within the limit keeps its
+    /// size.
+    #[test]
+    fn a_side_over_the_limit_is_brought_down_to_it_with_the_other_side() {
+        let cases = [
+            (sized(3200, 100), sized(2000, 63)),
+            (sized(2600, 2000), sized(2000, 1538)),
+            (sized(3000, 1200), sized(2000, 800)),
+            (sized(100, 3200), sized(63, 2000)),
+            (sized(2500, 5000), sized(1000, 2000)),
+            (sized(2001, 2001), sized(2000, 2000)),
+            (sized(2000, 2000), sized(2000, 2000)),
+            (sized(1, 1), sized(1, 1)),
+        ];
+        for (size, expected) in cases {
+            assert_eq!(fitted(size), expected, "{size:?}");
+        }
+    }
+
+    /// The codec draws inside the fitted size with both sides divided by the larger ratio: the
+    /// recorded 2600x2000 PNG went out at 1999x1538 under a note of 2000x1538
+    /// (read-tool-results-more-print.json); where the ratios agree the sizes do.
+    #[test]
+    fn a_scaled_picture_is_drawn_inside_its_fitted_size() {
+        let cases = [
+            (sized(2600, 2000), sized(1999, 1538)),
+            (sized(3200, 100), sized(2000, 63)),
+            (sized(3000, 1200), sized(2000, 800)),
+            (sized(100, 3200), sized(63, 2000)),
+        ];
+        for (size, expected) in cases {
+            assert_eq!(drawn(size, fitted(size)), expected, "{size:?}");
+        }
+    }
+
+    /// `ue` (chunk-2x0z8mdn.js): a scaled JPEG stays a JPEG and a WebP a WebP; a PNG and a GIF are
+    /// encoded as a PNG.
+    #[test]
+    fn a_scaled_picture_keeps_its_format_but_a_gif_becomes_a_png() {
+        let formats = [Format::Png, Format::Jpeg, Format::Gif, Format::Webp].map(output);
+        assert_eq!(
+            formats,
+            [Format::Png, Format::Jpeg, Format::Png, Format::Webp]
+        );
+    }
+
+    /// `nLe` (chunk-2x0z8mdn.js) with the recorded note of a scaled Read
+    /// (read-tool-results-more-print.json), the source of a tool server's picture before it, and
+    /// the ratio to two decimals with a tie rounded up, as `toFixed` rounds it.
+    #[test]
+    fn the_model_is_told_the_source_and_the_size_before_scaling() {
+        assert_eq!(
+            note(sized(2600, 2000), sized(2000, 1538), None).as_deref(),
+            Some(
+                "[Image: original 2600x2000, displayed at 2000x1538. Multiply coordinates by \
+                 1.30 to map to original image.]"
+            )
+        );
+        assert_eq!(
+            note(sized(3200, 100), sized(2000, 63), Some(r"D:\r\a.png")).as_deref(),
+            Some(
+                r"[Image: source: D:\r\a.png, original 3200x100, displayed at 2000x63. Multiply coordinates by 1.60 to map to original image.]"
+            )
+        );
+        assert_eq!(
+            note(sized(2250, 10), sized(2000, 9), None).as_deref(),
+            Some(
+                "[Image: original 2250x10, displayed at 2000x9. Multiply coordinates by 1.13 to \
+                 map to original image.]"
+            )
+        );
+        assert_eq!(
+            note(sized(10, 10), sized(10, 10), Some("b.png")).as_deref(),
+            Some("[Image: source: b.png]")
+        );
+        assert_eq!(note(sized(10, 10), sized(10, 10), None), None);
+    }
+
+    /// `pUa` (chunk-2x0z8mdn.js) with a fake encoder whose JPEG length is a function of the
+    /// quality: a PNG tries 90 first, then halves 1..89 five times and keeps the last quality that
+    /// fit; a JPEG halves 1..90 at once; a quality 90 that fits is taken at once; with nothing that
+    /// fits the smallest encode is kept, and none when no encode is smaller than the picture.
+    #[test]
+    fn a_picture_over_the_budget_becomes_the_best_jpeg_within_it() {
+        let search = |bytes: usize, jpeg: bool, length: fn(usize) -> usize| {
+            let mut tried = Vec::new();
+            let found = within_budget(&vec![0; bytes], jpeg, |quality| {
+                tried.push(quality);
+                Some(vec![0; length(usize::from(quality))])
+            });
+            (found.map(|found| found.len()), tried)
+        };
+        // 51 * 10,000 is within 512,000 and 52 * 10,000 is not; five halvings stop at 50.
+        assert_eq!(
+            search(900_000, false, |quality| quality * 10_000),
+            (Some(500_000), vec![90, 45, 67, 56, 50, 53])
+        );
+        assert_eq!(
+            search(900_000, true, |quality| quality * 10_000),
+            (Some(500_000), vec![45, 68, 56, 50, 53])
+        );
+        assert_eq!(
+            search(900_000, false, |quality| quality * 5_000),
+            (Some(450_000), vec![90])
+        );
+        // Every quality is over: the smallest encode is kept.
+        let over = |quality| BUDGET + quality * 1_000;
+        assert_eq!(
+            search(900_000, true, over),
+            (Some(514_000), vec![45, 22, 11, 5, 2])
+        );
+        // No encode is smaller than the picture: it stays as it is.
+        assert_eq!(search(513_000, true, over).0, None);
+        let failing = within_budget(&[0; 600_000], false, |_| None);
+        assert_eq!(failing, None);
+    }
+
+    /// The fallback of `sln` (chunk-2x0z8mdn.js) when the codec cannot decode a picture: its
+    /// header within the limit and its base64 within 5 MB lets it go as it is; an unreadable
+    /// header, a side over the limit or too many bytes is refused with the reference's words,
+    /// Ryuzi named for the product (`fe`).
+    #[test]
+    fn a_picture_the_codec_cannot_decode_goes_as_it_is_only_within_the_limits() {
+        let mut broken = png(2000, 2000);
+        broken.resize(40, 0);
+        assert_eq!(undecoded(&broken, true), Ok(()));
+        let mut wide = png(3200, 100);
+        wide.resize(40, 0);
+        assert_eq!(
+            undecoded(&wide, true),
+            Err(
+                "Unable to resize image \u{2014} its pixels could not be decoded (the file may be \
+                 damaged, or use an encoding Ryuzi cannot read), and at 3200x100px it is over the \
+                 2000x2000px limit, so it cannot be sent. Re-save it as a PNG or JPEG and try \
+                 again."
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            undecoded(&wide, false),
+            Err(
+                "Unable to resize image \u{2014} dimensions exceed the 2000x2000px limit and \
+                 image processing failed. Please resize the image to reduce its pixel dimensions."
+                    .to_owned()
+            )
+        );
+        // 3,932,161 bytes are 5,242,882 base64 characters, two over 5 MB.
+        let mut heavy = png(100, 100);
+        heavy.resize(3_932_161, 0);
+        assert_eq!(
+            undecoded(&heavy, true),
+            Err(
+                "Unable to resize image \u{2014} its pixels could not be decoded (the file may be \
+                 damaged, or use an encoding Ryuzi cannot read), and it is over the 5MB API limit \
+                 (3.8MB raw, 5MB base64), so it cannot be sent. Re-save it as a PNG or JPEG and \
+                 try again."
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            undecoded(&heavy, false),
+            Err(
+                "Unable to resize image (3.8MB raw, 5MB base64). The image exceeds the 5MB API \
+                 limit and compression failed. Please resize the image manually or use a smaller \
+                 image."
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            undecoded(b"not a picture at all", true),
+            Err(
+                "Unable to resize image \u{2014} image processing is unavailable and dimensions \
+                 could not be read from the file header. Please convert the image to PNG, JPEG, \
+                 GIF, or WebP."
+                    .to_owned()
+            )
+        );
     }
 
     const REFUSAL: &str = "messages.53.content.1.image.source.base64.data: At least one of the \

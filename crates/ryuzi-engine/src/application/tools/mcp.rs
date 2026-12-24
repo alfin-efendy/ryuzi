@@ -310,12 +310,28 @@ impl<E: Effects> Actions<E> {
             .effects
             .save_mcp_png(&folder, server, &bytes)
             .map_err(|_| "Could not save MCP image")?;
-        let saved = Image {
-            media_type: "image/png".into(),
-            data: data.to_owned(),
+        let source = file.display().to_string();
+        // The picture saved is the one that came; the one sent is fitted to the limits, and one
+        // that cannot be sent is told as text (chunk-bh762e2f.js `$p`; chunk-2x0z8mdn.js `qI`;
+        // ADR 0095).
+        let (saved, note) = match (self.effects.pictures())(&bytes) {
+            Err(reason) => {
+                *image = json!({"type":"text","text":format!("[Image could not be processed: {reason}]")});
+                blocks.push(json!({"type":"text","text":format!("[Image source: {source}]")}));
+                return Ok(None);
+            }
+            Ok(Some(fitted)) => (fitted.image(), fitted.note(Some(&source))),
+            Ok(None) => (
+                Image {
+                    media_type: "image/png".into(),
+                    data: data.to_owned(),
+                },
+                None,
+            ),
         };
+        let note = note.unwrap_or_else(|| format!("[Image: source: {source}]"));
         *image = json!({"type":"image","source":{"type":"base64","media_type":saved.media_type,"data":saved.data}});
-        blocks.push(json!({"type":"text","text":format!("[Image: source: {}]", file.display())}));
+        blocks.push(json!({"type":"text","text":note}));
         Ok(Some(saved))
     }
 

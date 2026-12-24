@@ -1703,6 +1703,70 @@ fn mcp_image_result_print() {
     assert!(recorded["content"].as_str().unwrap().ends_with(source));
 }
 
+/// A PNG of `width` by `height` pixels of one colour.
+fn solid_png(width: u32, height: u32) -> Vec<u8> {
+    use flate2::{write::ZlibEncoder, Compression, Crc};
+    use std::io::Write as _;
+    // Each row is its filter byte, none, and its pixels.
+    let row: Vec<u8> = std::iter::once(0)
+        .chain([40, 90, 160].repeat(width as usize))
+        .collect();
+    let rows = row.repeat(height as usize);
+    let mut deflated = ZlibEncoder::new(Vec::new(), Compression::default());
+    deflated.write_all(&rows).unwrap();
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8], data: &[u8]| {
+        let mut crc = Crc::new();
+        crc.update(kind);
+        crc.update(data);
+        png.extend((data.len() as u32).to_be_bytes());
+        png.extend(kind);
+        png.extend(data);
+        png.extend(crc.sum().to_be_bytes());
+    };
+    let mut header = width.to_be_bytes().to_vec();
+    header.extend(height.to_be_bytes());
+    header.extend([8, 2, 0, 0, 0]);
+    chunk(b"IHDR", &header);
+    chunk(b"IDAT", &deflated.finish().unwrap());
+    chunk(b"IEND", &[]);
+    png
+}
+
+/// A tool server's picture over 2000 pixels on a side is saved as it came and sent scaled to the
+/// limit, under the note that names where it was saved and its size before (dogfood finding 28,
+/// step B; chunk-bh762e2f.js `$p`, chunk-2x0z8mdn.js `qI` and `nLe`).
+#[test]
+fn mcp_image_result_over_the_limit_print() {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let f: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/protocols/mcp-image-result-print.json"
+    ))
+    .unwrap();
+    let caption = &f["expected"]["secondRequestToolResult"]["content"][0];
+    let wide = solid_png(3200, 100);
+    let data = STANDARD.encode(&wide);
+    let result = json!({"content":[caption,{"type":"image","mimeType":"image/png","data":data}]});
+    let run = probe_result(&f, "image", result);
+    let sent = &body(&run, 1)["messages"][3]["content"][0];
+    let image = &sent["content"][1]["source"];
+    assert_eq!(image["media_type"], "image/png", "{sent}");
+    let png = STANDARD.decode(image["data"].as_str().unwrap()).unwrap();
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    assert_eq!((side(16), side(20)), (2000, 63));
+    let note = sent["content"][2]["text"].as_str().unwrap();
+    let source = note
+        .strip_prefix("[Image: source: ")
+        .and_then(|rest| {
+            rest.strip_suffix(
+                ", original 3200x100, displayed at 2000x63. Multiply coordinates by 1.60 to map \
+                 to original image.]",
+            )
+        })
+        .unwrap_or_else(|| panic!("{note}"));
+    assert_eq!(fs::read(source).unwrap(), wide);
+}
+
 fn system_text(request: &Value) -> &str {
     let content = &request["messages"][1]["content"];
     content

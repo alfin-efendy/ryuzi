@@ -2927,10 +2927,22 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
+/// A whole PNG of `width` by `height` pixels of one colour, as the image codec writes it.
+fn whole_png(width: u32, height: u32) -> Vec<u8> {
+    use image::codecs::png::PngEncoder;
+    let pixels = image::RgbImage::from_pixel(width, height, image::Rgb([40, 90, 160]));
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgb8(pixels)
+        .write_with_encoder(PngEncoder::new(&mut bytes))
+        .unwrap();
+    bytes
+}
+
 /// Effects as [`Ran`]'s that read a picture 3200 pixels wide from `wide.png` and one 100 pixels
-/// wide from `small.png`.
+/// wide from `small.png`: the first bytes of each, which no codec decodes, or with `fitting` the
+/// whole wide picture and the image codec that fits it to the limits.
 #[derive(Clone, Default)]
-struct Pictures(Ran);
+struct Pictures(Ran, bool);
 
 impl Effects for Pictures {
     fn has_shell(&self) -> bool {
@@ -2941,9 +2953,16 @@ impl Effects for Pictures {
     }
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         match path.file_name().and_then(|name| name.to_str()) {
+            Some("wide.png") if self.1 => Ok(whole_png(3200, 100)),
             Some("wide.png") => Ok(png(3200, 100)),
             Some("small.png") => Ok(png(100, 100)),
             _ => self.0.read(path),
+        }
+    }
+    fn pictures(&self) -> crate::domain::image::Fit {
+        match self.1 {
+            true => crate::adapters::output::picture::fit,
+            false => crate::domain::image::as_it_is,
         }
     }
     fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
@@ -3129,6 +3148,61 @@ fn a_picture_over_the_many_image_limit_is_replaced_and_the_sub_agents_request_se
             );
             assert!(carries(&sent.messages, &small), "{:?}", sent.messages);
         }
+    }
+}
+
+/// A sub-agent's Read of a picture 3200 pixels wide brings it in scaled to the reference's limits
+/// before it enters the history (dogfood finding 28, step B; chunk-2x0z8mdn.js `sln` and `nLe`):
+/// the request the Provider records after the Read carries a PNG 2000 by 63 pixels, with the note
+/// that gives the Model its size before, and nothing is refused. In both clients.
+#[test]
+fn a_picture_a_sub_agent_reads_reaches_the_provider_scaled_to_the_limit() {
+    use base64::Engine as _;
+    let note = "[Image: original 3200x100, displayed at 2000x63. Multiply coordinates by 1.60 to \
+                map to original image.]";
+    for print in [true, false] {
+        let inner = provider(vec![
+            vec![foreground_agent()],
+            vec![read("wide", "wide.png")],
+            vec![text("Seen.")],
+            vec![text("Went on.")],
+        ]);
+        let refusing = Arc::new(RefusesWideImages {
+            inner: inner.clone(),
+            always: false,
+            refused: Mutex::default(),
+        });
+        let mut chat = signed_in_to(refusing.clone());
+        let effects = Pictures(Ran::default(), true);
+        let actions = Some((bash_actions(effects, print), None));
+        let turn = turn_of(&mut chat, "check", actions, None);
+        let mut handle = Handle::new(environment());
+        let submitted = handle.submit(turn);
+        let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        let turn = result.unwrap().expect("a Turn with Actions");
+        assert_eq!(turn.reply.text, "Went on.", "{print} {seen:?}");
+        assert_eq!(*refusing.refused.lock().unwrap(), 0);
+        let requests = inner.requests();
+        assert_eq!(requests.len(), 4);
+        let sent = &requests[2].messages;
+        let wide = result_of(sent, "wide").expect("the wide picture's result");
+        let image = wide.image.as_ref().expect("the picture");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&image.data)
+            .unwrap();
+        let size = crate::domain::image::size(&bytes).expect("a PNG");
+        assert!(size.width <= 2000, "{print} {size:?}");
+        assert_eq!(
+            (image.media_type.as_str(), size.width, size.height),
+            ("image/png", 2000, 63)
+        );
+        let Some(Message::UserBlocks(last)) = sent.last() else {
+            panic!("{sent:?}")
+        };
+        assert!(
+            last.contains(&Content::Text(note.into())),
+            "{print} {last:?}"
+        );
     }
 }
 
