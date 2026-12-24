@@ -1081,7 +1081,9 @@ fn paragraph_marked(lines: &[&str], at: usize, struck: bool) -> (Chars, usize) {
     (text, next)
 }
 
-/// Whether a table starts at `at`: a row of cells, then a delimiter row.
+/// Whether a table starts at `at`: a row of cells, then a delimiter row of as many cells, as the
+/// reference's lexer reads one (chunk-8ztk2q1k.js `table`: `Gvo(delimiter).length` against
+/// `Gvo(Te(header)).length`).
 fn is_table(lines: &[&str], at: usize) -> bool {
     let row = |line: &str| line.trim().starts_with('|');
     let delimiter = |line: &str| {
@@ -1091,7 +1093,47 @@ fn is_table(lines: &[&str], at: usize) -> bool {
                 cell.contains('-') && cell.chars().all(|c| matches!(c, '-' | ':' | ' '))
             })
     };
-    row(lines[at]) && lines.get(at + 1).is_some_and(|line| delimiter(line))
+    row(lines[at])
+        && lines
+            .get(at + 1)
+            .is_some_and(|line| delimiter(line) && counted_cells(line) == counted_cells(lines[at]))
+}
+
+/// The number of cells the lexer counts in a row: a pipe that is escaped or stands in a code
+/// span parts none, and the row's own first and last pipes open and close no cell
+/// (chunk-3ng23a62.js `Gvo`, chunk-8ztk2q1k.js `Te`).
+fn counted_cells(line: &str) -> usize {
+    let line = line.trim().as_bytes();
+    let run = |at: usize| line[at..].iter().take_while(|&&b| b == b'`').count();
+    // The end of the code span whose opening run of `length` backticks ends at `from`.
+    let closed = |mut from: usize, length: usize| {
+        while from < line.len() {
+            match run(from) {
+                0 => from += 1,
+                found if found == length => return Some(from + found),
+                found => from += found,
+            }
+        }
+        None
+    };
+    let (mut pipes, mut at) = (Vec::new(), 0);
+    while at < line.len() {
+        match line[at] {
+            b'\\' if line.get(at + 1) != Some(&b'`') => at += 2,
+            b'`' => {
+                let length = run(at);
+                at = closed(at + length, length).unwrap_or(at + length);
+            }
+            b'|' => {
+                pipes.push(at);
+                at += 1;
+            }
+            _ => at += 1,
+        }
+    }
+    let opens = usize::from(pipes.first() == Some(&0));
+    let closes = usize::from(pipes.last().is_some_and(|&at| at + 1 == line.len()));
+    (pipes.len() + 1).saturating_sub(opens + closes)
 }
 
 /// The cells of a table row, trimmed.
@@ -1347,6 +1389,31 @@ fn link(chars: &[char], at: usize) -> Option<(String, String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reference reads a table only where the delimiter row has as many cells as the header
+    /// row, an escaped pipe and one in a code span splitting none (chunk-8ztk2q1k.js `table`,
+    /// chunk-3ng23a62.js `Gvo`).
+    #[test]
+    fn a_table_needs_as_many_delimiter_cells_as_header_cells() {
+        let drawn = |text: &str| super::rows(text, 80);
+        let boxed = |rows: &[String]| rows.iter().any(|row| row.starts_with('┌'));
+        for text in [
+            "| a | b | c |\n|---|---|\n| 1 | 2 | 3 |",
+            "| a | b |\n|---|---|---|\n| 1 | 2 |",
+        ] {
+            let rows = drawn(text);
+            assert!(!boxed(&rows), "{rows:#?}");
+            assert!(rows[0].starts_with("| a | b |"), "{rows:#?}");
+        }
+        for text in [
+            "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |",
+            "| a | b\n|---|:--:",
+            "| a \\| b | `x|y` |\n|---|---|",
+        ] {
+            let rows = drawn(text);
+            assert!(boxed(&rows), "{text}: {rows:#?}");
+        }
+    }
 
     /// With highlighting off, a fenced block's first row is its language's name and the code
     /// follows it; a block with no language, and the rows without highlighting off, have none
