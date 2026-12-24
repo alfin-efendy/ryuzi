@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/113
 type: story
 title: "Tool and file text reaches the terminal without control characters"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R6, R40]
 areas: [output/control-characters]

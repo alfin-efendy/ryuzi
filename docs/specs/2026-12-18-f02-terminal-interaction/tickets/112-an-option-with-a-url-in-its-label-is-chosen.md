@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/112
 type: story
 title: "A click on an option with a URL in its label chooses it"
-status: ready-for-agent
+status: done
 blocked_by: [111]
 covers: [R22, R65]
 areas: [screen/option-label-urls]

@@ -2109,4 +2109,40 @@ mod tests {
             }
         }
     }
+
+    /// option-label-urls-120x40.json, permission_plain: behind an assignment the comparator offers
+    /// the assignment and the command's own prefix (chunk-apeq4vjx.js `ipe`), so its rule allows no
+    /// other command there.
+    #[test]
+    #[ignore = "F08 defect: the offered rule ends at the assignment and allows every command after it"]
+    fn a_rule_offered_behind_an_assignment_allows_no_other_command() {
+        let places = Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: None,
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places.clone(), &mut memory);
+        let asked = "API_URL=https://example.invalid/a ./run.sh";
+        let input = format!(r#"{{"command": "{asked}"}}"#);
+        let Check::Ask(question) = actions.check(&call("t1", "Bash", &input)) else {
+            panic!("the script needs approval")
+        };
+        let Offer::Rule(rule) = question.offer else {
+            panic!("no rule offered: {:?}", question.offer)
+        };
+        let mut policy = Policy::default();
+        policy.add(permission::Kind::Allow, rule.clone(), Source::Session);
+        let allowed = |command: &&str| {
+            let decision = policy.decide(permission::Call::Bash(command), &places);
+            matches!(decision, Decision::Allow(_))
+        };
+        assert!(allowed(&asked));
+        let others = [
+            "API_URL=https://example.invalid/a rm -rf x",
+            "API_URL=https://example.invalid/a curl https://example.invalid/b",
+            "API_URL=https://example.invalid/a sh -c id",
+        ];
+        let others: Vec<_> = others.into_iter().filter(allowed).collect();
+        assert!(others.is_empty(), "{rule:?} allows {others:?}");
+    }
 }

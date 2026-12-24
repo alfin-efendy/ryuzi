@@ -1,0 +1,1849 @@
+{
+ "case": "table-cell-wraps-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "75c355d5-f5e9-49d4-b2f9-a1a4552ce0d4",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-118 (driver/f02_118_tables.py, label f02-118, cases tables, more, colour and classic). Fresh trusted workspace, seeded profile, loopback scripted Provider; a title request gets 'ok'.",
+  "Each turn types 'Show <name>.' and Enter; its reply is the member 'reply' of the table of that name. A snapshot follows the reply's last line, end-<name>.",
+  "'fullscreen' is two launches (cases tables and more) with NO_COLOR and settings {\"theme\":\"auto\"}; 'colour' one launch without NO_COLOR and with {\"theme\":\"dark\"}; 'classic' one launch with NO_COLOR and {\"theme\":\"auto\",\"tui\":\"default\"}.",
+  "'rows' are the screen's rows from the reply's first row to the row before the blank one above end-<name>, without trailing spaces; 'screenRow' is the screen row of the first. 'styles' are the harness's runs [row, first column, column after the last, attributes] and 'wideCells' its two-cell entries [row, column, text], both with rows counted from the first of 'rows'. A table with 'tail' was taller than the screen: 'rows' are its last rows, from the screen's first row."
+ ],
+ "fullscreen": [
+  {
+   "name": "two",
+   "reply": "| Name | Description |\n|---|---|\n| one | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and |\n| two | short |\n\nend-two",
+   "screenRow": 8,
+   "rows": [
+    "● ┌──────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Name │                                                Description                                                │",
+    "  ├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ one  │ the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell │",
+    "  │      │  inside its column and keeps borders whole the reference wraps a long cell inside its column and          │",
+    "  ├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ two  │ short                                                                                                     │",
+    "  └──────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "five",
+   "reply": "| Id | Summary | State | Detail | By |\n|---|---|---|---|---|\n| a1 | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside | ok | cell inside its column and keeps borders whole the reference wraps a long cell inside its column | me |\n| a2 | short | no | tiny | you |\n\nend-five",
+   "screenRow": 22,
+   "rows": [
+    "● ┌─────┬─────────────────────────────────────────────────┬───────┬───────────────────────────────────────────┬─────┐",
+    "  │ Id  │                     Summary                     │ State │                  Detail                   │ By  │",
+    "  ├─────┼─────────────────────────────────────────────────┼───────┼───────────────────────────────────────────┼─────┤",
+    "  │     │ the reference wraps a long cell inside its      │       │ cell inside its column and keeps borders  │     │",
+    "  │ a1  │ column and keeps borders whole the reference    │ ok    │ whole the reference wraps a long cell     │ me  │",
+    "  │     │ wraps a long cell inside                        │       │ inside its column                         │     │",
+    "  ├─────┼─────────────────────────────────────────────────┼───────┼───────────────────────────────────────────┼─────┤",
+    "  │ a2  │ short                                           │ no    │ tiny                                      │ you │",
+    "  └─────┴─────────────────────────────────────────────────┴───────┴───────────────────────────────────────────┴─────┘"
+   ]
+  },
+  {
+   "name": "word",
+   "reply": "| Key | Value |\n|---|---|\n| xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the |\n\nend-word",
+   "screenRow": 23,
+   "rows": [
+    "● ┌────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────┐",
+    "  │                                  Key                                   │                  Value                  │",
+    "  ├────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────┤",
+    "  │                                                                        │ the reference wraps a long cell inside  │",
+    "  │ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx │ its column and keeps borders whole the  │",
+    "  │                                                                        │ reference wraps a long cell inside its  │",
+    "  │                                                                        │ column and keeps borders whole the      │",
+    "  └────────────────────────────────────────────────────────────────────────┴─────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "words",
+   "reply": "| Left | Right |\n|---|---|\n| aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb tail |\n\nend-words",
+   "screenRow": 25,
+   "rows": [
+    "● ┌────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────┐",
+    "  │                          Left                          │                         Right                          │",
+    "  ├────────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┤",
+    "  │ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa │ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb │",
+    "  │ aaaaaaaaaaaaaaaaaaaaaaaaaa                             │ bbbbbbbbbbbbbbbbbbbbbbbbbb tail                        │",
+    "  └────────────────────────────────────────────────────────┴────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "four",
+   "reply": "| Id | Text |\n|---|---|\n| r4 | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde |\n| r2 | short |\n\nend-four",
+   "screenRow": 21,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Id  │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │     │ w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde        │",
+    "  │ r4  │ w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde        │",
+    "  │     │ w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde        │",
+    "  │     │ w31-abcde w32-abcde w33-abcde w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde        │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ r2  │ short                                                                                                      │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "five-lines",
+   "reply": "| Id | Text | Note |\n|---|---|---|\n| r1 | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde w45-abcde w46-abcde |  |\n| r2 | short | note |\n\nend-five-lines",
+   "screenRow": 20,
+   "rows": [
+    "● Id: r1",
+    "  Text: w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "    w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "    w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde",
+    "    w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde",
+    "    w45-abcde w46-abcde",
+    "  Note:",
+    "  ────────────────────────────────────────",
+    "  Id: r2",
+    "  Text: short",
+    "  Note: note"
+   ]
+  },
+  {
+   "name": "many",
+   "reply": "| c01 | c02 |  | c04 | c05 | c06 |  | c08 | c09 | c10 | c11 | c12 | c13 | c14 | c15 | c16 | c17 | c18 | c19 | c20 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n| v01 | v02 | v03 | v04 |  | v06 |  | v08 | v09 | v10 | v11 | v12 | v13 | v14 | v15 | v16 | v17 | v18 | v19 | v20 |\n\nend-many",
+   "screenRow": 12,
+   "rows": [
+    "● c01: v01",
+    "  c02: v02",
+    "  v03",
+    "  c04: v04",
+    "  c05:",
+    "  c06: v06",
+    "  c08: v08",
+    "  c09: v09",
+    "  c10: v10",
+    "  c11: v11",
+    "  c12: v12",
+    "  c13: v13",
+    "  c14: v14",
+    "  c15: v15",
+    "  c16: v16",
+    "  c17: v17",
+    "  c18: v18",
+    "  c19: v19",
+    "  c20: v20"
+   ]
+  },
+  {
+   "name": "wide",
+   "reply": "| Key | Text |\n|---|---|\n| cjk | 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 |\n| run | 漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し |\n\nend-wide",
+   "screenRow": 21,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Key │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │     │ 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字       │",
+    "  │ cjk │ テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト 表示 確認 漢字 テキスト   │",
+    "  │     │ 表示 確認 漢字 テキスト 表示 確認                                                                          │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ run │ 漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表 │",
+    "  │     │ 示確認折り返し漢字表示確認折り返し                                                                         │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ],
+   "wideCells": [
+    [
+     3,
+     10,
+     "漢"
+    ],
+    [
+     3,
+     12,
+     "字"
+    ],
+    [
+     3,
+     15,
+     "テ"
+    ],
+    [
+     3,
+     17,
+     "キ"
+    ],
+    [
+     3,
+     19,
+     "ス"
+    ],
+    [
+     3,
+     21,
+     "ト"
+    ],
+    [
+     3,
+     24,
+     "表"
+    ],
+    [
+     3,
+     26,
+     "示"
+    ],
+    [
+     3,
+     29,
+     "確"
+    ],
+    [
+     3,
+     31,
+     "認"
+    ],
+    [
+     3,
+     34,
+     "漢"
+    ],
+    [
+     3,
+     36,
+     "字"
+    ],
+    [
+     3,
+     39,
+     "テ"
+    ],
+    [
+     3,
+     41,
+     "キ"
+    ],
+    [
+     3,
+     43,
+     "ス"
+    ],
+    [
+     3,
+     45,
+     "ト"
+    ],
+    [
+     3,
+     48,
+     "表"
+    ],
+    [
+     3,
+     50,
+     "示"
+    ],
+    [
+     3,
+     53,
+     "確"
+    ],
+    [
+     3,
+     55,
+     "認"
+    ],
+    [
+     3,
+     58,
+     "漢"
+    ],
+    [
+     3,
+     60,
+     "字"
+    ],
+    [
+     3,
+     63,
+     "テ"
+    ],
+    [
+     3,
+     65,
+     "キ"
+    ],
+    [
+     3,
+     67,
+     "ス"
+    ],
+    [
+     3,
+     69,
+     "ト"
+    ],
+    [
+     3,
+     72,
+     "表"
+    ],
+    [
+     3,
+     74,
+     "示"
+    ],
+    [
+     3,
+     77,
+     "確"
+    ],
+    [
+     3,
+     79,
+     "認"
+    ],
+    [
+     3,
+     82,
+     "漢"
+    ],
+    [
+     3,
+     84,
+     "字"
+    ],
+    [
+     3,
+     87,
+     "テ"
+    ],
+    [
+     3,
+     89,
+     "キ"
+    ],
+    [
+     3,
+     91,
+     "ス"
+    ],
+    [
+     3,
+     93,
+     "ト"
+    ],
+    [
+     3,
+     96,
+     "表"
+    ],
+    [
+     3,
+     98,
+     "示"
+    ],
+    [
+     3,
+     101,
+     "確"
+    ],
+    [
+     3,
+     103,
+     "認"
+    ],
+    [
+     3,
+     106,
+     "漢"
+    ],
+    [
+     3,
+     108,
+     "字"
+    ],
+    [
+     4,
+     10,
+     "テ"
+    ],
+    [
+     4,
+     12,
+     "キ"
+    ],
+    [
+     4,
+     14,
+     "ス"
+    ],
+    [
+     4,
+     16,
+     "ト"
+    ],
+    [
+     4,
+     19,
+     "表"
+    ],
+    [
+     4,
+     21,
+     "示"
+    ],
+    [
+     4,
+     24,
+     "確"
+    ],
+    [
+     4,
+     26,
+     "認"
+    ],
+    [
+     4,
+     29,
+     "漢"
+    ],
+    [
+     4,
+     31,
+     "字"
+    ],
+    [
+     4,
+     34,
+     "テ"
+    ],
+    [
+     4,
+     36,
+     "キ"
+    ],
+    [
+     4,
+     38,
+     "ス"
+    ],
+    [
+     4,
+     40,
+     "ト"
+    ],
+    [
+     4,
+     43,
+     "表"
+    ],
+    [
+     4,
+     45,
+     "示"
+    ],
+    [
+     4,
+     48,
+     "確"
+    ],
+    [
+     4,
+     50,
+     "認"
+    ],
+    [
+     4,
+     53,
+     "漢"
+    ],
+    [
+     4,
+     55,
+     "字"
+    ],
+    [
+     4,
+     58,
+     "テ"
+    ],
+    [
+     4,
+     60,
+     "キ"
+    ],
+    [
+     4,
+     62,
+     "ス"
+    ],
+    [
+     4,
+     64,
+     "ト"
+    ],
+    [
+     4,
+     67,
+     "表"
+    ],
+    [
+     4,
+     69,
+     "示"
+    ],
+    [
+     4,
+     72,
+     "確"
+    ],
+    [
+     4,
+     74,
+     "認"
+    ],
+    [
+     4,
+     77,
+     "漢"
+    ],
+    [
+     4,
+     79,
+     "字"
+    ],
+    [
+     4,
+     82,
+     "テ"
+    ],
+    [
+     4,
+     84,
+     "キ"
+    ],
+    [
+     4,
+     86,
+     "ス"
+    ],
+    [
+     4,
+     88,
+     "ト"
+    ],
+    [
+     4,
+     91,
+     "表"
+    ],
+    [
+     4,
+     93,
+     "示"
+    ],
+    [
+     4,
+     96,
+     "確"
+    ],
+    [
+     4,
+     98,
+     "認"
+    ],
+    [
+     4,
+     101,
+     "漢"
+    ],
+    [
+     4,
+     103,
+     "字"
+    ],
+    [
+     4,
+     106,
+     "テ"
+    ],
+    [
+     4,
+     108,
+     "キ"
+    ],
+    [
+     4,
+     110,
+     "ス"
+    ],
+    [
+     4,
+     112,
+     "ト"
+    ],
+    [
+     5,
+     10,
+     "表"
+    ],
+    [
+     5,
+     12,
+     "示"
+    ],
+    [
+     5,
+     15,
+     "確"
+    ],
+    [
+     5,
+     17,
+     "認"
+    ],
+    [
+     5,
+     20,
+     "漢"
+    ],
+    [
+     5,
+     22,
+     "字"
+    ],
+    [
+     5,
+     25,
+     "テ"
+    ],
+    [
+     5,
+     27,
+     "キ"
+    ],
+    [
+     5,
+     29,
+     "ス"
+    ],
+    [
+     5,
+     31,
+     "ト"
+    ],
+    [
+     5,
+     34,
+     "表"
+    ],
+    [
+     5,
+     36,
+     "示"
+    ],
+    [
+     5,
+     39,
+     "確"
+    ],
+    [
+     5,
+     41,
+     "認"
+    ],
+    [
+     7,
+     10,
+     "漢"
+    ],
+    [
+     7,
+     12,
+     "字"
+    ],
+    [
+     7,
+     14,
+     "表"
+    ],
+    [
+     7,
+     16,
+     "示"
+    ],
+    [
+     7,
+     18,
+     "確"
+    ],
+    [
+     7,
+     20,
+     "認"
+    ],
+    [
+     7,
+     22,
+     "折"
+    ],
+    [
+     7,
+     24,
+     "り"
+    ],
+    [
+     7,
+     26,
+     "返"
+    ],
+    [
+     7,
+     28,
+     "し"
+    ],
+    [
+     7,
+     30,
+     "漢"
+    ],
+    [
+     7,
+     32,
+     "字"
+    ],
+    [
+     7,
+     34,
+     "表"
+    ],
+    [
+     7,
+     36,
+     "示"
+    ],
+    [
+     7,
+     38,
+     "確"
+    ],
+    [
+     7,
+     40,
+     "認"
+    ],
+    [
+     7,
+     42,
+     "折"
+    ],
+    [
+     7,
+     44,
+     "り"
+    ],
+    [
+     7,
+     46,
+     "返"
+    ],
+    [
+     7,
+     48,
+     "し"
+    ],
+    [
+     7,
+     50,
+     "漢"
+    ],
+    [
+     7,
+     52,
+     "字"
+    ],
+    [
+     7,
+     54,
+     "表"
+    ],
+    [
+     7,
+     56,
+     "示"
+    ],
+    [
+     7,
+     58,
+     "確"
+    ],
+    [
+     7,
+     60,
+     "認"
+    ],
+    [
+     7,
+     62,
+     "折"
+    ],
+    [
+     7,
+     64,
+     "り"
+    ],
+    [
+     7,
+     66,
+     "返"
+    ],
+    [
+     7,
+     68,
+     "し"
+    ],
+    [
+     7,
+     70,
+     "漢"
+    ],
+    [
+     7,
+     72,
+     "字"
+    ],
+    [
+     7,
+     74,
+     "表"
+    ],
+    [
+     7,
+     76,
+     "示"
+    ],
+    [
+     7,
+     78,
+     "確"
+    ],
+    [
+     7,
+     80,
+     "認"
+    ],
+    [
+     7,
+     82,
+     "折"
+    ],
+    [
+     7,
+     84,
+     "り"
+    ],
+    [
+     7,
+     86,
+     "返"
+    ],
+    [
+     7,
+     88,
+     "し"
+    ],
+    [
+     7,
+     90,
+     "漢"
+    ],
+    [
+     7,
+     92,
+     "字"
+    ],
+    [
+     7,
+     94,
+     "表"
+    ],
+    [
+     7,
+     96,
+     "示"
+    ],
+    [
+     7,
+     98,
+     "確"
+    ],
+    [
+     7,
+     100,
+     "認"
+    ],
+    [
+     7,
+     102,
+     "折"
+    ],
+    [
+     7,
+     104,
+     "り"
+    ],
+    [
+     7,
+     106,
+     "返"
+    ],
+    [
+     7,
+     108,
+     "し"
+    ],
+    [
+     7,
+     110,
+     "漢"
+    ],
+    [
+     7,
+     112,
+     "字"
+    ],
+    [
+     7,
+     114,
+     "表"
+    ],
+    [
+     8,
+     10,
+     "示"
+    ],
+    [
+     8,
+     12,
+     "確"
+    ],
+    [
+     8,
+     14,
+     "認"
+    ],
+    [
+     8,
+     16,
+     "折"
+    ],
+    [
+     8,
+     18,
+     "り"
+    ],
+    [
+     8,
+     20,
+     "返"
+    ],
+    [
+     8,
+     22,
+     "し"
+    ],
+    [
+     8,
+     24,
+     "漢"
+    ],
+    [
+     8,
+     26,
+     "字"
+    ],
+    [
+     8,
+     28,
+     "表"
+    ],
+    [
+     8,
+     30,
+     "示"
+    ],
+    [
+     8,
+     32,
+     "確"
+    ],
+    [
+     8,
+     34,
+     "認"
+    ],
+    [
+     8,
+     36,
+     "折"
+    ],
+    [
+     8,
+     38,
+     "り"
+    ],
+    [
+     8,
+     40,
+     "返"
+    ],
+    [
+     8,
+     42,
+     "し"
+    ]
+   ]
+  },
+  {
+   "name": "marks",
+   "reply": "| Key | Text |\n|---|---|\n| md | plain words come first and **bold words that run on past the end of the first line of the cell** then `inline code span that is long enough to wrap onto` the next line, with *italic words* and a [named link](https://example.test/named) after them |\n\nend-marks",
+   "screenRow": 25,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Key │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ md  │ plain words come first and bold words that run on past the end of the first line of the cell then inline   │",
+    "  │     │ code span that is long enough to wrap onto the next line, with italic words and a named link after them    │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "url",
+   "reply": "| Key | Text |\n|---|---|\n| url | read https://example.test/reference/tables/wrapping/long-cells?page=2 for the details of this row and the reference wraps a long cell inside its column and keeps borders |\n\nend-url",
+   "screenRow": 25,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Key │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ url │ read https://example.test/reference/tables/wrapping/long-cells?page=2 for the details of this row and the  │",
+    "  │     │ reference wraps a long cell inside its column and keeps borders                                            │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "long-url",
+   "reply": "| Key | Text |\n|---|---|\n| url | https://example.test/segment-of-a-path/segment-of-a-path/segment-of-a-path/segment-of-a-path/segment-of-a-path/segment-of-a-path/end is longer than any column |\n\nend-long-url",
+   "screenRow": 25,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Key │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ url │ https://example.test/segment-of-a-path/segment-of-a-path/segment-of-a-path/segment-of-a-path/segment-of-a- │",
+    "  │     │ path/segment-of-a-path/end is longer than any column                                                       │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "align",
+   "reply": "| Left | Centre | Right |\n|:--|:-:|--:|\n| l | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the | a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column |\n| left | mid | right |\n\nend-align",
+   "screenRow": 22,
+   "rows": [
+    "● ┌──────┬─────────────────────────────────────────────────────────────┬────────────────────────────────────────────┐",
+    "  │ Left │                           Centre                            │                   Right                    │",
+    "  ├──────┼─────────────────────────────────────────────────────────────┼────────────────────────────────────────────┤",
+    "  │      │ the reference wraps a long cell inside its column and keeps │   a long cell inside its column and keeps  │",
+    "  │ l    │  borders whole the reference wraps a long cell inside its   │  borders whole the reference wraps a long  │",
+    "  │      │             column and keeps borders whole the              │                     cell inside its column │",
+    "  ├──────┼─────────────────────────────────────────────────────────────┼────────────────────────────────────────────┤",
+    "  │ left │                             mid                             │                                      right │",
+    "  └──────┴─────────────────────────────────────────────────────────────┴────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "header-only",
+   "reply": "| H1 | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its |\n|---|---|\n\nend-header-only",
+   "screenRow": 25,
+   "rows": [
+    "● H1",
+    "  the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its",
+    "    column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the",
+    "    reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its",
+    "    column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the",
+    "    reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its"
+   ]
+  },
+  {
+   "name": "rows",
+   "reply": "| N | Item |\n|---|---|\n| r001 | item 001 |\n| r002 | item 002 |\n| r003 | item 003 |\n| r004 | item 004 |\n| r005 | item 005 |\n| r006 | item 006 |\n| r007 | item 007 |\n| r008 | item 008 |\n| r009 | item 009 |\n| r010 | item 010 |\n| r011 | item 011 |\n| r012 | item 012 |\n| r013 | item 013 |\n| r014 | item 014 |\n| r015 | item 015 |\n| r016 | item 016 |\n| r017 | item 017 |\n| r018 | item 018 |\n| r019 | item 019 |\n| r020 | item 020 |\n| r021 | item 021 |\n| r022 | item 022 |\n| r023 | item 023 |\n| r024 | item 024 |\n| r025 | item 025 |\n| r026 | item 026 |\n| r027 | item 027 |\n| r028 | item 028 |\n| r029 | item 029 |\n| r030 | item 030 |\n| r031 | item 031 |\n| r032 | item 032 |\n| r033 | item 033 |\n| r034 | item 034 |\n| r035 | item 035 |\n| r036 | item 036 |\n| r037 | item 037 |\n| r038 | item 038 |\n| r039 | item 039 |\n| r040 | item 040 |\n| r041 | item 041 |\n| r042 | item 042 |\n| r043 | item 043 |\n| r044 | item 044 |\n| r045 | item 045 |\n| r046 | item 046 |\n| r047 | item 047 |\n| r048 | item 048 |\n| r049 | item 049 |\n| r050 | item 050 |\n| r051 | item 051 |\n| r052 | item 052 |\n| r053 | item 053 |\n| r054 | item 054 |\n| r055 | item 055 |\n| r056 | item 056 |\n| r057 | item 057 |\n| r058 | item 058 |\n| r059 | item 059 |\n| r060 | item 060 |\n| r061 | item 061 |\n| r062 | item 062 |\n| r063 | item 063 |\n| r064 | item 064 |\n| r065 | item 065 |\n| r066 | item 066 |\n| r067 | item 067 |\n| r068 | item 068 |\n| r069 | item 069 |\n| r070 | item 070 |\n| r071 | item 071 |\n| r072 | item 072 |\n| r073 | item 073 |\n| r074 | item 074 |\n| r075 | item 075 |\n| r076 | item 076 |\n| r077 | item 077 |\n| r078 | item 078 |\n| r079 | item 079 |\n| r080 | item 080 |\n| r081 | item 081 |\n| r082 | item 082 |\n| r083 | item 083 |\n| r084 | item 084 |\n| r085 | item 085 |\n| r086 | item 086 |\n| r087 | item 087 |\n| r088 | item 088 |\n| r089 | item 089 |\n| r090 | item 090 |\n| r091 | item 091 |\n| r092 | item 092 |\n| r093 | item 093 |\n| r094 | item 094 |\n| r095 | item 095 |\n| r096 | item 096 |\n| r097 | item 097 |\n| r098 | item 098 |\n| r099 | item 099 |\n| r100 | item 100 |\n| r101 | item 101 |\n| r102 | item 102 |\n| r103 | item 103 |\n| r104 | item 104 |\n| r105 | item 105 |\n| r106 | item 106 |\n| r107 | item 107 |\n| r108 | item 108 |\n| r109 | item 109 |\n| r110 | item 110 |\n| r111 | item 111 |\n| r112 | item 112 |\n| r113 | item 113 |\n| r114 | item 114 |\n| r115 | item 115 |\n| r116 | item 116 |\n| r117 | item 117 |\n| r118 | item 118 |\n| r119 | item 119 |\n| r120 | item 120 |\n| r121 | item 121 |\n| r122 | item 122 |\n| r123 | item 123 |\n| r124 | item 124 |\n| r125 | item 125 |\n| r126 | item 126 |\n| r127 | item 127 |\n| r128 | item 128 |\n| r129 | item 129 |\n| r130 | item 130 |\n| r131 | item 131 |\n| r132 | item 132 |\n| r133 | item 133 |\n| r134 | item 134 |\n| r135 | item 135 |\n| r136 | item 136 |\n| r137 | item 137 |\n| r138 | item 138 |\n| r139 | item 139 |\n| r140 | item 140 |\n| r141 | item 141 |\n| r142 | item 142 |\n| r143 | item 143 |\n| r144 | item 144 |\n| r145 | item 145 |\n| r146 | item 146 |\n| r147 | item 147 |\n| r148 | item 148 |\n| r149 | item 149 |\n| r150 | item 150 |\n| r151 | item 151 |\n| r152 | item 152 |\n| r153 | item 153 |\n| r154 | item 154 |\n| r155 | item 155 |\n| r156 | item 156 |\n| r157 | item 157 |\n| r158 | item 158 |\n| r159 | item 159 |\n| r160 | item 160 |\n| r161 | item 161 |\n| r162 | item 162 |\n| r163 | item 163 |\n| r164 | item 164 |\n| r165 | item 165 |\n| r166 | item 166 |\n| r167 | item 167 |\n| r168 | item 168 |\n| r169 | item 169 |\n| r170 | item 170 |\n| r171 | item 171 |\n| r172 | item 172 |\n| r173 | item 173 |\n| r174 | item 174 |\n| r175 | item 175 |\n| r176 | item 176 |\n| r177 | item 177 |\n| r178 | item 178 |\n| r179 | item 179 |\n| r180 | item 180 |\n| r181 | item 181 |\n| r182 | item 182 |\n| r183 | item 183 |\n| r184 | item 184 |\n| r185 | item 185 |\n| r186 | item 186 |\n| r187 | item 187 |\n| r188 | item 188 |\n| r189 | item 189 |\n| r190 | item 190 |\n| r191 | item 191 |\n| r192 | item 192 |\n| r193 | item 193 |\n| r194 | item 194 |\n| r195 | item 195 |\n| r196 | item 196 |\n| r197 | item 197 |\n| r198 | item 198 |\n| r199 | item 199 |\n| r200 | item 200 |\n| r201 | item 201 |\n\nend-rows",
+   "screenRow": 0,
+   "rows": [
+    "  │ r186 │ item 186 │",
+    "  ├──────┼──────────┤",
+    "  │ r187 │ item 187 │",
+    "  ├──────┼──────────┤",
+    "  │ r188 │ item 188 │",
+    "  ├──────┼──────────┤",
+    "  │ r189 │ item 189 │",
+    "  ├──────┼──────────┤",
+    "  │ r190 │ item 190 │",
+    "  ├──────┼──────────┤",
+    "  │ r191 │ item 191 │",
+    "  ├──────┼──────────┤",
+    "  │ r192 │ item 192 │",
+    "  ├──────┼──────────┤",
+    "  │ r193 │ item 193 │",
+    "  ├──────┼──────────┤",
+    "  │ r194 │ item 194 │",
+    "  ├──────┼──────────┤",
+    "  │ r195 │ item 195 │",
+    "  ├──────┼──────────┤",
+    "  │ r196 │ item 196 │",
+    "  ├──────┼──────────┤",
+    "  │ r197 │ item 197 │",
+    "  ├──────┼──────────┤",
+    "  │ r198 │ item 198 │",
+    "  ├──────┼──────────┤",
+    "  │ r199 │ item 199 │",
+    "  ├──────┼──────────┤",
+    "  │ r200 │ item 200 │",
+    "  └──────┴──────────┘",
+    "  … 1 more row not shown"
+   ],
+   "tail": true
+  },
+  {
+   "name": "rows-vertical",
+   "reply": "| N | Item |\n|---|---|\n| r001 | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde w45-abcde w46-abcde w47-abcde w48-abcde w49-abcde w50-abcde w51-abcde w52-abcde |\n| r002 | item 002 |\n| r003 | item 003 |\n| r004 | item 004 |\n| r005 | item 005 |\n| r006 | item 006 |\n| r007 | item 007 |\n| r008 | item 008 |\n| r009 | item 009 |\n| r010 | item 010 |\n| r011 | item 011 |\n| r012 | item 012 |\n| r013 | item 013 |\n| r014 | item 014 |\n| r015 | item 015 |\n| r016 | item 016 |\n| r017 | item 017 |\n| r018 | item 018 |\n| r019 | item 019 |\n| r020 | item 020 |\n| r021 | item 021 |\n| r022 | item 022 |\n| r023 | item 023 |\n| r024 | item 024 |\n| r025 | item 025 |\n| r026 | item 026 |\n| r027 | item 027 |\n| r028 | item 028 |\n| r029 | item 029 |\n| r030 | item 030 |\n| r031 | item 031 |\n| r032 | item 032 |\n| r033 | item 033 |\n| r034 | item 034 |\n| r035 | item 035 |\n| r036 | item 036 |\n| r037 | item 037 |\n| r038 | item 038 |\n| r039 | item 039 |\n| r040 | item 040 |\n| r041 | item 041 |\n| r042 | item 042 |\n| r043 | item 043 |\n| r044 | item 044 |\n| r045 | item 045 |\n| r046 | item 046 |\n| r047 | item 047 |\n| r048 | item 048 |\n| r049 | item 049 |\n| r050 | item 050 |\n| r051 | item 051 |\n| r052 | item 052 |\n| r053 | item 053 |\n| r054 | item 054 |\n| r055 | item 055 |\n| r056 | item 056 |\n| r057 | item 057 |\n| r058 | item 058 |\n| r059 | item 059 |\n| r060 | item 060 |\n| r061 | item 061 |\n| r062 | item 062 |\n| r063 | item 063 |\n| r064 | item 064 |\n| r065 | item 065 |\n| r066 | item 066 |\n| r067 | item 067 |\n| r068 | item 068 |\n| r069 | item 069 |\n| r070 | item 070 |\n| r071 | item 071 |\n| r072 | item 072 |\n| r073 | item 073 |\n| r074 | item 074 |\n| r075 | item 075 |\n| r076 | item 076 |\n| r077 | item 077 |\n| r078 | item 078 |\n| r079 | item 079 |\n| r080 | item 080 |\n| r081 | item 081 |\n| r082 | item 082 |\n| r083 | item 083 |\n| r084 | item 084 |\n| r085 | item 085 |\n| r086 | item 086 |\n| r087 | item 087 |\n| r088 | item 088 |\n| r089 | item 089 |\n| r090 | item 090 |\n| r091 | item 091 |\n| r092 | item 092 |\n| r093 | item 093 |\n| r094 | item 094 |\n| r095 | item 095 |\n| r096 | item 096 |\n| r097 | item 097 |\n| r098 | item 098 |\n| r099 | item 099 |\n| r100 | item 100 |\n| r101 | item 101 |\n| r102 | item 102 |\n| r103 | item 103 |\n| r104 | item 104 |\n| r105 | item 105 |\n| r106 | item 106 |\n| r107 | item 107 |\n| r108 | item 108 |\n| r109 | item 109 |\n| r110 | item 110 |\n| r111 | item 111 |\n| r112 | item 112 |\n| r113 | item 113 |\n| r114 | item 114 |\n| r115 | item 115 |\n| r116 | item 116 |\n| r117 | item 117 |\n| r118 | item 118 |\n| r119 | item 119 |\n| r120 | item 120 |\n| r121 | item 121 |\n| r122 | item 122 |\n| r123 | item 123 |\n| r124 | item 124 |\n| r125 | item 125 |\n| r126 | item 126 |\n| r127 | item 127 |\n| r128 | item 128 |\n| r129 | item 129 |\n| r130 | item 130 |\n| r131 | item 131 |\n| r132 | item 132 |\n| r133 | item 133 |\n| r134 | item 134 |\n| r135 | item 135 |\n| r136 | item 136 |\n| r137 | item 137 |\n| r138 | item 138 |\n| r139 | item 139 |\n| r140 | item 140 |\n| r141 | item 141 |\n| r142 | item 142 |\n| r143 | item 143 |\n| r144 | item 144 |\n| r145 | item 145 |\n| r146 | item 146 |\n| r147 | item 147 |\n| r148 | item 148 |\n| r149 | item 149 |\n| r150 | item 150 |\n| r151 | item 151 |\n| r152 | item 152 |\n| r153 | item 153 |\n| r154 | item 154 |\n| r155 | item 155 |\n| r156 | item 156 |\n| r157 | item 157 |\n| r158 | item 158 |\n| r159 | item 159 |\n| r160 | item 160 |\n| r161 | item 161 |\n| r162 | item 162 |\n| r163 | item 163 |\n| r164 | item 164 |\n| r165 | item 165 |\n| r166 | item 166 |\n| r167 | item 167 |\n| r168 | item 168 |\n| r169 | item 169 |\n| r170 | item 170 |\n| r171 | item 171 |\n| r172 | item 172 |\n| r173 | item 173 |\n| r174 | item 174 |\n| r175 | item 175 |\n| r176 | item 176 |\n| r177 | item 177 |\n| r178 | item 178 |\n| r179 | item 179 |\n| r180 | item 180 |\n| r181 | item 181 |\n| r182 | item 182 |\n| r183 | item 183 |\n| r184 | item 184 |\n| r185 | item 185 |\n| r186 | item 186 |\n| r187 | item 187 |\n| r188 | item 188 |\n| r189 | item 189 |\n| r190 | item 190 |\n| r191 | item 191 |\n| r192 | item 192 |\n| r193 | item 193 |\n| r194 | item 194 |\n| r195 | item 195 |\n| r196 | item 196 |\n| r197 | item 197 |\n| r198 | item 198 |\n| r199 | item 199 |\n| r200 | item 200 |\n| r201 | item 201 |\n| r202 | item 202 |\n\nend-rows-vertical",
+   "screenRow": 0,
+   "rows": [
+    "  N: r191",
+    "  Item: item 191",
+    "  ────────────────────────────────────────",
+    "  N: r192",
+    "  Item: item 192",
+    "  ────────────────────────────────────────",
+    "  N: r193",
+    "  Item: item 193",
+    "  ────────────────────────────────────────",
+    "  N: r194",
+    "  Item: item 194",
+    "  ────────────────────────────────────────",
+    "  N: r195",
+    "  Item: item 195",
+    "  ────────────────────────────────────────",
+    "  N: r196",
+    "  Item: item 196",
+    "  ────────────────────────────────────────",
+    "  N: r197",
+    "  Item: item 197",
+    "  ────────────────────────────────────────",
+    "  N: r198",
+    "  Item: item 198",
+    "  ────────────────────────────────────────",
+    "  N: r199",
+    "  Item: item 199",
+    "  ────────────────────────────────────────",
+    "  N: r200",
+    "  Item: item 200",
+    "  ────────────────────────────────────────",
+    "  … 2 more rows not shown"
+   ],
+   "tail": true
+  },
+  {
+   "name": "small",
+   "reply": "| a | b | c | Note |\n|---|--:|:-:|:--|\n| 1 | 2 | 3 | four |\n| xx | y | zzzzzzzzzz |  |\n\nend-small",
+   "screenRow": 8,
+   "rows": [
+    "● ┌─────┬─────┬────────────┬──────┐",
+    "  │  a  │  b  │     c      │ Note │",
+    "  ├─────┼─────┼────────────┼──────┤",
+    "  │ 1   │   2 │     3      │ four │",
+    "  ├─────┼─────┼────────────┼──────┤",
+    "  │ xx  │   y │ zzzzzzzzzz │      │",
+    "  └─────┴─────┴────────────┴──────┘"
+   ]
+  },
+  {
+   "name": "bare",
+   "reply": "| a | Header two |\n|---|---|\n\nend-bare",
+   "screenRow": 22,
+   "rows": [
+    "● ┌─────┬────────────┐",
+    "  │  a  │ Header two │",
+    "  ├─────┼────────────┤",
+    "  └─────┴────────────┘"
+   ]
+  },
+  {
+   "name": "solid",
+   "reply": "| Solid | Words |\n|---|---|\n| 漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the |\n\nend-solid",
+   "screenRow": 28,
+   "rows": [
+    "● Solid: 漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し漢字表示確認折り返し",
+    "  Words: the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell",
+    "    inside its column and keeps borders whole the"
+   ],
+   "wideCells": [
+    [
+     0,
+     9,
+     "漢"
+    ],
+    [
+     0,
+     11,
+     "字"
+    ],
+    [
+     0,
+     13,
+     "表"
+    ],
+    [
+     0,
+     15,
+     "示"
+    ],
+    [
+     0,
+     17,
+     "確"
+    ],
+    [
+     0,
+     19,
+     "認"
+    ],
+    [
+     0,
+     21,
+     "折"
+    ],
+    [
+     0,
+     23,
+     "り"
+    ],
+    [
+     0,
+     25,
+     "返"
+    ],
+    [
+     0,
+     27,
+     "し"
+    ],
+    [
+     0,
+     29,
+     "漢"
+    ],
+    [
+     0,
+     31,
+     "字"
+    ],
+    [
+     0,
+     33,
+     "表"
+    ],
+    [
+     0,
+     35,
+     "示"
+    ],
+    [
+     0,
+     37,
+     "確"
+    ],
+    [
+     0,
+     39,
+     "認"
+    ],
+    [
+     0,
+     41,
+     "折"
+    ],
+    [
+     0,
+     43,
+     "り"
+    ],
+    [
+     0,
+     45,
+     "返"
+    ],
+    [
+     0,
+     47,
+     "し"
+    ],
+    [
+     0,
+     49,
+     "漢"
+    ],
+    [
+     0,
+     51,
+     "字"
+    ],
+    [
+     0,
+     53,
+     "表"
+    ],
+    [
+     0,
+     55,
+     "示"
+    ],
+    [
+     0,
+     57,
+     "確"
+    ],
+    [
+     0,
+     59,
+     "認"
+    ],
+    [
+     0,
+     61,
+     "折"
+    ],
+    [
+     0,
+     63,
+     "り"
+    ],
+    [
+     0,
+     65,
+     "返"
+    ],
+    [
+     0,
+     67,
+     "し"
+    ],
+    [
+     0,
+     69,
+     "漢"
+    ],
+    [
+     0,
+     71,
+     "字"
+    ],
+    [
+     0,
+     73,
+     "表"
+    ],
+    [
+     0,
+     75,
+     "示"
+    ],
+    [
+     0,
+     77,
+     "確"
+    ],
+    [
+     0,
+     79,
+     "認"
+    ],
+    [
+     0,
+     81,
+     "折"
+    ],
+    [
+     0,
+     83,
+     "り"
+    ],
+    [
+     0,
+     85,
+     "返"
+    ],
+    [
+     0,
+     87,
+     "し"
+    ]
+   ]
+  },
+  {
+   "name": "mixed",
+   "reply": "| Mixed | Words |\n|---|---|\n| abc漢字表示確認折り返し abc漢字表示確認折り返し abc漢字表示確認折り返し abc漢字表示確認折り返し | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the |\n\nend-mixed",
+   "screenRow": 24,
+   "rows": [
+    "● ┌──────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────┐",
+    "  │                      Mixed                       │                            Words                             │",
+    "  ├──────────────────────────────────────────────────┼──────────────────────────────────────────────────────────────┤",
+    "  │ abc漢字表示確認折り返し abc漢字表示確認折り返し  │ the reference wraps a long cell inside its column and keeps  │",
+    "  │ abc漢字表示確認折り返し abc漢字表示確認折り返し  │ borders whole the reference wraps a long cell inside its     │",
+    "  │                                                  │ column and keeps borders whole the                           │",
+    "  └──────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────┘"
+   ],
+   "wideCells": [
+    [
+     3,
+     7,
+     "漢"
+    ],
+    [
+     3,
+     9,
+     "字"
+    ],
+    [
+     3,
+     11,
+     "表"
+    ],
+    [
+     3,
+     13,
+     "示"
+    ],
+    [
+     3,
+     15,
+     "確"
+    ],
+    [
+     3,
+     17,
+     "認"
+    ],
+    [
+     3,
+     19,
+     "折"
+    ],
+    [
+     3,
+     21,
+     "り"
+    ],
+    [
+     3,
+     23,
+     "返"
+    ],
+    [
+     3,
+     25,
+     "し"
+    ],
+    [
+     3,
+     31,
+     "漢"
+    ],
+    [
+     3,
+     33,
+     "字"
+    ],
+    [
+     3,
+     35,
+     "表"
+    ],
+    [
+     3,
+     37,
+     "示"
+    ],
+    [
+     3,
+     39,
+     "確"
+    ],
+    [
+     3,
+     41,
+     "認"
+    ],
+    [
+     3,
+     43,
+     "折"
+    ],
+    [
+     3,
+     45,
+     "り"
+    ],
+    [
+     3,
+     47,
+     "返"
+    ],
+    [
+     3,
+     49,
+     "し"
+    ],
+    [
+     4,
+     7,
+     "漢"
+    ],
+    [
+     4,
+     9,
+     "字"
+    ],
+    [
+     4,
+     11,
+     "表"
+    ],
+    [
+     4,
+     13,
+     "示"
+    ],
+    [
+     4,
+     15,
+     "確"
+    ],
+    [
+     4,
+     17,
+     "認"
+    ],
+    [
+     4,
+     19,
+     "折"
+    ],
+    [
+     4,
+     21,
+     "り"
+    ],
+    [
+     4,
+     23,
+     "返"
+    ],
+    [
+     4,
+     25,
+     "し"
+    ],
+    [
+     4,
+     31,
+     "漢"
+    ],
+    [
+     4,
+     33,
+     "字"
+    ],
+    [
+     4,
+     35,
+     "表"
+    ],
+    [
+     4,
+     37,
+     "示"
+    ],
+    [
+     4,
+     39,
+     "確"
+    ],
+    [
+     4,
+     41,
+     "認"
+    ],
+    [
+     4,
+     43,
+     "折"
+    ],
+    [
+     4,
+     45,
+     "り"
+    ],
+    [
+     4,
+     47,
+     "返"
+    ],
+    [
+     4,
+     49,
+     "し"
+    ]
+   ]
+  },
+  {
+   "name": "long-list",
+   "reply": "| Id | Text |\n|---|---|\n| r1 | see yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy then the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and |\n\nend-long-list",
+   "screenRow": 23,
+   "rows": [
+    "● Id: r1",
+    "  Text: see",
+    "    yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "  yyyyyyyyyyyyyy",
+    "    then the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell",
+    "    inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders",
+    "    whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell",
+    "    inside its column and keeps borders whole the reference wraps a long cell inside its column and"
+   ]
+  },
+  {
+   "name": "long-label",
+   "reply": "| A label of some length | B |\n|---|---|\n| the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long |  |\n\nend-long-label",
+   "screenRow": 25,
+   "rows": [
+    "● A label of some length: the reference wraps a long cell inside its column and keeps borders whole the reference",
+    "    wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and",
+    "    keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps",
+    "    a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps",
+    "    borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long",
+    "  B:"
+   ]
+  }
+ ],
+ "colour": [
+  {
+   "name": "marks",
+   "reply": "| Key | Text |\n|---|---|\n| md | plain words come first and **bold words that run on past the end of the first line of the cell** then `inline code span that is long enough to wrap onto` the next line, with *italic words* and a [named link](https://example.test/named) after them |\n\nend-marks",
+   "screenRow": 8,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Key │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ md  │ plain words come first and bold words that run on past the end of the first line of the cell then inline   │",
+    "  │     │ code span that is long enough to wrap onto the next line, with italic words and a named link after them    │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ],
+   "styles": [
+    [
+     0,
+     0,
+     1,
+     "fg=#ffffff"
+    ],
+    [
+     3,
+     37,
+     102,
+     "bold"
+    ],
+    [
+     3,
+     108,
+     115,
+     "fg=#b1b9f9"
+    ],
+    [
+     4,
+     10,
+     52,
+     "fg=#b1b9f9"
+    ],
+    [
+     4,
+     73,
+     85,
+     "italic"
+    ],
+    [
+     4,
+     92,
+     102,
+     "fg=12"
+    ]
+   ]
+  },
+  {
+   "name": "url",
+   "reply": "| Key | Text |\n|---|---|\n| url | read https://example.test/reference/tables/wrapping/long-cells?page=2 for the details of this row and the reference wraps a long cell inside its column and keeps borders |\n\nend-url",
+   "screenRow": 21,
+   "rows": [
+    "● ┌─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Key │                                                    Text                                                    │",
+    "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ url │ read https://example.test/reference/tables/wrapping/long-cells?page=2 for the details of this row and the  │",
+    "  │     │ reference wraps a long cell inside its column and keeps borders                                            │",
+    "  └─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ],
+   "styles": [
+    [
+     0,
+     0,
+     1,
+     "fg=#ffffff"
+    ],
+    [
+     3,
+     15,
+     79,
+     "fg=12"
+    ]
+   ]
+  },
+  {
+   "name": "five-lines",
+   "reply": "| Id | Text | Note |\n|---|---|---|\n| r1 | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde w45-abcde w46-abcde |  |\n| r2 | short | note |\n\nend-five-lines",
+   "screenRow": 20,
+   "rows": [
+    "● Id: r1",
+    "  Text: w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "    w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "    w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde",
+    "    w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde",
+    "    w45-abcde w46-abcde",
+    "  Note:",
+    "  ────────────────────────────────────────",
+    "  Id: r2",
+    "  Text: short",
+    "  Note: note"
+   ],
+   "styles": [
+    [
+     0,
+     0,
+     1,
+     "fg=#ffffff"
+    ],
+    [
+     0,
+     2,
+     5,
+     "bold"
+    ],
+    [
+     1,
+     2,
+     7,
+     "bold"
+    ],
+    [
+     6,
+     2,
+     7,
+     "bold"
+    ],
+    [
+     8,
+     2,
+     5,
+     "bold"
+    ],
+    [
+     9,
+     2,
+     7,
+     "bold"
+    ],
+    [
+     10,
+     2,
+     7,
+     "bold"
+    ]
+   ]
+  }
+ ],
+ "classic": [
+  {
+   "name": "two",
+   "reply": "| Name | Description |\n|---|---|\n| one | the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell inside its column and |\n| two | short |\n\nend-two",
+   "screenRow": 7,
+   "rows": [
+    "● ┌──────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+    "  │ Name │                                                Description                                                │",
+    "  ├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ one  │ the reference wraps a long cell inside its column and keeps borders whole the reference wraps a long cell │",
+    "  │      │  inside its column and keeps borders whole the reference wraps a long cell inside its column and          │",
+    "  ├──────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+    "  │ two  │ short                                                                                                     │",
+    "  └──────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+   ]
+  },
+  {
+   "name": "five-lines",
+   "reply": "| Id | Text | Note |\n|---|---|---|\n| r1 | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde w45-abcde w46-abcde |  |\n| r2 | short | note |\n\nend-five-lines",
+   "screenRow": 19,
+   "rows": [
+    "● Id: r1",
+    "  Text: w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "    w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "    w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde w29-abcde w30-abcde w31-abcde w32-abcde w33-abcde",
+    "    w34-abcde w35-abcde w36-abcde w37-abcde w38-abcde w39-abcde w40-abcde w41-abcde w42-abcde w43-abcde w44-abcde",
+    "    w45-abcde w46-abcde",
+    "  Note:",
+    "  ────────────────────────────────────────",
+    "  Id: r2",
+    "  Text: short",
+    "  Note: note"
+   ]
+  },
+  {
+   "name": "many",
+   "reply": "| c01 | c02 |  | c04 | c05 | c06 |  | c08 | c09 | c10 | c11 | c12 | c13 | c14 | c15 | c16 | c17 | c18 | c19 | c20 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n| v01 | v02 | v03 | v04 |  | v06 |  | v08 | v09 | v10 | v11 | v12 | v13 | v14 | v15 | v16 | v17 | v18 | v19 | v20 |\n\nend-many",
+   "screenRow": 11,
+   "rows": [
+    "● c01: v01",
+    "  c02: v02",
+    "  v03",
+    "  c04: v04",
+    "  c05:",
+    "  c06: v06",
+    "  c08: v08",
+    "  c09: v09",
+    "  c10: v10",
+    "  c11: v11",
+    "  c12: v12",
+    "  c13: v13",
+    "  c14: v14",
+    "  c15: v15",
+    "  c16: v16",
+    "  c17: v17",
+    "  c18: v18",
+    "  c19: v19",
+    "  c20: v20"
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 only. Other widths follow the same arithmetic in the reference's source (chunk-jqy333nh.js, Cr and eo) and are not recorded.",
+  "Not recorded: a table in the plan dialog or an approved or rejected plan, and screen-reader mode (ticket 118's out of scope).",
+  "The classic renderer draws 'two', 'five-lines' and 'many' only."
+ ]
+}
