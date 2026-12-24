@@ -6,7 +6,7 @@ use serde_json::json;
 
 /// A shell with agent teams on. The lead's prompts and the teammates' tasks that `held` names
 /// wait for their replies; every other request is answered 'DONE'.
-fn team_shell<'a>(
+pub(super) fn team_shell<'a>(
     boot: &'a mut Boot,
     held: &[&str],
 ) -> (Shell<'a>, ToolRecord, Vec<Sender<Vec<Content>>>) {
@@ -20,7 +20,7 @@ fn team_shell<'a>(
 }
 
 /// The Agent call that starts the teammate `name`, described as `Worker <name>`.
-fn spawn(name: &str) -> Content {
+pub(super) fn spawn(name: &str) -> Content {
     let input = json!({"description": format!("Worker {name}"),
         "prompt": format!("{name}: report ready."), "name": name});
     tool_call(&format!("toolu_{name}"), "Agent", input)

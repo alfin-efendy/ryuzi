@@ -2639,3 +2639,125 @@ fn dialog_clicks_on_rewind_choices_over_files() {
 fn dialog_clicks_on_the_fullscreen_offer() {
     dialog_clicks::offer();
 }
+
+/// window-activation-clicks-120x40.json, perm_early (f02-terminal-interaction R65): the click
+/// that comes with the window's focus leaves the Bash prompt as it was, and the next one answers
+/// it. The focus report and the click are one write, so that no wait separates them.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_that_brings_the_window_to_the_front_answers_no_prompt() {
+    let probe = Probe::with_short_home();
+    // Long enough that the prompt's second choice wraps, as the recording's does. Ryuzi's prompt
+    // has no auto mode choice, so "1. Yes" is drawn one row lower than recorded.
+    let workspace = probe.dir_of_length(72);
+    probe.seed_profile(&[&workspace]);
+    let root = probe.dir("mock");
+    let call = r#"{"command":"mkdir m1","description":"Create directory m1"}"#;
+    let scripts = [
+        tool_use_script("msg_call", "toolu_1", "Bash", call),
+        text_script("msg_done", "DONE-1."),
+    ];
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let click = "\x1b[<0;8;35M\x1b[<0;8;35m";
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("go", "Go."),
+        keys("enter", &["Enter"]),
+        wait_for("prompt", "Do you want to proceed?"),
+        // A prompt takes no click in its first 300 ms.
+        sleep("settled", 400),
+        raw("away", "\x1b[O"),
+        raw("activate", &format!("\x1b[I{click}")),
+        // Longer than an answer takes to close the prompt.
+        sleep("activated", 700),
+        raw("again", click),
+        wait_for("done", "DONE-1."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    assert_eq!(row(capture.screen("prompt"), 34), " ❯ 1. Yes");
+    assert!(shows(
+        capture.screen("activated"),
+        "Do you want to proceed?"
+    ));
+    assert!(workspace.join("m1").is_dir(), "the second click ran it");
+}
+
+/// A wrapped Workflow call row is copied as one line
+/// (fixtures/terminal/background-wraps-copy-120x40.json, workflow, call-wrap).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wrapped_workflow_call_row_is_copied_without_its_line_break() {
+    let fixture = common::fixture("terminal/background-wraps-copy-120x40.json");
+    let case = &fixture["cases"][0];
+    let drag = &case["drags"][0];
+    let script = fixture["inputs"]["script"].str();
+    let input = format!(r#"{{"script":{}}}"#, fixture["inputs"]["script"].to_text());
+    assert!(script.contains("name: 'wrap-one'"), "{script}");
+    let probe = Probe::new();
+    let root = probe.dir("mock");
+    let queue = [
+        tool_use_script("msg_call", "toolu_wrap", "Workflow", &input),
+        text_script("msg_launched", "LAUNCHED-ONE"),
+        text_script("msg_notified", "NOTIFIED-ONE"),
+    ];
+    let mut args = vec!["--target-model".to_owned(), "claude-opus-5-5".into()];
+    for (i, script) in queue.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".into(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let settings = probe.dir("home/workspace/.ryuzi");
+    fs::write(
+        settings.join("settings.local.json"),
+        r#"{"permissions":{"allow":["Workflow"]}}"#,
+    )
+    .unwrap();
+    let cell = |end: &str| {
+        (
+            drag[end][0].integer() as usize,
+            drag[end][1].integer() as usize,
+        )
+    };
+    let (from, to) = (cell("from"), cell("to"));
+    let report = format!(
+        "\x1b[<0;{x};{y}M\x1b[<32;{u};{v}M\x1b[<0;{u};{v}m",
+        x = from.1 + 1,
+        y = from.0 + 1,
+        u = to.1 + 1,
+        v = to.0 + 1,
+    );
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        raw("run", "Run it.\r"),
+        wait_for("notified", "NOTIFIED-ONE"),
+        wait_for("done", " · done "),
+        raw("drag", &report),
+        wait_for_inverse("selected", from.0, from.1),
+        raw("clear", "\x1b[<0;101;5M\x1b[<0;101;5m"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let (capture, writes) = run(&probe, mock, &steps, None, None);
+    for at in [from.0, to.0] {
+        assert_eq!(
+            row(capture.screen("notified"), at).trim_end(),
+            case["rows"][at.to_string().as_str()].str()
+        );
+    }
+    assert_eq!(writes, [drag["write"].str()]);
+}

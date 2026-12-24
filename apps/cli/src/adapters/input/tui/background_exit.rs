@@ -46,10 +46,11 @@ impl Dialog {
         match key {
             Key::Up => self.focus = Choice::Exit,
             Key::Down => self.focus = Choice::Stay,
-            Key::Esc => return true,
+            // A digit takes the option of that number, wherever the focus is
+            // (fixtures/authorization/exit-dialog-digits-120x40.json).
+            Key::Esc | Key::Char('2') => return true,
             Key::Enter if self.focus == Choice::Stay => return true,
-            Key::Char('1') if self.focus == Choice::Exit => self.confirmed = true,
-            Key::Enter => self.confirmed = true,
+            Key::Char('1') | Key::Enter => self.confirmed = true,
             _ => {}
         }
         false

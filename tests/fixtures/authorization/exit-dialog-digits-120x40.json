@@ -223,5 +223,364 @@
     "Rows count from 0; trailing spaces are ignored; the terminal cursor is hidden on the dialog and visible on the main screen after exit. The shared steps and the movedToBackground result are recorded in fixtures/authorization/bash-process-control-120x40.json; the startedInBackground result is recorded in expected.toolResults; this run adds the digit selections, the backgrounded screen and the requests after the digit.",
     "No tool descriptions, system-prompt text or reminders are copied; the mock request log contains that prose. The Opus requests carry 15 tool definitions. Request 2 for digit 1 and request 1 for digit 2 record claude-opus-5-5 system[*].text lengths of 70, 57 and 7,374. Only request counts, models and outcomes are stated here."
   ],
-  "coverage": "Digit 1: two run folders; the results are those of the run outside the command sandbox. Digit 2: one run folder, run outside the command sandbox. Each digit has one usable run, so no agreement between repeated runs is claimed. Digit 1 exited on the digit and killed the shell; digit 2 exited on the digit, printed the backgrounded session, left the background service and its daemon files, and the mock log shows one request after the digit and four from the background session after exit. The background service was stopped after the runs; that service's later life outside the capture was not measured. Not covered: digit 3, other keys on the exit dialog, the background service after the capture ended, and the shared steps already recorded in fixtures/authorization/bash-process-control-120x40.json."
+  "coverage": "Digit 1: two run folders; the results are those of the run outside the command sandbox. Digit 2: one run folder, run outside the command sandbox. Each digit has one usable run, so no agreement between repeated runs is claimed. Digit 1 exited on the digit and killed the shell; digit 2 exited on the digit, printed the backgrounded session, left the background service and its daemon files, and the mock log shows one request after the digit and four from the background session after exit. The background service was stopped after the runs; that service's later life outside the capture was not measured. Not covered: digit 3, other keys on the exit dialog, the background service after the capture ended, and the shared steps already recorded in fixtures/authorization/bash-process-control-120x40.json.",
+  "digitsAdded": {
+    "evidenceId": "d7a1e2b4-3c5f-4a87-b0d9-1f8e6c2a4b35",
+    "comparator": "the reference build 2.1.337 (pin 22c67de30d21ccd5)",
+    "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+    "conditions": [
+      "the measuring harness (case file driver/f02_121_digits.py, label f02-121; the cases named in 'recordedAs'): fresh probe directories per run, 120x40, settings.json {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}, the arguments of this fixture's 'argv', a loopback mock provider",
+      "a shorter launch than the one above: 'Start the background wait.' is submitted, the scripted reply runs the Bash call 'sleep 150; echo c08-bg-late' ('Wait in the background', run_in_background) and then says 'Started.'; Ctrl+C twice opens the dialog",
+      "each key is one step, followed by 1.5 s, a snapshot ('rows') and a 3 s wait for the process to end ('processEnded'); 'focus' is the number of the focused option when the key was pressed"
+    ],
+    "cases": [
+      {
+        "name": "0, 4 and Esc with the focus on 1; the dialog again, then 1",
+        "recordedAs": "x-d0",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "0",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "4",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Esc",
+            "focus": 1,
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Ctrl+C, Ctrl+C",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 1,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "9 with the focus on 1, then 1",
+        "recordedAs": "x-d9",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "9",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 1,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "3 with the focus on 1; the dialog again, Down, then 1 with the focus on 2",
+        "recordedAs": "x-d3",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "3",
+            "focus": 1,
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Ctrl+C, Ctrl+C",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 2,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "Down, Down, then 1 with the focus on 3",
+        "recordedAs": "x-down2-d1",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 2,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "  ❯ 3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 3,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "Down, then 0 and 4 with the focus on 2, then 1",
+        "recordedAs": "x-down-d0",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "0",
+            "focus": 2,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "4",
+            "focus": 2,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 2,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      }
+    ],
+    "rule": "1, 2 and 3 choose the option with that number at once, wherever the focus is (1 and 2 above, 3 and 1 here). 0 and a number above the last option change nothing: the focus stays, the dialog stays open and the process keeps running",
+    "coverage": "Two runs of each case agreed on every member. 2 was not pressed again: it is recorded with the focus on 1 only (the cases above), not on 2 or 3"
+  }
 }

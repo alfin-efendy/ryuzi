@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 mod teammates;
+mod wraps;
 
 struct Offline {
     ran: Arc<Mutex<Vec<String>>>,

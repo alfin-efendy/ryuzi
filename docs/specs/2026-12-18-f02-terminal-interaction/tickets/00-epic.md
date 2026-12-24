@@ -3,8 +3,8 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-22 by alfin-efendy (delegated to the orchestrator: tickets 97 to 110 from the second final review, rulings in drive/state/f02/to-ticket-notes-7.md; ticket scripts read three digits since 2026-12-22)"
-approved_digest: "sha256:48d0fe18d36869de480add85e4d3fb71e7a173b7f3f022ce6effd034ef229bd5"
+approved: "2026-12-23 by alfin-efendy (delegated to the orchestrator: tickets 111 to 125 from the third final review, rulings in drive/state/f02/to-ticket-notes-8.md)"
+approved_digest: "sha256:a4a8064a349cf7ea5735eeb6f8ce1dc24e35af5fdf92db77e27274a962ceea1f"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
 spec_digest: "sha256:b16af3a1b22920b11c7db9809a5ef75eb91797e9d1ae210c31938e531397c030"
 method: flow
@@ -85,6 +85,15 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 104 Move the link opener beside the engine's browser opener | task | none | S | medium | review |
 | 1 | 109 Share the terminal helpers that are written twice | task | none | M | low | review |
 | 1 | 110 Wait for the compared change in the selection, exit and menu replays | task | none | M | low | review |
+| 1 | 111 A click that brings the window to the front chooses nothing | story | none | M | high | review |
+| 1 | 113 Tool and file text reaches the terminal without control characters | story | none | M | high | review |
+| 1 | 114 The Workflow call row and the teammate view keep their wraps | story | none | S | low | review |
+| 1 | 116 A missing tool's error stays in the detailed transcript | story | none | S | low | review |
+| 1 | 118 Long table cells wrap inside their column | story | none | M | medium | review |
+| 1 | 119 A group names calls of other tools as recorded | story | none | M | medium | review |
+| 1 | 120 A digit toggles an option of a several-choice question | story | none | S | low | review |
+| 1 | 121 Digits choose in the fullscreen offer and the exit dialog | story | none | S | medium | review |
+| 1 | 124 Composer and renderer tests wait for the frame they compare | task | none | M | low | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -97,6 +106,10 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 2 | 100 Ask the Combo target that answered for the Session title | story | 97 | S | medium | review |
 | 2 | 101 Copy every wrapped text without the line breaks of the screen | story | 98 | M | medium | review |
 | 2 | 105 Paste the clipboard or clear a selection with a right click | story | 98 | S | medium | review |
+| 2 | 112 A click on an option with a URL in its label chooses it | story | 111 | S | medium | review |
+| 2 | 115 Screen-reader mode reads the background entries | story | 113 | M | medium | review |
+| 2 | 117 Wrapped call rows and command echoes start where recorded | story | 114 | S | low | review |
+| 2 | 122 Dialogs record their option cells while they draw | task | 121 | M | medium | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
 | 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
@@ -110,6 +123,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 3 | 65 Draw Edit result lines and changed words even with highlighting off | story | 18 | M | medium | review |
 | 3 | 90 Prepare Mermaid drawings for the reply renderer | task | 89 | M | high | review |
 | 3 | 102 Select a whole URL with a double click | story | 101 | S | low | review |
+| 3 | 123 Share the click helpers of the tests | task | 112, 122 | M | low | review |
 | 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
 | 4 | 24 Verbose output and the detailed transcript show full results and reply times | story | 04 | M | low | review |
 | 4 | 26 Keys scroll the fullscreen transcript and preserve partial rows | story | 04 | M | medium | review |
@@ -122,6 +136,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 4 | 91 Draw Mermaid participants and messages between them | story | 90 | M | medium | review |
 | 4 | 93 Draw simple Mermaid flowcharts in the available columns | story | 90 | M | medium | review |
 | 4 | 106 Open a URL anywhere on the screen with Ctrl or Alt and a click | story | 102, 104, 105 | S | medium | review |
+| 4 | 125 Scrolling, selection and tool row tests wait for their frame | task | 123 | M | low | review |
 | 5 | 25 The /focus command toggles focus view | story | 03, 24 | S | low | review |
 | 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
 | 5 | 31 subagentStatusLine draws a line for each background agent | story | 30 | M | medium | review |
@@ -152,7 +167,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 43 tickets to build at the same time.
+9 waves; at most 52 tickets to build at the same time.
 
 ## Coverage
 
@@ -163,23 +178,23 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R3 | 18 |
 | R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67, 77 |
 | R5 | 20 |
-| R6 | 15 |
+| R6 | 15, 113 |
 | R7 | 15, 80 |
-| R8 | 16 |
+| R8 | 16, 121 |
 | R9 | 16 |
 | R10 | 21 |
 | R11 | 21 |
 | R12 | 01 |
-| R13 | 22 |
+| R13 | 22, 118 |
 | R14 | 22 |
-| R15 | 23 |
+| R15 | 23, 117 |
 | R16 | 24 |
-| R17 | 24, 99 |
+| R17 | 24, 99, 116 |
 | R18 | 25 |
 | R19 | 49 |
 | R20 | 26, 50, 80 |
 | R21 | 50, 103 |
-| R22 | 27, 80, 85, 98, 101, 102, 105, 106, 107, 108 |
+| R22 | 27, 80, 85, 98, 101, 102, 105, 106, 107, 108, 111, 112, 114, 117, 118 |
 | R23 | 24, 73, 85 |
 | R24 | 29 |
 | R25 | 28 |
@@ -196,7 +211,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R37 | 35 |
 | R38 | 35 |
 | R39 | 40 |
-| R40 | 36, 83, 103 |
+| R40 | 36, 83, 103, 113, 115 |
 | R41 | 06, 69, 71, 78 |
 | R42 | 06 |
 | R43 | 09, 75 |
@@ -216,12 +231,12 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R57 | 03, 04, 60, 68, 70, 79, 85 |
 | R58 | 05, 80, 81, 82 |
 | R59 | 14, 70 |
-| R60 | 01 |
+| R60 | 01, 121 |
 | R61 | 14 |
 | R62 | 01 |
 | R63 | 37, 41, 54 |
 | R64 | 37, 41 |
-| R65 | 38, 52, 75, 107 |
+| R65 | 38, 52, 75, 107, 111, 112, 120 |
 | R66 | 39 |
 | R67 | 13 |
 | R68 | 40 |
@@ -232,7 +247,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R76 | 56 |
 | R77 | 57 |
 | R78 | 74, 84 |
-| R79 | 76 |
+| R79 | 76, 119 |
 | R80 | 86, 99 |
 | R81 | 87 |
 | R82 | 88 (spike), 89, 90, 96 |
@@ -245,6 +260,11 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 
 ## Risks and gates
 
+- Tickets 111 to 125 come from the third final review of 2026-12-23 and the orchestrator's rulings on it. 111 and 113 repair its two breaks and can start at once.
+- 111 and 113 have a high risk. 111 decides which click may approve an Action. 113 decides which characters of a file, a command or the model reach the terminal. A person reviews the 400 ms rule of 111 and the list of filtered texts of 113.
+- `Shell::mouse` changes in the order 111, 112. `Entry::laid` changes in the order 114, 117. The dialogs change in the order 121, 122, and the shared click helpers of 123 follow both 112 and 122. 125 follows 123, because both change the selection and scrolling tests.
+- 114 and 119 change different functions of `conversation/running.rs`, and neither needs the other. 118 stands alone in `markdown.rs`.
+- Agent's calls for 111 to 125: rulings 7 to 10 are split by the function that changes, and the dialogs' option cells are a ticket of their own. R8, R13, R15, R60 and R79 keep their ledger rows as they are, because the review names no gap in them. The tickets that cover them add the proofs.
 - Tickets 97 to 110 come from the second final review of 2026-12-22 and the orchestrator's rulings on it. 97, 98 and 99 repair its three breaks and can start at once.
 - Tickets 100 to 110 are the set's first three-digit numbers. The ticket scripts and `make docs-check` read two- or three-digit ticket files since 2026-12-22.
 - `Shell::mouse` changes in the order 98, 105, 106, 107. The copied text and the URL lookup follow 98 in the order 101, 102. 106 needs both, and the opener of 104. 108 follows 107, and 100 follows 97.
