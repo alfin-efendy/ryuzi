@@ -2697,13 +2697,9 @@ fn a_wrapped_workflow_call_row_is_copied_without_its_line_break() {
         )
     };
     let (from, to) = (cell("from"), cell("to"));
-    let report = format!(
-        "\x1b[<0;{x};{y}M\x1b[<32;{u};{v}M\x1b[<0;{u};{v}m",
-        x = from.1 + 1,
-        y = from.0 + 1,
-        u = to.1 + 1,
-        v = to.0 + 1,
-    );
+    let report = [(0, 'M', from), (32, 'M', to), (0, 'm', to)]
+        .map(|(button, end, (row, column))| mouse::report(button, row as i64, column as i64, end))
+        .concat();
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         raw("run", "Run it.\r"),
