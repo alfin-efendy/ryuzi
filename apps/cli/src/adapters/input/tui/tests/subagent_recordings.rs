@@ -1700,6 +1700,8 @@ fn viewing<'a>(
     let mut turns = vec![viewed.reply(0), viewed.reply(1), vec![]];
     turns.extend((3..queue.unwrap().len()).map(|index| viewed.reply(index)));
     let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(turns);
+    // What the recording's mock reports for each reply.
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
     let release = provider.hold_prompt("Say SUB_VIEW.");
     let launch = permission::Launch {
         allow: vec![Rule::parse("Bash(*)").unwrap()],
@@ -1801,6 +1803,37 @@ fn subagent_view_activity_keeps_the_agents_journal() {
     ] {
         assert!(journal.contains(kept), "{kept}: {journal}");
     }
+}
+
+/// F12 R8, R22: while the viewed sub-agent runs, the row above the composer is the spinner's,
+/// with the time since the sub-agent started and the tokens of its last reply, and past 30 s the
+/// /btw tip is under it; neither stays once it ended (subagent-view-activity-120x40.json, the
+/// steps enter and returned).
+#[test]
+fn subagent_view_activity_draws_the_spinner_row() {
+    let viewed = Viewed::new(0);
+    let mut boot = Boot::default();
+    let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
+    let screen = shell.screen();
+    // Before the first reply there are no tokens to count and no time to show yet. Without a
+    // tip the spinner takes its row.
+    assert!(screen[31].ends_with(" Working…"), "{screen:#?}");
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    let row = regex::Regex::new(r"^\S Working… \(\d+s · ↓ 17 tokens\)$").unwrap();
+    let screen = shell.screen();
+    assert!(row.is_match(&screen[31]), "{screen:#?}");
+    shell.conversation.age_viewed_agent(Duration::from_secs(31));
+    let screen = shell.screen();
+    assert!(screen[30].contains("s · ↓ 17 tokens)"), "{screen:#?}");
+    assert_eq!(
+        screen[31], "  ⎿ \u{a0}Tip: Use /btw to ask a side question without interrupting Ryuzi",
+        "{screen:#?}"
+    );
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    assert!(!shows(&shell, "Working…"), "{:#?}", shell.screen());
+    assert!(!shows(&shell, "/btw"), "{:#?}", shell.screen());
 }
 
 /// The calls of a group that returned are counted with the one that runs, and a Read before the

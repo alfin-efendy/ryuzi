@@ -7,7 +7,7 @@ use super::super::view::Laid;
 use super::running::{wrapped, Call};
 use super::*;
 use crate::application::driver::launcher::Transcript;
-use crate::application::session::Unsaved;
+use crate::application::session::{MessageDetail, Unsaved};
 use crate::application::tools::{RecordDetail, Report};
 use std::collections::HashMap;
 
@@ -25,10 +25,14 @@ pub(super) struct Said {
     changes: HashMap<String, tools::Change>,
     /// When the last record came: a call with no result yet runs since then.
     since: Instant,
+    /// The verb and the tips of the view's spinner row, read as the agent started.
+    look: spinner::Look,
+    /// The tokens the last reply occupied: its input, with what the cache held, and its output.
+    tokens: u64,
 }
 
 impl Said {
-    pub(super) fn new(model: String, preferences: Preferences) -> Self {
+    pub(super) fn new(model: String, preferences: Preferences, look: spinner::Look) -> Self {
         Self {
             model,
             preferences,
@@ -36,10 +40,15 @@ impl Said {
             labels: Vec::new(),
             changes: HashMap::new(),
             since: Instant::now(),
+            look,
+            tokens: 0,
         }
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
+        if let Some(RecordDetail::Message(MessageDetail::Reply(usage))) = detail {
+            self.tokens = usage.tokens().unwrap_or(self.tokens);
+        }
         if let (
             Message::UserBlocks(blocks),
             Some(RecordDetail::Report(Report::Ran {
@@ -220,10 +229,51 @@ impl Conversation {
         self.agents.viewed.revision
     }
 
+    /// Makes the viewed agent as old as if it had started `by` earlier.
+    #[cfg(test)]
+    pub(in super::super) fn age_viewed_agent(&mut self, by: Duration) {
+        let id = self.viewed_agent().unwrap().to_owned();
+        let task = self
+            .agents
+            .active
+            .iter_mut()
+            .find(|task| task.task.id == id);
+        task.unwrap().shell.started -= by;
+    }
+
     /// The viewed sub-agent's entries, without the last where the running call's rows count it.
     pub(in super::super) fn agent_entries(&self, counted: bool) -> &[Entry] {
         let entries = &self.agents.viewed.entries;
         &entries[..entries.len() - usize::from(counted)]
+    }
+
+    /// The spinner row of the viewed sub-agent at `now` and the tip row under it, while it runs:
+    /// the time since it started and the tokens of its last reply, with `↑` while a reply is
+    /// awaited and `↓` otherwise. The tip is the one a Turn as old as the sub-agent at its last
+    /// record shows (subagent-view-activity-120x40.json, the steps enter and returned).
+    pub(in super::super) fn agent_spinner(&self, now: Instant) -> Option<(String, Option<String>)> {
+        let task = self.agent_view()?;
+        task.launched.as_ref().filter(|child| child.end.is_none())?;
+        let said = self.agents.said.get(&task.task.id)?;
+        let said = said.lock().unwrap_or_else(|p| p.into_inner());
+        let elapsed = now.saturating_duration_since(task.shell.started);
+        let awaited = self.agents.viewed.running.is_empty()
+            && !matches!(
+                said.records.last(),
+                Some(Record::Message(Message::AssistantBlocks(_)))
+            );
+        let count = (said.tokens > 0).then(|| {
+            let arrow = if awaited { '↑' } else { '↓' };
+            format!(
+                "{arrow} {} tokens",
+                super::workflows::thousands(said.tokens)
+            )
+        });
+        let glyph = spinner_frame(elapsed, self.reduced_motion);
+        let row = spinner_row(glyph, &said.look.verb, elapsed, count, "");
+        let age = said.since.saturating_duration_since(task.shell.started);
+        let tip = spinner::tip_row(&said.look, self.picked_tip.as_ref(), age);
+        Some((row, tip))
     }
 
     /// The rows of the viewed sub-agent's running call at `now`, and whether they stand for the

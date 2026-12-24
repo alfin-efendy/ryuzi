@@ -1137,7 +1137,8 @@ impl Conversation {
         };
         let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
         let model = task_model.unwrap_or_else(|| outgoing.model().id);
-        let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone())));
+        let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
+        let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone(), look)));
         self.agents.said.insert(id, said.clone());
         child = child.with_transcript(Box::new(Watched {
             said,
