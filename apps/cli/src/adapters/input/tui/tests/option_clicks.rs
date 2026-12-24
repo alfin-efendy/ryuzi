@@ -984,3 +984,46 @@ fn a_url_in_a_row_that_is_no_choice_opens_with_ctrl_or_alt() {
         replay_url_click(name);
     }
 }
+
+/// No recording clicks a URL there. The description of an option of several is drawn inside the
+/// option (chunk-w66j2zem.js `IJ`), which takes the click and never looks at its link, so the click
+/// toggles the option as prompt-option-clicks-120x40.json, multi-o1-desc, shows without a URL.
+#[test]
+fn a_click_on_a_url_in_a_several_choice_description_toggles_the_option() {
+    let question = serde_json::json!({"question": "Which parts?", "header": "Parts",
+        "multiSelect": true,
+        "options": [{"label": "A", "description": "Read https://example.invalid/d"},
+                    {"label": "B", "description": "B option"}]});
+    // The button of a plain, a Ctrl and an Alt click, and one dropped as too early.
+    for (button, after, toggled) in [
+        (0, 300, true),
+        (16, 300, true),
+        (8, 300, true),
+        (16, 299, false),
+    ] {
+        let case = format!("button {button} after {after} ms");
+        let mut boot = Boot::default();
+        let (mut shell, record, shown) = questioned(&mut boot, std::slice::from_ref(&question));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let log = opened.clone();
+        shell.links.open = Box::new(move |url| log.lock().unwrap().push(url.to_owned()));
+        shell.links.vscode = false;
+        let row = row_of(&shell, "Read https://example.invalid/d");
+        assert_eq!(shell.screen()[row - 1], "❯ 1. [ ] A");
+        let column = shell.screen()[row].find("example").unwrap();
+        let at = shown + Duration::from_millis(after);
+        let cell = format!("{button};{};{}", column + 1, row + 1);
+        for input in keys::Parser::default().push(&format!("[<{cell}M[<{cell}m")) {
+            shell.input(input, at, WIDTH, HEIGHT);
+        }
+        shell.tick(at + Duration::from_secs(2));
+        assert_eq!(*opened.lock().unwrap(), Vec::<String>::new(), "{case}");
+        let mark = if toggled { "✔" } else { " " };
+        assert_eq!(
+            shell.screen()[row - 1],
+            format!("❯ 1. [{mark}] A"),
+            "{case}"
+        );
+        assert_eq!(record.provider.requests().len(), 1, "{case}");
+    }
+}
