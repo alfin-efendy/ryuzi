@@ -337,7 +337,22 @@ impl<E: Effects> Actions<E> {
         }
         match self.effects.remove_worktree(&entered, discard) {
             Ok(()) => {}
-            Err(worktree::RemovalError::Worktree(error)) => return failed(error),
+            // As in the reference, a removal that could not be done does not fail the call: the
+            // Session goes back, the worktree stays and nothing is discarded. The reference
+            // unlocks the worktree before it tries and does not lock it again, and its release
+            // of the lock is no condition of the exit (chunk-nxp9v23a.js, `Ai`, `e4e`, `BSe`);
+            // a lock another owner holds is not released here, as for `keep`.
+            Err(worktree::RemovalError::Worktree(_)) => {
+                let _ = self.effects.unlock_worktree(&entered);
+                let text = worktree::not_removed(&entered.path, &entered.original);
+                let record = json!({
+                    "action": "remove", "originalCwd": original, "worktreePath": path,
+                    "worktreeBranch": branch, "discardedFiles": 0, "discardedCommits": 0,
+                    "restoredCwd": original, "originalCwdMissing": false, "message": text,
+                });
+                self.move_out(&entered);
+                return (ToolResult::ran(&call.id, text, None), report(record));
+            }
             Err(worktree::RemovalError::Branch(error)) => {
                 self.move_out(&entered);
                 return failed(error);
@@ -437,6 +452,7 @@ impl<E: Effects> Actions<E> {
 mod tests {
     use super::super::tests::{call, places, Memory};
     use super::*;
+    use crate::domain::action::Outcome;
 
     /// The Session left its worktree, but its background job still names it, so `rm` would remove
     /// it: the call's result says so.
@@ -496,5 +512,95 @@ mod tests {
             "{result:?}"
         );
         assert_eq!(actions.cwd(), path);
+    }
+
+    /// The Session's own worktree, as EnterWorktree made it, with the Session working in it.
+    fn entered_worktree(actions: &mut Actions<&mut Memory>) -> worktree::Session {
+        let original = actions.cwd();
+        let path = original.join(".ryuzi/worktrees/test");
+        actions.set_root(&path);
+        let entered = worktree::Session {
+            repository: original.clone(),
+            original,
+            path,
+            branch: Some("worktree-test".into()),
+            lock: Some("lock".into()),
+            made_from: Some("base".into()),
+        };
+        actions.worktree = Some(entered.clone());
+        entered
+    }
+
+    /// The reference's removal that returns false (chunk-706v46py.js, `could not remove it`): git
+    /// refuses, and the call still succeeds. The Session is back in its original directory and no
+    /// longer in a worktree, the worktree stays with nothing discarded, and its lock is released
+    /// as for `keep`.
+    #[test]
+    fn a_worktree_git_will_not_remove_is_kept_and_the_session_leaves_it() {
+        let mut memory = Memory::default();
+        memory.tree_changes = Some(worktree::Changes::default());
+        memory.removal_refused = Some(worktree::RemovalError::Worktree(
+            "fatal: cannot remove a locked working tree".into(),
+        ));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let entered = entered_worktree(&mut actions);
+        let remove = call("exit", "ExitWorktree", r#"{"action":"remove"}"#);
+        let (result, report) = actions.run_worktree(&remove, Grant::Workspace);
+
+        let text = format!(
+            "Exited worktree but could not remove it. It is kept at \u{201c}{}\u{201d}. Session \
+             is now back in \u{201c}{}\u{201d}.",
+            entered.path.display(),
+            entered.original.display()
+        );
+        assert_eq!(result.content, text);
+        assert_eq!(result.outcome, Outcome::Ran(None));
+        let Report::Worktree { record, .. } = report else {
+            panic!("{report:?}");
+        };
+        assert_eq!(
+            record,
+            json!({
+                "action": "remove",
+                "originalCwd": entered.original.display().to_string(),
+                "worktreePath": entered.path.display().to_string(),
+                "worktreeBranch": "worktree-test",
+                "discardedFiles": 0,
+                "discardedCommits": 0,
+                "restoredCwd": entered.original.display().to_string(),
+                "originalCwdMissing": false,
+                "message": text,
+            })
+        );
+        assert_eq!(actions.cwd(), entered.original);
+        assert!(actions.worktree.is_none());
+        assert_eq!(
+            actions.take_moved(),
+            Some(worktree::moved_out(&entered.original, &entered.path))
+        );
+        assert_eq!(memory.unlocked, [entered.path]);
+    }
+
+    /// The reference does not look at the outcome of the unlock before a removal (chunk-nxp9v23a.js,
+    /// `e4e`, `BSe`): a lock that cannot be released does not hold the Session in the worktree.
+    #[test]
+    fn a_lock_that_will_not_release_does_not_hold_the_session_in() {
+        let mut memory = Memory::default();
+        memory.tree_changes = Some(worktree::Changes::default());
+        memory.unlock_refused = Some("Access is denied.".into());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let entered = entered_worktree(&mut actions);
+        let remove = call("exit", "ExitWorktree", r#"{"action":"remove"}"#);
+        let (result, _) = actions.run_worktree(&remove, Grant::Workspace);
+
+        assert_eq!(result.outcome, Outcome::Ran(None));
+        assert!(
+            result
+                .content
+                .starts_with("Exited worktree but could not remove it."),
+            "{result:?}"
+        );
+        assert_eq!(actions.cwd(), entered.original);
+        assert!(actions.worktree.is_none());
     }
 }

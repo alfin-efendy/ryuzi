@@ -1351,6 +1351,9 @@ fn worktree_tools_write_follows_the_current_directory() {
     assert_eq!(fs::read_to_string(ws.join("back.txt")).unwrap(), "back");
 }
 
+/// Another owner's lock stops the removal. The call still brings the Session back, as the
+/// reference's does when its removal returns false (chunk-706v46py.js, `could not remove it`),
+/// and leaves the worktree and the other owner's lock as they were.
 #[test]
 fn worktree_tools_remove_requires_the_sessions_lock() {
     let dirs = FreshDirs::new();
@@ -1358,7 +1361,7 @@ fn worktree_tools_remove_requires_the_sessions_lock() {
     repository(&dirs, &[]);
     let run = exercise(
         &dirs,
-        &["--allowedTools", "Bash"],
+        &["--allowedTools", "Bash", "--permission-mode", "acceptEdits"],
         &[
             ("EnterWorktree", json!({"name":"c12wt"})),
             (
@@ -1366,6 +1369,7 @@ fn worktree_tools_remove_requires_the_sessions_lock() {
                 json!({"command":"git worktree unlock . && git worktree lock --reason other ."}),
             ),
             ("ExitWorktree", json!({"action":"remove"})),
+            ("Write", json!({"file_path":"back.txt","content":"back"})),
         ],
     );
     assert_ne!(
@@ -1374,7 +1378,22 @@ fn worktree_tools_remove_requires_the_sessions_lock() {
         "{}",
         content(result(&run, 1))
     );
-    assert_eq!(result(&run, 2)["is_error"], true);
+    assert_ne!(
+        result(&run, 2)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 2))
+    );
+    let text = content(result(&run, 2));
+    assert!(
+        text.starts_with("Exited worktree but could not remove it. It is kept at \u{201c}"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\u{201d}. Session is now back in \u{201c}"),
+        "{text}"
+    );
+    assert_eq!(fs::read_to_string(ws.join("back.txt")).unwrap(), "back");
     assert!(git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("locked other"));
     assert!(folders_path(&dirs, "c12wt").join("README.md").is_file());
 }
@@ -1405,6 +1424,8 @@ fn worktree_tools_keep_leaves_another_owners_lock() {
     assert!(git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("locked other"));
 }
 
+/// A branch renamed behind the Session's back is not the one it made: the worktree and the
+/// renamed branch stay, and the Session leaves, as it does when git's removal returns false.
 #[test]
 fn worktree_tools_remove_checks_the_registered_branch() {
     let dirs = FreshDirs::new();
@@ -1425,9 +1446,22 @@ fn worktree_tools_remove_checks_the_registered_branch() {
         "{}",
         content(result(&run, 1))
     );
-    assert_eq!(result(&run, 2)["is_error"], true);
+    assert_ne!(
+        result(&run, 2)["is_error"],
+        true,
+        "{}",
+        content(result(&run, 2))
+    );
     assert!(
-        git(&dirs, ws, &["worktree", "list", "--porcelain"]).contains("branch refs/heads/renamed")
+        content(result(&run, 2)).starts_with("Exited worktree but could not remove it."),
+        "{}",
+        content(result(&run, 2))
+    );
+    let listed = git(&dirs, ws, &["worktree", "list", "--porcelain"]);
+    assert!(listed.contains("branch refs/heads/renamed"), "{listed}");
+    assert!(
+        !listed.contains("locked"),
+        "the Session's own lock is released: {listed}"
     );
     assert!(folders_path(&dirs, "c12wt").join("README.md").is_file());
 }

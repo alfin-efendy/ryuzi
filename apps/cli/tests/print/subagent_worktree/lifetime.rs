@@ -369,10 +369,13 @@ fn turn_limit_keeps_pending_work_unlocked() {
     failed_child("turn_limit_keeps_pending_work_unlocked", true);
 }
 
+/// Git refuses the removal and the call still succeeds, as the reference's does when its removal
+/// returns false (chunk-706v46py.js, `could not remove it`): the Session is back in its checkout,
+/// and the worktree and its branch stay with the lock released, as for `keep`.
 #[test]
-fn a_refused_removal_can_be_retried_by_the_same_session() {
+fn a_refused_removal_keeps_the_worktree_and_the_session_leaves_it() {
     checkout(
-        "a_refused_removal_can_be_retried_by_the_same_session",
+        "a_refused_removal_keeps_the_worktree_and_the_session_leaves_it",
         |root, parent| {
             let mut run = |tool, input| {
                 let mut calls = vec![call("call", tool, input)];
@@ -385,17 +388,14 @@ fn a_refused_removal_can_be_retried_by_the_same_session() {
             let path = root.join(".ryuzi/worktrees/retry");
             let admin = root.join(".git/worktrees/retry");
             let lock = admin.join("locked");
-            let reason = fs::read(&lock).unwrap();
+            assert!(lock.is_file());
             // Git refuses removal of a worktree with submodules before deleting any files.
-            let modules = admin.join("modules");
-            fs::create_dir(&modules).unwrap();
+            fs::create_dir(admin.join("modules")).unwrap();
             run("ExitWorktree", json!({"action":"remove"}));
+            assert_eq!(parent.places().root(), Some(root));
             assert!(path.join(".git").is_file());
-            assert_eq!(fs::read(&lock).ok(), Some(reason));
-            fs::remove_dir(modules).unwrap();
-            run("ExitWorktree", json!({"action":"remove"}));
-            assert!(!path.exists() && !admin.exists());
-            assert!(!root.join(".git/refs/heads/worktree-retry").exists());
+            assert!(!lock.exists());
+            assert!(root.join(".git/refs/heads/worktree-retry").exists());
         },
     );
 }
