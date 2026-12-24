@@ -1,7 +1,7 @@
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, Input};
-use super::subagent_view::{Said, Viewed, Watched};
+use super::subagent_view::{row_count, Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
 use crate::adapters::input::print;
@@ -753,7 +753,7 @@ impl Agents {
                 }
                 Some(Ok(report)) => {
                     let elapsed = duration(task.shell.started.elapsed());
-                    format!("{elapsed} · ↑ {} tokens", report.tokens)
+                    timed(elapsed, row_count(report.tokens, report.tool_uses > 0))
                 }
                 Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
                     format!("failed · {}", duration(self.failed_elapsed[&task.task.id]))
@@ -766,11 +766,15 @@ impl Agents {
                     Some((_, elapsed)) => format!("stopped · {}", duration(*elapsed)),
                     None => {
                         let elapsed = duration(task.shell.started.elapsed());
-                        // The messages that wait for its next tool round
+                        let count = self.said.get(&task.task.id).and_then(|said| {
+                            said.lock().unwrap_or_else(|p| p.into_inner()).count()
+                        });
+                        let status = timed(elapsed, count);
+                        // The messages that wait for its next tool round, after the count
                         // (fixtures/background/send-message-delivery-120x40.json, t-send).
                         match agent.inbox.waiting() {
-                            0 => elapsed,
-                            queued => format!("{elapsed} · {queued} queued"),
+                            0 => status,
+                            queued => format!("{status} · {queued} queued"),
                         }
                     }
                 },
@@ -783,6 +787,14 @@ impl Agents {
             rows.push_str(&format!("\n{left}{}{status}", " ".repeat(pad)));
         }
         Some(rows)
+    }
+}
+
+/// The time of a footer row, followed by its count where it has one.
+fn timed(elapsed: String, count: Option<String>) -> String {
+    match count {
+        Some(count) => format!("{elapsed} · {count}"),
+        None => elapsed,
     }
 }
 
