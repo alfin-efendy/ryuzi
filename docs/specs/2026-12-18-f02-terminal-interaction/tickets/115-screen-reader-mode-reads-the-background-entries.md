@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/115
 type: story
 title: "Screen-reader mode reads the background entries"
-status: ready-for-agent
+status: done
 blocked_by: [113]
 covers: [R40]
 areas: [screen-reader/background-entries]

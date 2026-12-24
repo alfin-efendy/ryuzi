@@ -1705,7 +1705,7 @@ impl Call {
             "Grep" | "Glob" => format!("● Search({})", self.detail_target.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
-                web_permission_text(self.command.as_ref()?, false)
+                web_permission_text(self.command.as_ref()?, true)
             ),
             _ => return None,
         };

@@ -323,6 +323,7 @@ fn a_teammates_message_fits_its_table_as_a_reply_does() {
         let table = recorded("fullscreen", name);
         let message = Entry::PeerMessage {
             name: "mate".to_owned(),
+            summary: None,
             body: reply(&table).to_owned(),
         };
         let laid = message.laid(120, true, false);

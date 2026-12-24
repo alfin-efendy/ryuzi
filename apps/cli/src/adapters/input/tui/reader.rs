@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use super::conversation::DIFF_INDENT;
+use super::glyphs::glyphs;
 use super::grouped::{self, Folded, Kind};
 use super::markdown;
 use super::printable;
@@ -128,8 +129,8 @@ pub(super) struct Extra<'a> {
     pub(super) digits: &'a str,
     /// The open panel is a permission prompt, whose lines above its question are quoted.
     pub(super) permission: bool,
-    /// The draft's text and the cursor's place in it, in cells.
-    pub(super) draft: (String, usize),
+    /// The draft's text and what of it stands before the cursor.
+    pub(super) draft: (String, String),
     /// An open question's own flat lines and the caret's column on the last, which stand for
     /// the panel's rows.
     pub(super) question: Option<(Vec<String>, usize)>,
@@ -231,29 +232,36 @@ pub(super) fn lines(
             lines.extend(spinner_line(spinner));
         }
         lines.extend(frame.tip.as_deref().and_then(flat));
-        lines.extend(frame.footer.as_deref().and_then(footer));
+        let footers = frame.footer.iter().flat_map(|text| text.lines());
+        lines.extend(footers.filter_map(|row| under_footer(row).or_else(|| footer(row))));
         lines.extend(frame.notice.as_deref().and_then(notice));
-        let (text, at) = &extra.draft;
+        let (text, before) = &extra.draft;
         if !text.is_empty() {
-            caret = Some((lines.len(), wrap::cells(DRAFT) + at));
+            let before = format!("{DRAFT}{before}");
+            let last = before.rsplit('\n').next().unwrap_or_default();
+            let row = lines.len() + before.matches('\n').count();
+            caret = Some((row, wrap::cells(last)));
         }
-        lines.push(format!("{DRAFT}{text}").trim_end().to_owned());
+        let draft = format!("{DRAFT}{text}");
+        lines.extend(draft.split('\n').map(|line| line.trim_end().to_owned()));
     }
     let mut wrapped = Vec::with_capacity(lines.len());
+    let mut placed = None;
     for (index, line) in lines.into_iter().enumerate() {
-        if let Some((row, column)) = &mut caret {
-            if *row == index {
-                *row = wrapped.len() + *column / width.max(1);
-                *column %= width.max(1);
+        if let Some((_, column)) = caret.filter(|(row, _)| *row == index) {
+            let width = width.max(1);
+            placed = Some((wrapped.len() + column / width, column % width));
+        }
+        // The writer erases as many rows as it wrote lines, so each line is one row.
+        for line in line.split('\n') {
+            if wrap::cells(line) > width {
+                wrapped.extend(wrap::words(line, width));
+            } else {
+                wrapped.push(line.to_owned());
             }
         }
-        if wrap::cells(&line) > width {
-            wrapped.extend(wrap::words(&line, width));
-        } else {
-            wrapped.push(line);
-        }
     }
-    (wrapped, caret)
+    (wrapped, placed)
 }
 
 /// The lines of an entry of the transcript: the prompt after `you:`, the reply's Markdown rows
@@ -285,7 +293,9 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
         Entry::FileChange { rows, .. } => {
             // The error of a missing tool that joined the change's rows is not one of its lines.
             let joined = |row: &&String| row.starts_with("  ⎿ ");
-            let mut lines = entry.laid_held(width, detailed, false).rows;
+            let mut lines = entry
+                .laid_held(width, detailed, false, view::Alone::Commands)
+                .rows;
             let end = lines.iter().skip(2).position(|row| joined(&row));
             lines.truncate(end.map_or(lines.len(), |end| end + 2));
             let errors = rows.iter().skip(2).filter(joined);
@@ -377,13 +387,102 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
                 )
                 .collect()
         }
-        entry => entry
-            .laid_held(width, false, false)
+        // A message is its row until the detailed transcript reads who sent it, a teammate's
+        // under its summary, and its body.
+        Entry::PeerMessage {
+            name,
+            summary,
+            body,
+        } if detailed => {
+            let summary = summary.as_deref().unwrap_or_default();
+            let header = format!("@ {name}  {summary}");
+            let mut lines = at_edge(&header, width);
+            lines.extend(message_lines(body, width, code));
+            lines
+        }
+        // The detailed transcript reads the whole script.
+        Entry::Workflow {
+            title,
+            detail,
+            task,
+            result,
+        } => {
+            let title = if detailed { detail } else { title };
+            let lines = workflow_lines(title, task.is_some(), result);
+            lines.iter().flat_map(|line| at_edge(line, width)).collect()
+        }
+        // Once the run a Turn waited for was told, the detailed transcript reads the Turn's end
+        // in the waiting row's place.
+        Entry::Waiting {
+            row,
+            worked,
+            settled,
+        } => flat(if detailed && *settled { worked } else { row })
+            .into_iter()
+            .collect(),
+        // The other kinds read as their collapsed rows do, without their glyphs.
+        Entry::Folded(_)
+        | Entry::Refusal(_)
+        | Entry::Pasted(_)
+        | Entry::Notice(_)
+        | Entry::Row(_)
+        | Entry::Wrapped(_)
+        | Entry::Framed { .. }
+        | Entry::Cut(_)
+        | Entry::PeerMessage { .. }
+        | Entry::AgentPrompt { .. }
+        | Entry::Rows(_)
+        | Entry::Agent { .. }
+        | Entry::ApprovedPlan { .. }
+        | Entry::RejectedPlan { .. } => entry
+            .laid_held(width, false, false, view::Alone::Commands)
             .rows
             .iter()
             .filter_map(|row| flat(row))
             .collect(),
     }
+}
+
+/// A message's body as its Markdown rows, none of them wrapped before the screen's edge does it,
+/// so that a long row of a list keeps its indent
+/// (fixtures/terminal/screen-reader-background-entries-120x40.json, teammate and peer).
+fn message_lines(body: &str, width: usize, code: markdown::Code) -> Vec<String> {
+    let unwrapped = usize::MAX;
+    let (rows, _) = markdown::marked_with(body, unwrapped, unwrapped, false, code);
+    rows.iter().flat_map(|row| at_edge(row, width)).collect()
+}
+
+/// The rows of a line that the screen's edge breaks: its indent and its spaces stay, the one that
+/// starts a row after a full one among them (the same recording, teammate and workflow-invalid).
+fn at_edge(line: &str, width: usize) -> Vec<String> {
+    let rows = wrap::kept(line.trim_end(), width).into_iter();
+    rows.map(|row| row.trim_end().to_owned()).collect()
+}
+
+/// A Workflow call after `tool:` with the rows under it, a run's tick read as `done:` and its
+/// cross as `failed:`; a call that launched none and says why is a `tool error:`, its error's rows
+/// and blank rows kept (fixtures/terminal/screen-reader-background-entries-120x40.json,
+/// workflow-ok, workflow-fail and workflow-invalid).
+fn workflow_lines(title: &str, launched: bool, result: &[String]) -> Vec<String> {
+    let glyphs = glyphs();
+    let mut rows = result
+        .iter()
+        .flat_map(|row| row.split('\n'))
+        .map(str::trim_end);
+    let first = rows.next().unwrap_or_default();
+    let cross = first.strip_prefix(glyphs.cross).map(str::trim_start);
+    let failed = !launched && (cross.is_some() || first.starts_with("Error:"));
+    let first = match (first.strip_prefix(glyphs.tick), cross) {
+        (Some(done), _) => format!("done: {}", done.trim_start()),
+        (None, Some(error)) if launched => format!("failed: {error}"),
+        (None, Some(error)) => error.to_owned(),
+        (None, None) => first.to_owned(),
+    };
+    let title = format!("{} {}", label(failed), call(title));
+    (title.split('\n').map(|line| line.trim_end().to_owned()))
+        .chain([first])
+        .chain(rows.map(str::to_owned))
+        .collect()
 }
 
 /// The first word of a call's lines: `tool error:` for a call that failed, `tool:` otherwise
@@ -525,6 +624,42 @@ fn footer(text: &str) -> Option<String> {
         .filter(|item| !matches!(*item, "? for shortcuts" | "← for agents"))
         .collect();
     Some(items.join("  ·  "))
+}
+
+/// A row under the footer, or none for any other row: the main conversation, an agent with its
+/// words and state, or a run with the share of its agents that completed in the place of its bar
+/// (fixtures/terminal/screen-reader-background-entries-120x40.json, teammate, workflow-ok and
+/// waiting; chunk-7efwbsvy.js `gQ` and `WZ`). The pointer of a selected row stays.
+fn under_footer(row: &str) -> Option<String> {
+    let glyphs = glyphs();
+    let row = row.trim();
+    let (pointer, row) = match row.strip_prefix(glyphs.pointer) {
+        Some(rest) => (format!("{} ", glyphs.pointer), rest.trim_start()),
+        None => (String::new(), row),
+    };
+    let marks = ["●", glyphs.circle];
+    let mark = marks.into_iter().find(|mark| row.starts_with(mark))?;
+    let words = row[mark.len()..].trim_start();
+    if words == "main" {
+        return Some(format!("{pointer}{mark} main"));
+    }
+    let parts = words.split("  ").map(str::trim);
+    let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    let words = match parts[..] {
+        [name, bar, ref status @ ..] if bar.chars().all(|c| "▰▱".contains(c)) => {
+            let status = status.join("  ");
+            let counts = status.split(" · ").next().and_then(|of| of.split_once('/'));
+            let counts =
+                counts.and_then(|(done, all)| Some((done.parse().ok()?, all.parse().ok()?)));
+            // A narrow screen leaves the count out, and the bar tells the share.
+            let drawn = || (bar.matches('▰').count(), bar.chars().count());
+            let (done, all): (usize, usize) = counts.unwrap_or_else(drawn);
+            let share = (done * 100).checked_div(all).unwrap_or(0);
+            format!("{name} {share}%  {status}")
+        }
+        _ => parts.join(" "),
+    };
+    Some(format!("{pointer}{mark}  {words}").trim_end().to_owned())
 }
 
 /// The notice above the draft; the effort notice reads `effort: <level> · /effort`.
@@ -1704,6 +1839,318 @@ mod tests {
                 DETAILED,
             ]
         );
+    }
+
+    /// Rows `from` to `to` of a snapshot of the background entries' recording, a missing number
+    /// being a blank row, with no time taken for its seconds.
+    fn recorded(case: &str, label: &str, from: usize, to: usize) -> Vec<String> {
+        const FIXTURE: &str = include_str!(
+            "../../../../../../tests/fixtures/terminal/screen-reader-background-entries-120x40.json"
+        );
+        let fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
+        let named = |list: &serde_json::Value, key: &str, name: &str| {
+            let mut list = list.as_array().unwrap().iter();
+            list.find(|item| item[key] == name).unwrap().clone()
+        };
+        let launch = named(&fixture["launches"], "name", case);
+        let snapshot = named(&launch["snapshots"], "label", label);
+        (from..=to)
+            .map(|row| snapshot["rows"][row.to_string()].as_str().unwrap_or(""))
+            .map(|row| row.replace("{seconds}", "0"))
+            .collect()
+    }
+
+    /// The body of a recorded message: Markdown, a list and a line wider than the screen.
+    fn recorded_body(mark: &str) -> String {
+        let words: Vec<String> = (1..=30).map(|n| format!("{mark}{n:02}")).collect();
+        format!(
+            "{}-FIRST line of the {}.\n\nIt has **bold** words and `code`.\n\n- item one\n\
+             - item two\n{}",
+            mark.to_uppercase(),
+            if mark == "mate" { "report" } else { "message" },
+            words.join(" ")
+        )
+    }
+
+    fn message(name: &str, summary: Option<&str>, body: &str) -> Entry {
+        Entry::PeerMessage {
+            name: name.to_owned(),
+            summary: summary.map(str::to_owned),
+            body: body.to_owned(),
+        }
+    }
+
+    /// fixtures/terminal/screen-reader-background-entries-120x40.json, teammate, teammate-bare and
+    /// peer: a message is read as its row, and Ctrl+O reads its sender, a teammate's summary and
+    /// the whole body.
+    #[test]
+    fn a_teammates_and_another_sessions_message_are_read_with_ctrl_o() {
+        let mate = message("alpha", Some("alpha reports"), &recorded_body("mate"));
+        assert_eq!(entry(&mate, false), recorded("teammate", "before", 7, 7));
+        assert_eq!(entry(&mate, true), unindented("teammate", 8, 16));
+        let bare = message(
+            "alpha",
+            Some("BARE-LINE of a message."),
+            "BARE-LINE of a message.",
+        );
+        assert_eq!(
+            entry(&bare, false),
+            recorded("teammate-bare", "before", 7, 7)
+        );
+        assert_eq!(
+            entry(&bare, true),
+            recorded("teammate-bare", "detail", 8, 9)
+        );
+        let peer = message("builder", None, &recorded_body("peer"));
+        assert_eq!(entry(&peer, false), recorded("peer", "before", 4, 4));
+        assert_eq!(entry(&peer, true), unindented("peer", 4, 12));
+        // The recorded rows of the long line: a full row, and the space after it kept.
+        let long = recorded("teammate", "detail", 15, 16);
+        let words = format!("{}{}", long[0], long[1]);
+        assert_eq!(wrap::kept(&words, 120), long);
+    }
+
+    /// A recorded message's rows as Ryuzi reads them: its Markdown ends a list at a line that is
+    /// not indented, so the long line that the reference keeps in the list's last item, the last
+    /// two rows, stands without that item's indent.
+    fn unindented(case: &str, from: usize, to: usize) -> Vec<String> {
+        let mut rows = recorded(case, "detail", from, to);
+        let long = rows.len() - 2;
+        for row in &mut rows[long..] {
+            *row = row.trim_start().to_owned();
+        }
+        rows
+    }
+
+    fn workflow(compact: &str, script: &str, task: Option<&str>, result: &str) -> Entry {
+        Entry::Workflow {
+            title: format!("Workflow({compact})"),
+            detail: format!("Workflow({script})"),
+            task: task.map(str::to_owned),
+            result: vec![result.to_owned()],
+        }
+    }
+
+    /// The same recording, workflow-ok, workflow-fail and workflow-invalid: a run's end is read
+    /// as `done:` or `failed:`, a call that launched none after `tool error:` (chunk-cmp2kfjv.js,
+    /// `Ipe`), and Ctrl+O reads the whole script.
+    #[test]
+    fn a_workflow_is_read_with_its_label_and_ctrl_o_reads_its_script() {
+        let script = |name: &str, flow: &str, last: &str| {
+            format!(
+                "export const meta = {{ name: '{name}', description: '{flow}', phases: [] }};\n\
+                 {last}\n"
+            )
+        };
+        let glyphs = super::super::glyphs::glyphs();
+        for (case, flow, name, last, glyph, word) in [
+            (
+                "workflow-ok",
+                "Succeeding flow",
+                "ok-one",
+                "return { a: 1 };",
+                glyphs.tick,
+                "Completed",
+            ),
+            (
+                "workflow-fail",
+                "Failing flow",
+                "fail-one",
+                "throw new Error('BOOM-FAIL');",
+                glyphs.cross,
+                "Failed",
+            ),
+        ] {
+            let result = format!("{glyph} {word} in 0s");
+            let run = workflow(flow, &script(name, flow, last), Some("w1"), &result);
+            assert_eq!(entry(&run, false), recorded(case, "before", 5, 6), "{case}");
+            assert_eq!(entry(&run, true), recorded(case, "detail", 5, 8), "{case}");
+        }
+        let running =
+            "Running in background · /workflows to monitor and save · medium size (/config)";
+        let run = workflow("Waiting flow", "return 1;", Some("w1"), running);
+        assert_eq!(
+            entry(&run, false),
+            ["tool: Workflow (Waiting flow)", running]
+        );
+
+        // A refused script and one that did not compile: the error keeps its rows. Its long line
+        // is one line, which the screen's edge breaks with the space after the full row kept.
+        let error = recorded("workflow-invalid", "detail", 8, 15).join("\n");
+        let error = error.replace("generics)\n and", "generics) and");
+        let summary =
+            "export const meta = { name: 'bad-one', description: 'Broken flow' }; … +2 lines";
+        let script =
+            "export const meta = { name: 'bad-one', description: 'Broken flow' };\nreturn {;\n";
+        let uncompiled = format!("{} {error}", glyphs.cross);
+        for result in [error.as_str(), uncompiled.as_str()] {
+            let refused = workflow(summary, script, None, result);
+            assert_eq!(
+                entry(&refused, false),
+                [
+                    recorded("workflow-invalid", "before", 5, 5),
+                    recorded("workflow-invalid", "before", 6, 13),
+                ]
+                .concat()
+            );
+            assert_eq!(
+                entry(&refused, true),
+                recorded("workflow-invalid", "detail", 5, 15)
+            );
+        }
+    }
+
+    /// The same recording, waiting: the waiting row is read while the run runs and, collapsed,
+    /// after it ended, when Ctrl+O reads the Turn's completion row in its place.
+    #[test]
+    fn ctrl_o_reads_a_wait_as_its_turns_end_once_it_ended() {
+        let row = "Waiting for 1 dynamic workflow to finish";
+        let worked = "Churned for 0s · done 6:00 AM";
+        let waiting = |settled| Entry::Waiting {
+            row: format!("✻ {row}"),
+            worked: format!("✻ {worked}"),
+            settled,
+        };
+        for detailed in [false, true] {
+            assert_eq!(entry(&waiting(false), detailed), [row]);
+        }
+        assert_eq!(entry(&waiting(true), false), [row]);
+        assert_eq!(entry(&waiting(true), true), [worked]);
+    }
+
+    /// The rows under the footer, of agents and of runs, are lines of their own: the writer erases
+    /// as many rows as it counts lines (the same recording, teammate, rows 11 to 13).
+    #[test]
+    fn each_row_under_the_footer_is_a_line_of_its_own() {
+        let under = |footer: &str| {
+            let frame = Frame {
+                footer: Some(footer.to_owned()),
+                ..Frame::default()
+            };
+            let (lines, _) = lines(&frame, &Extra::default(), 120);
+            lines[1..lines.len() - 1].to_vec()
+        };
+        let mode = "  ⏸ manual mode on · ? for shortcuts · ← for agents";
+        let gap = " ".repeat(80);
+        let circle = glyphs().circle;
+        assert_eq!(
+            under(&format!(
+                "{mode} · ↓ to manage\n\n  ● main\n  {circle} alpha  Worker Alpha{gap}idle"
+            )),
+            recorded("teammate", "before", 11, 13)
+        );
+        let run = |row: &str| under(&format!("{mode}\n\n{row}"))[1].replace("0s", "{seconds}s");
+        let empty = "▱".repeat(20);
+        for (row, case, label) in [
+            (
+                format!("  {circle} ok-one  {empty}  0s"),
+                "workflow-ok",
+                "before",
+            ),
+            (
+                format!("  {circle} wait-one  {empty}  0/1 · 0s"),
+                "waiting",
+                "held-before",
+            ),
+            (
+                format!(
+                    "  {circle} wait-one  {}  1/1 · 0s · ↓ 13 tokens",
+                    "▰".repeat(20)
+                ),
+                "waiting",
+                "before",
+            ),
+        ] {
+            let at = if label == "held-before" { 10 } else { 13 };
+            let want = recorded(case, label, at, at);
+            assert_eq!([run(&row).replace("{seconds}", "0")], want[..], "{case}");
+        }
+        // The share counts the agents, not the bar's cells, unless the count is left out.
+        assert_eq!(
+            run(&format!("❯ {circle} two    ▰▱▱▱▱▱▱▱  1/7 · 3s")),
+            format!("❯ {circle}  two 14%  1/7 · 3s")
+        );
+        assert_eq!(
+            run(&format!("  {circle} two  ▰▰▱▱▱▱▱▱")),
+            format!("{circle}  two 25%")
+        );
+        // A prefilled draft's notice stands above the footer.
+        assert_eq!(
+            under(&format!("  Prefilled\n{mode}")),
+            ["Prefilled", "manual mode on"]
+        );
+    }
+
+    /// A call of several lines is several lines of the screen, as a Workflow's script is
+    /// (the same recording, workflow-ok, detail).
+    #[test]
+    fn no_line_holds_a_line_feed() {
+        let call = Entry::Tool {
+            summary: "  Ran 1 shell command".into(),
+            title: "● Bash(echo a\necho b)".into(),
+            result: owned(&["a", "b"]),
+            loaded: Vec::new(),
+        };
+        assert_eq!(
+            read(&[call], false),
+            ["tool: Bash (echo a", "echo b)", "a", "b", "$"]
+        );
+        // The caret stands in the draft's line that holds the cursor.
+        let extra = Extra {
+            draft: ("one\ntwo".into(), "one\ntw".into()),
+            ..Extra::default()
+        };
+        let (lines, caret) = lines(&Frame::default(), &extra, 120);
+        assert_eq!(lines[1..], ["$\u{a0} one", "two"]);
+        assert_eq!(caret, Some((2, 2)));
+    }
+
+    /// A summary and a script's line wider than the screen keep their indent and their spaces.
+    #[test]
+    fn a_background_entrys_long_line_keeps_its_spaces() {
+        let words = "word ".repeat(30);
+        let words = words.trim_end();
+        let mate = message("alpha", Some(words), "text");
+        let first = format!("@ alpha  {}", "word ".repeat(22).trim_end());
+        assert_eq!(
+            entry(&mate, true)[..2],
+            [first, "word ".repeat(8).trim_end().into()]
+        );
+        let run = workflow(
+            "flow",
+            &format!("if (a) {{\n    f(  '{words}');\n}}"),
+            Some("w1"),
+            "x",
+        );
+        let lines = entry(&run, true);
+        assert!(lines[1].starts_with("    f(  'word word"), "{lines:?}");
+        assert_eq!(lines[3], "})", "{lines:?}");
+    }
+
+    /// The body, the script and the wait's words are read without control characters
+    /// (fixtures/terminal/control-characters-120x40.json).
+    #[test]
+    fn the_background_entries_are_read_without_control_characters() {
+        let dirty = "A\x1b[2JB";
+        let entries = [
+            message(dirty, Some(dirty), dirty),
+            message(dirty, None, dirty),
+            workflow(dirty, dirty, Some("w1"), dirty),
+            workflow(dirty, dirty, None, &format!("Error: {dirty}")),
+            Entry::Waiting {
+                row: dirty.to_owned(),
+                worked: dirty.to_owned(),
+                settled: true,
+            },
+        ];
+        for detailed in [false, true] {
+            for dirtied in &entries {
+                let lines = entry(dirtied, detailed);
+                let text = lines.concat();
+                assert!(text.contains("AB"), "{lines:?}");
+                assert!(!text.contains(char::is_control), "{lines:?}");
+            }
+        }
     }
 
     /// The lines and the announcements are written without the control characters of their text

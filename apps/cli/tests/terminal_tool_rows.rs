@@ -2,7 +2,9 @@
 //! fixtures/terminal/tool-call-rows-wide-120x40.json (f02-terminal-interaction R15), and the
 //! grouped row counting Bash reads, searches and listings against
 //! fixtures/terminal/grouped-bash-120x40.json (R79), and a click that opens and closes a grouped
-//! row in place against fixtures/terminal/result-clicks-120x40.json (R80).
+//! row in place against fixtures/terminal/result-clicks-120x40.json (R80), and where the later
+//! rows of a wrapped call row and command echo start against
+//! fixtures/terminal/wrapped-rows-120x40.json (R15, R22).
 #![cfg(windows)]
 
 mod common;
@@ -10,8 +12,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick, raw, row,
-    rows_text, sleep, text, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    cell_styles, exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick,
+    raw, row, rows_text, sleep, text, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -1988,4 +1990,312 @@ fn an_opened_changes_background_stops_above_a_missing_tools_error() {
 fn the_classic_renderer_shows_a_missing_tools_error_after_a_change_as_recorded() {
     assert_missing_tool("write-classic");
     assert_missing_tool("edit-classic");
+}
+
+const WRAPPED: &str = "terminal/wrapped-rows-120x40.json";
+
+fn wrapped_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// The rows of one call or echo among `rows`: from the first that starts with `head`, as far as
+/// they follow each other without a blank row and no result starts.
+fn block(rows: &[(usize, String)], head: &str) -> Vec<String> {
+    let from = (rows.iter())
+        .position(|(_, text)| text.starts_with(head))
+        .unwrap_or_else(|| panic!("no row starts {head:?} in {rows:#?}"));
+    let first = rows[from].0;
+    (rows[from..].iter().enumerate())
+        .take_while(|(i, (at, text))| *at == first + i && !text.starts_with("  ⎿"))
+        .map(|(_, (_, text))| text.clone())
+        .collect()
+}
+
+fn recorded_rows(snapshot: &Json) -> Vec<(usize, String)> {
+    let Json::Object(rows) = &snapshot["rows"] else {
+        panic!("no rows");
+    };
+    let mut rows: Vec<(usize, String)> = (rows.iter())
+        .map(|(at, text)| (at.parse().unwrap(), text.str().to_owned()))
+        .collect();
+    rows.sort();
+    rows
+}
+
+fn drawn_rows(screen: &Json, ws: &str) -> Vec<(usize, String)> {
+    (0..40)
+        .map(|at| (at, row(screen, at).replace(ws, "<run>\\ws")))
+        .filter(|(_, text)| !text.is_empty())
+        .collect()
+}
+
+/// A workspace as long as the recording's, so that a path wraps at the recorded cells, with a
+/// /probe command and Bash and Read allowed.
+fn wrapped_workspace(probe: &Probe, case: &Json) -> String {
+    let home = probe.dir("home").display().to_string().replace('/', "\\");
+    let run = case["runCells"].integer() as usize;
+    let folder = (run + 2)
+        .checked_sub(home.len())
+        .filter(|&length| length > 0)
+        .unwrap_or_else(|| panic!("{home} is too long for a workspace {} long", run + 3));
+    let ws = format!("{home}\\{}", "w".repeat(folder));
+    fs::create_dir_all(format!("{ws}\\.ryuzi\\commands")).unwrap();
+    fs::write(
+        format!("{ws}\\.ryuzi\\settings.local.json"),
+        r#"{"permissions":{"allow":["Bash","Read"]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        format!("{ws}\\.ryuzi\\commands\\probe.md"),
+        "Probe $ARGUMENTS\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[Path::new(&ws)]);
+    if case["name"].str().ends_with("-classic") {
+        probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    } else {
+        probe.write_settings(r#"{"theme":"auto"}"#);
+    }
+    ws
+}
+
+/// One Turn of the recorded calls `kind`, its group opened by a click in the fullscreen
+/// renderer, then the detailed transcript. Each call of `heads` breaks and indents as recorded on
+/// each of those screens.
+fn wrapped_calls(kind: &str, renderer: &str, heads: &[&str]) {
+    let fixture = common::fixture(WRAPPED);
+    let case = wrapped_case(&fixture, &format!("{kind}-{renderer}"));
+    let probe = Probe::with_short_home();
+    let ws = wrapped_workspace(&probe, case);
+    let folder = Json::String(ws.clone()).to_text();
+    fs::write(format!("{ws}\\read-{}.txt", "n".repeat(100)), "one\ntwo\n").unwrap();
+    let mut queued = Vec::new();
+    for (i, call) in fixture["toolUses"][kind].array().iter().enumerate() {
+        let input = call["input"].to_text();
+        let input = input.replace("{workspace}", folder.trim_matches('"'));
+        let script = tool_use_script(
+            &format!("msg_{i}"),
+            &format!("toolu_{i}"),
+            call["name"].str(),
+            &input,
+        );
+        queued.push(queue(&probe, &format!("call{i}"), script));
+    }
+    queued.push(queue(&probe, "done", text_script("msg_done", "CALLS-DONE")));
+    let mut args = vec!["--target-model", MODEL];
+    for script in &queued {
+        args.extend(["--queue-events", script]);
+    }
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Run them."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "CALLS-DONE"),
+        wait_for("run", " · done "),
+    ];
+    let opened = kind == "calls" && renderer == "full";
+    if opened {
+        steps.push(raw("click", "\x1b[<0;5;9M\x1b[<0;5;9m"));
+        steps.push(wait_for("opened", "● Bash("));
+    }
+    steps.push(keys("ctrl-o", &["Ctrl+O"]));
+    steps.push(wait_for("detailed", "Showing detailed transcript"));
+    steps.push(keys("back", &["Ctrl+O"]));
+    steps.push(wait_gone("closed", "Showing detailed transcript"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        Path::new(&ws),
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let mut labels = vec!["detailed"];
+    if opened {
+        labels.push("opened");
+    } else if renderer == "classic" {
+        labels.push("run");
+    }
+    for label in labels {
+        let drawn = drawn_rows(capture.screen(label), &ws);
+        let recorded = recorded_rows(&case["snapshots"][label]);
+        for head in heads {
+            // The classic renderer counts a call that only reads until the detailed transcript.
+            let starts = |rows: &[(usize, String)]| rows.iter().any(|(_, r)| r.starts_with(head));
+            if !starts(&recorded) {
+                assert!(!starts(&drawn), "{label}: {head}");
+                continue;
+            }
+            let (drawn, recorded) = (block(&drawn, head), block(&recorded, head));
+            assert_eq!(drawn, recorded, "{label}: {head}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_call_rows_start_as_recorded_in_the_fullscreen_renderer() {
+    wrapped_calls(
+        "calls",
+        "full",
+        &["● Bash(: tri", "● Bash(: two", "● Read(", "● Bash(: first"],
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_call_rows_start_as_recorded_in_the_classic_renderer() {
+    wrapped_calls(
+        "calls",
+        "classic",
+        &["● Bash(: tri", "● Bash(: two", "● Read(", "● Bash(: first"],
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wrapped_reading_command_and_a_failed_one_start_as_recorded() {
+    wrapped_calls("more", "full", &["● Bash(cat ", "● Bash(: err"]);
+    wrapped_calls("more", "classic", &["● Bash(cat ", "● Bash(: err"]);
+}
+
+/// Each line of `inputs` submitted in turn. Each echo of `heads` takes the recorded rows, there
+/// and in the detailed transcript; in a coloured case its background takes the recorded cells.
+fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str]) {
+    let fixture = common::fixture(WRAPPED);
+    let case = wrapped_case(&fixture, name);
+    let probe = Probe::with_short_home();
+    let ws = wrapped_workspace(&probe, case);
+    let skill = queue(&probe, "skill", text_script("msg_s", "SKILL-DONE"));
+    let prompt = queue(&probe, "prompt", text_script("msg_p", "PROMPT-DONE"));
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--target-model",
+            MODEL,
+            "--queue-events",
+            &skill,
+            "--queue-events",
+            &prompt,
+        ],
+    );
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (i, (input, wait)) in inputs.iter().zip(waits).enumerate() {
+        for (j, line) in input.split('\n').enumerate() {
+            if j > 0 {
+                steps.push(keys(&format!("newline-{i}-{j}"), &["Ctrl+J"]));
+            }
+            steps.push(text(&format!("type-{i}-{j}"), line));
+        }
+        steps.push(quick(keys(&format!("submit-{i}"), &["Enter"])));
+        steps.push(wait_for(&format!("shown-{i}"), wait));
+    }
+    let coloured = name.starts_with("colour");
+    let last = format!("shown-{}", inputs.len() - 1);
+    if !coloured {
+        steps.push(keys("ctrl-o", &["Ctrl+O"]));
+        steps.push(wait_for("detailed", "Showing detailed transcript"));
+        steps.push(keys("back", &["Ctrl+O"]));
+        steps.push(wait_gone("closed", "Showing detailed transcript"));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let (cwd, size) = (Path::new(&ws), (120, 40));
+    let capture = match coloured {
+        true => probe.launch_coloured(&[], cwd, size, &steps, &extra),
+        false => probe.launch_with(&[], cwd, size, &steps, &extra),
+    };
+    assert_eq!(capture.exit_code(), 0);
+    let screens = match coloured {
+        true => vec![(last.as_str(), "lines")],
+        false => vec![(last.as_str(), "pathlike"), ("detailed", "detailed")],
+    };
+    for (label, recorded_label) in screens {
+        let screen = capture.screen(label);
+        let drawn = drawn_rows(screen, &ws);
+        let snapshot = &case["snapshots"][recorded_label];
+        let recorded = recorded_rows(snapshot);
+        for head in heads {
+            let expected = block(&recorded, head);
+            assert_eq!(block(&drawn, head), expected, "{label}: {head}");
+            if !coloured {
+                continue;
+            }
+            let at = |rows: &[(usize, String)]| {
+                rows.iter()
+                    .find(|(_, text)| text.starts_with(head))
+                    .unwrap()
+                    .0
+            };
+            let (first, from) = (at(&drawn), at(&recorded));
+            for offset in 0..expected.len() {
+                let painted: Vec<bool> = cell_styles(screen, first + offset)
+                    .iter()
+                    .map(|style| style.contains("bg=#373737"))
+                    .collect();
+                let mut cells = vec![false; 120];
+                for run in snapshot["styles"].array() {
+                    if run[0].integer() as usize == from + offset {
+                        let (a, b) = (run[1].integer() as usize, run[2].integer() as usize);
+                        cells[a..b].fill(run[3].str().contains("bg=#373737"));
+                    }
+                }
+                assert_eq!(painted, cells, "{label}: {head} row {offset}");
+            }
+        }
+    }
+}
+
+/// The long option, the custom command and the typed prompt.
+fn long_echoes(name: &str) {
+    let fixture = common::fixture(WRAPPED);
+    let inputs = fixture["inputs"]["echo"].strings()[1..4].to_vec();
+    wrapped_echoes(
+        name,
+        &inputs,
+        &["q. Options", "SKILL-DONE", "PROMPT-DONE"],
+        &["❯ /effort qqq", "❯ /probe", "❯ pro01"],
+    );
+}
+
+fn coloured_echoes(name: &str) {
+    let fixture = common::fixture(WRAPPED);
+    let inputs = fixture["inputs"]["colour"].strings();
+    wrapped_echoes(
+        name,
+        &inputs,
+        &["auto, ultracode", "SKILL-DONE"],
+        &["❯ /effort zzz", "❯ /probe"],
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_command_echoes_start_as_recorded_in_the_fullscreen_renderer() {
+    long_echoes("echo-full");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_command_echoes_start_as_recorded_in_the_classic_renderer() {
+    long_echoes("echo-classic");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wrapped_command_echo_keeps_the_recorded_background() {
+    coloured_echoes("colour-full");
+    coloured_echoes("colour-classic");
 }
