@@ -623,16 +623,21 @@ impl Shell<'_> {
 
     /// The cells drawn in inverse video at 120x40, as (row, column).
     fn inverse(&self) -> Vec<(usize, usize)> {
-        let (_, frame) = self.frame(None, WIDTH, HEIGHT);
-        let backend = TestBackend::new(WIDTH as u16, HEIGHT as u16);
+        self.inverse_at(WIDTH, HEIGHT)
+    }
+
+    /// The cells drawn in inverse video on a screen `width` columns wide and `height` rows high.
+    fn inverse_at(&self, width: usize, height: usize) -> Vec<(usize, usize)> {
+        let (_, frame) = self.frame(None, width, height);
+        let backend = TestBackend::new(width as u16, height as u16);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|area| area.render_widget(&frame, area.area()))
             .unwrap();
         let buffer = terminal.backend().buffer();
         let mut cells = Vec::new();
-        for y in 0..HEIGHT as u16 {
-            for x in 0..WIDTH as u16 {
+        for y in 0..height as u16 {
+            for x in 0..width as u16 {
                 let style = buffer[(x, y)].style();
                 if style
                     .add_modifier

@@ -6,7 +6,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -262,13 +262,17 @@ fn a_stop_from_the_runs_row_is_task_stops_and_leaves_a_notice() {
     assert!(held.cancel.is_cancelled());
     assert_eq!(watch.state(), State::Stopped);
     assert!(watch.stop_by_person().is_none(), "stopped once");
+    // Time for the script's thread to end the script: it then waits for the agent.
+    thread::sleep(Duration::from_millis(200));
     assert!(!watch.exited(), "its agent still ends");
+    assert!(watch.stop_again(), "signalled again while its agent ends");
     assert!(!actions.running() && !actions.awaits_workflow());
     assert_eq!(stop(&mut actions, &id), refused(&id));
 
     held.end.send(End::Completed("LATE".into())).unwrap();
     until("the run's exit", || actions.workflow_runs()[0].exited());
     assert!(watch.exited());
+    assert!(!watch.stop_again(), "nothing is left to signal");
     assert!(actions.notification().is_none(), "no notice of its end");
     assert_eq!(actions.workflow_runs()[0].state, State::Stopped);
 }

@@ -452,33 +452,3 @@ fn the_row_after_one_that_left_is_selected() {
     assert_eq!(row(&runs), None);
     assert_eq!(runs.deadline(later), None);
 }
-
-/// The agents' list has the same mode row as a selected run's row, and there the composer draws
-/// its cursor as before.
-#[test]
-fn only_a_runs_selected_row_takes_the_composers_cursor() {
-    use super::super::super::background_panel::workflow_focused;
-    let rows = |rows: &[&str]| rows.iter().map(|&row| row.to_owned()).collect::<Vec<_>>();
-    for word in ["stop", "clear"] {
-        let hint = format!("  enter to view · x to {word}");
-        assert!(workflow_focused(&rows(&[
-            &hint,
-            "",
-            "❯ ◯ held-one  ▱▱  0/1"
-        ])));
-        assert!(!workflow_focused(&rows(&[
-            &hint,
-            "",
-            "  ● main",
-            "❯ ◯ Explore  Look"
-        ])));
-        // The selected run's row stands under the agents' list.
-        assert!(workflow_focused(&rows(&[
-            &hint,
-            "",
-            "  ● main",
-            "  ◯ Explore  Look",
-            "❯ ◯ held-one  ▱▱  0/1"
-        ])));
-    }
-}

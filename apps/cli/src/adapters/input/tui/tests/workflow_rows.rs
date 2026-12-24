@@ -4,7 +4,7 @@
 //! items `tasks` and `workflows`; read from the source, not recorded).
 
 use super::background_footer::started;
-use super::subagent_recordings::held_kill_agent;
+use super::subagent_recordings::{held_kill_agent, stop_chord};
 use super::*;
 use crate::application::tools::workflow::{State, Watch};
 
@@ -86,6 +86,62 @@ fn the_runs_rows_follow_the_agents_rows() {
     assert_eq!(shell.conversation.agent_count(), 1);
 }
 
+/// Beside a run's row the count, the agents' list and a draft keep their keys.
+#[test]
+fn the_other_keys_of_the_footer_stay_beside_a_runs_row() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = started(&mut boot, 1);
+    list(&mut shell, &["first-run"]);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert!(shell.conversation.modal(), "Enter opens the command");
+    shell.key(Key::Esc);
+    shell.key(Key::Down);
+    assert!(selected(&shell).0.ends_with(SHELL));
+    shell.key(Key::Esc);
+    assert!(!selected(&shell).0.ends_with(SHELL));
+    shell.key(Key::Char('a'));
+    shell.key(Key::Down);
+    assert_eq!(selected(&shell).1, None);
+    assert_eq!(shell.composer.draft().text(), "a");
+
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+    list(&mut shell, &["first-run"]);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert!(shell.conversation.agent_view().is_some());
+    shell.key(Key::Esc);
+    assert!(shell.conversation.agent_view().is_none());
+    assert_eq!(selected(&shell).1, None);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Char('x'));
+    assert_eq!(shell.conversation.agent_count(), 0, "x stops the agent");
+    assert!(!shell.conversation.run_selected());
+}
+
+/// The rows of the agents the stop chord stopped take no key, so neither Down nor Up puts the
+/// pointer on one, where no key would take it away again.
+#[test]
+fn up_from_the_first_row_passes_the_stopped_agents_rows_by() {
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+    let now = Instant::now();
+    stop_chord(&mut shell, now);
+    stop_chord(&mut shell, now);
+    assert_eq!(shell.conversation.agent_count(), 0);
+    assert!(shell.screen()[39].contains("stopped · "));
+    list(&mut shell, &["first-run"]);
+    shell.key(Key::Down);
+    assert_eq!(selected(&shell), on(STOP, "first-run"));
+    shell.key(Key::Up);
+    assert_eq!(selected(&shell).1, None);
+    shell.key(Key::Down);
+    assert_eq!(selected(&shell), on(STOP, "first-run"));
+}
+
 /// The way to the finished sub-agents is part of the mode row, which a selected run's row takes
 /// the place of (chunk-7efwbsvy.js `Toe`, which draws `bN` alone while `workflows` is selected).
 #[test]
@@ -99,4 +155,39 @@ fn a_selected_row_shows_its_keys_after_a_sub_agent_finished() {
     assert!(mode.ends_with(" · /tasks to see subagents"), "{mode}");
     shell.key(Key::Down);
     assert_eq!(selected(&shell), on(STOP, "first-run"));
+}
+
+/// While a run's row is selected the composer draws no cursor
+/// (fixtures/background/workflow-shell-120x40.json, t-inline: down), also where a short screen cuts
+/// that row off. The agents' list has the same mode row, and there the composer draws its cursor,
+/// whatever `subagentStatusLine` prints in the agent's row.
+#[test]
+fn only_a_runs_selected_row_takes_the_composers_cursor() {
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+    let id = shell.conversation.agent_tasks()[0].id.clone();
+    let bar = std::collections::HashMap::from([(id, "▰▰▱▱ 50%".to_owned())]);
+    shell.conversation.decorate_agents(&bar);
+    list(&mut shell, &["first-run", "second-run", "third-run"]);
+    let cursors =
+        |shell: &Shell<'_>| [HEIGHT, 10].map(|height| shell.inverse_at(WIDTH, height).len());
+    assert_eq!(cursors(&shell), [1, 1]);
+    for _ in 0..2 {
+        shell.key(Key::Down);
+        assert_eq!(cursors(&shell), [1, 1], "{:?}", selected(&shell));
+    }
+    for name in ["first-run", "second-run", "third-run"] {
+        shell.key(Key::Down);
+        assert_eq!(selected(&shell), on(STOP, name));
+        assert_eq!(cursors(&shell), [0, 0], "{name}");
+    }
+    assert!(!shell
+        .screen_at(WIDTH, 10)
+        .join(
+            "
+"
+        )
+        .contains("third-run"));
+    shell.key(Key::Esc);
+    assert_eq!(cursors(&shell), [1, 1]);
 }

@@ -163,6 +163,11 @@ impl Conversation {
         }
     }
 
+    /// Whether a workflow run's row under the composer is selected.
+    pub(in super::super) fn run_selected(&self) -> bool {
+        self.workflows.selected_runs().is_some()
+    }
+
     /// A key on the workflow runs' rows under the composer, as
     /// fixtures/background/workflow-shell-120x40.json records it: Down selects the first row and
     /// then the next, Up the one before and none from the first, Escape none, Enter opens the
@@ -186,8 +191,10 @@ impl Conversation {
                 self.workflows.select_previous();
                 if self.workflows.selected().is_none() {
                     match self.agents.listed() {
-                        0 => self.shell_focus = count,
-                        last => self.agents.focus = Some(last),
+                        last if last > 0 && self.agents.takes_keys() => {
+                            self.agents.focus = Some(last);
+                        }
+                        _ => self.shell_focus = count,
                     }
                 }
                 true
@@ -605,6 +612,16 @@ impl Agents {
         self.visible().nth(self.focus?.checked_sub(1)?)
     }
 
+    /// Whether the agents' rows take the keys. The rows of agents the stop chord stopped alone take
+    /// none.
+    fn takes_keys(&self) -> bool {
+        !self.active.is_empty()
+            || !self.failed_elapsed.is_empty()
+            || self.view.is_some()
+            || !self.mates.is_empty()
+            || !self.mates.stopped.is_empty()
+    }
+
     /// How many agents have a row under `main`.
     pub(super) fn listed(&self) -> usize {
         self.visible().count()
@@ -854,12 +871,7 @@ impl Conversation {
         let busy = self.busy();
         let agents = &mut self.agents;
         agents.returning = None;
-        if agents.active.is_empty()
-            && agents.failed_elapsed.is_empty()
-            && agents.view.is_none()
-            && agents.mates.is_empty()
-            && agents.mates.stopped.is_empty()
-        {
+        if !agents.takes_keys() {
             return false;
         }
         // A line typed in a teammate's view is submitted, for the composer to hand to it.
