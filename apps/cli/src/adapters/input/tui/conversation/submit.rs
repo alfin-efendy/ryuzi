@@ -613,12 +613,18 @@ impl Conversation {
         if mode != Mode::Default && (count == 0 || busy && !empty) {
             row.push_str(" (shift+tab to cycle)");
         }
-        if let Some(footer) = self.agents.footer(&row, empty, busy, width) {
-            return footer;
-        }
+        // A selected run's keys take the place of the whole mode row (chunk-7efwbsvy.js `Toe`),
+        // over the agents' rows.
         if let Some(running) = self.workflows.selected_runs() {
             let [stop, clear] = super::super::background_panel::WORKFLOW_FOCUSED;
-            return if running { stop } else { clear }.into();
+            let keys = if running { stop } else { clear };
+            return (self.agents.listed() > 0)
+                .then(|| self.agents.footer(keys, false, busy, width))
+                .flatten()
+                .unwrap_or_else(|| keys.into());
+        }
+        if let Some(footer) = self.agents.footer(&row, empty, busy, width) {
+            return footer;
         }
         if busy && !empty {
             return row;

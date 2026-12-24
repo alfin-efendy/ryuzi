@@ -337,6 +337,7 @@ fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
     }
     conversation.workflows.take_up();
     let now = Instant::now();
+    let going = conversation.workflows.runs[2].watch.clone();
     let press = |conversation: &mut Conversation, key: Key| {
         conversation.background_input(&Input::Key(key), true, now)
     };
@@ -389,8 +390,13 @@ fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
 
     // A running run is stopped, keeps its row and is selected still.
     assert!(press(&mut conversation, Key::Char('x')));
-    assert_eq!(shown(&conversation), (clear.to_owned(), left));
+    assert_eq!(shown(&conversation), (clear.to_owned(), left.clone()));
     assert_eq!(conversation.workflows.pending(), 2, "a stop is not told");
+
+    // While its agents still end, x signals them again and the row stays.
+    assert!(press(&mut conversation, Key::Char('x')));
+    assert_eq!(shown(&conversation), (clear.to_owned(), left));
+    going.exit();
 
     // The last one: the one before it is selected.
     assert!(press(&mut conversation, Key::Char('x')));
@@ -406,6 +412,45 @@ fn x_stops_a_running_run_and_clears_an_ended_runs_row() {
         "{mode:?} {rows:?}"
     );
     assert!(!press(&mut conversation, Key::Char('x')));
+}
+
+/// 30 s after a run ended its row leaves, and the row that takes its place is selected, the one
+/// before for the last (chunk-7efwbsvy.js, the effect that keeps `workflowFooterIndex` inside the
+/// list); a stopped run's row stays while its agents still end (chunk-s8tbmrxs.js `B`, `tU`).
+#[test]
+fn the_row_after_one_that_left_is_selected() {
+    let mut runs = Workflows::default();
+    let names = ["w1", "w2", "w3"];
+    let watches = names.map(|name| Watch::standing(name, name, State::Running));
+    let listed = watches.iter().cloned();
+    runs.launched.lock().unwrap().extend(listed);
+    runs.take_up();
+    let row = |runs: &Workflows| runs.focused().zip(runs.focus.clone());
+    let selected = |at: usize, task: &str| Some((at, task.to_owned()));
+    assert!(runs.select_next() && runs.select_next());
+    assert_eq!(row(&runs), selected(1, "w2"));
+
+    assert!(runs.close_selected().is_some());
+    let later = Instant::now() + KEPT;
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), selected(1, "w2"), "its agents still end");
+    assert!(runs.deadline(later).is_some_and(|at| at > later));
+    watches[1].exit();
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), selected(1, "w3"));
+
+    assert!(runs.close_selected().is_some());
+    watches[2].exit();
+    let later = Instant::now() + KEPT;
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), selected(0, "w1"));
+
+    assert!(runs.close_selected().is_some());
+    watches[0].exit();
+    let later = Instant::now() + KEPT;
+    runs.refresh(later, &mut []);
+    assert_eq!(row(&runs), None);
+    assert_eq!(runs.deadline(later), None);
 }
 
 /// The agents' list has the same mode row as a selected run's row, and there the composer draws
@@ -426,6 +471,14 @@ fn only_a_runs_selected_row_takes_the_composers_cursor() {
             "",
             "  ● main",
             "❯ ◯ Explore  Look"
+        ])));
+        // The selected run's row stands under the agents' list.
+        assert!(workflow_focused(&rows(&[
+            &hint,
+            "",
+            "  ● main",
+            "  ◯ Explore  Look",
+            "❯ ◯ held-one  ▱▱  0/1"
         ])));
     }
 }

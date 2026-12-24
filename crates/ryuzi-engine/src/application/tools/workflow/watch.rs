@@ -39,6 +39,8 @@ pub struct Watch {
     pub(super) stop: Stop,
     /// Set once the run's outcome is decided: by its script's end, or by a stop before it.
     pub(super) decided: Arc<AtomicBool>,
+    /// Set once the run's script and every agent it started have ended, which is after a stop.
+    pub(super) exited: Arc<AtomicBool>,
 }
 
 /// A watch is the run it follows.
@@ -71,7 +73,14 @@ impl Watch {
             resume: None,
             stop: Stop::default(),
             decided: Arc::new(AtomicBool::new(state != State::Running)),
+            exited: Arc::new(AtomicBool::new(state != State::Running)),
         }
+    }
+
+    /// Ends the script and the agents of a run [`Watch::standing`] gave, once it was stopped.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn exit(&self) {
+        self.exited.store(true, Ordering::SeqCst);
     }
 
     pub fn state(&self) -> State {
@@ -81,6 +90,12 @@ impl Watch {
     /// When the run ended.
     pub fn ended_at(&self) -> Option<Instant> {
         self.ended.get().map(|(_, at)| *at)
+    }
+
+    /// Whether the run's script and every agent it started have ended. A stopped run has not
+    /// exited while one of them still ends.
+    pub fn exited(&self) -> bool {
+        self.exited.load(Ordering::SeqCst)
     }
 
     /// How long the run has run, or ran.
@@ -166,6 +181,18 @@ impl Watch {
             monitor::escape(&row)
         );
         Some(StoppedByPerson { row, note })
+    }
+
+    /// Signals the agents of a run that was stopped once more, as x on its row does while they still
+    /// end (chunk-7efwbsvy.js, `OCe`). Whether the run has not exited yet.
+    pub fn stop_again(&self) -> bool {
+        if self.exited() {
+            return false;
+        }
+        if let Some(agents) = &self.agents {
+            agents.cancel();
+        }
+        true
     }
 
     /// Whether the agent `id` is one of the run's.

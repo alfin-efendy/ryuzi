@@ -262,11 +262,13 @@ fn a_stop_from_the_runs_row_is_task_stops_and_leaves_a_notice() {
     assert!(held.cancel.is_cancelled());
     assert_eq!(watch.state(), State::Stopped);
     assert!(watch.stop_by_person().is_none(), "stopped once");
+    assert!(!watch.exited(), "its agent still ends");
     assert!(!actions.running() && !actions.awaits_workflow());
     assert_eq!(stop(&mut actions, &id), refused(&id));
 
     held.end.send(End::Completed("LATE".into())).unwrap();
     until("the run's exit", || actions.workflow_runs()[0].exited());
+    assert!(watch.exited());
     assert!(actions.notification().is_none(), "no notice of its end");
     assert_eq!(actions.workflow_runs()[0].state, State::Stopped);
 }

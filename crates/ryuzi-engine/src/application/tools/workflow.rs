@@ -555,6 +555,8 @@ pub struct Run {
     decided: Arc<AtomicBool>,
     /// How and when the run ended, for its [`Watch`].
     end: Arc<OnceLock<(State, Instant)>>,
+    /// Set once its script and its agents have ended, for its [`Watch`].
+    settled: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// The run's agents, where the client set a shared child runner.
     agents: Option<Agents>,
@@ -597,6 +599,7 @@ impl Run {
             resume: resume_call(self, '\'', self.args.as_ref()),
             stop: self.stop.clone(),
             decided: self.decided.clone(),
+            exited: self.settled.clone(),
         }
     }
 
@@ -695,7 +698,7 @@ impl Runs {
         let on_end = self.on_end;
         let agents = run.agents.clone();
         let decided = run.decided.clone();
-        let end = run.end.clone();
+        let (end, settled) = (run.end.clone(), run.settled.clone());
         let ended = move |outcome| {
             // From here on TaskStop and the run's row find no run to stop.
             let stopped = decided.swap(true, Ordering::SeqCst);
@@ -712,6 +715,7 @@ impl Runs {
                 Outcome::Stopped => State::Stopped,
                 _ => State::Failed,
             };
+            settled.store(true, Ordering::SeqCst);
             // A run that a stop decided keeps the end its stop gives it.
             let state = if stopped { State::Stopped } else { state };
             let _ = end.set((state, Instant::now()));
@@ -1080,6 +1084,7 @@ fn new_run(
         stop: Stop::default(),
         decided: Arc::default(),
         end: Arc::default(),
+        settled: Arc::default(),
         thread: None,
         agents: None,
     }

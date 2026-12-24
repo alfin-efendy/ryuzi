@@ -125,15 +125,21 @@ impl Conversation {
         now: Instant,
     ) -> bool {
         let focused = std::mem::take(&mut self.shell_focus);
+        if self.modal() || !empty {
+            self.workflows.unselect();
+        }
+        // A selected run's row has the keys before the agents' list does.
+        let on_run = self.workflows.selected().is_some();
+        if on_run && self.workflow_input(input, focused) {
+            return true;
+        }
         if !self.modal() && self.agent_input(input, empty) {
             return true;
         }
         if self.modal() || !empty {
-            self.workflows.unselect();
             return false;
         }
-        let (shells, calls) = self.footer_counts();
-        if self.workflow_input(input, shells + calls > 0 || focused) {
+        if !on_run && self.workflow_input(input, focused) {
             return true;
         }
         match input {
@@ -157,19 +163,33 @@ impl Conversation {
         }
     }
 
-    /// A key on the workflow runs' rows under the composer while no background command or moved
-    /// MCP call has the footer (`shells`), as fixtures/background/workflow-shell-120x40.json records it: Down
-    /// selects the first row and then the next, Up the one before and none from the first,
-    /// Escape none, Enter opens the selected run's view in /workflows, and x stops the selected
-    /// run or clears an ended one's row ([`workflows::Workflows::close_selected`]). A stop is told
-    /// with the next prompt, under its row. Any other key leaves the rows to the composer.
-    /// Whether the key was taken.
-    fn workflow_input(&mut self, input: &Input, shells: bool) -> bool {
+    /// A key on the workflow runs' rows under the composer, as
+    /// fixtures/background/workflow-shell-120x40.json records it: Down selects the first row and
+    /// then the next, Up the one before and none from the first, Escape none, Enter opens the
+    /// selected run's view in /workflows, and x stops the selected run or clears an ended one's
+    /// row ([`workflows::Workflows::close_selected`]). A stop is told with the next prompt, under
+    /// its row. Any other key leaves the rows to the composer. Whether the key was taken.
+    ///
+    /// The count of background commands and moved MCP calls, or the agents' list, comes before
+    /// the rows: Down goes on from the count when it is selected (`counted`), and Up goes from
+    /// the first row back to it or to the last agent (chunk-7efwbsvy.js, `footer:down` and
+    /// `footer:up`; not recorded).
+    fn workflow_input(&mut self, input: &Input, counted: bool) -> bool {
         let selected = self.workflows.selected();
+        let (shells, calls) = self.footer_counts();
+        let count = shells + calls > 0;
         match input {
-            Input::Key(Key::Down) if selected.is_some() || !shells => self.workflows.select_next(),
+            Input::Key(Key::Down) if selected.is_some() || counted || !count => {
+                self.workflows.select_next()
+            }
             Input::Key(Key::Up) if selected.is_some() => {
                 self.workflows.select_previous();
+                if self.workflows.selected().is_none() {
+                    match self.agents.listed() {
+                        0 => self.shell_focus = count,
+                        last => self.agents.focus = Some(last),
+                    }
+                }
                 true
             }
             Input::Key(Key::Esc) if selected.is_some() => {
@@ -585,6 +605,11 @@ impl Agents {
         self.visible().nth(self.focus?.checked_sub(1)?)
     }
 
+    /// How many agents have a row under `main`.
+    pub(super) fn listed(&self) -> usize {
+        self.visible().count()
+    }
+
     fn visible(&self) -> impl Iterator<Item = &tools::Background> {
         self.active
             .iter()
@@ -853,8 +878,12 @@ impl Conversation {
                 agents.managed = true;
             }
             Input::Key(Key::Down) if empty => {
-                let count = agents.visible().count();
-                agents.focus = Some(agents.focus.map_or(0, |i| (i + 1).min(count)));
+                let count = agents.listed();
+                // The workflow runs' rows come after the last agent's.
+                agents.focus = match agents.focus {
+                    Some(at) if at >= count && self.workflows.select_next() => None,
+                    at => Some(at.map_or(0, |at| (at + 1).min(count))),
+                };
                 agents.managed = true;
             }
             Input::Key(Key::Up) if agents.focus.is_some() => {

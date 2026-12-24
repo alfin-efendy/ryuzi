@@ -1,6 +1,7 @@
 //! The list and detail in fixtures/background. Shell commands, agents and the MCP calls moved
 //! to the background share a list.
 
+use super::glyphs::glyphs;
 use super::{conversation::duration, keys::Key, view, wrap};
 use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::{Background, RunningShell};
@@ -16,11 +17,14 @@ pub(super) const WORKFLOW_FOCUSED: [&str; 2] = [
 pub(super) const OUTPUT_ROWS: usize = 10;
 
 /// Whether the footer's `rows` are those of a selected workflow run's row. The agents' list has
-/// the same mode rows, with its `main` row under them.
+/// the same mode rows: only a run's row shows a bar.
 pub(super) fn workflow_focused(rows: &[String]) -> bool {
+    let bar = |row: &String| row.contains(['▰', '▱']);
     rows.first()
         .is_some_and(|row| WORKFLOW_FOCUSED.contains(&row.as_str()))
-        && !rows.get(2).is_some_and(|row| row.ends_with(" main"))
+        && rows
+            .iter()
+            .any(|row| row.starts_with(glyphs().pointer) && bar(row))
 }
 
 /// A Model as a row of a panel names it.

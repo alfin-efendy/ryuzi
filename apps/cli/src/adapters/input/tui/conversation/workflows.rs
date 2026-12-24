@@ -53,6 +53,15 @@ pub(super) struct Workflows {
     focus: Option<String>,
 }
 
+#[cfg(test)]
+impl Conversation {
+    /// Lists `watch` as the engine lists a run it launches.
+    pub(in super::super) fn list_run(&mut self, watch: Watch) {
+        self.workflows.launched.lock().unwrap().push(watch);
+        self.workflows.take_up();
+    }
+}
+
 struct Shown {
     watch: Watch,
     /// Its end's notification went out.
@@ -67,7 +76,8 @@ impl Shown {
         !self.told && self.watch.state() != State::Stopped
     }
 
-    /// When its row leaves: once it ended and its end was told, or a stop ended it.
+    /// When its row leaves: once it ended and its end was told, or a stop ended it. A stopped run's
+    /// stays while its agents still end (chunk-s8tbmrxs.js `B`).
     fn leaves(&self) -> Option<Instant> {
         let done = self.told || self.watch.state() == State::Stopped;
         self.watch
@@ -160,6 +170,16 @@ impl Workflows {
         self.focus = run.map(|run| run.watch.task.clone());
     }
 
+    /// Once rows left: where the selected one, at `at`, is not among them anymore, the row that
+    /// took its place is selected, the last one for the last, and none without a row
+    /// (chunk-7efwbsvy.js, the effect that keeps `workflowFooterIndex` inside the list).
+    fn keep_selected(&mut self, at: Option<usize>) {
+        if self.focused().is_none() {
+            let last = self.listed().count().checked_sub(1);
+            self.point(at.zip(last).map(|(at, last)| at.min(last)));
+        }
+    }
+
     /// Selects the first row, or the row after the selected one, which the last row stays
     /// (fixtures/background/workflow-shell-120x40.json, t-two: down, down-2). Whether a row is
     /// selected.
@@ -202,18 +222,19 @@ impl Workflows {
     }
 
     /// x on the selected row (chunk-7efwbsvy.js `OCe`, which `footer:close` calls): a running run
-    /// is stopped and keeps its row, and what the next prompt tells of it is given. An ended
-    /// run's row is cleared, and the row that takes its place is selected, the one before for the
-    /// last (the effect that keeps `workflowFooterIndex` inside the list).
+    /// is stopped and keeps its row, and what the next prompt tells of it is given. A stopped one
+    /// whose agents still end has them signalled again and keeps its row too. An ended run's row
+    /// is cleared.
     pub(super) fn close_selected(&mut self) -> Option<StoppedByPerson> {
         let at = self.focused()?;
         let run = self.runs.iter_mut().filter(|run| !run.cleared).nth(at)?;
         if run.watch.state() == State::Running {
             return run.watch.stop_by_person();
         }
-        run.cleared = true;
-        let last = self.listed().count().checked_sub(1);
-        self.point(last.map(|last| at.min(last)));
+        if !run.watch.stop_again() {
+            run.cleared = true;
+            self.keep_selected(Some(at));
+        }
         None
     }
 
@@ -255,11 +276,10 @@ impl Workflows {
         if self.runs.is_empty() && self.drawn.is_empty() {
             return false;
         }
+        let at = self.focused();
         self.runs
-            .retain(|run| run.leaves().is_none_or(|leaves| now < leaves));
-        if self.focused().is_none() {
-            self.focus = None;
-        }
+            .retain(|run| !run.watch.exited() || run.leaves().is_none_or(|leaves| now < leaves));
+        self.keep_selected(at);
         let mut changed = false;
         for entry in transcript {
             let Entry::Workflow {
@@ -286,9 +306,13 @@ impl Workflows {
         changed
     }
 
-    /// When a row next leaves the list.
-    pub(super) fn deadline(&self) -> Option<Instant> {
-        self.runs.iter().filter_map(Shown::leaves).min()
+    /// When a row next leaves the list, or is looked at again for its run's agents to have ended.
+    pub(super) fn deadline(&self, now: Instant) -> Option<Instant> {
+        let next = |run: &Shown| match run.watch.exited() {
+            true => run.leaves(),
+            false => run.leaves().map(|leaves| leaves.max(now + POLL)),
+        };
+        self.runs.iter().filter_map(next).min()
     }
 }
 
