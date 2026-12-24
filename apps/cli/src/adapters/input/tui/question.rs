@@ -787,7 +787,7 @@ impl Dialog {
             return self.preview_key(key, transcript);
         }
         if self.on_review() {
-            let key = match key {
+            let key = match key.folded_digit() {
                 Key::Char(c @ ('1' | '2')) => {
                     self.review_focus = c as usize - '1' as usize;
                     Key::Enter
@@ -826,6 +826,12 @@ impl Dialog {
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
         let max_focus = if multi { count + 2 } else { count + 1 };
+        // Other's input takes a full-width digit as typed; anywhere else it numbers a row.
+        let key = if self.on_other() {
+            key
+        } else {
+            key.folded_digit()
+        };
         let key = match key {
             // chunk-w66j2zem.js `Ve`: on a choice of several, a digit takes or leaves the box of
             // its number, Other's too, and the focus stays. Its list is off on 'Chat about this',
@@ -1001,7 +1007,7 @@ impl Dialog {
             }
             return false;
         }
-        match key {
+        match key.folded_digit() {
             Key::Up | Key::CtrlP if focus > 0 => {
                 state.focus -= 1;
                 state.moved = true;
@@ -1157,6 +1163,11 @@ impl Dialog {
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
         let total = count + 2;
+        // The answer line takes the folded digit (chunk-yvcsrpsf.js), Other's input the typed one.
+        let key = match reading.other {
+            None => key.folded_digit(),
+            Some(_) => key,
+        };
         match key {
             Key::Esc | Key::CtrlC if reading.other.is_some() => {
                 reading.text = reading.other.take().unwrap();
@@ -2026,6 +2037,57 @@ mod tests {
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
         );
+    }
+
+    /// `Nq` (chunk-wpg1dt0m.js) makes U+FF10 to U+FF19 the ASCII digits before a numbered
+    /// list reads them, and Other's input keeps them as typed. Built from the source, not
+    /// recorded.
+    #[test]
+    fn full_width_digits_choose_and_toggle_and_stay_text_in_other() {
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[sample_items().remove(0)], tx);
+        dialog.drawn = true;
+        assert!(dialog.key(Key::Char('２'), (120, 40), &mut Vec::new()));
+        let blue = Answer::Selected(vec![("Which color?".into(), vec!["Blue".into()])]);
+        assert_eq!(rx.try_recv(), Ok(blue.clone()));
+
+        // Several choices: a digit toggles, Other takes it as text, and the review takes it.
+        let (tx, rx) = mpsc::channel();
+        let mut dialog = Dialog::new(&[sample_items().remove(1)], tx);
+        let mut transcript = Vec::new();
+        let mut key = |dialog: &mut Dialog, key| {
+            dialog.drawn = true;
+            dialog.key(key, (120, 40), &mut transcript)
+        };
+        for next in [Key::Char('２'), Key::Down, Key::Down, Key::Down] {
+            assert!(!key(&mut dialog, next));
+        }
+        assert!(!key(&mut dialog, Key::Char('１')));
+        assert!(!key(&mut dialog, Key::Down));
+        assert!(!key(&mut dialog, Key::Enter));
+        assert!(dialog.on_review());
+        assert!(key(&mut dialog, Key::Char('１')));
+        let both = vec!["B".into(), "１".into()];
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Answer::Selected(vec![("Which parts?".into(), both)]))
+        );
+
+        // The screen-reader mode's answer line, then Other's input there.
+        for (keys, answer) in [(&['２'][..], "Blue"), (&['３', '\r', '１'][..], "１")] {
+            let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
+            dialog.drawn = true;
+            for &c in keys {
+                let next = if c == '\r' { Key::Enter } else { Key::Char(c) };
+                assert!(!dialog.key(next, (120, 40), &mut Vec::new()));
+            }
+            assert!(
+                dialog.key(Key::Enter, (120, 40), &mut Vec::new()),
+                "{keys:?}"
+            );
+            let answer = vec![("Which color?".into(), vec![answer.into()])];
+            assert_eq!(rx.try_recv(), Ok(Answer::Selected(answer)));
+        }
     }
 
     #[test]

@@ -211,7 +211,7 @@ impl Picker {
             self.refocus();
             return None;
         }
-        match key {
+        match key.folded_digit() {
             Key::Esc | Key::CtrlC => return Some(Decision::Cancel),
             Key::Char('/') => self.editing_filter = true,
             Key::Char('r') => return Some(Decision::Reload),

@@ -201,7 +201,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
             Resolved::Action { action, .. } => Some(action),
             Resolved::Unbound => None,
         };
-        match (key, action) {
+        match (key.folded_digit(), action) {
             (Key::Char('1'), _) => break true,
             (Key::Char('2'), _) | (_, Some("select:cancel")) => break false,
             (_, Some("select:accept")) => break focus == 0,

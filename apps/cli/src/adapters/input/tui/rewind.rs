@@ -306,7 +306,7 @@ impl Picker {
                     return Decision::Stay;
                 }
             }
-            match key {
+            match key.folded_digit() {
                 Key::Esc => {
                     self.option = None;
                     self.context.clear();

@@ -317,7 +317,7 @@ impl CreditPicker {
     }
 
     pub(super) fn key(&mut self, key: Key) -> Option<(usize, usize)> {
-        match key {
+        match key.folded_digit() {
             Key::Enter if self.confirm => return Some(self.choices[self.focus]),
             Key::Enter => self.confirm = true,
             Key::Esc => self.confirm = false,

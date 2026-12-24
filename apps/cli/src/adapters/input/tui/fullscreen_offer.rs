@@ -22,7 +22,7 @@ pub(super) struct Offer {
 impl Offer {
     /// Moves the focus, or answers the offer.
     pub fn key(&mut self, key: Key) -> Option<Answer> {
-        match key {
+        match key.folded_digit() {
             Key::Up => self.not_now = false,
             Key::Down => self.not_now = true,
             // A digit answers with the option of that number, wherever the focus is

@@ -464,7 +464,7 @@ impl Shell<'_> {
             // (fixtures/terminal/screen-reader-120x40.json, ask and answer-1).
             state.keyed = true;
             if let (Some(_), Input::Key(key)) = (self.conversation.numbered_panel(), &input) {
-                match *key {
+                match key.folded_digit() {
                     Key::Char(digit) if digit.is_ascii_digit() => {
                         state.digits.push(digit);
                         return Vec::new();

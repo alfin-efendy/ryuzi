@@ -78,6 +78,18 @@ pub enum Key {
 }
 
 impl Key {
+    /// The key with a full-width digit as its ASCII one, as a numbered list reads it before it
+    /// chooses or toggles (chunk-wpg1dt0m.js `Nq`). A text input takes the key as it is.
+    pub(super) fn folded_digit(self) -> Key {
+        match self {
+            // U+FF10 to U+FF19 stand 0xFEE0 above '0' to '9'.
+            Self::Char(c @ '\u{ff10}'..='\u{ff19}') => {
+                char::from_u32(u32::from(c) - 0xfee0).map_or(self, Self::Char)
+            }
+            key => key,
+        }
+    }
+
     /// The key as the action table reads it: the decoded key the parser read for it, with its
     /// name and modifiers. Every encoding of a key (its byte, the kitty and the modifyOtherKeys
     /// forms) is one [`Key`], so the table and every handler read the same key. `None` for

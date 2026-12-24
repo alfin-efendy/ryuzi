@@ -390,7 +390,7 @@ impl Dialog {
         transcript: &mut Vec<Entry>,
     ) -> bool {
         if !self.has_plan() {
-            match key {
+            match key.folded_digit() {
                 Key::Up if self.past > 0 => self.past -= 1,
                 Key::Up => self.focus = (self.focus + 1) % 2,
                 Key::Down if self.focus == 1 => self.past += 1,
@@ -415,6 +415,12 @@ impl Dialog {
             Mode::BypassPermissions
         } else {
             Mode::AcceptEdits
+        };
+        // The feedback field takes a full-width digit as typed.
+        let key = if self.focus == 2 {
+            key
+        } else {
+            key.folded_digit()
         };
         match key {
             Key::PageDown | Key::PageUp | Key::WheelUp | Key::WheelDown => {

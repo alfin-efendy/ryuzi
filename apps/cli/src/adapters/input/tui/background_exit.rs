@@ -43,7 +43,7 @@ impl Dialog {
 
     /// Returns true to dismiss the dialog and stay in the Session.
     pub fn key(&mut self, key: Key) -> bool {
-        match key {
+        match key.folded_digit() {
             Key::Up => self.focus = Choice::Exit,
             Key::Down => self.focus = Choice::Stay,
             // A digit takes the option of that number, wherever the focus is

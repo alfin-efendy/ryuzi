@@ -479,7 +479,8 @@ impl Conversation {
                         }
                     }
                 }
-                match key {
+                // The rule's words and an amendment took their characters above.
+                match key.folded_digit() {
                     Key::CtrlO if prompt.call.name == "ToolSearch" => {
                         prompt.description_expanded = !prompt.description_expanded;
                     }
@@ -601,7 +602,7 @@ impl Conversation {
                 }
                 _ => {}
             },
-            Some(Panel::Switch(switch)) => match key {
+            Some(Panel::Switch(switch)) => match key.folded_digit() {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),
                 Key::Enter if switch.focus == 0 => self.accept(transcript),

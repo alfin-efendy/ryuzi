@@ -596,7 +596,7 @@ fn choose(key: Key, focus: &mut usize, count: usize) -> bool {
     if count == 0 {
         return false;
     }
-    match key {
+    match key.folded_digit() {
         Key::Up => *focus = (*focus + count - 1) % count,
         Key::Down => *focus = (*focus + 1) % count,
         Key::Enter => return true,

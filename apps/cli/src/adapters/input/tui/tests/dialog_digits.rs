@@ -107,6 +107,40 @@ fn digits_choose_in_the_exit_dialog() {
     }
 }
 
+/// `Nq` (chunk-wpg1dt0m.js) makes U+FF10 to U+FF19 the ASCII digits before a numbered list
+/// reads them, the exit dialog's and the fullscreen offer's among them. Built from the source,
+/// not recorded.
+#[test]
+fn full_width_digits_choose_in_the_exit_dialog_and_the_offer() {
+    for (digit, reader) in [('１', false), ('２', false), ('１', true)] {
+        let mut boot = Boot::default();
+        let (mut shell, _, _release) = started(&mut boot, 1);
+        if reader {
+            shell.reader = Some(shell::Reader::new(
+                reader::Settings::read(true, |_| None).unwrap(),
+            ));
+        }
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(shell.key(Key::CtrlC).is_empty());
+        let mut effects = shell.key(Key::Char(digit));
+        if reader {
+            assert!(effects.is_empty(), "{effects:?}");
+            effects = shell.key(Key::Enter);
+        }
+        if digit == '１' {
+            assert_eq!(effects, [Effect::Exit], "{reader}");
+        } else {
+            assert!(effects.is_empty(), "{effects:?}");
+            assert!(!shell.conversation.background_exit_open());
+        }
+    }
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic().shared()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.conversation.offer_fullscreen();
+    assert_eq!(shell.key(Key::Char('１')), [Effect::TryFullscreen]);
+}
+
 /// The screen-reader mode reads the exit dialog as a numbered prompt with an answer line, as the
 /// reference's list does there (chunk-yvcsrpsf.js `L$e`; no recording): a digit answers nothing
 /// until Enter, and Enter alone does nothing.
