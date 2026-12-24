@@ -10,6 +10,8 @@
 //! with guidance, Ryuzi's own words follow and are compared by the facts listed beside the test
 //! (ADR 0025, ADR 0079).
 
+use super::agent_gates::Gates;
+use super::monitor::provider;
 use super::worktree::{git, git_environment, ours, path_with_git, strings};
 use super::worktree_tools::{repository, with_origin};
 use super::{forward, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
@@ -31,6 +33,9 @@ fn recording() -> Value {
     ))
     .unwrap()
 }
+
+/// What only a sub-agent's requests hold: Ryuzi's instructions of a sub-agent.
+const CHILD: &str = "You are a sub-agent:";
 
 /// A recorded text as Ryuzi spells it (ADR 0087, ADR 0005).
 fn ryuzi(recorded: &str) -> String {
@@ -115,28 +120,41 @@ fn placed(value: &Value, ws: &str) -> Value {
     }
 }
 
-/// Runs the recorded case `name` in fresh directories prepared as it says, with its argv and its
-/// queue.
-fn launch(dirs: &FreshDirs, case: &Value, recorded: &Value) -> Run {
-    let ws = dirs.workspace.to_string_lossy().into_owned();
-    let mut mock_args = Vec::new();
-    for (n, event) in case["queueEvents"].as_array().unwrap().iter().enumerate() {
+/// The recorded case's replies as the mock's scripts, in the order of the recording. The replies
+/// of a background launch are routed: the Agent call, the Turn's reply after it and the
+/// notification Turn's go to the main conversation's requests, those between them to the
+/// sub-agent's, which wait until the Turn has ended. The Turn's request after the call and the
+/// sub-agent's first one leave together, so which of them reaches the mock first is not known.
+fn scripts(case: &Value, ws: &str) -> Vec<String> {
+    let events = case["queueEvents"].as_array().unwrap();
+    let background = events[0]["queuedToolUse"]["input"]["run_in_background"] == true;
+    let last = events.len() - 1;
+    let script = |(n, event): (usize, &Value)| {
         let script = match event.get("queuedToolUse") {
             Some(call) => tool_use_script(
                 &format!("msg_a_{n}"),
                 call["id"].as_str().unwrap(),
                 call["name"].as_str().unwrap(),
-                &placed(&call["input"], &ws).to_string(),
+                &placed(&call["input"], ws).to_string(),
             ),
             None => text_script(&format!("msg_a_{n}"), event["text"].as_str().unwrap()),
         };
-        let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
-        fs::write(&file, script).unwrap();
-        mock_args.push("--queue-events".to_owned());
-        mock_args.push(file.to_string_lossy().into_owned());
-    }
-    let mock_args: Vec<&str> = mock_args.iter().map(String::as_str).collect();
-    let mock = MockProvider::start_with(dirs.harness(), &mock_args);
+        match (background, n <= 1 || n == last) {
+            (false, _) => script,
+            (true, true) => format!("@unless {CHILD}\n\n{script}"),
+            (true, false) => format!("@match {CHILD}\n@hold {{gates}}/waiting\n\n{script}"),
+        }
+    };
+    events.iter().enumerate().map(script).collect()
+}
+
+/// Runs the recorded case `name` in fresh directories prepared as it says, with its argv and its
+/// queue.
+fn launch(dirs: &FreshDirs, case: &Value, recorded: &Value) -> Run {
+    let ws = dirs.workspace.to_string_lossy().into_owned();
+    let mut queue = scripts(case, &ws);
+    let gates = Gates::prepare(dirs.harness(), &mut queue);
+    let mock = provider(dirs, &[], &queue);
     let argv: Vec<&str> = case["argv"]
         .as_array()
         .unwrap()
@@ -157,9 +175,10 @@ fn launch(dirs: &FreshDirs, case: &Value, recorded: &Value) -> Run {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = command.spawn().expect("launch the packaged binary");
-    let pid = child.id();
-    let output = child.wait_with_output().unwrap();
+    let (pid, output) = gates.run(&mut command, |command| {
+        let child = command.spawn().expect("launch the packaged binary");
+        (child.id(), child.wait_with_output().unwrap())
+    });
     let bodies = mock
         .finish()
         .into_iter()
@@ -730,6 +749,45 @@ fn subagent_worktree_background_kept() {
     };
     let want = recorded_worktree("bg-write").expect("a recorded worktree");
     assert_eq!(notified_worktree(&names, &run), Some(want));
+}
+
+/// The Turn's request after a background launch and the sub-agent's first one leave together and
+/// reach the mock in either order. Each takes the replies of its own conversation, also when the
+/// sub-agent's request arrives first, and the sub-agent's first reply stays held until its gate
+/// opens. The mock handed its replies out by arrival: that request took the Turn's reply after the
+/// launch, and the Turn took the sub-agent's Write call (gate flake: mock replies by arrival while
+/// sub-agents run).
+#[test]
+fn background_mock_answers_each_request_whichever_arrives_first() {
+    let recorded = recording();
+    let case = &recorded["cases"]["bg-write"];
+    let dirs = FreshDirs::new();
+    let ws = dirs.workspace.to_string_lossy().into_owned();
+    let mut queue = scripts(case, &ws);
+    let _gates = Gates::prepare(dirs.harness(), &mut queue);
+    let mock = provider(&dirs, &[], &queue);
+    let prompt = json!({"role": "user", "content": "Delegate it."});
+    let call = json!({"type": "tool_use", "id": "toolu_a1", "name": "Agent", "input": {}});
+    let result = json!({"type": "tool_result", "tool_use_id": "toolu_a1", "content": "Launched"});
+    let launch = json!([
+        prompt,
+        {"role": "assistant", "content": [call]},
+        {"role": "user", "content": [result]},
+    ]);
+    let called = mock.ask(json!([prompt]));
+    // The sub-agent's first request reaches the mock before the Turn's.
+    let child = mock.send(json!([{"role": "user", "content": format!("{CHILD} Do the task.")}]));
+    let turn = mock.ask(launch);
+    fs::write(dirs.harness().join("waiting"), "").unwrap();
+    let child = child.answer();
+    assert_eq!(
+        [called, turn, child],
+        [
+            (200, String::new()),
+            (200, "DONE-26".to_owned()),
+            (200, String::new())
+        ]
+    );
 }
 
 /// AC5: isolation "remote" without a remote service runs in a worktree in a git repository, as
