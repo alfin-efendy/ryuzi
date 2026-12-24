@@ -1021,16 +1021,33 @@ fn wreq_post_with(
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Set after the response head, so stream idleness never limits connect or TLS setup.
+/// The idle limit is set after the response head, so stream idleness never limits connect or TLS
+/// setup. Until then reads and writes wait at most until the head's deadline, where there is one.
 #[derive(Default)]
 pub(super) struct ReadLimit {
     idle: std::sync::OnceLock<Duration>,
+    head: Option<Instant>,
     expired: AtomicBool,
 }
 
 impl ReadLimit {
+    /// A limit whose response head must arrive within `head` from now.
+    pub(super) fn head_within(head: Duration) -> Self {
+        Self {
+            head: Instant::now().checked_add(head),
+            ..Self::default()
+        }
+    }
+
+    /// Whether a wait ran out: for the response head, or for stream data after it.
     pub(super) fn expired(&self) -> bool {
         self.expired.load(Ordering::Relaxed)
+    }
+
+    /// The time left until the head's deadline, if there is one.
+    fn head_left(&self) -> Option<Duration> {
+        self.head
+            .map(|head| head.saturating_duration_since(Instant::now()))
     }
 }
 
@@ -1155,7 +1172,14 @@ impl Read for InterruptibleSocket {
                 return Err(io::ErrorKind::ConnectionAborted.into());
             }
             let Some(&idle) = limit.idle.get() else {
-                return Ok(Duration::MAX);
+                return match limit.head_left() {
+                    None => Ok(Duration::MAX),
+                    Some(left) if left.is_zero() => {
+                        limit.expired.store(true, Ordering::Relaxed);
+                        Err(io::ErrorKind::TimedOut.into())
+                    }
+                    Some(left) => Ok(left),
+                };
             };
             let waited = start.elapsed();
             if waited >= idle {
@@ -1172,7 +1196,18 @@ impl Write for InterruptibleSocket {
         if self.stop.is_set() {
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        self.socket.sending.write(buf)
+        // Under the head's deadline a send times out, which ends the wait for the head.
+        let written = self.socket.sending.write(buf);
+        if let Err(error) = &written {
+            let timed_out = matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            );
+            if timed_out && self.limit.head.is_some() {
+                self.limit.expired.store(true, Ordering::Relaxed);
+            }
+        }
+        written
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.sending.flush()
@@ -1230,7 +1265,8 @@ fn interruptible(
 }
 
 /// Wait below TLS and HTTP framing so every chunk received restarts the idle
-/// wait, even within an event.
+/// wait, even within an event. A `limit` made with [`ReadLimit::head_within`]
+/// also bounds the request and the wait for the response head.
 pub(super) fn post_stream(
     endpoint: &Endpoint,
     target: &str,
@@ -1250,6 +1286,9 @@ pub(super) fn post_stream(
         None,
         |peer| {
             let socket = TcpStream::connect((peer.hostname(), peer.port))?;
+            if let Some(left) = limit.head_left() {
+                socket.set_write_timeout(Some(left.max(Duration::from_millis(1))))?;
+            }
             interruptible(socket, stop, limit.clone())
         },
     )?;
@@ -2357,6 +2396,32 @@ mod tests {
             assert!(!limit.expired());
         });
         answer_after_silence(listener, client);
+    }
+
+    /// A streamed post under a head deadline gives up when no response head arrives in time,
+    /// and says the wait ran out (dogfood finding 26).
+    #[test]
+    fn a_streamed_post_gives_up_on_a_response_head_that_does_not_come() {
+        let (listener, endpoint) = listener();
+        let (done, finished) = std::sync::mpsc::channel();
+        let client = std::thread::spawn(move || {
+            let limit = Arc::new(ReadLimit::head_within(SILENCE));
+            let stop = Interrupt::default();
+            let idle = Duration::from_secs(30);
+            let started = Instant::now();
+            let response = post_stream(&endpoint, "/messages", &[], b"{}", &stop, idle, &limit);
+            let waited = started.elapsed();
+            assert!(matches!(response, Err(Failure::Exchange(_))));
+            assert!(limit.expired());
+            assert!(waited >= SILENCE, "gave up after {waited:?}");
+            done.send(()).unwrap();
+        });
+        let mut peer = BufReader::new(accept(&listener));
+        request_head(&mut peer);
+        finished
+            .recv_timeout(INTERRUPT_GUARD)
+            .expect("the client gave up on the response head");
+        client.join().unwrap();
     }
 
     #[test]

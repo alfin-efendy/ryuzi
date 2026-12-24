@@ -394,6 +394,10 @@ pub enum TurnError {
         usage: Box<Usage>,
         gateway: &'static str,
     },
+    /// The stream stopped arriving for its idle limit after the response started and before the
+    /// message was complete; holds the usage the Provider reported and whether a content block
+    /// had streamed, which the message says. The Turn is not re-sent (ADR 0009).
+    Stalled { usage: Box<Usage>, shown: bool },
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
@@ -451,6 +455,12 @@ pub enum Connection {
     Refused,
     /// The connection was closed or reset before the status line.
     Dropped,
+    /// No response head arrived within the first-byte window: the window, and on the request's
+    /// retry the longer window the retry had.
+    NoResponse {
+        waited: Duration,
+        retry: Option<Duration>,
+    },
     /// It could not be made for another reason, which this holds.
     Other(String),
 }
