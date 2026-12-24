@@ -6,11 +6,11 @@
 //! As in the recording, one queue answers the requests in order, each script waits before its
 //! first agent() call, and a PreToolUse hook puts the generated run ID into the calls that resume,
 //! which no queued reply can name. The mock routes each queued reply: a reply of the main
-//! conversation to a request that offers Workflow, an agent's to one that does not, so that the
-//! wait is not what keeps an agent's request from taking the Turn's reply. Ryuzi's hook also could
-//! name TaskStop's Task ID, which the recording could not: the replay leaves it as recorded, and
-//! the stop-then-resume test is Ryuzi's own, read from the source (chunk-8d7sd4x9.js `X`) and not
-//! measured.
+//! conversation to a request that offers Workflow, an agent's to one that does not and whose task
+//! is its call's, so that neither the wait nor the timers of parallel() decide which request takes
+//! which reply. Ryuzi's hook also could name TaskStop's Task ID, which the recording could not:
+//! the replay leaves it as recorded, and the stop-then-resume test is Ryuzi's own, read from the
+//! source (chunk-8d7sd4x9.js `X`) and not measured.
 //!
 //! Names, numbers, status words, the result, the log line and the schema's refusal follow the
 //! recording word for word. Prose the Model is sent is Ryuzi's own (ADR 0025 as amended by ADR
@@ -48,20 +48,52 @@ fn case(name: &str) -> Value {
     case
 }
 
-/// The queued replies of the recorded case `name` that an agent's request takes, numbered from 0:
-/// the recording's one queue holds them among the main conversation's, in the order its requests
-/// arrived. The three replies before the last one of `replay`, which no agent asks for, are left
-/// to the main conversation.
-fn agent_replies(name: &str) -> &'static [usize] {
+/// The queued replies of the recorded case `name` that an agent's request takes, numbered from 0,
+/// each with the task of the call it is for: the recording's one queue holds them among the main
+/// conversation's, in the order its requests arrived. The three replies before the last one of
+/// `replay`, which no agent asks for, are left to the main conversation.
+fn agent_replies(name: &str) -> &'static [(usize, &'static str)] {
     match name {
         "refusals" => &[],
-        "replay" => &[2, 3, 4, 11, 12, 15, 16, 17],
-        "failed" | "failed-once" | "slots-direct" => &[2, 3, 4, 7, 8],
-        "slots" => &[2, 3, 4, 5, 8, 9, 10],
-        "stopped" => &[4, 5, 8, 9],
-        "by-path" => &[2, 3, 4, 7],
-        "sessions" => &[2, 3, 4],
-        "ceiling" => &[2, 3, 6, 7],
+        "replay" => &[
+            (2, "ONE"),
+            (3, "TWO"),
+            (4, "THREE"),
+            (11, "TWO-EDITED"),
+            (12, "THREE"),
+            (15, "ONE-EDITED"),
+            (16, "TWO-EDITED"),
+            (17, "THREE"),
+        ],
+        "failed" | "failed-once" => &[
+            (2, "ONE"),
+            (3, "TWO"),
+            (4, "THREE"),
+            (7, "TWO"),
+            (8, "THREE"),
+        ],
+        "slots-direct" => &[
+            (2, "LEFT"),
+            (3, "MIDDLE"),
+            (4, "RIGHT"),
+            (7, "MIDDLE-EDITED"),
+            (8, "RIGHT"),
+        ],
+        "slots" => &[
+            (2, "LEFT"),
+            (3, "MIDDLE"),
+            (4, "RIGHT"),
+            (5, "LAST"),
+            (8, "MIDDLE-EDITED"),
+            (9, "RIGHT"),
+            (10, "LAST"),
+        ],
+        // The resumes are refused: AFTER of the first run takes the first reply the recording
+        // holds for AFTER, which it gave the resumed run, and the second stays.
+        "stopped" => &[(4, "HELD"), (5, "QUICK"), (8, "AFTER"), (9, "AFTER")],
+        "by-path" => &[(2, "ONE"), (3, "TWO"), (4, "THREE"), (7, "THREE-EDITED")],
+        "sessions" => &[(2, "ONE"), (3, "TWO"), (4, "THREE")],
+        "ceiling" => &[(2, "HELD"), (3, "QUICK"), (6, "HELD"), (7, "AFTER")],
         other => panic!("no agent replies listed for {other}"),
     }
 }
@@ -99,15 +131,27 @@ fn gate(dirs: &FreshDirs, name: &str) -> PathBuf {
     dirs.harness().join(name)
 }
 
-/// The queued reply `entry` as the mock takes it: an agent's goes to a request that does not offer
-/// Workflow, the main conversation's to one that does. A reply the recording held for the rest of
-/// the run waits at the gate `held`.
-fn script(dirs: &FreshDirs, n: usize, entry: &Value, agent: bool) -> String {
+/// The directives that send the queued reply `n` of `case` to the requests it is for: the main
+/// conversation's to a request that offers Workflow, an agent's to one that does not and, where
+/// the case names the call, whose task is that call's. The Turn's requests hold every prompt in
+/// the script of a Workflow call, so an agent's reply says what the Turn's lacks; its task ends the
+/// frame's text, so that its closing quote tells MIDDLE from MIDDLE-EDITED.
+fn routes(case: &Value, n: usize) -> Vec<String> {
+    let agents = case["agents"].as_array().unwrap();
+    let Some(agent) = agents.iter().find(|agent| agent[0] == n) else {
+        return vec![format!("@match {OFFERS_WORKFLOW}")];
+    };
+    let mut routes = vec![format!("@unless {OFFERS_WORKFLOW}")];
+    if let Some(task) = agent[1].as_str() {
+        routes.push(format!(r#"@match The task:\n  {task}""#));
+    }
+    routes
+}
+
+/// The queued reply `entry` as the mock takes it, for the requests `head` names. A reply the
+/// recording held for the rest of the run waits at the gate `held`.
+fn script(dirs: &FreshDirs, n: usize, entry: &Value, mut head: Vec<String>) -> String {
     let message = format!("msg_resume{n}");
-    let mut head = vec![match agent {
-        true => format!("@unless {OFFERS_WORKFLOW}"),
-        false => format!("@match {OFFERS_WORKFLOW}"),
-    }];
     let body = if let Some(text) = entry["text"].as_str() {
         text_script(&message, text)
     } else if let Some(call) = entry.get("toolUse") {
@@ -132,14 +176,14 @@ fn script(dirs: &FreshDirs, n: usize, entry: &Value, agent: bool) -> String {
 }
 
 /// The case's queued replies as the mock takes them, those of its `agents` routed to the requests
-/// of the agents and the others to the main conversation's. The Turn's request after a launch
-/// and the first agent's one leave within a script's wait of each other, so which of them reaches
-/// the mock first is not known.
+/// of their calls and the others to the main conversation's. The Turn's request after a launch
+/// and the first agent's one leave within a script's wait of each other, and the agents of
+/// parallel() start 400 to 800 ms apart by their timers, so which request reaches the mock first
+/// is not known.
 fn scripts(dirs: &FreshDirs, case: &Value) -> Vec<String> {
     let queue = case["queue"].as_array().unwrap();
-    let agents = case["agents"].as_array().unwrap();
     (queue.iter().enumerate())
-        .map(|(n, entry)| script(dirs, n, entry, agents.contains(&json!(n))))
+        .map(|(n, entry)| script(dirs, n, entry, routes(case, n)))
         .collect()
 }
 
@@ -577,11 +621,47 @@ fn a_resume_mock_answers_each_request_whichever_arrives_first() {
         {"role": "user", "content": [result]},
     ]);
     // The agent's first request reaches the mock before the Turn's.
-    let agent = mock.send(json!([{"role": "user", "content": "ONE"}]));
+    let agent = mock.send(asked("ONE"));
     let turn = mock.ask(launch);
     assert_eq!(
         [turn, agent.answer()],
         [(200, "LAUNCHED".to_owned()), (200, "a1".to_owned())]
+    );
+}
+
+/// What the mock answers the agents of the recorded case `name` when their requests reach it in
+/// the order `order`, one at a time, the held reply's gate open: the first text of each answer,
+/// told apart by a space.
+fn answers(name: &str, order: &[&str]) -> String {
+    let case = case(name);
+    let dirs = workspace(case["localSettings"]["permissions"].clone());
+    fs::write(gate(&dirs, "held"), "").unwrap();
+    let mock = provider(&dirs, &[], &scripts(&dirs, &case));
+    let texts: Vec<String> = (order.iter()).map(|task| mock.ask(asked(task)).1).collect();
+    texts.join(" ")
+}
+
+/// The first request of an agent whose task is `task`: the task ends its frame's text.
+fn asked(task: &str) -> Value {
+    let framed = format!("[Workflow task] A script computed it. The task:\n  {task}");
+    json!([{"role": "user", "content": framed}])
+}
+
+/// Agents that run at once start 400 to 800 ms apart by the script's timers, and a stall changes
+/// who asks first. Each takes the reply the recording gave its own call, in whichever order the
+/// requests reach the mock: LEFT, MIDDLE and RIGHT of parallel(), and the held HELD beside the
+/// quick QUICK. The mock handed its replies out by arrival: the last asked LEFT took the first
+/// reply, and QUICK took the reply held for HELD (gate flake: mock replies by arrival while
+/// sub-agents run).
+#[test]
+fn a_resume_mock_answers_each_agent_its_own_reply_whichever_asks_first() {
+    let slots = answers("slots", &["RIGHT", "MIDDLE", "LEFT", "LAST"]);
+    // MIDDLE is part of MIDDLE-EDITED, whose reply is another one.
+    let edited = answers("slots", &["MIDDLE-EDITED", "MIDDLE"]);
+    let held = answers("ceiling", &["QUICK", "HELD"]);
+    assert_eq!(
+        [slots, edited, held],
+        ["a3 a2 a1 a4", "b1 a2", "quick held"]
     );
 }
 
@@ -805,7 +885,7 @@ fn a_run_stopped_by_task_stop_is_resumed() {
         "env": case("replay")["env"],
         "localSettings": {"permissions": {"allow": ["Workflow", "TaskStop"]}},
         "queue": queue,
-        "agents": [3, 4, 7],
+        "agents": [[3, "HELD"], [4, "QUICK"], [7, "HELD"]],
     }));
     // TaskStop's ID, which this hook can name.
     let fill = r#"{"task_id":"__TASK__"}"#;
@@ -857,7 +937,7 @@ fn a_run_resumed_in_the_turn_that_was_told_of_its_end_keeps_its_usage_counted() 
         "env": case("replay")["env"],
         "localSettings": {"permissions": {"allow": ["Workflow"]}},
         "queue": queue,
-        "agents": [2],
+        "agents": [[2, "ONE"]],
     }))
     .play();
     let calls = played.calls();
@@ -908,7 +988,7 @@ fn a_failed_runs_note_names_the_call_that_resumes_it() {
         "env": case("replay")["env"],
         "localSettings": {"permissions": {"allow": ["Workflow"]}},
         "queue": queue,
-        "agents": [2],
+        "agents": [[2, "ONE"]],
     }))
     .play();
     let calls = played.calls();
@@ -968,7 +1048,7 @@ fn a_resumed_isolated_call_enters_its_kept_worktree() {
         "env": case("replay")["env"],
         "localSettings": {"permissions": {"allow": ["Workflow", "Write"]}},
         "queue": queue,
-        "agents": [2, 3, 6, 7],
+        "agents": [[2, null], [3, null], [6, null], [7, null]],
     }));
     stage.envs = git_environment(&stage.dirs);
     stage.envs.push(("PATH", path_with_git()));
@@ -1018,7 +1098,7 @@ fn an_isolated_call_the_ceiling_stopped_runs_again_in_its_worktree() {
         "env": recorded["env"],
         "localSettings": {"permissions": {"allow": ["Workflow", "Write"]}},
         "queue": queue,
-        "agents": [2, 5, 6],
+        "agents": [[2, null], [5, null], [6, null]],
     }));
     stage.envs = git_environment(&stage.dirs);
     stage.envs.push(("PATH", path_with_git()));

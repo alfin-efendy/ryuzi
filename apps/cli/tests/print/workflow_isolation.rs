@@ -208,6 +208,7 @@ impl Running {
             .replace(&ws, "{ws}")
             .replace(&slash, "{wsSlash}")
             .replace(&posix, "{wsPosix}")
+            .replace(&self.dirs.workspace_in_bash_tmp(), "{wsPosix}")
             .replace(&format!("(pid {})", self.pid), "(pid {pid})");
         if let Some(head) = &self.head {
             text = text.replace(head, "{head}").replace(&head[..7], "{head7}");

@@ -252,6 +252,7 @@ impl Names<'_> {
             .replace(&ws, "{ws}")
             .replace(&slash, "{wsSlash}")
             .replace(&posix, "{wsPosix}")
+            .replace(&self.dirs.workspace_in_bash_tmp(), "{wsPosix}")
             .replace(&format!("(pid {})", self.pid), "(pid {pid})");
         for (name, sha) in self.shas {
             text = text.replace(sha, &format!("{{{name}}}"));
