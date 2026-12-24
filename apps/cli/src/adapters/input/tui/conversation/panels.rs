@@ -229,6 +229,10 @@ impl Conversation {
         }
     }
 
+    pub fn help_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::Help(_)))
+    }
+
     pub fn powerup_open(&self) -> bool {
         matches!(self.panel, Some(Panel::Powerup(_)))
     }
