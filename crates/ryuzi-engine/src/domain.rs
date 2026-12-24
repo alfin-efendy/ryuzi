@@ -10,7 +10,8 @@
 //! of the terminal the shell runs in and what `/terminal-setup` does there, of naming a
 //! Session's git worktree, of launching a background Session and of what it may write, of what
 //! `/batch` and `/loop` ask for, of when a dynamic loop wakes, of a Session's inbox for local
-//! peers, and of the messages between the Sessions of a machine.
+//! peers, of the messages between the Sessions of a machine, and of the pictures a request carries
+//! after a Provider refused one for its size.
 
 pub mod action;
 pub mod agent;
@@ -21,6 +22,7 @@ pub mod context;
 pub mod cron;
 pub mod cross_session;
 pub mod fuzzy;
+pub mod image;
 pub mod instructions;
 pub mod isolation;
 pub mod job_report;

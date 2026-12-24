@@ -11,13 +11,14 @@ mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::retry::{Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
 use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned, SystemBlock};
+use crate::domain::image;
 use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
@@ -723,8 +724,14 @@ pub struct Outgoing {
     provider: Arc<dyn Provider>,
     credential: Credential,
     anthropic_fetch_model: Option<String>,
+    /// The Session's [`RemovedImages`], shared by every request about it.
+    removed_images: RemovedImages,
     pub request: Request,
 }
+
+/// The pictures a Session's requests carry replaced after a Provider refused one for its size:
+/// the main conversation's, a sub-agent's and a workflow agent's alike.
+type RemovedImages = Arc<Mutex<image::Removed>>;
 
 fn reasoning_origin(provider: &dyn Provider, key: &Credential, model: &str) -> [String; 2] {
     [
@@ -751,11 +758,13 @@ fn retain_reasoning(messages: &mut Vec<Message>, keep: impl Fn(&[String; 2]) -> 
 }
 
 /// The prompt's route may differ from the responder after fallback. Each block keeps its origin
-/// through tool rounds, rewinds and journal replay, and goes only back to it.
+/// through tool rounds, rewinds and journal replay, and goes only back to it. The pictures are
+/// sent as [`fitting`] sends them.
 fn dispatch(
     provider: &dyn Provider,
     key: &Credential,
     request: &mut Request,
+    removed: &Mutex<image::Removed>,
     delta: &mut dyn FnMut(Delta),
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
@@ -763,7 +772,7 @@ fn dispatch(
     let origin = reasoning_origin(provider, key, &request.model);
     retain_reasoning(&mut request.messages, |source| source == &origin);
     let limits = provider.model_limits(&request.model, key);
-    let mut reply = match provider.stream(request, key, delta, event, interrupt) {
+    let mut reply = match fitting(provider, key, request, removed, delta, event, interrupt) {
         Ok(reply) => reply,
         Err(mut error) => {
             if let TurnError::Dropped { usage, .. } | TurnError::Stalled { usage, .. } = &mut error
@@ -780,6 +789,45 @@ fn dispatch(
         }
     }
     Ok(reply)
+}
+
+/// Sends `request` with the pictures `removed` holds replaced. A request refused for a picture
+/// over the many-image limit goes again with each picture over the limit replaced, failing that
+/// with the pictures of the latest message that carries any replaced, at most
+/// [`image::LATEST_REPLACEMENTS`] times; `removed` keeps them replaced for the Session's later
+/// requests (chunk-apeq4vjx.js, `xar`). A refusal with nothing left to replace ends the request.
+fn fitting(
+    provider: &dyn Provider,
+    key: &Credential,
+    request: &mut Request,
+    removed: &Mutex<image::Removed>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let removed = || removed.lock().unwrap_or_else(|p| p.into_inner());
+    removed().apply(&mut request.messages);
+    let mut latest = 0;
+    loop {
+        let answer = match provider.stream(request, key, delta, event, interrupt) {
+            Err(TurnError::Answered(answer)) if !interrupt.is_set() => answer,
+            result => return result,
+        };
+        let refusal = (answer.status == 400)
+            .then(|| image::dimension_limit(&answer.message))
+            .flatten();
+        let replaced = refusal.is_some_and(|(limit, reason)| {
+            let mut removed = removed();
+            removed.over(&mut request.messages, limit, reason)
+                || (latest < image::LATEST_REPLACEMENTS && {
+                    latest += 1;
+                    removed.latest(&mut request.messages, reason)
+                })
+        });
+        if !replaced {
+            return Err(TurnError::Answered(answer));
+        }
+    }
 }
 
 impl Outgoing {
@@ -853,6 +901,7 @@ impl Outgoing {
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
+            removed_images: self.removed_images.clone(),
             request: Request {
                 model,
                 messages: Vec::new(),
@@ -901,6 +950,7 @@ impl Outgoing {
             provider,
             credential,
             &mut request,
+            &self.removed_images,
             &mut |_| {},
             event,
             &interrupt.for_turn(turn),
@@ -1019,6 +1069,7 @@ impl Outgoing {
                     provider,
                     credential,
                     &mut request,
+                    &self.removed_images,
                     &mut |_| {},
                     &mut |_| {},
                     &interrupt.for_turn(self.helper_turn("compaction")),
@@ -1077,7 +1128,9 @@ impl Outgoing {
         }
         let interrupt = &interrupt.for_turn(self.turn.clone());
         if let Some(attempts) = &self.attempts {
-            return attempts.send(request, self.inventory.as_ref(), delta, event, interrupt);
+            let inventory = self.inventory.as_ref();
+            let removed = &self.removed_images;
+            return attempts.send(request, inventory, removed, delta, event, interrupt);
         }
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(&request.model);
@@ -1086,6 +1139,7 @@ impl Outgoing {
             &*self.provider,
             &self.credential,
             &mut request,
+            &self.removed_images,
             delta,
             event,
             interrupt,
@@ -1393,6 +1447,8 @@ pub struct Chat {
     inventory: Option<Inventory>,
     /// The context a submitted prompt's request carries.
     context: Arc<Context>,
+    /// The Session's; another Session starts with none.
+    removed_images: RemovedImages,
 }
 
 impl Chat {
@@ -1413,6 +1469,7 @@ impl Chat {
             session_id: None,
             inventory: None,
             context: Arc::default(),
+            removed_images: RemovedImages::default(),
         }
     }
 
@@ -2273,6 +2330,7 @@ impl Chat {
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
+            removed_images: self.removed_images.clone(),
             request: Request {
                 model,
                 messages,
@@ -2296,6 +2354,7 @@ impl Chat {
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
+            removed_images: self.removed_images.clone(),
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -2412,7 +2471,7 @@ impl Chat {
     }
 
     pub fn restore_history(&mut self, history: Vec<Message>, summarized_prefix: bool) {
-        self.session.restore(history);
+        self.restore(history);
         self.session.summarized_prefix = summarized_prefix;
     }
 
@@ -2522,9 +2581,10 @@ impl Chat {
     }
 
     /// The Session reopened from its journal holds `history`, which the next prompt's request
-    /// carries before it.
+    /// carries before it, with no picture replaced yet.
     pub fn restore(&mut self, history: Vec<Message>) {
         self.session.restore(history);
+        self.removed_images = RemovedImages::default();
     }
 
     /// The Session reopened from its journal holds `history`, as [`Chat::restore`] gives it, for
@@ -2544,6 +2604,7 @@ impl Chat {
                     model: consent.target,
                 }
             })?;
+        self.removed_images = RemovedImages::default();
         self.session.summarized_prefix = reopened.summarized_prefix;
         self.restore_context(reopened);
         Ok(())

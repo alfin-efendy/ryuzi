@@ -642,6 +642,36 @@ pub fn hidden(part: &str) -> bool {
     false
 }
 
+/// `part` split where its command starts: the variable assignments it begins with as written
+/// (`NAME=value`, `NAME+=value` or `NAME[index]=value`, each one word as the shell splits words,
+/// its quotes kept), with the blanks after them, and the command after them, empty when there is
+/// none. These are the words the comparator keeps as the command's assignments
+/// (chunk-10hp9tet.js `dr`: the `variable_assignment` nodes before the command's name).
+pub fn leading_assignments(part: &str) -> (&str, &str) {
+    let assignment = |word: &str| {
+        let name = word.trim_start_matches(|c: char| c == '_' || c.is_ascii_alphanumeric());
+        let after = match name.strip_prefix('[') {
+            Some(index) => index.split_once(']').map_or("", |(_, after)| after),
+            None => name,
+        };
+        word.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
+            && (after.starts_with('=') || after.starts_with("+="))
+    };
+    let mut start = None;
+    for ((at, _), entry) in part.char_indices().zip(lex(part).0) {
+        match (word_space(&entry), start) {
+            (true, Some(from)) if assignment(&part[from..at]) => start = None,
+            (true, Some(from)) => return part.split_at(from),
+            (false, None) => start = Some(at),
+            _ => {}
+        }
+    }
+    match start {
+        Some(from) if !assignment(&part[from..]) => part.split_at(from),
+        _ => (part, ""),
+    }
+}
+
 /// Whether the redirection whose operator starts at `at` copies or closes a descriptor
 /// (`>&2`, `2<&0`, `>&-`) or targets `/dev/null`, so that it touches no file.
 fn harmless_redirection(read: &[(char, Read)], at: usize) -> bool {

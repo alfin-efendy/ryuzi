@@ -104,15 +104,70 @@ fn plain_prefix_word(word: &str) -> bool {
 /// with a wildcard (`Bash(ping *)`, fixtures/authorization/bash-repeat-approval-120x40.json), or
 /// its first two words when a single command begins with two plain words separated by a space
 /// (`Bash({w1} {w2} *)`, fixtures/authorization/prompt-choice-wrap-120x40-80x24.json; comparator
-/// `d9s`/`eMr`/`tMr` in `chunk-apeq4vjx.js`). A command whose text hides what it does gets none,
-/// since the rule would not allow it.
+/// `d9s`/`eMr`/`tMr` in `chunk-apeq4vjx.js`). The words are the command's after the assignments it
+/// begins with, which the rule keeps before them as written, so that it allows no other command
+/// behind them; assignments with no command after them get none (comparator `ipe`,
+/// option-label-urls-120x40.json, permission_plain). Behind a wrapper whose command the
+/// comparator reads, the rule keeps the wrapper's words and then that command's own
+/// ([`wrapped_prefix`]). A rule that would end in a wrapper's own words gets none, since it would
+/// allow any command after them, and so does a command whose text hides what it does, since the
+/// rule would not allow it.
 fn lasting_rule(part: &str, single_command: bool) -> Option<Rule> {
     if permission::hidden(part) {
         return None;
     }
-    let first = part.split_whitespace().next()?;
+    let prefix = offered_prefix(part, single_command, 0)?;
+    if permission::ends_in_wrapper(&prefix) {
+        return None;
+    }
+    Some(Rule {
+        tool: "Bash".to_owned(),
+        content: Some(format!("{prefix} *")),
+    })
+}
+
+/// The words a rule offered for `command` begins with, `depth` wrappers inside the asked command
+/// (comparator `ipe`): the assignments it begins with as written, then the words of a wrapper the
+/// comparator reads or else the command's own prefix. None without a command, or past the third
+/// wrapper, where `ipe` gives no prefix.
+fn offered_prefix(command: &str, single_command: bool, depth: usize) -> Option<String> {
+    if depth > 2 {
+        return None;
+    }
+    let (assignments, command) = permission::leading_assignments(command.trim_start());
+    let words = words_at(command);
+    let &(_, first) = words.first()?;
+    let prefix = match first {
+        "nice" | "timeout" | "time" | "nohup" | "srun" => {
+            wrapped_prefix(command, &words, single_command, depth)?
+        }
+        _ => own_prefix(command, first, single_command),
+    };
+    Some(format!("{assignments}{prefix}"))
+}
+
+/// The blank-separated words of `text`, each with the offset it starts at.
+fn words_at(text: &str) -> Vec<(usize, &str)> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
+        match (c.is_whitespace(), start) {
+            (false, None) => start = Some(at),
+            (true, Some(from)) => {
+                words.push((from, &text[from..at]));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    words
+}
+
+/// A command's own prefix: its first word, or its first two when a single command begins with
+/// two plain words separated by a space.
+fn own_prefix(command: &str, first: &str, single_command: bool) -> String {
     if single_command && plain_prefix_word(first) {
-        if let Some(after_first) = part
+        if let Some(after_first) = command
             .strip_prefix(first)
             .and_then(|rest| rest.strip_prefix(' '))
         {
@@ -122,18 +177,57 @@ fn lasting_rule(part: &str, single_command: bool) -> Option<Rule> {
                         .strip_prefix(second)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
                 {
-                    return Some(Rule {
-                        tool: "Bash".to_owned(),
-                        content: Some(format!("{first} {second} *")),
-                    });
+                    return format!("{first} {second}");
                 }
             }
         }
     }
-    Some(Rule {
-        tool: "Bash".to_owned(),
-        content: Some(format!("{first} *")),
-    })
+    first.to_owned()
+}
+
+/// The words the comparator offers for a wrapper and the command it runs (chunk-apeq4vjx.js
+/// `rMr`). For `timeout`, `time`, `nohup` and `srun`, whose built-in specs (`J_n`) have a command
+/// argument, these are the words before that argument as written and then the command's own. For
+/// `nice` (`nMr`), they are `nice` and the own words of the first word that is not an option, a
+/// number or an assignment, with the words skipped left out as `rMr` leaves them. None where `rMr`
+/// finds no command, and where an option or assignment comes before the command argument:
+/// `rMr` counts those words by position and would take a wrong word for the command.
+fn wrapped_prefix(
+    command: &str,
+    words: &[(usize, &str)],
+    single_command: bool,
+    depth: usize,
+) -> Option<String> {
+    let (wrapper, args) = (words[0].1, &words[1..]);
+    let inner = |at: usize| offered_prefix(&command[at..], single_command, depth + 1);
+    // F_n in chunk-apeq4vjx.js.
+    let assignment = |word: &str| {
+        word.split_once('=').is_some_and(|(name, _)| {
+            name.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
+                && name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric())
+        })
+    };
+    if wrapper == "nice" {
+        let (skipped, &(at, _)) = args.iter().enumerate().find(|(_, (_, word))| {
+            !word.starts_with('-') && !word.bytes().all(|b| b.is_ascii_digit()) && !assignment(word)
+        })?;
+        let inner = inner(at)?;
+        return Some(if skipped == 0 {
+            format!("{}{inner}", &command[..at])
+        } else {
+            format!("{wrapper} {inner}")
+        });
+    }
+    let position = usize::from(wrapper == "timeout");
+    let &(at, _) = args.get(position)?;
+    let moved = args[..=position]
+        .iter()
+        .any(|(_, word)| word.starts_with('-'))
+        || args[..position].iter().any(|(_, word)| assignment(word));
+    if moved {
+        return None;
+    }
+    Some(format!("{}{}", &command[..at], inner(at)?))
 }
 
 /// The first input member `call` carries that its tool's schema in [`TOOLS`] does not name, for
@@ -2112,11 +2206,350 @@ mod tests {
         }
     }
 
+    fn assignment_places() -> Places {
+        Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: None,
+        }
+    }
+
+    /// What the prompt for the Bash `command` offers as its second choice, from no rule.
+    fn offered(command: &str) -> Offer {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), assignment_places(), &mut memory);
+        let input = serde_json::json!({ "command": command }).to_string();
+        let Check::Ask(question) = actions.check(&call("t1", "Bash", &input)) else {
+            panic!("{command} needs approval")
+        };
+        question.offer
+    }
+
+    /// The commands of `commands` that `rule`, saved for the Session, allows.
+    fn allowed_by<'a>(rule: &Rule, commands: &[&'a str]) -> Vec<&'a str> {
+        let mut policy = Policy::default();
+        policy.add(permission::Kind::Allow, rule.clone(), Source::Session);
+        let places = assignment_places();
+        let allows = |command: &&str| {
+            let decision = policy.decide(permission::Call::Bash(command), &places);
+            matches!(decision, Decision::Allow(_))
+        };
+        commands.iter().copied().filter(allows).collect()
+    }
+
+    /// The comparator offers the assignments before a command as written, joined by a blank, and
+    /// then the command's own prefix (chunk-apeq4vjx.js `ipe`, the assignments from
+    /// chunk-10hp9tet.js `dr`): each rule allows its command and none outside its prefix.
+    #[test]
+    fn a_rule_behind_assignments_keeps_them_and_the_commands_own_prefix() {
+        for (asked, rule, also, outside) in [
+            (
+                "A=1 B=two ./run.sh",
+                "Bash(A=1 B=two ./run.sh *)",
+                "A=1 B=two ./run.sh --fast",
+                ["A=1 B=two rm -rf x", "A=1 B=two sh -c id", "./run.sh"],
+            ),
+            (
+                r#"MSG="a b" ./run.sh"#,
+                r#"Bash(MSG="a b" ./run.sh *)"#,
+                r#"MSG="a b" ./run.sh --fast"#,
+                [
+                    r#"MSG="a b" rm -rf x"#,
+                    "MSG=a rm -rf x",
+                    r#"MSG="a b" sh -c id"#,
+                ],
+            ),
+            (
+                "NOTE='x y' COUNT+=2 ./run.sh",
+                "Bash(NOTE='x y' COUNT+=2 ./run.sh *)",
+                "NOTE='x y' COUNT+=2 ./run.sh --fast",
+                [
+                    "NOTE='x y' COUNT+=2 rm -rf x",
+                    "NOTE='x y' rm -rf x",
+                    "NOTE='x y' COUNT+=2 sh -c id",
+                ],
+            ),
+            (
+                "ITEMS[0]=a ./run.sh",
+                "Bash(ITEMS[0]=a ./run.sh *)",
+                "ITEMS[0]=a ./run.sh --fast",
+                ["ITEMS[0]=a rm -rf x", "ITEMS[0]=a sh -c id", "./run.sh"],
+            ),
+            // A single command whose own prefix takes two words keeps both (chunk-apeq4vjx.js
+            // `d9s`, as recorded without an assignment in prompt-option-clicks-120x40.json:
+            // `npm run *` for `npm run build`).
+            (
+                "APP_MODE=test npm run build",
+                "Bash(APP_MODE=test npm run *)",
+                "APP_MODE=test npm run lint",
+                [
+                    "APP_MODE=test npm install x",
+                    "APP_MODE=test rm -rf x",
+                    "npm run build",
+                ],
+            ),
+            (
+                "APP_MODE=test git commit -m note",
+                "Bash(APP_MODE=test git commit *)",
+                "APP_MODE=test git commit -m other",
+                [
+                    "APP_MODE=test git push",
+                    "APP_MODE=test sh -c id",
+                    "git commit -m note",
+                ],
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &[asked, also]), [asked, also]);
+            assert_eq!(allowed_by(&offered, &outside), [""; 0], "{asked}");
+        }
+    }
+
+    /// In a compound command the comparator reads the assignments of each part with that part
+    /// (chunk-apeq4vjx.js `Zod` calls `ipe` for each part): the part that is asked about keeps its
+    /// own, and the assignments of another part are not offered.
+    #[test]
+    fn a_rule_for_one_part_keeps_that_parts_assignments() {
+        for (asked, rule, outside) in [
+            (
+                "API_URL=https://example.invalid/a ./run.sh && ./other.sh",
+                "Bash(API_URL=https://example.invalid/a ./run.sh *)",
+                "API_URL=https://example.invalid/a rm -rf x",
+            ),
+            (
+                "echo ok && API_URL=https://example.invalid/a ./run.sh",
+                "Bash(API_URL=https://example.invalid/a ./run.sh *)",
+                "API_URL=https://example.invalid/a sh -c id",
+            ),
+            (
+                "API_URL=https://example.invalid/a ./run.sh | ./other.sh",
+                "Bash(API_URL=https://example.invalid/a ./run.sh *)",
+                "API_URL=https://example.invalid/a curl https://example.invalid/b",
+            ),
+            (
+                "./other.sh; API_URL=https://example.invalid/a ./run.sh",
+                "Bash(./other.sh *)",
+                "rm -rf x",
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &[outside]), [""; 0], "{asked}");
+        }
+    }
+
+    /// Assignments with no command after them have no command prefix, and the comparator offers
+    /// no prefix rule for them (chunk-apeq4vjx.js `ipe`: `commandPrefix:null` without a command
+    /// node).
+    #[test]
+    fn assignments_alone_offer_no_rule() {
+        for asked in ["API_URL=https://example.invalid/a", "A=1 B=two"] {
+            assert_eq!(offered(asked), Offer::Nothing, "{asked}");
+        }
+    }
+
+    /// Behind a wrapper whose command it reads (chunk-apeq4vjx.js `rMr`: `nice` from `nMr`, and
+    /// `timeout`, `time`, `nohup` and `srun`, whose built-in specs in `J_n` have a command
+    /// argument), the comparator offers the wrapper's words before that command as written and
+    /// then the command's own prefix: each rule allows its command and no other behind the wrapper.
+    #[test]
+    fn a_rule_behind_a_wrapper_keeps_its_words_and_the_wrapped_commands_own_prefix() {
+        for (asked, rule, also, outside) in [
+            (
+                "timeout 5 ./run.sh",
+                "Bash(timeout 5 ./run.sh *)",
+                "timeout 5 ./run.sh --fast",
+                [
+                    "timeout 5 rm -rf x",
+                    "timeout 5 sh -c id",
+                    "timeout 5 curl https://example.invalid/b",
+                ],
+            ),
+            (
+                "timeout 5s npm run build",
+                "Bash(timeout 5s npm run *)",
+                "timeout 5s npm run lint",
+                [
+                    "timeout 5s rm -rf x",
+                    "timeout 5s sh -c id",
+                    "timeout 5s curl https://example.invalid/b",
+                ],
+            ),
+            (
+                "nice ./run.sh",
+                "Bash(nice ./run.sh *)",
+                "nice ./run.sh --fast",
+                [
+                    "nice rm -rf x",
+                    "nice sh -c id",
+                    "nice curl https://example.invalid/b",
+                ],
+            ),
+            (
+                "nohup ./run.sh",
+                "Bash(nohup ./run.sh *)",
+                "nohup ./run.sh --fast",
+                [
+                    "nohup rm -rf x",
+                    "nohup sh -c id",
+                    "nohup curl https://example.invalid/b",
+                ],
+            ),
+            (
+                "srun ./run.sh",
+                "Bash(srun ./run.sh *)",
+                "srun ./run.sh --fast",
+                [
+                    "srun rm -rf x",
+                    "srun sh -c id",
+                    "srun curl https://example.invalid/b",
+                ],
+            ),
+            // `ipe` keeps the assignments before the wrapper, and `rMr` reads a wrapper inside
+            // another.
+            (
+                "A=1 timeout 5 ./run.sh",
+                "Bash(A=1 timeout 5 ./run.sh *)",
+                "A=1 timeout 5 ./run.sh --fast",
+                [
+                    "A=1 timeout 5 rm -rf x",
+                    "A=1 timeout 5 sh -c id",
+                    "A=1 timeout 5 curl https://example.invalid/b",
+                ],
+            ),
+            (
+                "nice timeout 5 ./run.sh",
+                "Bash(nice timeout 5 ./run.sh *)",
+                "nice timeout 5 ./run.sh --fast",
+                [
+                    "nice timeout 5 rm -rf x",
+                    "nice timeout 5 sh -c id",
+                    "nice curl https://example.invalid/b",
+                ],
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &[asked, also]), [asked, also]);
+            assert_eq!(allowed_by(&offered, &outside), [""; 0], "{asked}");
+        }
+    }
+
+    /// `time` gets `rMr`'s rule too, and it allows no other command behind `time`. Ryuzi's matcher
+    /// also decides the command after the reserved word `time` alone (shell_lexing
+    /// `opened_groups`), so no wildcard rule allows `time ./run.sh` itself, as `time *` did not
+    /// before; the comparator's matcher allows it (`p4` tries the command as written and with
+    /// `CA`'s `time` stripped).
+    #[test]
+    fn a_rule_behind_time_is_the_comparators_and_allows_no_other_command() {
+        let asked = "time ./run.sh";
+        let Offer::Rule(offered) = offered(asked) else {
+            panic!("no rule offered for {asked}")
+        };
+        assert_eq!(offered, Rule::parse("Bash(time ./run.sh *)").unwrap());
+        let outside = [
+            "time rm -rf x",
+            "time sh -c id",
+            "time curl https://example.invalid/b",
+        ];
+        assert_eq!(allowed_by(&offered, &outside), [""; 0]);
+    }
+
+    /// `rMr` reads `nice`'s options (`-n 10`, `-10`) only to skip them, so its rule names `nice`
+    /// and the command's own prefix without them. That rule does not allow the asked command
+    /// itself, in the comparator either (its matcher tries the command as written and with `CA`'s
+    /// wrappers stripped), and it allows no other command behind `nice`.
+    #[test]
+    fn a_rule_behind_nice_leaves_out_its_options_as_the_comparator_does() {
+        for (asked, rule, allowed, outside) in [
+            (
+                "nice -n 10 ./run.sh",
+                "Bash(nice ./run.sh *)",
+                ["nice ./run.sh", "nice ./run.sh --fast"],
+                [
+                    "nice -n 10 rm -rf x",
+                    "nice -n 10 sh -c id",
+                    "nice curl https://example.invalid/b",
+                ],
+            ),
+            (
+                "nice -10 npm test",
+                "Bash(nice npm test *)",
+                ["nice npm test", "nice npm test --watch"],
+                ["nice -10 rm -rf x", "nice sh -c id", "nice npm install x"],
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &allowed), allowed);
+            assert_eq!(allowed_by(&offered, &[asked]), [""; 0], "{asked}");
+            assert_eq!(allowed_by(&offered, &outside), [""; 0], "{asked}");
+        }
+    }
+
+    /// Where the comparator's rule would end in a wrapper's own words, and so allow any command
+    /// after them, Ryuzi offers none: `env`, `sudo` and `stdbuf`, whose command `rMr` does not
+    /// read (`d9s` offers `env A=x *`, `env *`, `sudo *`, `stdbuf *` and `timeout 5 env A=x *`);
+    /// an option before the wrapped command, since `rMr` counts the words before it by position
+    /// (`timeout 5 *`, `timeout 5 10 *`, `time -p *`, `nohup -- *`, `srun -n 4 *`); a wrapper with
+    /// no command (`timeout *`, `nice *`); and wrappers nested past `ipe`'s depth, for which it
+    /// has no prefix.
+    #[test]
+    fn a_rule_that_would_allow_any_command_behind_a_wrapper_is_not_offered() {
+        for asked in [
+            "env A=x ./run.sh",
+            "env ./run.sh",
+            "sudo ./run.sh",
+            "stdbuf -oL ./run.sh",
+            "timeout 5 env A=x ./run.sh",
+            "timeout --preserve-status 5 ./run.sh",
+            "timeout -k 5 10 ./run.sh",
+            "time -p ./run.sh",
+            "nohup -- ./run.sh",
+            "srun -n 4 ./run.sh",
+            "timeout 5",
+            "nice",
+            "nice nice nice ./run.sh",
+        ] {
+            assert_eq!(offered(asked), Offer::Nothing, "{asked}");
+        }
+    }
+
+    /// In a compound command the asked part behind a wrapper keeps the wrapper and its command.
+    #[test]
+    fn a_rule_for_a_wrapped_part_keeps_the_wrapper() {
+        for (asked, rule, outside) in [
+            (
+                "timeout 5 ./run.sh && ./other.sh",
+                "Bash(timeout 5 ./run.sh *)",
+                "timeout 5 rm -rf x",
+            ),
+            (
+                "echo ok && nice ./run.sh",
+                "Bash(nice ./run.sh *)",
+                "nice sh -c id",
+            ),
+        ] {
+            let Offer::Rule(offered) = offered(asked) else {
+                panic!("no rule offered for {asked}")
+            };
+            assert_eq!(offered, Rule::parse(rule).unwrap(), "{asked}");
+            assert_eq!(allowed_by(&offered, &[outside]), [""; 0], "{asked}");
+        }
+    }
+
     /// option-label-urls-120x40.json, permission_plain: behind an assignment the comparator offers
     /// the assignment and the command's own prefix (chunk-apeq4vjx.js `ipe`), so its rule allows no
     /// other command there.
     #[test]
-    #[ignore = "F08 defect: the offered rule ends at the assignment and allows every command after it"]
     fn a_rule_offered_behind_an_assignment_allows_no_other_command() {
         let places = Places {
             working: vec![PathBuf::from(r"D:\p\ws")],
