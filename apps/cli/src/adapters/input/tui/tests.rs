@@ -511,7 +511,11 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         spelling: super::spelling::Spelling::new(&Default::default()),
         registration: None,
         selection: Default::default(),
-        links: super::reply_links::Links::default(),
+        links: {
+            let mut links = super::reply_links::Links::default();
+            links.open = Box::new(|target| panic!("a test would open {target}"));
+            links
+        },
         expanded: Default::default(),
         drawn_message: None,
         draft_press: None,

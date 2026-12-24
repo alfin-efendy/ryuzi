@@ -456,42 +456,8 @@ fn agents_mock_answers_each_request_whichever_arrives_first() {
         user("Say BETA."),
         launched,
     ]
-    .map(|messages| first_text(&mock, messages));
+    .map(|messages| mock.ask(messages).1);
     assert_eq!(texts, ["", "held", "held", "LAUNCHED"]);
-}
-
-/// The text of the first text delta of the mock's streamed reply to a request of `messages`, or
-/// nothing when the reply stops without one.
-fn first_text(mock: &MockProvider, messages: Value) -> String {
-    use std::io::{BufRead, BufReader, Write};
-    let body = json!({"model":"claude-opus-5-5","max_tokens":64,"stream":true,
-        "messages":messages})
-    .to_string();
-    let mut stream = std::net::TcpStream::connect(("127.0.0.1", mock.port())).unwrap();
-    stream
-        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
-        .unwrap();
-    write!(
-        stream,
-        "POST /v1/messages HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\n\
-         content-length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    for line in BufReader::new(stream).lines() {
-        let line = line.unwrap();
-        let Some(data) = line.strip_prefix("data: ") else {
-            continue;
-        };
-        let event: Value = serde_json::from_str(data).unwrap();
-        if event["delta"]["type"] == "text_delta" {
-            return event["delta"]["text"].as_str().unwrap().to_owned();
-        }
-        if event["type"] == "message_stop" {
-            break;
-        }
-    }
-    String::new()
 }
 
 /// The recording's command (`commandFile`) in Bash: per call a line that is not JSON, an unknown

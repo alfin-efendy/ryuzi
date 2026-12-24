@@ -2063,6 +2063,7 @@ impl Shell<'_> {
         // (fixtures/terminal/wheel-scroll-120x40.json).
         let moved = match key {
             Key::WheelUp | Key::WheelDown if !panel => {
+                process::report_wheel_read(read);
                 let rows = self.conversation.wheel.rows(key == Key::WheelUp, read);
                 Some(if key == Key::WheelUp {
                     start.min(limit).saturating_sub(rows)
@@ -2764,7 +2765,7 @@ impl Shell<'_> {
             // (fixtures/terminal/screen-reader-120x40.json, firstWritten).
             console.start_inline()?;
             terminal::write(&format!(
-                "[?25h{}
+                "\x1b[?25h{}
 ",
                 reader.settings.banner()
             ))?;

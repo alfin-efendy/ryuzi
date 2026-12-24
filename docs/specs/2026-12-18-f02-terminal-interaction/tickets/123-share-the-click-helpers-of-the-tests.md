@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/123
 type: task
 title: "Share the click helpers of the tests"
-status: ready-for-agent
+status: done
 blocked_by: [112, 122]
 covers: []
 areas: [terminal/click-test-helpers]

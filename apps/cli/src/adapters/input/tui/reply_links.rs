@@ -21,12 +21,7 @@ pub(super) struct Links {
 impl Default for Links {
     fn default() -> Self {
         Self {
-            open: Box::new(|target| {
-                if cfg!(test) {
-                    panic!("a test would open {target}");
-                }
-                log_failed_start(opener::open(target));
-            }),
+            open: Box::new(|target| log_failed_start(opener::open(target))),
             vscode: terminal::in_vscode(),
             pending: None,
         }

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/124
 type: task
 title: "Composer and renderer tests wait for the frame they compare"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [terminal/composer-test-waits]

@@ -1489,3 +1489,18 @@ fn without_highlighting_no_line_is_tokenized() {
     .join()
     .unwrap();
 }
+
+/// JavaScript's white space around a colour's numbers: U+0085 is none of it.
+#[test]
+fn a_custom_colour_takes_javascripts_white_space_around_its_numbers() {
+    for (mark, space) in [
+        ('\u{feff}', true),
+        ('\u{85}', false),
+        ('\u{a0}', true),
+        ('\u{3000}', true),
+    ] {
+        let value = format!("rgb({mark}1,{mark}2,3{mark})");
+        let colour = matches!(token(&value), Token::Colour(_));
+        assert_eq!(colour, space, "{mark:?}");
+    }
+}

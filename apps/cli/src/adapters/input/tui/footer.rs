@@ -72,6 +72,7 @@ fn clean(text: &str) -> String {
         .chars()
         .filter(|c| !c.is_control())
         .collect::<String>();
+    // Not `javascript::trim`, which keeps U+0085 where this removes it.
     text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
         .to_owned()
 }
@@ -821,5 +822,12 @@ mod tests {
             )]),
         ]);
         assert_eq!(labels(&footer), ["Issue 9", "Issue 3"]);
+    }
+
+    #[test]
+    fn a_text_is_trimmed_of_white_space_at_both_ends() {
+        for mark in ['\u{feff}', '\u{85}', '\u{a0}', '\u{3000}'] {
+            assert_eq!(clean(&format!("{mark}a b{mark}")), "a b", "{mark:?}");
+        }
     }
 }

@@ -3,18 +3,44 @@
 use super::super::option_clicks::SETTLE;
 use super::*;
 
-/// Presses and releases the left button on the 0-based cell at `at`.
-fn click(shell: &mut Shell, (row, column): (usize, usize), at: Instant) {
+/// The columns and rows of the tests' screen.
+pub(super) const SCREEN: (usize, usize) = (WIDTH, HEIGHT);
+
+/// Presses and releases the left button on the 0-based cell at `at`, on a screen of `size`, and
+/// returns the effects.
+pub(super) fn click(
+    shell: &mut Shell,
+    (row, column): (usize, usize),
+    (width, height): (usize, usize),
+    at: Instant,
+) -> Vec<Effect> {
     let (row, column) = (row + 1, column + 1);
     let reports = format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m");
-    for input in keys::Parser::default().push(&reports) {
-        shell.input(input, at, WIDTH, HEIGHT);
-    }
+    (keys::Parser::default().push(&reports).into_iter())
+        .flat_map(|input| shell.input(input, at, width, height))
+        .collect()
+}
+
+/// [`click`] on `column` of the screen row, at `size`, that holds `text`.
+pub(super) fn click_text(
+    shell: &mut Shell,
+    text: &str,
+    column: usize,
+    size: (usize, usize),
+    at: Instant,
+) -> Vec<Effect> {
+    let row = row_at(shell, text, size);
+    click(shell, (row, column), size, at)
 }
 
 /// The screen row holding `text`.
 pub(super) fn row_of(shell: &Shell, text: &str) -> usize {
-    let screen = shell.screen();
+    row_at(shell, text, SCREEN)
+}
+
+/// The row holding `text` on a screen of `size`.
+fn row_at(shell: &Shell, text: &str, (width, height): (usize, usize)) -> usize {
+    let screen = shell.screen_at(width, height);
     screen
         .iter()
         .position(|row| row.contains(text))
@@ -79,8 +105,13 @@ fn a_click_on_a_bash_or_edit_choice_answers_as_its_number_does() {
             for column in [1, 3, 6, WIDTH - 2] {
                 let mut boot = Boot::default();
                 let (mut shell, record, shown) = asked(&mut boot, edit);
-                let row = row_of(&shell, &format!("{number}. "));
-                click(&mut shell, (row, column), shown + SETTLE);
+                click_text(
+                    &mut shell,
+                    &format!("{number}. "),
+                    column,
+                    SCREEN,
+                    shown + SETTLE,
+                );
                 assert!(!shell.conversation.modal(), "{edit} {number} {column}");
                 assert_eq!(outcome(shell, &record), keyed, "{edit} {number} {column}");
             }
@@ -106,7 +137,7 @@ fn a_click_outside_the_choices_approves_nothing() {
                 }
                 // Apart in time, so that no press is a double click.
                 at += Duration::from_secs(1);
-                click(&mut shell, (row, column), at);
+                click(&mut shell, (row, column), SCREEN, at);
                 assert!(shell.conversation.modal(), "{edit} ({row}, {column})");
             }
         }
@@ -159,8 +190,7 @@ fn a_click_on_a_choice_of_one_chooses_as_its_number_does() {
         for column in [0, 2, 6, 19] {
             let mut boot = Boot::default();
             let (mut shell, record, shown) = questioned(&mut boot, &[colour()]);
-            let row = row_of(&shell, choice);
-            click(&mut shell, (row, column), shown + SETTLE);
+            click_text(&mut shell, choice, column, SCREEN, shown + SETTLE);
             assert!(!shell.conversation.modal(), "{choice}");
             assert_eq!(outcome(shell, &record), keyed, "{choice} {column}");
         }
@@ -183,7 +213,7 @@ fn a_click_on_a_choice_of_one_chooses_as_its_number_does() {
         (chat, 6),
     ] {
         at += Duration::from_secs(1);
-        click(&mut shell, cell, at);
+        click(&mut shell, cell, SCREEN, at);
         assert_eq!(
             shell.conversation.panel_at(WIDTH, HEIGHT),
             before,
@@ -193,7 +223,7 @@ fn a_click_on_a_choice_of_one_chooses_as_its_number_does() {
     // The input takes the focus, as its number gives it.
     at += Duration::from_secs(1);
     let other = row_of(&shell, "3. Type something.");
-    click(&mut shell, (other, 6), at);
+    click(&mut shell, (other, 6), SCREEN, at);
     assert!(shell.screen()[other].starts_with("❯ 3."));
     assert!(shell.conversation.modal());
     assert_eq!(record.provider.requests().len(), 1);
@@ -208,7 +238,7 @@ fn a_click_on_a_choice_of_several_takes_it_where_the_focus_stays() {
     let mut at = shown;
     let mut clicked = |shell: &mut Shell, cell| {
         at += Duration::from_secs(1);
-        click(shell, cell, at);
+        click(shell, cell, SCREEN, at);
     };
     // B by its box, then A by its description; B again by its label.
     clicked(&mut shell, (a + 2, 6));
@@ -234,10 +264,11 @@ fn a_click_on_a_choice_of_several_takes_it_where_the_focus_stays() {
     click(
         &mut shell,
         (answers, 6),
+        SCREEN,
         shown + SETTLE - Duration::from_millis(1),
     );
     assert!(shell.conversation.modal());
-    click(&mut shell, (answers, 10), shown + SETTLE);
+    click(&mut shell, (answers, 10), SCREEN, shown + SETTLE);
     assert!(!shell.conversation.modal());
     finish_turn(&mut shell);
     let requests = record.provider.requests();
@@ -269,8 +300,7 @@ fn a_click_on_a_plan_choice_approves_or_takes_the_focus() {
         let keyed = (shell.transcript.len(), shell.conversation.mode());
         let mut boot = Boot::default();
         let (mut shell, shown) = planned(&mut boot);
-        let row = row_of(&shell, choice);
-        click(&mut shell, (row, column), shown + SETTLE);
+        click_text(&mut shell, choice, column, SCREEN, shown + SETTLE);
         assert!(!shell.conversation.modal(), "{choice}");
         finish_turn(&mut shell);
         let clicked = (shell.transcript.len(), shell.conversation.mode());
@@ -283,7 +313,7 @@ fn a_click_on_a_plan_choice_approves_or_takes_the_focus() {
     let mut at = shown;
     let at_column = |at: &mut Instant, shell: &mut Shell, cell| {
         *at += Duration::from_secs(1);
-        click(shell, cell, *at);
+        click(shell, cell, SCREEN, *at);
     };
     // The margin, the question, the hint and the cells right of the choices choose nothing.
     for cell in [
@@ -321,7 +351,7 @@ fn a_click_on_a_choice_that_is_an_input_only_takes_the_focus() {
             shell.key(Key::Down);
         }
         at += Duration::from_secs(1);
-        click(&mut shell, (yes, 7), at);
+        click(&mut shell, (yes, 7), SCREEN, at);
         assert!(shell.conversation.modal(), "{down}");
         let screen = shell.screen();
         assert!(screen[yes].starts_with(" ❯ 1. Yes, abc"), "{screen:#?}");
@@ -329,7 +359,7 @@ fn a_click_on_a_choice_that_is_an_input_only_takes_the_focus() {
     assert!(record.ran().is_empty());
     // A choice that is no input still answers.
     let no = row_of(&shell, "3. No");
-    click(&mut shell, (no, 7), at + Duration::from_secs(1));
+    click(&mut shell, (no, 7), SCREEN, at + Duration::from_secs(1));
     assert!(!shell.conversation.modal());
     finish_turn(&mut shell);
     assert!(record.ran().is_empty());
@@ -353,7 +383,7 @@ fn a_click_on_the_rule_that_can_be_edited_only_takes_the_focus() {
     // From Yes, and with the focus on it.
     for column in [3, 100, 8] {
         at += Duration::from_secs(1);
-        click(&mut shell, (rule, column), at);
+        click(&mut shell, (rule, column), SCREEN, at);
         assert!(shell.conversation.modal(), "{column}");
         let screen = shell.screen();
         assert!(screen[rule].starts_with(" ❯ 2. Yes"), "{screen:#?}");
@@ -393,13 +423,14 @@ fn a_click_on_the_bypass_choice_only_takes_the_focus() {
     publish(&mut shell, shown);
     let row = row_of(&shell, "1. Yes, and switch to BYPASS");
     shell.key(Key::Down);
-    click(&mut shell, (row, 8), shown + SETTLE);
+    click(&mut shell, (row, 8), SCREEN, shown + SETTLE);
     assert!(shell.conversation.modal());
     assert_eq!(shell.conversation.mode(), Mode::Plan);
     assert!(shell.screen()[row].contains('❯'));
     click(
         &mut shell,
         (row + 1, 8),
+        SCREEN,
         shown + SETTLE + Duration::from_secs(1),
     );
     assert!(!shell.conversation.modal());
@@ -422,10 +453,10 @@ fn a_click_answers_the_question_of_enter_plan_mode() {
         let shown = Instant::now();
         publish(&mut shell, shown);
         let row = row_of(&shell, "Yes, enter plan mode") + below;
-        click(&mut shell, (row, WIDTH - 1), shown + SETTLE);
+        click(&mut shell, (row, WIDTH - 1), SCREEN, shown + SETTLE);
         assert!(shell.conversation.modal(), "{below}: the edge's column");
         let at = shown + SETTLE + Duration::from_secs(1);
-        click(&mut shell, (row, 5), at);
+        click(&mut shell, (row, 5), SCREEN, at);
         assert!(!shell.conversation.modal(), "{below}");
         finish_turn(&mut shell);
         assert_eq!(shell.conversation.mode(), mode, "{below}");
@@ -442,7 +473,7 @@ fn a_click_returns_to_the_typed_input_of_several_choices_where_up_left_it() {
         shell.key(key);
     }
     let other = row_of(&shell, "4. [✔] x");
-    click(&mut shell, (other, 6), shown + SETTLE);
+    click(&mut shell, (other, 6), SCREEN, shown + SETTLE);
     shell.key(Key::Char('y'));
     assert_eq!(shell.screen()[other], "❯ 4. [✔] yx");
 }
@@ -464,7 +495,7 @@ fn a_drag_over_a_choice_selects_text_and_the_next_click_chooses() {
     assert_eq!(record.provider.requests().len(), 1);
     // A click elsewhere drops the selection and leaves the prompt.
     at += Duration::from_secs(1);
-    click(&mut shell, (row - 2, 3), at);
+    click(&mut shell, (row - 2, 3), SCREEN, at);
     assert!(shell.conversation.modal());
     assert!(!shell.selection.shown());
     // With a selection shown again, a click on a choice chooses it and drops the selection.
@@ -474,33 +505,11 @@ fn a_drag_over_a_choice_selects_text_and_the_next_click_chooses() {
     }
     assert!(shell.selection.shown());
     let no = row_of(&shell, "3. No");
-    click(&mut shell, (no, 7), at + Duration::from_secs(1));
+    click(&mut shell, (no, 7), SCREEN, at + Duration::from_secs(1));
     assert!(!shell.conversation.modal());
     assert!(!shell.selection.shown());
     finish_turn(&mut shell);
     assert!(record.ran().is_empty());
-}
-
-/// A click at `at` on the cell of `column` of the screen row, at `size`, that holds `text`.
-fn click_on(
-    shell: &mut Shell,
-    text: &str,
-    column: usize,
-    (width, height): (usize, usize),
-    at: Instant,
-) {
-    let screen = shell.screen_at(width, height);
-    let row = (screen.iter())
-        .position(|row| row.contains(text))
-        .unwrap_or_else(|| panic!("{text:?} is not shown: {screen:#?}"));
-    let report = format!(
-        "\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m",
-        x = column + 1,
-        y = row + 1
-    );
-    for input in keys::Parser::default().push(&report) {
-        shell.input(input, at, width, height);
-    }
 }
 
 /// A `mkdir` prompt whose command has `lines` lines, published.
@@ -526,7 +535,7 @@ fn a_click_reaches_the_choice_drawn_on_a_cut_or_wrapped_prompt() {
     let mut boot = Boot::default();
     let (mut shell, record, shown) = long_command(&mut boot, 60);
     assert!(!shell.screen().iter().any(|row| row.ends_with("mkdir m1")));
-    click_on(&mut shell, "3. No", 6, (WIDTH, HEIGHT), shown + SETTLE);
+    click_text(&mut shell, "3. No", 6, (WIDTH, HEIGHT), shown + SETTLE);
     assert!(!shell.conversation.modal());
     finish_turn(&mut shell);
     assert!(record.ran().is_empty());
@@ -537,7 +546,7 @@ fn a_click_reaches_the_choice_drawn_on_a_cut_or_wrapped_prompt() {
     while shell.screen().iter().any(|row| row.contains("3. No")) {
         shell.key(Key::WheelUp);
     }
-    click_on(&mut shell, "1. Yes", 6, (WIDTH, HEIGHT), shown + SETTLE);
+    click_text(&mut shell, "1. Yes", 6, (WIDTH, HEIGHT), shown + SETTLE);
     assert!(!shell.conversation.modal());
     finish_turn(&mut shell);
     assert_eq!(record.ran().len(), 1);
@@ -553,7 +562,7 @@ fn a_click_reaches_the_choice_drawn_on_a_cut_or_wrapped_prompt() {
             screen.iter().any(|row| row.contains("2. Yes")),
             height == 24
         );
-        click_on(&mut shell, "from this project", 8, size, shown + SETTLE);
+        click_text(&mut shell, "from this project", 8, size, shown + SETTLE);
         assert!(!shell.conversation.modal(), "{screen:#?}");
         finish_turn(&mut shell);
         assert_eq!(record.ran().len(), 1, "{height}");
@@ -581,7 +590,7 @@ fn a_click_that_answers_a_scrolled_prompt_leaves_the_next_at_its_end() {
     while shell.screen().iter().any(|row| row.contains("3. No")) {
         shell.key(Key::WheelUp);
     }
-    click_on(&mut shell, "1. Yes", 6, (WIDTH, HEIGHT), shown + SETTLE);
+    click_text(&mut shell, "1. Yes", 6, (WIDTH, HEIGHT), shown + SETTLE);
     shell.take_until(|s| s.conversation.undrawn_prompt());
     let screen = shell.screen();
     assert!(
@@ -617,8 +626,8 @@ fn a_click_read_at_once_takes_the_choice_on_the_screen() {
             shell.key(Key::WheelUp);
         }
         let row = row_of(&shell, choice) + 1;
-        let wheel = if turned { "[<64;7;5M" } else { "" };
-        let reports = format!("{wheel}[<0;7;{row}M[<0;7;{row}m");
+        let wheel = if turned { "\x1b[<64;7;5M" } else { "" };
+        let reports = format!("{wheel}\x1b[<0;7;{row}M\x1b[<0;7;{row}m");
         let at = shown + SETTLE;
         read_at_once(&mut shell, &reports, at, at);
         let case = format!("{choice}, transcript {transcript}, turned {turned}");
@@ -644,7 +653,7 @@ fn a_click_chooses_the_choice_drawn_on_a_scrolled_question() {
             shell.key_at(Key::WheelUp, size.0, size.1);
         }
     }
-    click_on(&mut shell, "1. Red", 6, size, shown + SETTLE);
+    click_text(&mut shell, "1. Red", 6, size, shown + SETTLE);
     assert!(!shell.conversation.modal(), "the choice was not taken");
     finish_turn(&mut shell);
     let result = format!("{:?}", record.provider.requests()[1].messages);
@@ -660,7 +669,7 @@ fn a_click_approves_no_plan_that_shows_no_line() {
         publish_plan(&mut shell, height);
         for (step, choice) in ["1. Yes", "2. Yes", "3. Tell"].into_iter().enumerate() {
             let at = Instant::now() + SETTLE + Duration::from_secs(step as u64);
-            click_on(&mut shell, choice, 8, (WIDTH, height), at);
+            click_text(&mut shell, choice, 8, (WIDTH, height), at);
             assert!(shell.conversation.modal(), "{choice} at {height} rows");
             assert_eq!(shell.conversation.mode(), Mode::Plan);
             let screen = shell.screen_at(WIDTH, height);
@@ -675,7 +684,7 @@ fn a_click_approves_no_plan_that_shows_no_line() {
     let mut shell = plan_dialog_shell(&mut boot);
     publish_plan(&mut shell, 20);
     let at = Instant::now() + SETTLE;
-    click_on(&mut shell, "1. Yes", 8, (WIDTH, 20), at);
+    click_text(&mut shell, "1. Yes", 8, (WIDTH, 20), at);
     assert!(!shell.conversation.modal());
     assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
 }
@@ -707,9 +716,14 @@ fn a_click_waits_for_an_agents_prompt_that_was_covered() {
     let shown = Instant::now() + Duration::from_secs(60);
     shell.conversation.drawn_at(2, shown);
     let row = row_of(&shell, "1. Yes");
-    click(&mut shell, (row, 7), shown + Duration::from_millis(299));
+    click(
+        &mut shell,
+        (row, 7),
+        SCREEN,
+        shown + Duration::from_millis(299),
+    );
     assert!(shell.conversation.asking() && record.ran().is_empty());
-    click(&mut shell, (row, 12), shown + SETTLE);
+    click(&mut shell, (row, 12), SCREEN, shown + SETTLE);
     assert!(!shell.conversation.asking());
 }
 
@@ -727,12 +741,17 @@ fn a_click_waits_for_a_plan_prompt_that_was_covered() {
     let shown = Instant::now() + Duration::from_secs(60);
     shell.conversation.drawn_at(2, shown);
     let row = row_of(&shell, "2. Yes, manually");
-    click(&mut shell, (row, 8), shown + Duration::from_millis(299));
+    click(
+        &mut shell,
+        (row, 8),
+        SCREEN,
+        shown + Duration::from_millis(299),
+    );
     assert!(
         shell.conversation.modal(),
         "taken 299 ms after it came back"
     );
-    click(&mut shell, (row, 12), shown + SETTLE);
+    click(&mut shell, (row, 12), SCREEN, shown + SETTLE);
     assert!(!shell.conversation.modal());
 }
 
@@ -754,15 +773,30 @@ fn a_second_click_does_not_answer_the_next_prompt() {
     publish(&mut shell, shown);
     let row = row_of(&shell, "1. Yes");
     let first = shown + SETTLE;
-    click(&mut shell, (row, 7), first);
+    click(&mut shell, (row, 7), SCREEN, first);
     publish(&mut shell, first + Duration::from_millis(10));
-    click(&mut shell, (row, 7), first + Duration::from_millis(80));
+    click(
+        &mut shell,
+        (row, 7),
+        SCREEN,
+        first + Duration::from_millis(80),
+    );
     assert!(shell.conversation.modal());
     // Five cells away it is no double click: the next prompt's own 300 ms drop it.
-    click(&mut shell, (row, 12), first + Duration::from_millis(150));
+    click(
+        &mut shell,
+        (row, 12),
+        SCREEN,
+        first + Duration::from_millis(150),
+    );
     assert!(shell.conversation.modal(), "taken by a prompt 140 ms old");
     assert_eq!(record.ran().len(), 1);
-    click(&mut shell, (row, 7), first + Duration::from_millis(600));
+    click(
+        &mut shell,
+        (row, 7),
+        SCREEN,
+        first + Duration::from_millis(600),
+    );
     assert!(!shell.conversation.modal());
     finish_turn(&mut shell);
     assert_eq!(record.ran().len(), 2);
@@ -775,7 +809,7 @@ fn a_click_read_early_is_dropped_however_late_it_is_handled() {
     let (mut shell, record, shown) = asked(&mut boot, false);
     let row = row_of(&shell, "1. Yes") + 1;
     for (column, read, open) in [(7, 299, true), (12, 300, false)] {
-        let click = format!("[<0;{column};{row}M[<0;{column};{row}m");
+        let click = format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m");
         let read = shown + Duration::from_millis(read);
         read_at_once(&mut shell, &click, read, read + Duration::from_secs(1));
         assert_eq!(shell.conversation.modal(), open, "column {column}");
@@ -791,9 +825,19 @@ fn a_click_is_dropped_until_the_prompt_is_300_ms_old() {
         publish(&mut shell, shown);
         let row = row_of(&shell, option);
         // Two cells apart, so that the second press is no double click.
-        click(&mut shell, (row, 6), shown + Duration::from_millis(299));
+        click(
+            &mut shell,
+            (row, 6),
+            SCREEN,
+            shown + Duration::from_millis(299),
+        );
         assert!(shell.conversation.modal(), "{option:?} taken at 299 ms");
-        click(&mut shell, (row, 10), shown + Duration::from_millis(300));
+        click(
+            &mut shell,
+            (row, 10),
+            SCREEN,
+            shown + Duration::from_millis(300),
+        );
         assert!(
             !shell.conversation.modal(),
             "{option:?} not taken at 300 ms"
@@ -1011,7 +1055,7 @@ fn a_click_on_a_url_in_a_several_choice_description_toggles_the_option() {
         let column = shell.screen()[row].find("example").unwrap();
         let at = shown + Duration::from_millis(after);
         let cell = format!("{button};{};{}", column + 1, row + 1);
-        for input in keys::Parser::default().push(&format!("[<{cell}M[<{cell}m")) {
+        for input in keys::Parser::default().push(&format!("\x1b[<{cell}M\x1b[<{cell}m")) {
             shell.input(input, at, WIDTH, HEIGHT);
         }
         shell.tick(at + Duration::from_secs(2));

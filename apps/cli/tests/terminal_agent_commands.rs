@@ -422,6 +422,42 @@ fn agents_prints_the_removal_notice_and_stays_in_the_composer() {
     probe.assert_no_provider_request();
 }
 
+/// What the launching Turn of [`bashes_mock`] is asked.
+const BASHES_PROMPT: &str = "Run the sub-agent.";
+
+/// The mock of [`bashes_opens_what_tasks_opens`], holding every event until a tick, with the
+/// recorded `scripts` of bashes-command-120x40.json: the Agent call, the Turn's reply after it,
+/// the sub-agent's reply and the notification's. The Turn's request after the call and the
+/// sub-agent's first one leave together and reach the mock in either order, so each reply names
+/// the request it answers: the Turn's holds the call's ID and the prompt, the sub-agent's only its
+/// task. The sub-agent's waits for `gate` as well, so that it takes none of the events released
+/// for the Turn's. Each reply is [`REPLY_EVENTS`] events: a text is one delta.
+fn bashes_mock(probe: &Probe, scripts: &Json, gate: &Path) -> MockProvider {
+    let agent = &scripts[0]["toolUse"];
+    let id = agent["id"].str();
+    let said = |n: usize| text_script(scripts[n]["id"].str(), scripts[n]["text"].str());
+    let call = tool_use_script(
+        scripts[0]["id"].str(),
+        id,
+        agent["name"].str(),
+        &agent["input"].to_text(),
+    );
+    let queue = [
+        routed(&[BASHES_PROMPT], &[id], None, call),
+        routed(&[id], &["task-notification"], None, said(1)),
+        routed(&[], &[BASHES_PROMPT], Some(gate), said(2)),
+        routed(&["task-notification"], &[], None, said(3)),
+    ];
+    let mut args = vec!["--manual-ticks".to_owned()];
+    for (n, script) in queue.iter().enumerate() {
+        let file = probe.dir("queue").join(format!("{n}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend(["--queue-events".to_owned(), file.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(&probe.dir("mock"), &args)
+}
+
 /// /bashes is listed as /tasks' alias and opens what /tasks opens: the running sub-agent's
 /// detail, and once it ended the Background list (bashes-command-120x40.json, with the rows of
 /// subagent-tasks-120x40.json at tasks-running and tasks-ended).
@@ -448,40 +484,11 @@ fn bashes_opens_what_tasks_opens() {
             .clone()
     };
     let scripts = &run["provider"]["scripts"];
-    let agent = &scripts[0]["toolUse"];
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
-    let script = probe.dir("queue").join("agent.sse");
-    fs::write(
-        &script,
-        tool_use_script(
-            scripts[0]["id"].str(),
-            agent["id"].str(),
-            agent["name"].str(),
-            &agent["input"].to_text(),
-        ),
-    )
-    .unwrap();
-    let plans: Vec<String> = (1..4)
-        .map(|i| format!("reply:{}", scripts[i]["text"].str()))
-        .collect();
-    let mock = MockProvider::start_with(
-        &probe.dir("mock"),
-        &[
-            "--manual-ticks",
-            "--queue-events",
-            script.to_str().unwrap(),
-            "--respond",
-            "reply",
-            "--respond",
-            &plans[0],
-            "--respond",
-            &plans[1],
-            "--respond",
-            &plans[2],
-        ],
-    );
+    let gate = probe.dir("gate").join("open");
+    let mock = bashes_mock(&probe, scripts, &gate);
     let tick =
         |label, count: usize| post(label, &format!("{}/__mock/tick?n={count}", mock.base_url()));
     let (launched, done) = (scripts[1]["text"].str(), scripts[3]["text"].str());
@@ -490,29 +497,33 @@ fn bashes_opens_what_tasks_opens() {
         text("list-bas", "/bas"),
         text("list-bashes", "hes"),
         keys("list-clear", &["Backspace"; 7]),
-        text("type-launched", "Run the sub-agent."),
+        text("type-launched", BASHES_PROMPT),
         keys("submit-launched", &["Enter"]),
-        tick("launch replies", REPLY_EVENTS + events(launched)),
+        tick("launch replies", 2 * REPLY_EVENTS),
         wait_for("launched", launched),
         text("type-running", "/bashes"),
         keys("bashes-running", &["Enter"]),
         keys("bashes-esc-1", &["Escape"]),
-        tick(
-            "agent and notification replies",
-            events(scripts[2]["text"].str()) + events(done),
-        ),
+        tick("agent and notification replies", 2 * REPLY_EVENTS),
         wait_for_within("done", done, 20_000),
         text("type-ended", "/bashes"),
         keys("bashes-ended", &["Enter"]),
         keys("bashes-esc-2", &["Escape"]),
     ];
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = probe.launch_with(
+    // The sub-agent's request waits at its gate while the Turn's reply streams, and the ticks that
+    // follow release its reply: the gate opens with the step before them.
+    let capture = probe.launch_observed(
         &["--model", MODEL],
         &ws,
         (120, 40),
         &steps,
         &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        |record| {
+            if record["label"].str() == "bashes-esc-1" {
+                fs::write(&gate, "").unwrap();
+            }
+        },
     );
     let requests = mock.finish();
     assert_eq!(capture.exit_code(), 0);
@@ -564,6 +575,46 @@ fn bashes_opens_what_tasks_opens() {
     for n in [37, 39] {
         assert_eq!(row(&capture, "bashes-esc-2", n), recorded(&closed, n));
     }
+}
+
+/// The Turn's request after the Agent call and the sub-agent's first one leave together and reach
+/// the mock in either order. The Turn takes the launch reply with the events released for it, and
+/// the sub-agent's reply stays held until its gate opens, also when the sub-agent's request
+/// arrives first. The mock handed its replies out by arrival: that request took the launch reply
+/// and the events, and the Turn waited for a reply that no longer came (gate flake: mock replies
+/// by arrival while sub-agents run).
+#[test]
+fn bashes_mock_answers_each_request_whichever_arrives_first() {
+    let fixture = common::fixture("background/bashes-command-120x40.json");
+    let scripts = &fixture["launches"][0]["provider"]["scripts"];
+    let agent = &scripts[0]["toolUse"];
+    let (id, task) = (agent["id"].str(), agent["input"]["prompt"].str());
+    let probe = Probe::new();
+    let gate = probe.dir("gate").join("open");
+    let mock = bashes_mock(&probe, scripts, &gate);
+    // What the test releases at its launch: the Agent call and the Turn's reply after it.
+    mock.tick(2 * REPLY_EVENTS);
+    let call = json!({"type":"tool_use","id":id,"name":agent["name"].str(),
+        "input":{"prompt":task}});
+    let result = json!({"type":"tool_result","tool_use_id":id,
+        "content":"Async agent launched successfully.\nagentId: a0123456789abcdef"});
+    let launch = json!([
+        {"role":"user","content":BASHES_PROMPT},
+        {"role":"assistant","content":[call]},
+        {"role":"user","content":[result]},
+    ]);
+    let called = mock.ask(json!([{"role":"user","content":BASHES_PROMPT}]));
+    // The sub-agent's first request reaches the mock before the Turn's.
+    let child = mock.send(json!([{"role":"user","content":task}]));
+    let turn = mock.ask(launch);
+    fs::write(&gate, "").unwrap();
+    mock.tick(REPLY_EVENTS);
+    let child = child.answer();
+    let said = |script: usize| (200, scripts[script]["text"].str().to_owned());
+    assert_eq!(
+        [called, turn, child],
+        [(200, String::new()), said(1), said(2)]
+    );
 }
 
 /// `row` with the Session's drawn name and ref, `ws-` with two and six hexadecimal characters,

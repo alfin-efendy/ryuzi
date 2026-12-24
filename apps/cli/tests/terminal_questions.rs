@@ -2,6 +2,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/mouse.rs"]
+mod mouse;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 use common::mock::{text_script, tool_use_script, MockProvider};

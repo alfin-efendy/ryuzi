@@ -851,7 +851,7 @@ fn a_shift_key_back_into_the_transcript_keeps_the_rows_scrolled_out() {
     let mut boot = Boot::default();
     let mut shell = followed(&mut boot);
     release_after_scroll(&mut shell);
-    report(&mut shell, "[1;2A[1;2A", Instant::now());
+    report(&mut shell, "\x1b[1;2A\x1b[1;2A", Instant::now());
     assert_eq!(inverse(&shell).last(), Some(&(34, 2, 7)));
     let text = shell.selected_text();
     assert!(text.starts_with(&scrolled_off()), "{text}");
@@ -863,7 +863,7 @@ fn a_shift_key_back_into_a_transcript_that_grew_keeps_the_rows_scrolled_out() {
     let mut shell = followed(&mut boot);
     release_after_scroll(&mut shell);
     grow(&mut shell, 97);
-    report(&mut shell, "[1;2A[1;2A", Instant::now());
+    report(&mut shell, "\x1b[1;2A\x1b[1;2A", Instant::now());
     assert_eq!(inverse(&shell).last(), Some(&(34, 2, 7)));
     // The rows from before the release, then those shown now (chunk-jejvrp4j.js `wx`).
     let first = shell.screen()[1].trim().to_owned();
@@ -918,7 +918,7 @@ fn a_shift_key_leaves_a_selection_scrolled_out_of_view_alone() {
         grow(&mut shell, first);
     }
     assert_eq!(inverse(&shell), []);
-    report(&mut shell, "[1;2C[1;2B", Instant::now());
+    report(&mut shell, "\x1b[1;2C\x1b[1;2B", Instant::now());
     assert_eq!(inverse(&shell), []);
     assert_eq!(shell.selected_text(), sierra_to_sierra(40, 41));
 }

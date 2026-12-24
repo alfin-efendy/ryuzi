@@ -25,10 +25,11 @@ use std::os::windows::ffi::OsStrExt;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
-    exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
-    quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone, wide_cells, Capture, Probe, Step,
-    LOGO, PRODUCT, VERSION,
+    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width,
+    drawn_rows, ending_at, exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys,
+    keys_apart, paste, quick, raw, row, sleep, text, wait_exit, wait_for, wait_for_inverse,
+    wait_for_not_inverse, wait_for_rows, wait_gone, wide_cells, Capture, Probe, Step, LOGO,
+    PRODUCT, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -1039,6 +1040,37 @@ fn gap_of(capture: &Capture, label: &str) -> i64 {
     times[times.len() - 1] - times[0]
 }
 
+/// The draft rows and the cursor's column after Esc and `key` typed over "hello world", read as
+/// one key (`joined`) or as two; `None` for the picker of Meta+P and for Esc then Enter, whose
+/// frames are compared in their own way. A joined f or d at the text's end changes nothing, so
+/// the wait for this frame is then a wait for quiet output.
+fn pair_frame(key: &str, joined: bool) -> Option<(Vec<(usize, String)>, usize)> {
+    let hint = Some(ESC_HINT);
+    let frame = match (key, joined) {
+        ("b", true) => (draft_at_120("hello world", None), 8),
+        ("f" | "d", true) => (draft_at_120("hello world", None), 13),
+        ("p", true) | ("Enter", false) => return None,
+        ("Backspace", true) => (draft_at_120("hello", None), 8),
+        ("Enter", true) => {
+            let rows = vec![
+                (34, ending_at(EDITOR_HINT, 118)),
+                (35, rule(SIZE.0)),
+                (36, format!("{PROMPT}hello world")),
+                (37, String::new()),
+                (38, rule(SIZE.0)),
+            ];
+            (rows, 2)
+        }
+        ("Backspace", false) => (draft_at_120("hello worl", hint), 12),
+        ("Esc", _) => (draft_at_120("", None), 2),
+        ("Left", _) => (draft_at_120("hello world", hint), 12),
+        (".", _) => (draft_at_120("hello world.", hint), 14),
+        (other, false) => (draft_at_120(&format!("hello world{other}"), hint), 14),
+        (other, true) => panic!("{other} joined"),
+    };
+    Some(frame)
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn esc_pairs_and_the_keys_after_esc() {
@@ -1063,11 +1095,70 @@ fn esc_pairs_and_the_keys_after_esc() {
     }
     let mut steps = vec![composer(), sleep("idle", 2500)];
     for (name, key, gap) in &trials {
+        // A pair written without a gap is read as one key, one written 100 ms apart as two. The
+        // waits take the gap as planned: a harness that stalls between the two writes of a pair
+        // without one fails the wait.
+        let joined = *gap == 0;
+        let hello = format!("hello-{name}");
+        steps.extend(drawn_rows(
+            text(&hello, "hello world"),
+            &[(37, format!("{PROMPT}hello world"))],
+            SIZE.1,
+        ));
+        let label = format!("pair-{name}");
+        let pair = keys_apart(&label, &["Esc", key], *gap);
+        match pair_frame(key, joined) {
+            // The Esc hint lasts 800 ms from the Esc, so no quiet wait may spend that time: the
+            // snapshot is taken as soon as the rows and the new cursor cell are drawn and the
+            // cell that held the cursor before the pair is not.
+            Some((rows, cursor)) if rows.contains(&(35, ending_at(ESC_HINT, 118))) => {
+                steps.extend([
+                    acting(pair),
+                    quick(wait_for_rows(&format!("{label} rows"), &rows, SIZE.1)),
+                    quick(wait_for_inverse(&format!("{label} cursor"), 37, cursor)),
+                    quick(wait_for_not_inverse(&label, 37, 13)),
+                ]);
+            }
+            Some((rows, cursor)) => {
+                let shown = format!("{label} rows");
+                steps.extend([
+                    acting(pair),
+                    wait_for_rows(&shown, &rows, SIZE.1),
+                    wait_for_inverse(&label, 37, cursor),
+                ]);
+            }
+            None if *key == "p" && joined => {
+                steps.extend([acting(pair), wait_for(&label, "Select model")]);
+            }
+            // Submitting waits for M2: only the Esc hint of this frame is compared. Enter is
+            // drawn when the cursor is back at the empty draft's start.
+            None => steps.extend([
+                acting(pair),
+                quick(wait_for_inverse(&format!("{label} cursor"), 37, 2)),
+                quick(wait_for(&label, ESC_HINT)),
+            ]),
+        }
+        let esc = keys(&format!("esc-{name}"), &["Esc"]);
+        match (*key, joined) {
+            // Esc closes the picker.
+            ("p", true) => steps.extend([
+                acting(esc),
+                wait_gone(&format!("esc-{name}"), "Select model"),
+            ]),
+            // A first Esc on the draft draws the hint.
+            ("b" | "f" | "d" | "Backspace" | "Enter", true) => {
+                steps.extend([acting(esc), wait_for(&format!("esc-{name}"), ESC_HINT)])
+            }
+            // Stays on quiet output, and nothing compares it: after an Esc pair the draft is
+            // empty and Esc draws nothing; after a hint, what Esc draws depends on whether the
+            // hint's window is still open.
+            _ => steps.push(esc),
+        }
+        let clear = format!("clear-{name}");
         steps.extend([
-            text(&format!("hello-{name}"), "hello world"),
-            keys_apart(&format!("pair-{name}"), &["Esc", key], *gap),
-            keys(&format!("esc-{name}"), &["Esc"]),
-            keys(&format!("clear-{name}"), &["Ctrl+C"]),
+            quick(keys(&format!("{clear} input"), &["Ctrl+C"])),
+            wait_for(&clear, CTRL_C_HINT),
+            // The exit window of that Ctrl+C runs out before the next trial.
             sleep(&format!("window-{name}"), 1200),
         ]);
     }
@@ -1083,7 +1174,7 @@ fn esc_pairs_and_the_keys_after_esc() {
     mock.finish();
     for (name, key, _) in &trials {
         let label = format!("pair-{name}");
-        let gap = gap_of(&capture, &label);
+        let gap = gap_of(&capture, &format!("{label} input"));
         let joined = match gap {
             g if g <= 44 => true,
             g if g >= 57 => false,
@@ -1091,10 +1182,7 @@ fn esc_pairs_and_the_keys_after_esc() {
         };
         let context = format!("Esc and {key} {gap} ms apart");
         let screen = capture.screen(&label);
-        let hint = Some(ESC_HINT);
-        let (rows, cursor) = match (*key, joined) {
-            ("b", true) => (draft_at_120("hello world", None), 8),
-            ("f" | "d", true) => (draft_at_120("hello world", None), 13),
+        match (*key, joined) {
             ("p", true) => {
                 let reset = capture.screen(&format!("clear-{name}"));
                 assert_rows(reset, &[(37, PROMPT.to_owned())], &context);
@@ -1102,31 +1190,15 @@ fn esc_pairs_and_the_keys_after_esc() {
                 common::shell::assert_meta_p_picker(screen, &rule(SIZE.0), &context);
                 continue;
             }
-            ("Backspace", true) => (draft_at_120("hello", None), 8),
-            ("Enter", true) => {
-                let rows = vec![
-                    (34, ending_at(EDITOR_HINT, 118)),
-                    (35, rule(SIZE.0)),
-                    (36, format!("{PROMPT}hello world")),
-                    (37, String::new()),
-                    (38, rule(SIZE.0)),
-                ];
-                assert_rows(screen, &rows, &context);
-                assert_drawn_cursor(screen, 37, 2, &context);
-                continue;
-            }
             ("Enter", false) => {
                 // Escape, then Enter on a draft that is not a command: submitting waits for M2.
                 assert_rows(screen, &[(35, ending_at(ESC_HINT, 118))], &context);
                 continue;
             }
-            ("Backspace", false) => (draft_at_120("hello worl", hint), 12),
-            ("Esc", _) => (draft_at_120("", None), 2),
-            ("Left", _) => (draft_at_120("hello world", hint), 12),
-            (".", _) => (draft_at_120("hello world.", hint), 14),
-            (other, false) => (draft_at_120(&format!("hello world{other}"), hint), 14),
-            (other, true) => panic!("{other} joined"),
-        };
+            _ => {}
+        }
+        let (rows, cursor) =
+            pair_frame(key, joined).unwrap_or_else(|| panic!("{context}: no frame"));
         assert_rows(screen, &rows, &context);
         assert_drawn_cursor(screen, 37, cursor, &context);
     }
@@ -2192,8 +2264,12 @@ fn the_tall_draft_scrolls_around_its_middle_row() {
             steps.push(quick(keys(&format!("{label}-key"), &[key])));
             let shown = pair[1]["shown"].str();
             if shown == pair[0]["shown"].str() {
-                // Only the inverse cursor moves. Keep the recorded key spacing.
-                steps.push(sleep(label, 200));
+                // Only the inverse cursor moves. Keep the recorded key spacing, then wait for
+                // the cursor's new cell.
+                let cursor = pair[1]["cursor"].array();
+                let (row, cell) = (cursor[0].integer(), cursor[1].integer());
+                steps.push(sleep(&format!("{label}-spacing"), 200));
+                steps.push(wait_for_inverse(label, row as usize, cell as usize));
             } else {
                 let (first, last) = shown.split_once('–').unwrap();
                 let entering = if up { first } else { last };

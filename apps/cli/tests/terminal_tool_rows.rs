@@ -13,7 +13,8 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, tool_uses_script, MockProvider};
 use common::shell::{
     cell_styles, exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick,
-    raw, row, rows_text, sleep, text, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    raw, row, rows_text, sleep, text, wait_for, wait_for_rows, wait_gone, Capture, Probe, Step,
+    PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -255,7 +256,8 @@ fn searches_collapse_to_their_group_in_every_mode() {
             wait_for("composer", mode),
             text("prompt", "Search."),
             keys("send", &["Enter"]),
-            wait_for("done", "SEARCH-DONE"),
+            quick(wait_for("reply", "SEARCH-DONE")),
+            wait_for("done", "  Searched for 2 patterns"),
         ]);
         steps.extend(exit_by_ctrl_c_twice());
         let capture = probe.launch_with(
@@ -280,6 +282,132 @@ fn searches_collapse_to_their_group_in_every_mode() {
         assert!(!screen.contains("Ran 1 call"), "{mode}:\n{screen}");
         assert_eq!(capture.exit_code(), 0);
     }
+    yolo_read_edit_and_write_rows_are_the_recorded_ones();
+}
+
+/// The rows finished Read, Edit and Write calls leave under --yolo. The Read and the Edit are the
+/// turn of permission-default-mode-first-prompt-120x40.json's screen bypassDone (case
+/// user-bypassPermissions): a Bash call and the Read, folded into one group row, then the Edit's
+/// call, result and diff rows.
+fn yolo_read_edit_and_write_rows_are_the_recorded_ones() {
+    let settings = common::fixture("settings/permission-default-mode-first-prompt-120x40.json");
+    let recorded = fixture_rows(&settings["screens"]["bypassDone"]["rows"], 120, "");
+    // The recording writes the finished Edit's mark as '{blinkDot}'.
+    let turn: Vec<(usize, String)> = (8..=15)
+        .map(|at| {
+            let want = recorded.iter().find(|(index, _)| *index == at);
+            let want = want.map_or("", |(_, text)| text.as_str());
+            (at, want.replace("{blinkDot}", "●"))
+        })
+        .collect();
+    yolo_turn("Run the checks.", "Done.", &turn, |ws| {
+        let notes = ws.join("notes.txt");
+        fs::write(&notes, "alpha\n").unwrap();
+        vec![
+            (
+                "Bash",
+                serde_json::json!({"command":"mkdir c09-marker","description":"Make the marker"}),
+            ),
+            ("Read", serde_json::json!({"file_path":notes})),
+            (
+                "Edit",
+                serde_json::json!({"file_path":notes,"old_string":"alpha","new_string":"beta"}),
+            ),
+        ]
+    });
+
+    // No recording holds a finished Write under bypassPermissions: its rows are those of
+    // result-kinds-120x40.json, case short, recorded in the default mode. The permission mode
+    // does not change a finished call's rows: in the settings recording above, the screens
+    // bypassDone and acceptEditsDone draw the same rows 8 to 15 and differ only in the footer,
+    // row 39.
+    let kinds = common::fixture("terminal/result-kinds-120x40.json");
+    let before = kinds["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == "short")
+        .and_then(|case| {
+            case["steps"]
+                .array()
+                .iter()
+                .find(|step| step["label"].str() == "before")
+        })
+        .expect("the recorded short Write");
+    let write: Vec<(usize, String)> = before["rows"]
+        .array()
+        .iter()
+        .map(|pair| (pair[0].integer() as usize, pair[1].str().to_owned()))
+        .filter(|(at, _)| (8..=12).contains(at))
+        .collect();
+    assert_eq!(write.len(), 5);
+    yolo_turn("Run it.", "CASE-DONE", &write, |ws| {
+        let content = "line 00\nline 01\nline 02\n";
+        vec![(
+            "Write",
+            serde_json::json!({"file_path":ws.join("note.txt"),"content":content}),
+        )]
+    });
+}
+
+/// Runs one turn under --yolo, one reply for each of `calls` and then `done`, and compares `rows`
+/// of the finished turn's screen.
+fn yolo_turn(
+    prompt: &str,
+    done: &str,
+    rows: &[(usize, String)],
+    calls: impl FnOnce(&Path) -> Vec<(&'static str, serde_json::Value)>,
+) {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let mut scripts: Vec<String> = calls(&ws)
+        .into_iter()
+        .enumerate()
+        .map(|(index, (tool, input))| {
+            tool_use_script(
+                &format!("msg_y{index}"),
+                &format!("toolu_y{index}"),
+                tool,
+                &input.to_string(),
+            )
+        })
+        .collect();
+    scripts.push(text_script("msg_end", done));
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    for (index, script) in scripts.into_iter().enumerate() {
+        args.push("--queue-events".into());
+        args.push(queue(&probe, &format!("yolo-{index}"), script));
+    }
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let mut steps = vec![
+        wait_for("warning", "Yes, I accept"),
+        keys("down", &["Down"]),
+        wait_for("focus", "❯ Yes, I accept"),
+        keys("yes", &["Enter"]),
+        wait_for("composer", "bypass permissions on"),
+        text("prompt", prompt),
+        keys("send", &["Enter"]),
+        quick(wait_for("reply", done)),
+        wait_for_rows("done", rows, 40),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--yolo"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    mock.finish();
+    for (at, want) in rows {
+        assert_eq!(&row(capture.screen("done"), *at), want, "--yolo row {at}");
+    }
+    assert_eq!(capture.exit_code(), 0);
 }
 
 const GROUPED: &str = "terminal/grouped-bash-120x40.json";
@@ -1454,6 +1582,62 @@ mod result_kinds {
     use super::*;
     use serde_json::json;
 
+    /// The rows of a recorded step that are compared, with the folder the recording names
+    /// `<run>` still under that name.
+    fn compared_rows(step: &Json) -> Vec<(usize, String)> {
+        step["rows"]
+            .array()
+            .iter()
+            .map(|pair| (pair[0].integer() as usize, pair[1].str().to_owned()))
+            .filter(|(_, want)| {
+                want.starts_with("  ⎿ ")
+                    || want.starts_with("     ")
+                        && !want.contains("{stamp}")
+                        && !want.contains("/effort")
+                    || want.starts_with("● ") && want.contains('(')
+                    || want.starts_with("  Read 1")
+                    || want.starts_with("  Ran 1")
+                    || want.starts_with("! ")
+            })
+            .collect()
+    }
+
+    /// The characters of the recording's `<run>`, as [`replay`] pads a shorter test folder.
+    const RUN: usize = 77;
+
+    /// Compares the call that `rows` show, from its head to its result's end, without its row
+    /// breaks: a test folder with a longer path than the recording's breaks them elsewhere.
+    fn assert_unbroken(screen: &Json, rows: &[(usize, String)], folder: &str, context: &str) {
+        let unbroken = |rows: Vec<String>| rows.concat().replace(' ', "");
+        let drawn = (rows[0].0..40)
+            .map(|at| row(screen, at))
+            .take_while(|text| !text.is_empty());
+        let want = rows.iter().map(|(_, text)| text.replace("<run>", folder));
+        assert_eq!(
+            unbroken(drawn.collect()),
+            unbroken(want.collect()),
+            "{context}"
+        );
+    }
+
+    /// The styles of the screen row that shows the recorded row `y`, a call's head or the first
+    /// row of its result, under the number `y`: a head broken by a long path moves the result.
+    fn moved_styles(screen: &Json, y: i64, result: bool) -> Vec<Json> {
+        let at = match result {
+            true => (y..40)
+                .find(|&at| row(screen, at as usize).starts_with("  ⎿ "))
+                .expect("a result row"),
+            false => y,
+        };
+        let mut runs = pointer_styles(screen, at);
+        for run in &mut runs {
+            if let Json::Array(run) = run {
+                run[0] = Json::Number(y as f64);
+            }
+        }
+        runs
+    }
+
     fn replay(name: &str, closed: &str, opened: Option<&str>) {
         let fixture = common::fixture("terminal/result-kinds-120x40.json");
         let case = clicks_case(&fixture, name);
@@ -1462,7 +1646,7 @@ mod result_kinds {
         // row of its own ("missing", rows 9 and 10). A shorter test root keeps the path on the
         // row before, so the Workspace stands in a folder that makes its path 80 characters
         // long, which wraps as recorded. Rows read that folder as <run>.
-        let run = match 76usize.checked_sub(probe.home.display().to_string().chars().count()) {
+        let run = match (RUN - 1).checked_sub(probe.home.display().to_string().chars().count()) {
             Some(pad) if pad > 0 => probe.home.join("p".repeat(pad)),
             _ => probe.home.clone(),
         };
@@ -1617,6 +1801,38 @@ mod result_kinds {
                 wait_gone("cleared", "probe-one-two"),
             ]);
         }
+        // Each compared step's snapshot also waits for the rows compared on it.
+        let folder = run.display().to_string();
+        // Only the missing file's call is compared in a folder with a path longer than recorded.
+        let longer = name == "missing" && folder.chars().count() > RUN;
+        for recorded in case["steps"].array() {
+            let label = recorded["label"].str();
+            if label.starts_with("send-") {
+                continue;
+            }
+            let at = steps
+                .iter()
+                .position(|step| step.label() == label)
+                .unwrap_or_else(|| panic!("no step {label}"));
+            let mut rows = compared_rows(recorded);
+            if longer && rows.iter().any(|(_, text)| text.contains("<run>")) {
+                // The result's text up to the folder, wherever its row breaks after it.
+                let (_, text) = &rows[1];
+                let wait = wait_for(label, text);
+                steps.splice(at..=at, [common::shell::acting(steps[at].clone()), wait]);
+                continue;
+            }
+            // A row that names the test folder is left out of the wait: the others are drawn in
+            // the same frame.
+            if rows.iter().any(|(_, text)| !text.contains("<run>")) {
+                rows.retain(|(_, text)| !text.contains("<run>"));
+            }
+            for (_, text) in &mut rows {
+                *text = text.replace("<run>", &folder);
+            }
+            let waits = common::shell::drawn_rows(steps.remove(at), &rows, 40);
+            steps.splice(at..at, waits);
+        }
         steps.extend(exit_by_ctrl_c_twice());
         let capture = probe.launch_coloured(
             &["--permission-mode", "default"],
@@ -1649,29 +1865,21 @@ mod result_kinds {
                     _ => &[],
                 };
                 for &y in rows {
-                    assert_eq!(
-                        pointer_styles(screen, y),
-                        pointer_styles(step, y),
-                        "{name} row {y}"
-                    );
+                    let styles = match longer {
+                        true => moved_styles(screen, y, y == 9),
+                        false => pointer_styles(screen, y),
+                    };
+                    assert_eq!(styles, pointer_styles(step, y), "{name} row {y}");
                 }
             }
+            let compared = compared_rows(step);
+            if longer && compared.iter().any(|(_, want)| want.contains("<run>")) {
+                assert_unbroken(screen, &compared, &folder, &format!("{name} {label}"));
+                continue;
+            }
             let mut checked = 0;
-            for pair in step["rows"].array() {
-                let at = pair[0].integer() as usize;
-                let want = pair[1].str();
-                if !(want.starts_with("  ⎿ ")
-                    || want.starts_with("     ")
-                        && !want.contains("{stamp}")
-                        && !want.contains("/effort")
-                    || want.starts_with("● ") && want.contains('(')
-                    || want.starts_with("  Read 1")
-                    || want.starts_with("  Ran 1")
-                    || want.starts_with("! "))
-                {
-                    continue;
-                }
-                let actual = row(screen, at).replace(&run.display().to_string(), "<run>");
+            for (at, want) in compared {
+                let actual = row(screen, at).replace(&folder, "<run>");
                 assert_eq!(actual, want, "{name} {label} row {at}");
                 checked += 1;
             }
