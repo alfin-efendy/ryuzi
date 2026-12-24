@@ -350,6 +350,20 @@ pub fn exit_by_ctrl_c_twice_apart(gap_ms: u64) -> [Step; 4] {
     ]
 }
 
+/// What the spinner row shows while a Turn runs, a Turn that a sub-agent's notification started
+/// included.
+const WORKING: &str = "Working…";
+
+/// As [`exit_by_ctrl_c_twice`], after a wait, labelled `idle`, until no Turn runs: for a launch
+/// whose last Turn may still run, such as the one a background sub-agent's notification starts. A
+/// Ctrl+C read while a Turn runs stops that Turn and does not arm the exit, so a pair written then
+/// ends nothing (fixtures/terminal/ctrlc-during-turn-120x40.json, ctrlc-turn-quick). Background
+/// sub-agents may still run: the pair at the idle prompt stops them and exits.
+pub fn exit_when_idle() -> [Step; 5] {
+    let [pair, first, again, exit] = exit_by_ctrl_c_twice();
+    [wait_gone("idle", WORKING), pair, first, again, exit]
+}
+
 /// A launch's last steps after a first Ctrl+C written by the step labelled `first`, such as one
 /// whose snapshot shows the hint it draws: the second press, labelled `ctrl-c-2`, then the waits
 /// of [`exit_by_ctrl_c_twice`]. A pair whose two presses the harness wrote further apart than the

@@ -6,8 +6,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
-    cell_styles, exit_by_ctrl_c_twice, keys, observe_text, row, sleep, text, wait_exit, wait_for,
-    wait_for_within, wait_gone, Capture, Probe, Step, VERSION,
+    cell_styles, exit_by_ctrl_c_twice, exit_when_idle, keys, observe_text, row, sleep, text,
+    wait_exit, wait_for, wait_for_within, wait_gone, Capture, Probe, Step, VERSION,
 };
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -377,9 +377,10 @@ fn held_text(message: &str, pieces: usize) -> String {
 }
 
 /// The recording's queue (fixtures/terminal/subagent-status-line-120x40.json `queue`): one reply
-/// with both Agent calls, LAUNCHED, the two sub-agents and the two notifications. The mock
-/// sends an event every 300 ms, so the sub-agent that takes the first held reply ends about
-/// 12 s before the other.
+/// with both Agent calls, LAUNCHED, the two sub-agents and the two notifications. The launching
+/// Turn's next request alone takes LAUNCHED: the sub-agents' first requests leave at the same
+/// time and can reach the mock before it. The mock sends an event every 300 ms, so the sub-agent
+/// that takes the first held reply ends about 12 s before the other.
 fn agents_mock(dir: &Path) -> MockProvider {
     let fixture = subagent_recorded();
     let calls = fixture["queue"][0]["calls"].as_array().unwrap();
@@ -408,7 +409,10 @@ fn agents_mock(dir: &Path) -> MockProvider {
     two.push_str(&event(json!({"type":"message_stop"})));
     let scripts = [
         two,
-        text_script("launched", "LAUNCHED"),
+        format!(
+            "@match {LAUNCHED_AGENT}\n\n{}",
+            text_script("launched", "LAUNCHED")
+        ),
         held_text("first", 20),
         held_text("second", 60),
         text_script("notified-1", "NOTIFIED-ONE"),
@@ -428,6 +432,66 @@ fn agents_mock(dir: &Path) -> MockProvider {
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     MockProvider::start_with(dir, &args)
+}
+
+/// What the launch result of a background sub-agent opens with: the Agent tool's result, in the
+/// launching Turn's next request and in none of a sub-agent's own.
+const LAUNCHED_AGENT: &str = "Async agent launched successfully.";
+
+/// The launching Turn's next request takes LAUNCHED and each sub-agent a held reply, whichever
+/// reaches the mock first. A sub-agent's first request that arrived 45 ms before the Turn's took
+/// LAUNCHED and left the Turn a held reply, still running at the exit pair (gate flake: Ctrl+C exit
+/// while sub-agents run).
+#[test]
+fn agents_mock_answers_each_request_whichever_arrives_first() {
+    let probe = Probe::new();
+    let mock = agents_mock(&probe.dir("mock"));
+    let user = |text: &str| json!([{"role":"user","content":text}]);
+    let result = format!("{LAUNCHED_AGENT}\nagentId: a0123456789abcdef");
+    let launched = json!([{"role":"user","content":[{"type":"tool_result",
+        "tool_use_id":"toolu_f31_a","content":result}]}]);
+    let texts = [
+        user("Run two agents."),
+        user("Say ALPHA."),
+        user("Say BETA."),
+        launched,
+    ]
+    .map(|messages| first_text(&mock, messages));
+    assert_eq!(texts, ["", "held", "held", "LAUNCHED"]);
+}
+
+/// The text of the first text delta of the mock's streamed reply to a request of `messages`, or
+/// nothing when the reply stops without one.
+fn first_text(mock: &MockProvider, messages: Value) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let body = json!({"model":"claude-opus-5-5","max_tokens":64,"stream":true,
+        "messages":messages})
+    .to_string();
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", mock.port())).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    write!(
+        stream,
+        "POST /v1/messages HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\n\
+         content-length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    for line in BufReader::new(stream).lines() {
+        let line = line.unwrap();
+        let Some(data) = line.strip_prefix("data: ") else {
+            continue;
+        };
+        let event: Value = serde_json::from_str(data).unwrap();
+        if event["delta"]["type"] == "text_delta" {
+            return event["delta"]["text"].as_str().unwrap().to_owned();
+        }
+        if event["type"] == "message_stop" {
+            break;
+        }
+    }
+    String::new()
 }
 
 /// The recording's command (`commandFile`) in Bash: per call a line that is not JSON, an unknown
@@ -503,7 +567,7 @@ fn subagent_status_line_rows_follow_each_task() {
             wait_for_within("both", "NOTIFIED-TWO", 30_000),
             wait_gone("none", "● main"),
         ];
-        steps.extend(exit_by_ctrl_c_twice());
+        steps.extend(exit_when_idle());
         let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
         let args = ["--model", "claude-opus-5-5"];
         let cap = probe.launch_with(&args, &ws, (120, 40), &steps, &env);
@@ -666,7 +730,7 @@ fn agent_panel(command: &str, steps: Vec<Step>) -> (Probe, Capture) {
         wait_for_within("two", "DECO-1 Beta task", 30_000),
     ];
     run.extend(steps);
-    run.extend(exit_by_ctrl_c_twice());
+    run.extend(exit_when_idle());
     let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
     let cap = probe.launch_with(&["--model", "claude-opus-5-5"], &ws, (120, 40), &run, &env);
     assert_eq!(cap.exit_code(), 0);
@@ -779,7 +843,7 @@ fn subagent_status_line_requires_trust_and_enabled_hooks() {
                 wait_for_within("rows", "general-purpose  Beta task", 30_000),
                 observe_text("ran", "RAN", 1500),
             ]);
-            steps.extend(exit_by_ctrl_c_twice())
+            steps.extend(exit_when_idle())
         } else {
             steps.extend([keys("reject", &["Esc"]), wait_exit("exit")])
         }
