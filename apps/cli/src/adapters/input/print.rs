@@ -1167,6 +1167,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         }
         Err(
             error @ (TurnError::Dropped { .. }
+            | TurnError::Stalled { .. }
             | TurnError::StreamStopped {
                 partial: Some(_), ..
             }),
@@ -1179,6 +1180,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         // json-every-stream-reset and json-every-stream-dropped).
         Err(
             ref error @ (TurnError::Dropped { ref usage, .. }
+            | TurnError::Stalled { ref usage, .. }
             | TurnError::StreamStopped {
                 partial: Some(ref usage),
                 ..

@@ -429,6 +429,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         }
                         Err(
                             TurnError::Dropped { usage, .. }
+                            | TurnError::Stalled { usage, .. }
                             | TurnError::StreamStopped {
                                 partial: Some(usage),
                                 ..

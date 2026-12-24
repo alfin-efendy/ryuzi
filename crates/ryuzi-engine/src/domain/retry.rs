@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::turn::{is_whitespace, TurnError};
+use super::turn::{is_whitespace, Connection, TurnError};
 
 /// How many times a request is sent again before the Turn gives up: 11 attempts in all
 /// (fixtures/print/invalid-key-401.json).
@@ -28,6 +28,9 @@ const HEARTBEAT: Duration = Duration::from_secs(30);
 /// Three overloaded answers in a row end the Turn (fixtures/print/retry-notice-terminal-stderr.json,
 /// 529x3).
 const OVERLOADED_LIMIT: u32 = 3;
+/// A request whose response head did not come within the first-byte window is sent again once
+/// (chunk-apeq4vjx.js, `KWo`).
+const NO_RESPONSE_RETRIES: u32 = 1;
 
 /// A wait before a retry, as it is announced: the retry's number, counted from 1, the most
 /// retries a request gets, the time left until the request is sent again, and the failure it
@@ -50,8 +53,12 @@ pub enum Decision {
         delay: Duration,
     },
     /// Send it once more without streaming: every streaming attempt was cut after its status line
-    /// (fixtures/print/connection-reset-after-response-start.json, nonStreamingFallback).
+    /// (fixtures/print/connection-reset-after-response-start.json, nonStreamingFallback), or a
+    /// second stream sent no event for its idle limit (chunk-apeq4vjx.js, `LYe`).
     Unstreamed,
+    /// Send it again at once and unannounced: the first stream that sent no event for its idle
+    /// limit (chunk-apeq4vjx.js, "retrying streaming (1/1)").
+    Resend,
     /// Give up: the Turn fails with this error.
     Stop(TurnError),
 }
@@ -73,6 +80,10 @@ pub struct Retries {
     streams: u32,
     /// Overloaded answers in a row.
     overloaded: u32,
+    /// Streams that sent no event for their idle limit.
+    stalls: u32,
+    /// Requests whose response head did not come within the first-byte window.
+    unanswered: u32,
 }
 
 impl Retries {
@@ -94,6 +105,34 @@ impl Retries {
         }
         if !retried(&error) {
             return Decision::Stop(error);
+        }
+        if self.policy == Policy::Standard {
+            match &error {
+                // The comparator sends a stream that stalled before its first event again at
+                // once, and the next one without streaming.
+                TurnError::StreamStopped { partial: None, .. } => {
+                    self.stalls += 1;
+                    return match self.stalls {
+                        1 => Decision::Resend,
+                        _ => Decision::Unstreamed,
+                    };
+                }
+                // A head that did not come within the first-byte window is sent again once, at
+                // once, announced as the last retry (chunk-apeq4vjx.js, `KWo` and `GWo`).
+                TurnError::Unreachable(Connection::NoResponse { .. }) => {
+                    if self.unanswered >= NO_RESPONSE_RETRIES || self.made >= MAX_RETRIES {
+                        return Decision::Stop(error);
+                    }
+                    self.unanswered += 1;
+                    self.made += 1;
+                    return Decision::Retry {
+                        attempt: self.made,
+                        max_retries: self.made,
+                        delay: Duration::ZERO,
+                    };
+                }
+                _ => {}
+            }
         }
         let (made, max_retries) = match self.policy {
             Policy::Standard => (&mut self.made, MAX_RETRIES),
@@ -519,6 +558,61 @@ mod tests {
         assert_eq!(
             retries.after(TurnError::Cut, &mut random),
             Decision::Unstreamed
+        );
+    }
+
+    /// A stream that sends no event for its idle limit is sent again at once and unannounced,
+    /// and the next such stream once more without streaming (chunk-apeq4vjx.js, "retrying
+    /// streaming (1/1)" and `LYe`); Codex keeps its own stream retries.
+    #[test]
+    fn a_stalled_stream_is_sent_again_and_then_without_streaming() {
+        let stalled = || TurnError::StreamStopped {
+            idle: Some(Duration::from_secs(300)),
+            partial: None,
+        };
+        let mut random = || 0.0;
+        let mut retries = Retries::default();
+        assert_eq!(retries.after(stalled(), &mut random), Decision::Resend);
+        assert_eq!(retries.after(stalled(), &mut random), Decision::Unstreamed);
+        let mut retries = Retries {
+            policy: Policy::CodexStream,
+            ..Retries::default()
+        };
+        assert_eq!(delay(retries.after(stalled(), &mut || 0.5)), Some((1, 200)));
+    }
+
+    /// A response head that did not come within the first-byte window is sent again once, at
+    /// once, announced as the last retry; the second gives up (chunk-apeq4vjx.js, `KWo`, `GWo`).
+    #[test]
+    fn a_missing_response_head_is_sent_again_once() {
+        let unanswered = |retry| {
+            TurnError::Unreachable(Connection::NoResponse {
+                waited: Duration::from_secs(181),
+                retry,
+            })
+        };
+        let mut random = || 0.0;
+        let mut retries = Retries::default();
+        assert_eq!(
+            retries.after(answered(529, &[]), &mut random),
+            Decision::Retry {
+                attempt: 1,
+                max_retries: MAX_RETRIES,
+                delay: Duration::from_millis(500),
+            }
+        );
+        assert_eq!(
+            retries.after(unanswered(None), &mut random),
+            Decision::Retry {
+                attempt: 2,
+                max_retries: 2,
+                delay: Duration::ZERO,
+            }
+        );
+        let last = unanswered(Some(Duration::from_secs(599)));
+        assert_eq!(
+            retries.after(last.clone(), &mut random),
+            Decision::Stop(last)
         );
     }
 
