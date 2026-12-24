@@ -1735,6 +1735,9 @@ fn paint_roles(
                         (Mark::Code, None) => {}
                         (Mark::Language, _) => set(from, to, DIM),
                         (Mark::Syntax(style), _) => set(from, to, *style),
+                        (Mark::Bold, _) => {
+                            set(from, to, Style::new().add_modifier(Modifier::BOLD));
+                        }
                         (Mark::Link(_), _) => set(from, to, fg(Color::Indexed(12))),
                         (Mark::Struck, _) => {
                             set(from, to, Style::new().add_modifier(Modifier::CROSSED_OUT));

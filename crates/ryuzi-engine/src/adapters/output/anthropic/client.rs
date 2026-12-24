@@ -4,7 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Read;
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -28,11 +29,91 @@ use crate::application::tools::{web_search::Search, ToolSpec};
 use crate::domain::context::Context;
 use crate::domain::model::{Offer, SelectedModel};
 use crate::domain::session::Message;
-use crate::domain::turn::{Event, Limit, Reply, TurnError};
+use crate::domain::turn::{Connection, Event, Limit, Reply, TurnError};
 
 /// How the comparator's message for an `ANTHROPIC_CUSTOM_HEADERS` value it cannot send begins.
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
+
+/// The comparator's waits on default settings (chunk-vxc4zt44.js, `BS` and `WS`; `oa`, `dm`,
+/// `pgi`): a stream that sends nothing for its idle limit is closed, 180 s on the Provider's own
+/// server and 300 s elsewhere; a request's response head is awaited for the SDK's 600 s; and a
+/// streamed request to the Provider's own server waits for its head 180 s plus a second for each
+/// started 32 KiB of the body, at most 599 s, and its one retry 599 s.
+const OWN_IDLE: Duration = Duration::from_secs(180);
+const STREAM_IDLE: Duration = Duration::from_secs(300);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
+const FIRST_BYTE_CAP: Duration = Duration::from_secs(599);
+const FIRST_BYTE_ALLOWANCE: usize = 32_768;
+/// The Provider's own server, whose requests the comparator's first-byte window covers.
+const OWN_HOST: &str = "api.anthropic.com";
+/// The SDK's message for a request whose response head did not come in time
+/// (chunk-apeq4vjx.js, `ion`).
+const TIMED_OUT: &str = "Request timed out";
+/// A token count waits as long as the SDK lets any request wait.
+const COUNT_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_secs(1)
+} else {
+    REQUEST_TIMEOUT
+};
+
+/// How long one request waits for its response head, then for each chunk of its stream, and how
+/// it fails when the head does not come in time.
+#[derive(Debug, PartialEq, Eq)]
+struct Waits {
+    head: Duration,
+    idle: Duration,
+    late: Connection,
+}
+
+impl Waits {
+    /// The waits of a request of `body` bytes to `endpoint`, streamed or not; `escalated` when a
+    /// request before it in the same retries got no response head within its first-byte window.
+    fn of(endpoint: &Endpoint, body: usize, streaming: Streaming, escalated: bool) -> Self {
+        let own = endpoint.host_header().eq_ignore_ascii_case(OWN_HOST);
+        let idle = if own { OWN_IDLE } else { STREAM_IDLE };
+        let waits = if own && streaming == Streaming::On {
+            let allowance = Duration::from_secs(body.div_ceil(FIRST_BYTE_ALLOWANCE) as u64);
+            let window = (OWN_IDLE + allowance).min(FIRST_BYTE_CAP);
+            Waits {
+                head: if escalated { FIRST_BYTE_CAP } else { window },
+                idle,
+                late: Connection::NoResponse {
+                    waited: window,
+                    retry: escalated.then_some(FIRST_BYTE_CAP),
+                },
+            }
+        } else {
+            Waits {
+                head: REQUEST_TIMEOUT,
+                idle,
+                late: Connection::Other(TIMED_OUT.into()),
+            }
+        };
+        waits.for_tests()
+    }
+
+    /// Short waits the executable tests set, in milliseconds.
+    #[cfg(feature = "testing")]
+    fn for_tests(self) -> Self {
+        let ms = |name| {
+            std::env::var(name)
+                .ok()
+                .and_then(|ms| ms.parse().ok())
+                .map(Duration::from_millis)
+        };
+        Waits {
+            head: ms("RYUZI_TEST_RESPONSE_HEAD_MS").unwrap_or(self.head),
+            idle: ms("RYUZI_TEST_STREAM_IDLE_MS").unwrap_or(self.idle),
+            ..self
+        }
+    }
+
+    #[cfg(not(feature = "testing"))]
+    fn for_tests(self) -> Self {
+        self
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct PromptCache {
@@ -228,6 +309,7 @@ impl Anthropic {
             } else {
                 thinking_for(request.model)
             },
+            escalated: false,
         };
         let reply = match self.attempts(&exchange, delta, event, interrupt) {
             Ok(reply) => reply,
@@ -276,6 +358,8 @@ impl Anthropic {
     ) -> Result<Reply, TurnError> {
         let sinks = RefCell::new((delta, event));
         let mut first = true;
+        // Once a head did not come within its first-byte window, the retries wait longer for it.
+        let mut escalated = false;
         let result = retry::send(
             interrupt,
             &mut |streaming| {
@@ -286,9 +370,15 @@ impl Anthropic {
                 }
                 let attempt = Exchange {
                     streaming,
+                    escalated,
                     ..*request
                 };
-                self.exchange(&attempt, *delta, *event, interrupt)
+                let result = self.exchange(&attempt, *delta, *event, interrupt);
+                escalated |= matches!(
+                    result,
+                    Err(TurnError::Unreachable(Connection::NoResponse { .. }))
+                );
+                result
             },
             &mut |retrying| {
                 let mut sinks = sinks.borrow_mut();
@@ -495,9 +585,23 @@ impl Anthropic {
         } else {
             identity::MESSAGES
         });
+        let waits = Waits::of(endpoint, body.len(), streaming, exchange.escalated);
+        let limit = Arc::new(http::ReadLimit::head_within(waits.head));
         let sent = Instant::now();
-        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), interrupt)
-            .map_err(http::unreached)
+        // The free lane's own transport keeps its own limits.
+        let posted = if endpoint.uses_subscription_tls() {
+            http::post(endpoint, &target, &headers, body.as_bytes(), interrupt)
+        } else {
+            let body = body.as_bytes();
+            http::post_stream(
+                endpoint, &target, &headers, body, interrupt, waits.idle, &limit,
+            )
+        };
+        let outcome = posted
+            .map_err(|failure| match limit.expired() {
+                true => TurnError::Unreachable(waits.late.clone()),
+                false => http::unreached(failure),
+            })
             .and_then(|response| {
                 let model_limit = if self.subscription {
                     None
@@ -585,18 +689,29 @@ impl Anthropic {
                         exchange
                             .bad_request_before_content
                             .set(stream.bad_request_before_content);
+                        if limit.expired() {
+                            return Err(stream.stalled(waits.idle));
+                        }
                         result?;
                         stream.finish(model)
                     }
-                    Streaming::Off => unstreamed(
-                        response.body(),
-                        sent,
-                        model,
-                        request_id,
-                        request.search.is_some(),
-                        delta,
-                        event,
-                    ),
+                    Streaming::Off => {
+                        let reply = unstreamed(
+                            response.body(),
+                            sent,
+                            model,
+                            request_id,
+                            request.search.is_some(),
+                            delta,
+                            event,
+                        );
+                        if limit.expired() {
+                            return Err(TurnError::Unreachable(Connection::Other(
+                                TIMED_OUT.into(),
+                            )));
+                        }
+                        reply
+                    }
                 }
             });
         outcome.map_err(|error| match interrupt.is_set() {
@@ -657,8 +772,9 @@ fn redact_subscription(mut error: TurnError, token: &str) -> TurnError {
     error
 }
 
-/// One request of a Turn: its content, the follow-up's text, if any, the key it is sent with, and
-/// whether it is streamed.
+/// One request of a Turn: its content, the follow-up's text, if any, the key it is sent with,
+/// whether it is streamed, and whether an attempt before it got no response head within its
+/// first-byte window.
 #[derive(Clone, Copy)]
 struct Exchange<'a> {
     effort: Option<&'a str>,
@@ -668,6 +784,7 @@ struct Exchange<'a> {
     streaming: Streaming,
     bad_request_before_content: &'a Cell<bool>,
     thinking: Thinking,
+    escalated: bool,
 }
 
 /// The Anthropic adapter as the shell's Provider. Its catalog is not read: login sends no request
@@ -743,16 +860,23 @@ impl Provider for Anthropic {
             messages => wire_messages(messages, &Context::default(), None),
         };
         let body = json!({"model":model,"messages":messages,"tools":tool_definitions(tools)});
-        let target = endpoint.target(identity::COUNT_TOKENS);
-        http::post(
-            endpoint,
-            &target,
-            &headers,
-            body.to_string().as_bytes(),
-            stop,
-        )
-        .map_err(http::unreached)
-        .and_then(|response| {
+        let body = body.to_string();
+        // The free lane's own transport keeps its own limits.
+        let posted = if endpoint.uses_subscription_tls() {
+            let target = endpoint.target(identity::COUNT_TOKENS);
+            http::post(endpoint, &target, &headers, body.as_bytes(), stop)
+        } else {
+            let path = identity::COUNT_TOKENS;
+            http::post_with_timeout(
+                endpoint,
+                path,
+                &headers,
+                body.as_bytes(),
+                COUNT_TIMEOUT,
+                Some(stop),
+            )
+        };
+        posted.map_err(http::unreached).and_then(|response| {
             if response.status != 200 {
                 return Err(self.answer(response, None));
             }
@@ -975,6 +1099,67 @@ mod tests {
             .contains("\"device_id\""));
     }
 
+    /// The comparator's waits on default settings (chunk-vxc4zt44.js, `BS` and `WS`): on the
+    /// Provider's own server a stream idles 180 s and a streamed request's head comes within
+    /// 180 s plus a second for each started 32 KiB of its body, at most 599 s, and 599 s on its
+    /// retry; elsewhere, and without streaming, the head waits the SDK's 600 s.
+    #[test]
+    fn a_request_waits_as_long_as_the_comparators_watchdogs_allow() {
+        let own = Endpoint::parse("https://api.anthropic.com").unwrap();
+        let gateway = Endpoint::parse("http://127.0.0.1:9").unwrap();
+        let secs = Duration::from_secs;
+        let unanswered = |waited, retry: Option<u64>| Connection::NoResponse {
+            waited: secs(waited),
+            retry: retry.map(secs),
+        };
+        let timed_out = Connection::Other("Request timed out".into());
+        // The head and idle waits in seconds, and how a late head fails.
+        let waits = |endpoint, body, streaming, escalated| {
+            let Waits { head, idle, late } = Waits::of(endpoint, body, streaming, escalated);
+            (head.as_secs(), idle.as_secs(), late)
+        };
+        let (on, off) = (Streaming::On, Streaming::Off);
+        assert_eq!(waits(&own, 0, on, false), (180, 180, unanswered(180, None)));
+        assert_eq!(waits(&own, 1, on, false), (181, 180, unanswered(181, None)));
+        assert_eq!(
+            waits(&own, 65_537, on, false),
+            (183, 180, unanswered(183, None))
+        );
+        assert_eq!(
+            waits(&own, 50 << 20, on, false),
+            (599, 180, unanswered(599, None))
+        );
+        assert_eq!(
+            waits(&own, 1, on, true),
+            (599, 180, unanswered(181, Some(599)))
+        );
+        assert_eq!(waits(&own, 1, off, false), (600, 180, timed_out.clone()));
+        assert_eq!(waits(&gateway, 1, on, false), (600, 300, timed_out.clone()));
+        assert_eq!(waits(&gateway, 1, on, true), (600, 300, timed_out));
+    }
+
+    /// A token count the server never answers gives up after its timeout instead of waiting
+    /// for ever (dogfood finding 26).
+    #[test]
+    fn a_token_count_without_an_answer_gives_up() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut client = Anthropic::new(|_| None);
+        client.endpoint = Ok(Endpoint::parse(&format!("http://{address}")).unwrap());
+        let (done, counted) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let key = Credential::api_key("synthetic");
+            let count = client.count_tokens("fixture", &[], &[], &key, &Interrupt::default());
+            let _ = done.send(count.is_err());
+        });
+        let _silent = listener.accept().unwrap();
+        assert_eq!(
+            counted.recv_timeout(Duration::from_secs(30)),
+            Ok(true),
+            "the token count was still waiting"
+        );
+    }
+
     const FREE_SESSION: &str = "ses_0123456789ababcdefghijklmn";
     const FREE_SSE: &str = concat!(
         "data: {\"type\":\"message_start\",\"message\":{}}\n\n",
@@ -1103,6 +1288,7 @@ mod tests {
             streaming: Streaming::Off,
             bad_request_before_content: &Cell::new(false),
             thinking: Thinking::Disabled,
+            escalated: false,
         };
         let reply = client
             .exchange(&exchange, &mut |_| {}, &mut |_| {}, &Interrupt::default())

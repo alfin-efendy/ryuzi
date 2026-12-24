@@ -1,0 +1,368 @@
+{
+ "case": "option-label-urls-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "f120430f-0a3e-4713-99d9-b975164f79f9",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-112 (driver/f02_112_cases.py with f02_112_clicks.json, label f02-112), one launch per case, after smoke.py printed pin 22c67de30d21ccd5. Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"}, so the default renderer is fullscreen, NO_COLOR set. Loopback scripted Provider. BROWSER names a stand-in program that only logs its argument, and a copy of it stands first on PATH as rundll32.exe and explorer.exe, so that no window opens.",
+  "Prompts. label: one AskUserQuestion call ('Which link?', header Link, one choice), the first option labelled https://example.invalid/a with the description 'The first one', the second Blue 'The cold one'; then 'Noted.'. description: the same question with the first option labelled Red and described 'Read https://example.invalid/d'. text: the question 'Is https://example.invalid/q the one?' with Red 'The warm one' and Blue. envvar: one Bash call 'API_URL=https://example.invalid/a ./run.sh' (Fetch the page), whose second choice names the URL in the rule it can edit; then 'Done.'.",
+  "Each case submits 'Go.', waits for its prompt and makes one click: one raw write of an SGR 1006 press and release of the left button at one cell (button 0 plain, 8 with Alt, 16 with Ctrl; column and row are one based on the wire). Every cell here is zero based [row, column]. Unless afterPromptMs says otherwise the prompt had been still for more than 1.2 s; afterPromptMs is measured from the output chunk that first held the prompt's words, which the click followed at once.",
+  "screens holds every row from row 5 down that is not blank, trailing spaces removed, and the cells drawn in inverse video as [row, first column, column after the last]; the blinking dot of a waiting call is left out. {completion} stands for the completion row. before is the screen before the click, after the screen 2.5 s after it. The program was then ended by the harness, so that no later input reached the Provider. mainRequests counts the requests to the Provider, toolResults their tool results and opened what the stand-in browser was given."
+ ],
+ "screens": {
+  "s0": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Link",
+    "29": "Which link?",
+    "31": "❯ 1. https://example.invalid/a",
+    "32": "     The first one",
+    "33": "  2. Blue",
+    "34": "     The cold one",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s1": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Answered Claude's questions:",
+    "9": "  ⎿  · Which link? → https://example.invalid/a",
+    "11": "● Noted.",
+    "13": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s2": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Link",
+    "29": "Which link?",
+    "31": "❯ 1. Red",
+    "32": "     Read https://example.invalid/d",
+    "33": "  2. Blue",
+    "34": "     The cold one",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s3": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Fetching the page",
+    "9": "  ⎿  $ API_URL=https://example.invalid/a ./run.sh",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " Bash command",
+    "27": " Fetch the page",
+    "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "30": " API_URL=https://example.invalid/a ./run.sh",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": " ❯ 1. Yes",
+    "35": "   2. Yes, and don’t ask again for: API_URL=https://example.invalid/a ./run.sh *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s4": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Fetching the page",
+    "9": "  ⎿  $ API_URL=https://example.invalid/a ./run.sh",
+    "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "26": " Bash command",
+    "27": " Fetch the page",
+    "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "30": " API_URL=https://example.invalid/a ./run.sh",
+    "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "33": " Do you want to proceed?",
+    "34": "   1. Yes",
+    "35": " ❯ 2. Yes, and don’t ask again for: API_URL=https://example.invalid/a ./run.sh *",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel"
+   },
+   "inverse": [
+    [
+     35,
+     80,
+     81
+    ]
+   ]
+  },
+  "s5": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Link",
+    "29": "Is https://example.invalid/q the one?",
+    "31": "❯ 1. Red",
+    "32": "     The warm one",
+    "33": "  2. Blue",
+    "34": "     The cold one",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  }
+ },
+ "cases": {
+  "label_plain": {
+   "prompt": "label",
+   "button": 0,
+   "cell": [
+    31,
+    12
+   ],
+   "write": "\u001b[<0;13;32M\u001b[<0;13;32m",
+   "before": "s0",
+   "after": "s1",
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "Your questions have been answered: \"Which link?\"=\"https://example.invalid/a\". You can now continue with these answers in mind.",
+     "isError": false
+    }
+   ],
+   "opened": []
+  },
+  "label_ctrl": {
+   "prompt": "label",
+   "button": 16,
+   "cell": [
+    31,
+    12
+   ],
+   "write": "\u001b[<16;13;32M\u001b[<16;13;32m",
+   "before": "s0",
+   "after": "s1",
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "Your questions have been answered: \"Which link?\"=\"https://example.invalid/a\". You can now continue with these answers in mind.",
+     "isError": false
+    }
+   ],
+   "opened": []
+  },
+  "label_alt": {
+   "prompt": "label",
+   "button": 8,
+   "cell": [
+    31,
+    12
+   ],
+   "write": "\u001b[<8;13;32M\u001b[<8;13;32m",
+   "before": "s0",
+   "after": "s1",
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "Your questions have been answered: \"Which link?\"=\"https://example.invalid/a\". You can now continue with these answers in mind.",
+     "isError": false
+    }
+   ],
+   "opened": []
+  },
+  "description_plain": {
+   "prompt": "description",
+   "button": 0,
+   "cell": [
+    32,
+    17
+   ],
+   "write": "\u001b[<0;18;33M\u001b[<0;18;33m",
+   "before": "s2",
+   "after": "s2",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "description_ctrl": {
+   "prompt": "description",
+   "button": 16,
+   "cell": [
+    32,
+    17
+   ],
+   "write": "\u001b[<16;18;33M\u001b[<16;18;33m",
+   "before": "s2",
+   "after": "s2",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": [
+    "https://example.invalid/d"
+   ]
+  },
+  "description_alt": {
+   "prompt": "description",
+   "button": 8,
+   "cell": [
+    32,
+    17
+   ],
+   "write": "\u001b[<8;18;33M\u001b[<8;18;33m",
+   "before": "s2",
+   "after": "s2",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": [
+    "https://example.invalid/d"
+   ]
+  },
+  "permission_plain": {
+   "prompt": "envvar",
+   "button": 0,
+   "cell": [
+    35,
+    50
+   ],
+   "write": "\u001b[<0;51;36M\u001b[<0;51;36m",
+   "before": "s3",
+   "after": "s4",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "permission_ctrl": {
+   "prompt": "envvar",
+   "button": 16,
+   "cell": [
+    35,
+    50
+   ],
+   "write": "\u001b[<16;51;36M\u001b[<16;51;36m",
+   "before": "s3",
+   "after": "s4",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "permission_alt": {
+   "prompt": "envvar",
+   "button": 8,
+   "cell": [
+    35,
+    50
+   ],
+   "write": "\u001b[<8;51;36M\u001b[<8;51;36m",
+   "before": "s3",
+   "after": "s4",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "label_early": {
+   "prompt": "label",
+   "button": 16,
+   "cell": [
+    31,
+    12
+   ],
+   "write": "\u001b[<16;13;32M\u001b[<16;13;32m",
+   "afterPromptMs": 2,
+   "after": "s0",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "permission_early": {
+   "prompt": "envvar",
+   "button": 16,
+   "cell": [
+    35,
+    50
+   ],
+   "write": "\u001b[<16;51;36M\u001b[<16;51;36m",
+   "afterPromptMs": 2,
+   "after": "s3",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "text_plain": {
+   "prompt": "text",
+   "button": 0,
+   "cell": [
+    29,
+    10
+   ],
+   "write": "\u001b[<0;11;30M\u001b[<0;11;30m",
+   "before": "s5",
+   "after": "s5",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": []
+  },
+  "text_ctrl": {
+   "prompt": "text",
+   "button": 16,
+   "cell": [
+    29,
+    10
+   ],
+   "write": "\u001b[<16;11;30M\u001b[<16;11;30m",
+   "before": "s5",
+   "after": "s5",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": [
+    "https://example.invalid/q"
+   ]
+  },
+  "command_ctrl": {
+   "prompt": "envvar",
+   "button": 16,
+   "cell": [
+    30,
+    20
+   ],
+   "write": "\u001b[<16;21;31M\u001b[<16;21;31m",
+   "before": "s3",
+   "after": "s3",
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": [
+    "https://example.invalid/a"
+   ]
+  }
+ },
+ "coverage": [
+  "Recorded at 120x40 in the fullscreen renderer, the only one with a mouse, on conhost. Windows Terminal, which may act on Ctrl+click itself, is unmeasured.",
+  "A Permission prompt whose choice names a URL is reached through the rule it can edit: a command that starts with a variable assignment whose value is the URL. That choice is an input, so a click on it gives it the focus and chooses nothing; no Permission prompt choice that is no input and names a URL was found (curl, a script and another program with a URL argument offer the program's name, WebFetch the host's name).",
+  "A one-choice option's description is no part of the option: a plain click there does nothing and Ctrl or Alt open the URL. Not recorded: a URL in a several-choice option's description, which toggles the option (prompt-option-clicks-120x40.json), a double click on a URL in an option, a click on a URL in an option of a command's dialog, and the 300 ms window at its edges."
+ ]
+}
