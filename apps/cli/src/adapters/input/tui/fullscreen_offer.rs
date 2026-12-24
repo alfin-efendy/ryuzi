@@ -56,8 +56,6 @@ impl Offer {
             "  · Selected text auto-copies to your clipboard".into(),
             String::new(),
         ];
-        #[cfg(test)]
-        super::option_clicks::row_above(&mut rows);
         let choices = [
             (!self.not_now, "1. Yes, try it"),
             (self.not_now, "2. Not now"),

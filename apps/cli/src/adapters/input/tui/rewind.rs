@@ -124,20 +124,24 @@ impl Picker {
         Decision::Stay
     }
 
-    pub fn cursor(&self) -> Option<(usize, usize)> {
+    /// The cursor cell of the focused "Summarize" input, on the row that draws it.
+    pub fn cursor(&self, points: &[Point], width: usize) -> Option<(usize, usize)> {
         if self.pending {
             return None;
         }
         let focus = self.option?;
         let action = self.options()[focus];
-        matches!(action, From | Until).then(|| {
-            let end = if self.context.is_empty() {
-                CONTEXT.len()
-            } else {
-                2 + self.context.position(&self.context.rows(usize::MAX / 2)).1
-            };
-            (10 + focus, 7 + action.label().len() + end)
-        })
+        if !matches!(action, From | Until) {
+            return None;
+        }
+        let end = if self.context.is_empty() {
+            CONTEXT.len()
+        } else {
+            2 + self.context.position(&self.context.rows(usize::MAX / 2)).1
+        };
+        let mut cells = Options::default();
+        self.rows_in(points, width, &mut cells);
+        Some((cells.row_of(focus)?, 7 + action.label().len() + end))
     }
 
     /// rewind-confirmation-120x40.json. The one-line summaries move the top rule down.
@@ -181,8 +185,6 @@ impl Picker {
             }
         }
         rows.push(String::new());
-        #[cfg(test)]
-        super::option_clicks::row_above(rows);
         for (i, action) in options.iter().enumerate() {
             let marker = if i == focus { '❯' } else { ' ' };
             let context = if i == focus && matches!(action, From | Until) {

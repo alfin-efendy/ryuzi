@@ -80,8 +80,6 @@ impl Dialog {
             rows.push(format!("  {description}"));
         }
         rows.push(String::new());
-        #[cfg(test)]
-        super::option_clicks::row_above(&mut rows);
         let choices = [
             (Choice::Exit, "1. Exit and stop tasks"),
             (Choice::Stay, "2. Stay"),

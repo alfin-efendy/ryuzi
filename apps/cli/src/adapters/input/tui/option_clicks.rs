@@ -32,14 +32,6 @@ thread_local! {
     pub(super) static ADDED_ROWS: std::cell::Cell<(bool, bool)> = Default::default();
 }
 
-/// The test's row above a dialog's options.
-#[cfg(test)]
-pub(super) fn row_above(rows: &mut Vec<String>) {
-    if ADDED_ROWS.get().0 {
-        rows.push("  A row added above".to_owned());
-    }
-}
-
 /// The test's row below a dialog's footer.
 #[cfg(test)]
 pub(super) fn row_below(rows: &mut Vec<String>) {
@@ -81,6 +73,10 @@ impl Options {
         padding: usize,
         option: usize,
     ) {
+        #[cfg(test)]
+        if option == 0 && ADDED_ROWS.get().0 {
+            rows.push("  A row added above".to_owned());
+        }
         self.add_padded(rows.len()..rows.len() + 1, width, padding, option);
         rows.push(row);
     }
@@ -99,6 +95,13 @@ impl Options {
         for (_, columns, _) in &mut self.0 {
             columns.end = columns.end.min(end.unwrap_or(0));
         }
+    }
+
+    /// The panel's row that `option` starts on.
+    pub fn row_of(&self, option: usize) -> Option<usize> {
+        (self.0.iter())
+            .find(|(.., drawn)| *drawn == option)
+            .map(|(rows, ..)| rows.start)
     }
 
     /// The option drawn on the panel's cell at `row` and `column`.

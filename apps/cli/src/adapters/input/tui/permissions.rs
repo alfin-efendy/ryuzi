@@ -540,8 +540,6 @@ impl Permissions {
                     "  Where should this rule be saved?".to_owned(),
                 ]);
                 let label = DESTINATIONS.iter().map(|(_, label, _)| label.len()).max();
-                #[cfg(test)]
-                super::option_clicks::row_above(&mut rows);
                 for (index, (_, name, file)) in DESTINATIONS.iter().enumerate() {
                     let pad = label.unwrap_or(0) + 2;
                     let row = format!(
@@ -1097,8 +1095,6 @@ fn trust_question(
     );
     rows.extend(indented(&able, width, 3));
     rows.extend([String::new(), "   Security guide".to_owned(), String::new()]);
-    #[cfg(test)]
-    super::option_clicks::row_above(rows);
     for (option, choice) in ["No, leave it out", "Yes, add it"].iter().enumerate() {
         let row = format!("   {} {choice}", marker(focus == option));
         options.draw(rows, row, width, 3, option);
@@ -1244,8 +1240,6 @@ impl AddDir {
                     "Yes, and remember this directory",
                     "No",
                 ];
-                #[cfg(test)]
-                super::option_clicks::row_above(&mut rows);
                 for (index, choice) in choices.iter().enumerate() {
                     let row = format!("  {} {}. {choice}", marker(index == *focus), index + 1);
                     options.draw(&mut rows, row, width, 2, index);

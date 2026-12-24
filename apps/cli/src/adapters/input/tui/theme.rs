@@ -1114,8 +1114,6 @@ impl Picker {
         let labels = self
             .labels()
             .chain(std::iter::once(("New custom theme…", false)));
-        #[cfg(test)]
-        super::option_clicks::row_above(&mut rows);
         for (index, (label, custom)) in labels.enumerate() {
             let highlighted = index == self.highlight;
             let checked = self.current == Some(index);

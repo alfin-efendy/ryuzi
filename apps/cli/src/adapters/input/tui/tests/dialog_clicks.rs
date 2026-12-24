@@ -783,6 +783,31 @@ fn a_row_added_to_the_exit_dialog_moves_no_click() {
     );
 }
 
+/// The cursor of a "Summarize" input stands after its text, wherever the choices are drawn.
+#[test]
+fn a_row_added_to_the_rewind_choices_keeps_the_cursor_on_its_input() {
+    fn open(boot: &mut Boot) -> Shell<'_> {
+        rewinding(boot, &Scratch::new("added-rewind-cursor"), 2)
+    }
+    with_a_row_added(open, || {
+        let mut boot = Boot::default();
+        let mut shell = open(&mut boot);
+        for (downs, label) in [(3, "4. Summarize from here"), (1, "5. Summarize up to")] {
+            for _ in 0..downs {
+                shell.conversation.drawn();
+                shell.key(Key::Down);
+            }
+            let rows = shell.conversation.panel(WIDTH).unwrap();
+            let row = rows.iter().position(|row| row.contains(label)).unwrap();
+            assert_eq!(
+                shell.conversation.panel_cursor(WIDTH, HEIGHT),
+                Some((row, rows[row].chars().count())),
+                "{rows:#?}"
+            );
+        }
+    });
+}
+
 /// After a prompt that changed a file, /rewind has all six choices and a warning below them.
 #[test]
 fn a_row_added_to_the_rewind_choices_moves_no_click() {

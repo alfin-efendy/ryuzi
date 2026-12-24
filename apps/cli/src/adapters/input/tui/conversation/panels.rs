@@ -629,7 +629,7 @@ impl Conversation {
     pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let prompt = match self.panel.as_ref()? {
             Panel::Help(panel) => return panel.cursor(),
-            Panel::Rewind(picker) => return picker.cursor(),
+            Panel::Rewind(picker) => return picker.cursor(&self.points, width),
             Panel::Collect(dialog) => {
                 return dialog.cursor(width, tools::judged(&self.judgement).plan_path().is_some())
             }
@@ -851,8 +851,6 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             .map(|row| format!("  {row}")),
     );
     rows.push(String::new());
-    #[cfg(test)]
-    super::super::option_clicks::row_above(&mut rows);
     let yes = format!("  {} 1. Yes, switch to {}", marker(0), target.id);
     options.draw(&mut rows, yes, width, 2, 0);
     let no = format!("  {} 2. No, go back", marker(1));
