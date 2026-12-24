@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/119
 type: story
 title: "A group names calls of other tools as recorded"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R79]
 areas: [transcript/other-tool-groups]
