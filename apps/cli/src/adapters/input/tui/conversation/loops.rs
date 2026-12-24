@@ -134,7 +134,10 @@ impl Conversation {
             && transcript.get(tick.at) == Some(&Entry::Row(tick.row))
             // The tick's own echo of its /loop prompt stands right under its row.
             && !transcript[tick.at + 1..].iter().skip(1).any(|entry| {
-                matches!(entry, Entry::Submitted { .. } | Entry::Summary(_))
+                matches!(
+                    entry,
+                    Entry::Submitted { .. } | Entry::SlashPrompt { .. } | Entry::Summary(_)
+                )
             });
         if !alone {
             return None;

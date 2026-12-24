@@ -230,6 +230,10 @@ pub trait Paths: Debug + Send + Sync {
     fn top_level(&self) -> Vec<String>;
     /// The index a query searches; it may take a while in a large Workspace.
     fn index(&self) -> mention::Index;
+    /// Whether something is at `path`, which a submitted line that names no command starts with.
+    fn exists(&self, path: &str) -> bool {
+        std::path::Path::new(path).exists()
+    }
 }
 
 /// The index of the @ list: not read yet, being read on a worker thread since `started` and

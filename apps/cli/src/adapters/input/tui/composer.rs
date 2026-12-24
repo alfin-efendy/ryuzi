@@ -1663,6 +1663,74 @@ mod tests {
         assert_eq!(composer.menu(), None);
     }
 
+    /// The comparator's `Nxc` (chunk-7ret7g8y.js): a line whose name no command takes goes to
+    /// the Model when the name fails `e8e`, as `/nodir/file.txt` of
+    /// fixtures/terminal/wrapped-rows-120x40.json does.
+    #[test]
+    fn a_line_whose_name_is_no_command_name_is_sent_as_a_prompt() {
+        let start = Instant::now();
+        for line in [
+            "/nodir/file.txt pth01 pth02",
+            "/api/users returns 500, fix it",
+            "/a.b why",
+            "/-x why",
+            "/héllo there",
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, line, start);
+            assert_eq!(
+                press(&mut composer, Key::Enter, start),
+                [Effect::History(line.into()), Effect::Submit(line.into())],
+                "{line}"
+            );
+            assert!(composer.draft().is_empty(), "{line}");
+        }
+    }
+
+    /// A Workspace on a drive whose root holds `made_here` alone.
+    #[derive(Debug)]
+    struct Root;
+
+    impl Paths for Root {
+        fn top_level(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn index(&self) -> mention::Index {
+            mention::Index::default()
+        }
+
+        fn exists(&self, path: &str) -> bool {
+            path == "/made_here"
+        }
+    }
+
+    /// The same source: a name that passes `e8e` is a prompt when the path `/name` exists, and an
+    /// unknown command when it does not.
+    #[test]
+    fn a_name_that_is_a_path_is_sent_and_a_missing_one_is_unknown() {
+        let start = Instant::now();
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(Root)));
+        typed(&mut composer, "/made_here is full", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/made_here is full".into()),
+                Effect::Submit("/made_here is full".into())
+            ]
+        );
+        typed(&mut composer, "/gone_there is full", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/gone_there is full".into()),
+                Effect::Transcript(Entry::Notice("Unknown command: /gone_there".into())),
+                Effect::Transcript(Entry::Notice("Args from unknown skill: is full".into())),
+            ]
+        );
+    }
+
     #[test]
     fn without_commands_every_name_is_unknown() {
         let start = Instant::now();

@@ -538,10 +538,7 @@ impl Running {
                 transcript.push(entry);
                 self.call = None;
                 if let Some(line) = self.said.take() {
-                    transcript.push(Entry::Submitted {
-                        line,
-                        result: Vec::new(),
-                    });
+                    transcript.push(Entry::prompt(line, Vec::new()));
                 }
                 return;
             }
@@ -627,10 +624,7 @@ impl Running {
             // The words added to its Yes, where a rule asked, follow its rows as a prompt row, as
             // under a search.
             if let Some(line) = self.said.take() {
-                transcript.push(Entry::Submitted {
-                    line,
-                    result: Vec::new(),
-                });
+                transcript.push(Entry::prompt(line, Vec::new()));
             }
             return;
         }
@@ -758,10 +752,7 @@ impl Running {
                 // The words added to its Yes follow its rows as a prompt row, as under a call
                 // that collapses ([`Self::collapse_call`]; not measured for a search).
                 if let Some(line) = self.said.take() {
-                    transcript.push(Entry::Submitted {
-                        line,
-                        result: Vec::new(),
-                    });
+                    transcript.push(Entry::prompt(line, Vec::new()));
                 }
             }
             Report::Fetched { receipt, .. } => {
@@ -871,10 +862,7 @@ impl Running {
                 leave(left, transcript);
             }
             if let Some(line) = self.said.take() {
-                transcript.push(Entry::Submitted {
-                    line,
-                    result: Vec::new(),
-                });
+                transcript.push(Entry::prompt(line, Vec::new()));
             }
         }
     }

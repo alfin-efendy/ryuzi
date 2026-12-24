@@ -601,8 +601,12 @@ pub(super) fn messages(transcript: &[super::view::Entry]) -> usize {
     let mut count = 0;
     for entry in transcript {
         count += match entry {
-            Entry::Submitted { result, .. } if result.is_empty() => 1,
-            Entry::Submitted { .. } => 3,
+            Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. }
+                if result.is_empty() =>
+            {
+                1
+            }
+            Entry::Submitted { .. } | Entry::SlashPrompt { .. } => 3,
             Entry::Reply { .. } => 1,
             Entry::Row(row) if row.starts_with("✻ ") => {
                 turned = true;

@@ -501,9 +501,24 @@ fn transcript(
                     entries.extend(entry);
                     continue;
                 }
-                entries.push(told_row(prompt).unwrap_or_else(|| Entry::Submitted {
-                    line: prompt.clone(),
-                    result: Vec::new(),
+                // A command's record holds its expansion beside its line, a prompt's only itself.
+                let typed = matches!(
+                    record,
+                    Record::Message(Message::User(_))
+                        | Record::Prompt {
+                            message: Message::User(_),
+                            ..
+                        }
+                );
+                entries.push(told_row(prompt).unwrap_or_else(|| {
+                    let line = prompt.clone();
+                    match typed {
+                        true => Entry::prompt(line, Vec::new()),
+                        false => Entry::Submitted {
+                            line,
+                            result: Vec::new(),
+                        },
+                    }
                 }));
             }
             Record::Prompt {
@@ -526,10 +541,7 @@ fn transcript(
                             } else {
                                 text
                             };
-                            entries.push(Entry::Submitted {
-                                line: line.into(),
-                                result: Vec::new(),
-                            });
+                            entries.push(Entry::prompt(line.into(), Vec::new()));
                         }
                     }
                 }
@@ -592,10 +604,7 @@ fn transcript(
                             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
                         }
                         if let Some(prompt) = tools::delivered_prompt(text) {
-                            entries.push(Entry::Submitted {
-                                line: prompt.to_owned(),
-                                result: Vec::new(),
-                            });
+                            entries.push(Entry::prompt(prompt.to_owned(), Vec::new()));
                         }
                         entries.extend(peers::replayed(text).flatten());
                     }
@@ -775,10 +784,10 @@ fn told_row(prompt: &str) -> Option<Entry> {
 /// Stream errors keep their detail row. Other failures are API notices.
 fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
     if status == Some(401) {
-        if let Some(Entry::Submitted { result, .. }) = entries
+        if let Some(Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. }) = entries
             .iter_mut()
             .rev()
-            .find(|entry| matches!(entry, Entry::Submitted { .. }))
+            .find(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }))
         {
             result.push(text);
         }

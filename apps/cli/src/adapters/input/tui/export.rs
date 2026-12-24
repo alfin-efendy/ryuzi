@@ -49,6 +49,7 @@ impl Dialog {
             .iter()
             .find_map(|entry| match entry {
                 Entry::Submitted { line, .. } if !line.starts_with('/') => Some(line.as_str()),
+                Entry::SlashPrompt { line, .. } => Some(line.as_str()),
                 _ => None,
             })
             .map(|text| view::export_text(text, mask))

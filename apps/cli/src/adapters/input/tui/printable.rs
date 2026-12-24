@@ -480,7 +480,9 @@ macro_rules! strings {
             }
             // The line the user typed keeps the marks its cleaning kept, and what its command
             // printed is output however it starts.
-            Entry::Submitted { line, result } | Entry::Shell { line, result } => {
+            Entry::Submitted { line, result }
+            | Entry::SlashPrompt { line, result }
+            | Entry::Shell { line, result } => {
                 $each(line, Source::Typed);
                 for row in result {
                     $each(row, Source::Output);

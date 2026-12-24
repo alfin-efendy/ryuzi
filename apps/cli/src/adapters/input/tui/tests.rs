@@ -679,6 +679,41 @@ fn model_row(label: &str) -> String {
     format!("{} {label}", view::LOGO[1])
 }
 
+/// A line that starts with '/' and named no command is sent, and drawn as a prompt: its later
+/// rows two cells in (fixtures/terminal/wrapped-rows-120x40.json, the /nodir prompt).
+#[test]
+fn a_sent_line_that_starts_with_a_slash_is_drawn_as_a_prompt() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    shell.login_recording("anthropic");
+    shell.prompt(&format!("/a.b {}", "word ".repeat(30).trim_end()));
+    assert!(!provider.requests().is_empty());
+    let screen = shell.screen();
+    let at = screen.iter().position(|row| row.starts_with("❯ /a.b "));
+    let at = at.unwrap_or_else(|| panic!("no echo: {screen:#?}"));
+    assert!(screen[at + 1].starts_with("  word"), "{screen:#?}");
+}
+
+/// A reopened Session draws each line as it was drawn: a prompt that starts with '/' with its
+/// later rows two cells in, a command's line with them at the edge.
+#[test]
+fn a_reopened_line_that_starts_with_a_slash_keeps_how_it_was_drawn() {
+    let words = "word ".repeat(30);
+    let words = words.trim_end();
+    let prompt = Record::Message(user(&format!("/a.b {words}")));
+    let command = Record::Message(Message::ExpandedPrompt {
+        line: format!("/probe {words}"),
+        metadata: String::new(),
+        body: "Probe".into(),
+    });
+    let entries = super::conversation::preview(&[prompt, command]);
+    let second: Vec<String> = entries.iter().map(|e| e.rows(120)[1].clone()).collect();
+    assert!(second[0].starts_with("  word"), "{second:?}");
+    assert!(second[1].starts_with("word"), "{second:?}");
+}
+
 /// fixtures/terminal/vim-motions-120x40.json, visual: through the shell's key table, Enter in
 /// VISUAL moves as j and the arrows as h j k l; no prompt is sent.
 #[test]

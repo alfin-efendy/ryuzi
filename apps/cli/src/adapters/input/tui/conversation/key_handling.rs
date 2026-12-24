@@ -553,9 +553,11 @@ impl Conversation {
                                 .push(Entry::Notice("Transfer cancelled. No request sent.".into()));
                         } else {
                             self.chat.answer_combo(false);
-                            transcript.push(Entry::Submitted {
-                                line: submission.draft.echo(),
-                                result: vec!["Transfer cancelled. No request sent.".into()],
+                            let line = submission.draft.echo();
+                            let result = vec!["Transfer cancelled. No request sent.".into()];
+                            transcript.push(match invocation {
+                                None => Entry::prompt(line, result),
+                                Some(_) => Entry::Submitted { line, result },
                             });
                         }
                     }

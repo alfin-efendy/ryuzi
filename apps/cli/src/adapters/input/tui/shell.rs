@@ -3539,7 +3539,7 @@ impl Shell<'_> {
                         Entry::Reply { text, .. } => {
                             view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
                         }
-                        Entry::Submitted { .. } => {
+                        Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
                             view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
                         }
                         _ => entry.transcript_rows(width, frame.verbose, true),

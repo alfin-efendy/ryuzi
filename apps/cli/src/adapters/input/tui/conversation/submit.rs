@@ -120,6 +120,8 @@ impl Conversation {
         transcript: &mut Vec<Entry>,
     ) {
         let line = submission.draft.echo();
+        // A command's message is its expansion, a typed prompt's is the prompt.
+        let typed = matches!(submission.recorded, Message::User(_));
         let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
         let debug_command = invocation
             .as_ref()
@@ -216,7 +218,10 @@ impl Conversation {
             }
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
-        transcript.push(Entry::Submitted { line, result });
+        transcript.push(match typed {
+            true => Entry::prompt(line, result),
+            false => Entry::Submitted { line, result },
+        });
         transcript.extend(chips);
         self.show_stop_rows(transcript);
         if debug_command {
@@ -256,7 +261,7 @@ impl Conversation {
         let prompt = transcript
             .iter_mut()
             .rev()
-            .find(|entry| matches!(entry, Entry::Submitted { .. }));
+            .find(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }));
         if let Some(entry) = prompt {
             match failure {
                 PromptFailure::Blocked(reason) => {
@@ -264,7 +269,9 @@ impl Conversation {
                     *entry = Entry::Notice(reason.clone());
                 }
                 PromptFailure::Journal(why) => {
-                    if let Entry::Submitted { result, .. } = entry {
+                    if let Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. } =
+                        entry
+                    {
                         result.push(format!("The Session could not be recorded: {why}"));
                     }
                 }
@@ -1017,10 +1024,7 @@ impl Conversation {
             let super::super::Effect::Submit(line) = effect else {
                 unreachable!("only leading prompts")
             };
-            Entry::Submitted {
-                line: line.echo(),
-                result: Vec::new(),
-            }
+            Entry::prompt(line.echo(), Vec::new())
         }));
     }
 
@@ -1089,7 +1093,7 @@ impl Conversation {
         }
         if let Some(at) = transcript
             .iter()
-            .rposition(|entry| matches!(entry, Entry::Submitted { .. }))
+            .rposition(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }))
         {
             transcript.remove(at);
         }

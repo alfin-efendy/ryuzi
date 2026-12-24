@@ -323,7 +323,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
                 .chain(after.filter_map(|row| flat(row)))
                 .collect()
         }
-        Entry::Submitted { line, result } => {
+        Entry::Submitted { line, result } | Entry::SlashPrompt { line, result } => {
             let mut lines: Vec<String> = line
                 .split('\n')
                 .enumerate()

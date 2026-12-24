@@ -354,10 +354,11 @@ impl Conversation {
                             desk.handed_over(messages.len());
                         }
                         running.collapse_call(transcript);
-                        transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
-                            line: line.echo(),
-                            result: Vec::new(),
-                        }));
+                        transcript.extend(
+                            prompts
+                                .into_iter()
+                                .map(|line| Entry::prompt(line.echo(), Vec::new())),
+                        );
                         transcript
                             .extend(messages.iter().map(|content| peers::message_entry(content)));
                     }

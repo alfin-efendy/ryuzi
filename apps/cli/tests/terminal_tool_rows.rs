@@ -2846,6 +2846,7 @@ fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str])
     let ws = wrapped_workspace(&probe, case);
     let skill = queue(&probe, "skill", text_script("msg_s", "SKILL-DONE"));
     let prompt = queue(&probe, "prompt", text_script("msg_p", "PROMPT-DONE"));
+    let path = queue(&probe, "path", text_script("msg_n", "PATH-DONE"));
     let mock = MockProvider::start_with(
         &probe.dir("mock"),
         &[
@@ -2855,6 +2856,8 @@ fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str])
             &skill,
             "--queue-events",
             &prompt,
+            "--queue-events",
+            &path,
         ],
     );
     let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
@@ -2927,15 +2930,16 @@ fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str])
     }
 }
 
-/// The long option, the custom command and the typed prompt.
+/// The long option, the custom command, the typed prompt and the prompt that starts with a path
+/// which names no file, sent as typed.
 fn long_echoes(name: &str) {
     let fixture = common::fixture(WRAPPED);
-    let inputs = fixture["inputs"]["echo"].strings()[1..4].to_vec();
+    let inputs = fixture["inputs"]["echo"].strings()[1..5].to_vec();
     wrapped_echoes(
         name,
         &inputs,
-        &["q. Options", "SKILL-DONE", "PROMPT-DONE"],
-        &["❯ /effort qqq", "❯ /probe", "❯ pro01"],
+        &["q. Options", "SKILL-DONE", "PROMPT-DONE", "PATH-DONE"],
+        &["❯ /effort qqq", "❯ /probe", "❯ pro01", "❯ /nodir"],
     );
 }
 

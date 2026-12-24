@@ -512,10 +512,7 @@ impl Dialog {
             transcript,
         );
         if let Some(line) = &feedback {
-            transcript.push(Entry::Submitted {
-                line: line.clone(),
-                result: Vec::new(),
-            });
+            transcript.push(Entry::prompt(line.clone(), Vec::new()));
         }
         let _ = self.reply.send(Answer::PlanApproved { mode, feedback });
     }

@@ -880,8 +880,15 @@ pub enum Entry {
     /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
-    /// A command's line wraps as [`echo_rows`] says instead.
+    /// A command's line, which starts with '/', wraps as [`echo_rows`] says instead.
     Submitted {
+        line: String,
+        result: Vec<String>,
+    },
+    /// A submitted prompt that starts with '/' and named no command, such as a path: drawn as
+    /// any prompt is (fixtures/terminal/wrapped-rows-120x40.json, the /nodir prompt). Made by
+    /// [`Entry::prompt`].
+    SlashPrompt {
         line: String,
         result: Vec<String>,
     },
@@ -910,6 +917,14 @@ pub enum Entry {
 impl Entry {
     pub(super) fn reply(text: String) -> Self {
         Self::Reply { text, label: None }
+    }
+
+    /// The entry of a submitted prompt's `line` and the rows of its `result`.
+    pub(super) fn prompt(line: String, result: Vec<String>) -> Self {
+        match line.starts_with('/') {
+            true => Self::SlashPrompt { line, result },
+            false => Self::Submitted { line, result },
+        }
     }
 
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
@@ -1121,8 +1136,9 @@ impl Entry {
                 rows.extend(super::plan::rejected_rows(text, width));
                 rows.into()
             }
-            Entry::Submitted { line, result } => {
-                let mut laid = echo_rows(line, width).selectable();
+            Entry::Submitted { line, result } | Entry::SlashPrompt { line, result } => {
+                let command = matches!(self, Entry::Submitted { .. });
+                let mut laid = echo_rows(line, command, width).selectable();
                 if line.split_whitespace().next() == Some("/compact") {
                     // Each compaction result has its own marker, including restored skills.
                     for part in result.chunks(1) {
@@ -1228,14 +1244,9 @@ fn shortened(title: &str) -> std::borrow::Cow<'_, str> {
 /// The rows of a submitted `line` after '❯' and a space. A command's line is one text one cell
 /// short of the right edge, its later rows at the left edge
 /// (fixtures/terminal/wrapped-rows-120x40.json); a prompt's later rows are two cells in.
-fn echo_rows(line: &str, width: usize) -> Laid {
-    let pointer = format!("{} ", super::glyphs::glyphs().pointer);
-    // A command's name holds no second '/', as a path's does.
-    let command = line.strip_prefix('/').is_some_and(|rest| {
-        let name = rest.split(char::is_whitespace).next().unwrap_or_default();
-        !name.is_empty() && !name.contains('/')
-    });
-    if command {
+fn echo_rows(line: &str, command: bool, width: usize) -> Laid {
+    if command && line.starts_with('/') {
+        let pointer = format!("{} ", super::glyphs::glyphs().pointer);
         let echo = format!("{pointer}{line}");
         Laid::wrapped(&echo, width.saturating_sub(1), "", "")
     } else {
@@ -1373,9 +1384,12 @@ fn peer_handle(name: &str) -> String {
 fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
-        Entry::Submitted { line, .. } | Entry::Shell { line, .. } => {
+        Entry::Submitted { line, .. }
+        | Entry::SlashPrompt { line, .. }
+        | Entry::Shell { line, .. } => {
             let echo = match entry {
-                Entry::Submitted { .. } => echo_rows(line, width).rows.len(),
+                Entry::Submitted { .. } => echo_rows(line, true, width).rows.len(),
+                Entry::SlashPrompt { .. } => prompt_rows(line, width).rows.len(),
                 _ => line
                     .split('\n')
                     .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
@@ -1499,6 +1513,10 @@ pub fn export(
                 line: redact(line),
                 result: result.iter().map(|row| redact(row)).collect(),
             },
+            Entry::SlashPrompt { line, result } => Entry::SlashPrompt {
+                line: redact(line),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
             Entry::Answered { row, result } => Entry::Answered {
                 row: redact(row),
                 result: result.iter().map(|row| redact(row)).collect(),
@@ -1593,7 +1611,7 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
     if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
         return None;
     }
-    let mut laid = echo_rows(line, width).selectable();
+    let mut laid = echo_rows(line, true, width).selectable();
     let widest = laid
         .rows
         .iter()
@@ -2639,7 +2657,7 @@ impl Frame<'_> {
             if under_agent {
                 above.pop();
             }
-            if let Entry::Submitted { .. } = entry {
+            if let Entry::Submitted { .. } | Entry::SlashPrompt { .. } = entry {
                 prompts.push(above.len());
             }
             match entry {
@@ -3564,6 +3582,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
                 let count = match entry {
                     Entry::Group(members) => members.len(),
                     Entry::Submitted { .. }
+                    | Entry::SlashPrompt { .. }
                     | Entry::Reply { .. }
                     | Entry::Tool { .. }
                     | Entry::Workflow { .. }
@@ -5836,10 +5855,8 @@ pub(super) mod tests {
     #[test]
     fn a_wrapped_prompt_that_starts_with_a_slash_keeps_its_indent() {
         for head in ["/nodir/file.txt", "//note"] {
-            let entry = Entry::Submitted {
-                line: format!("{head} {}", "word ".repeat(30).trim_end()),
-                result: Vec::new(),
-            };
+            let line = format!("{head} {}", "word ".repeat(30).trim_end());
+            let entry = Entry::prompt(line, Vec::new());
             assert!(trimmed(&entry, 120)[1].starts_with("  word"), "{head}");
         }
     }

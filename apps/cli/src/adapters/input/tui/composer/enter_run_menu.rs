@@ -56,7 +56,8 @@ impl Composer {
                 Effect::Shell(command),
             ];
         }
-        let Some(line) = text.strip_prefix('/').filter(|line| !line.starts_with('/')) else {
+        let command_line = text.strip_prefix('/');
+        let Some(line) = command_line.filter(|line| !self.sent_as_prompt(line)) else {
             if text.is_empty() {
                 return Vec::new();
             }
@@ -96,6 +97,27 @@ impl Composer {
                 effects
             }
         }
+    }
+
+    /// Whether the text after a leading '/' goes to the Model as a prompt, as the comparator
+    /// decides once no command matched (`Nxc`, chunk-7ret7g8y.js, `if(!e8e(h))return W()`):
+    /// the name, up to the first white space, fails `e8e`, or the path `/name` exists
+    /// (`stat(g)` there).
+    fn sent_as_prompt(&self, line: &str) -> bool {
+        let name = line.split(char::is_whitespace).next().unwrap_or_default();
+        if name.is_empty() || self.command_for_draft(name).is_some() {
+            return false;
+        }
+        // `e8e` (chunk-pavy8kfk.js): /^[a-zA-Z0-9_][a-zA-Z0-9:_-]*$/.
+        let command_name = name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'));
+        !command_name
+            || self
+                .files
+                .as_ref()
+                .is_some_and(|files| files.source.exists(&format!("/{name}")))
     }
 
     pub(in super::super) fn unknown_command(&self, name: &str, args: &str) -> Vec<Entry> {
