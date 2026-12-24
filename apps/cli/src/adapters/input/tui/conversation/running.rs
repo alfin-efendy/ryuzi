@@ -342,7 +342,8 @@ impl Running {
         usage: &mut SessionUsage,
     ) {
         match event {
-            Event::Delta(Delta::ToolStart(tool)) => {
+            // A Task call draws nothing and leaves the call before it as it is.
+            Event::Delta(Delta::ToolStart(tool)) if !grouped::is_task(&tool) => {
                 self.show(Call::streaming(tool, now, context.mcp), transcript);
             }
             Event::Delta(Delta::ToolInput(text)) => {
@@ -377,7 +378,10 @@ impl Running {
                 }
             }
             Event::Running(id) => {
-                if let Some(call) = self.select(&id, transcript) {
+                let beside = |call: &&mut Call| call.id == id && grouped::is_task(&call.tool);
+                if let Some(call) = self.pending.iter_mut().find(beside) {
+                    call.begin_execution(now);
+                } else if let Some(call) = self.select(&id, transcript) {
                     call.begin_execution(now);
                 }
             }
@@ -428,7 +432,7 @@ impl Running {
             next.declined = previous.declined;
         }
         self.collapse_call(transcript);
-        if let Some(Entry::Group(_)) = transcript.last() {
+        if matches!(transcript.last(), Some(Entry::Group(members)) if !grouped::silent(members)) {
             next.hint.clone_from(&self.group_hint);
         }
         self.call = Some(next);
@@ -462,6 +466,9 @@ impl Running {
         transcript: &mut Vec<Entry>,
         usage: &mut SessionUsage,
     ) {
+        if self.answered_beside(id, report, content, failed, transcript) {
+            return;
+        }
         let Some(call) = self.select(id, transcript) else {
             return;
         };
@@ -578,6 +585,18 @@ impl Running {
             self.call = None;
             return;
         }
+        if let Some(entry) = call.refused_skill(report, content) {
+            transcript.push(entry);
+            self.call = None;
+            return;
+        }
+        // A task that does not exist: the comparator runs the call and shows nothing of it
+        // (grouped-other-tools-120x40.json, fails c3), where Ryuzi refuses it.
+        if grouped::is_task(&call.tool) && *report == Report::Refused && no_such_task(content) {
+            call.failed = false;
+            call.phase = Phase::Ran;
+            return;
+        }
         // ScheduleWakeup shows no row (fixtures/background/loop-120x40.json, tty-noop).
         if call.tool == tools::wakeup::NAME {
             self.call = None;
@@ -685,7 +704,11 @@ impl Running {
                 self.call = None;
                 return;
             }
-            (Report::Refused, None) if !tools::TOOLS.iter().any(|tool| tool.name == call.tool) => {
+            (Report::Refused, None)
+                if call.removed_by_rule(content)
+                    || !tools::TOOLS.iter().any(|tool| tool.name == call.tool) =>
+            {
+                let removed = call.removed_by_rule(content);
                 let error = content
                     .strip_prefix("<tool_use_error>")
                     .and_then(|text| text.strip_suffix("</tool_use_error>"))
@@ -698,6 +721,9 @@ impl Running {
                         | Entry::FileChange { rows, .. }
                         | Entry::FileError { rows, .. },
                     ) => rows.push(format!("  ⎿ \u{a0}{error}")),
+                    // The classic renderer also draws it directly under what precedes it
+                    // (grouped-other-tools-120x40.json, classic-denied).
+                    _ if removed => transcript.extend(call_error(content)),
                     // Under any other entry a long error wraps, as a result does
                     // (fixtures/background/bg-mcp-check-120x40.json).
                     _ => transcript.push(Entry::Refusal(error.into_owned())),
@@ -829,14 +855,20 @@ impl Running {
             transcript.push(Entry::Rows(call.not_run()));
             return;
         }
-        if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
-            let joins = matches!(transcript.last(), Some(Entry::Group(_)));
+        if let Some(mut call) = self.call.take_if(|call| call.phase == Phase::Ran) {
+            let joins = matches!(
+                transcript.last(),
+                Some(Entry::Group(members)) if !grouped::silent(members)
+            );
             call.record_run(transcript);
             if let Some(Entry::Group(_)) = transcript.last() {
                 let hint = call.group_hint();
                 if !joins || hint.is_some() {
                     self.group_hint = hint;
                 }
+            }
+            for left in std::mem::take(&mut call.after) {
+                leave(left, transcript);
             }
             if let Some(line) = self.said.take() {
                 transcript.push(Entry::Submitted {
@@ -845,6 +877,42 @@ impl Running {
                 });
             }
         }
+    }
+
+    /// A Task call that ran, or was refused for its input or by a rule, takes no call's place
+    /// (fixtures/terminal/grouped-other-tools-120x40.json): the call before it stays as it is
+    /// drawn, and what this one leaves goes after that call's rows. False for any other call or
+    /// outcome, which is drawn as any tool's.
+    fn answered_beside(
+        &mut self,
+        id: &str,
+        report: &Report,
+        content: &str,
+        failed: bool,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        let beside = |call: &Call| call.id == id && grouped::is_task(&call.tool);
+        let Some(at) = self.pending.iter().position(beside) else {
+            return false;
+        };
+        let ran = match report {
+            Report::Ran { .. } => !failed,
+            Report::Refused => no_such_task(content),
+            _ => return false,
+        };
+        let left = match ran {
+            true => (self.pending[at].folded()).map(|member| Entry::Group(vec![member])),
+            false => call_error(content),
+        };
+        let Some(left) = left else {
+            return false;
+        };
+        self.pending.remove(at);
+        match self.call.as_mut().filter(|call| call.phase == Phase::Ran) {
+            Some(before) => before.after.push(left),
+            None => leave(left, transcript),
+        }
+        true
     }
 
     /// A thinking group that stopped collapses to one row without its text.
@@ -893,6 +961,9 @@ pub(super) struct Call {
     execution_started: Option<Instant>,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
+    /// What the Task calls answered while this call is drawn leave after it
+    /// ([`Running::answered_beside`]).
+    after: Vec<Entry>,
     /// The calls of the group refused with the user's words: the first one's target, and how
     /// many.
     declined: Option<(Option<String>, usize)>,
@@ -1013,6 +1084,7 @@ impl Call {
             started,
             execution_started: None,
             loaded: Vec::new(),
+            after: Vec::new(),
             declined: None,
             change: None,
             hunks: Vec::new(),
@@ -1275,6 +1347,7 @@ impl Call {
         }
         let failed = self.failed && !self.flat;
         match self.tool.as_str() {
+            tool if grouped::is_task(tool) => (!self.failed).then_some(grouped::Kind::Unshown),
             "Bash" => match grouped::bash_kind(self.command.as_deref()) {
                 grouped::Kind::Command if self.flat => None,
                 kind => Some(kind),
@@ -1295,22 +1368,66 @@ impl Call {
             kind,
             path: self.detail_target.clone().filter(|_| self.tool == "Read"),
             failed: self.failed,
-            detail: self.expanded_result(),
+            detail: match kind {
+                // Its name alone, which the classic detailed transcript draws.
+                grouped::Kind::Unshown => Some((format!("● {}", self.tool), Vec::new())),
+                _ => self.expanded_result(),
+            },
         })
     }
 
     /// Whether the call has rows of its own while it runs.
     pub(super) fn shows_running(&self) -> bool {
-        !matches!(
+        !grouped::is_task(&self.tool)
+            && !matches!(
+                self.tool.as_str(),
+                "ToolSearch"
+                    | "AskUserQuestion"
+                    | "ExitPlanMode"
+                    | "EnterPlanMode"
+                    | "ListAgents"
+                    | "SendMessage"
+                    | "ScheduleWakeup"
+            )
+    }
+
+    /// The errors of Task calls answered while this call is drawn go under its rows.
+    pub(super) fn push_after(&self, rows: &mut Laid, width: usize) {
+        for left in &self.after {
+            if matches!(left, Entry::CallError { .. }) {
+                rows.append(left.laid(width, false, false));
+            }
+        }
+    }
+
+    /// The row and reason of a Skill call that names no skill or that a rule refuses
+    /// (grouped-other-tools-120x40.json, skill and skilldeny).
+    pub(super) fn refused_skill(&self, report: &Report, content: &str) -> Option<Entry> {
+        if self.tool != "Skill" {
+            return None;
+        }
+        let reason = match report {
+            Report::Refused => {
+                let error = unwrapped(content);
+                error.starts_with("Unknown skill: ").then_some(error)?
+            }
+            Report::Denied if content == "Skill execution blocked by permission rules" => content,
+            _ => return None,
+        };
+        let name = web_permission_text(self.skill.as_deref().unwrap_or_default(), false);
+        Some(Entry::Answered {
+            row: format!("● Skill({name})"),
+            result: vec![format!("Error: {}", web_permission_text(reason, false))],
+        })
+    }
+
+    /// Whether a bare deny rule removed this call's tool, one of those the recording shows its
+    /// error for.
+    pub(super) fn removed_by_rule(&self, content: &str) -> bool {
+        matches!(
             self.tool.as_str(),
-            "ToolSearch"
-                | "AskUserQuestion"
-                | "ExitPlanMode"
-                | "EnterPlanMode"
-                | "ListAgents"
-                | "SendMessage"
-                | "ScheduleWakeup"
-        )
+            "TaskStop" | "EnterWorktree" | "ExitWorktree"
+        ) && disabled(unwrapped(content))
     }
 
     /// The command of a Bash call that neither searches, reads nor lists.
@@ -1339,6 +1456,9 @@ impl Call {
             return None;
         }
         let member = self.folded()?;
+        if member.kind == grouped::Kind::Unshown {
+            return None;
+        }
         let prior = match previous {
             Some(Entry::Group(members)) => members.as_slice(),
             _ => &[],
@@ -1350,7 +1470,9 @@ impl Call {
                 rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width).rows);
             }
         }
-        Some(rows)
+        let mut rows = Laid::from(rows);
+        self.push_after(&mut rows, width);
+        Some(rows.rows)
     }
 
     /// The rows a call refused without words leaves after calls of its group were refused with
@@ -1614,7 +1736,13 @@ impl Call {
             ]));
         } else if let Some(member) = self.folded() {
             match transcript.last_mut() {
-                Some(Entry::Group(members)) => members.push(member),
+                // A group that draws nothing may be behind the rows the classic renderer has
+                // printed: a call that is counted starts a group of its own.
+                Some(Entry::Group(members))
+                    if member.kind == grouped::Kind::Unshown || !grouped::silent(members) =>
+                {
+                    members.push(member)
+                }
                 _ => transcript.push(Entry::Group(vec![member])),
             }
         } else if let Some((title, result)) = self.expanded_result() {
@@ -1705,7 +1833,7 @@ impl Call {
             "Grep" | "Glob" => format!("● Search({})", self.detail_target.as_ref()?),
             "Bash" => format!(
                 "● Bash({})",
-                web_permission_text(self.command.as_ref()?, false)
+                web_permission_text(self.command.as_ref()?, true)
             ),
             _ => return None,
         };
@@ -1732,11 +1860,53 @@ impl Call {
 }
 
 fn tool_error(content: &str) -> String {
-    let message = content
+    format!(
+        "Error: {}",
+        permission_rows::result_text(unwrapped(content))
+    )
+}
+
+fn unwrapped(content: &str) -> &str {
+    content
         .strip_prefix("<tool_use_error>")
         .and_then(|s| s.strip_suffix("</tool_use_error>"))
-        .unwrap_or(content);
-    format!("Error: {}", permission_rows::result_text(message))
+        .unwrap_or(content)
+}
+
+/// Whether `message` says a bare deny rule removed the tool it names.
+fn disabled(message: &str) -> bool {
+    message.starts_with("Error: No such tool available: ")
+        && message.contains(" is disabled for this session")
+}
+
+/// Whether `content` is Ryuzi's refusal of a TaskGet or TaskUpdate of a task that does not exist.
+pub(super) fn no_such_task(content: &str) -> bool {
+    content.starts_with("Task #") && content.ends_with(" not found")
+}
+
+/// The error a call that leaves no row of its own stands under the rows before it, if it is one
+/// the recording shows (fixtures/terminal/grouped-other-tools-120x40.json): an input the tool
+/// refused, or a tool a rule removed.
+pub(super) fn call_error(content: &str) -> Option<Entry> {
+    let message = unwrapped(content);
+    let (shown, detail) = if message.starts_with("InputValidationError: ") {
+        ("Invalid tool parameters".to_owned(), tool_error(content))
+    } else if disabled(message) {
+        let shown = web_permission_text(message, true).into_owned();
+        (shown.clone(), shown)
+    } else {
+        return None;
+    };
+    let detail = detail.lines().map(str::to_owned).collect();
+    Some(Entry::CallError { shown, detail })
+}
+
+/// Adds what a call left beside another to the transcript: a member joins the group ending it.
+fn leave(entry: Entry, transcript: &mut Vec<Entry>) {
+    match (transcript.last_mut(), entry) {
+        (Some(Entry::Group(members)), Entry::Group(more)) => members.extend(more),
+        (_, entry) => transcript.push(entry),
+    }
 }
 
 /// `row` as the comparator draws a call row wider than the screen: what follows its first `lead`

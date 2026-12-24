@@ -213,6 +213,15 @@ pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
     let shown = |text: &str| web_permission_text(text, true).into_owned();
     let entry = |told| match told {
         team::Told::Row(row) => Entry::Wrapped(shown(&row)),
+        team::Told::Message {
+            from,
+            summary,
+            text,
+        } => Entry::PeerMessage {
+            name: shown(&from),
+            summary: Some(summary),
+            body: text,
+        },
         team::Told::Framed { title, parts } => Entry::Framed {
             title: shown(&title),
             parts: parts

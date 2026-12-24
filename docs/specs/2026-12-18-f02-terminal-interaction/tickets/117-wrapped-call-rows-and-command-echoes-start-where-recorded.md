@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/117
 type: story
 title: "Wrapped call rows and command echoes start where recorded"
-status: ready-for-agent
+status: done
 blocked_by: [114]
 covers: [R15, R22]
 areas: [transcript/wrap-indent]

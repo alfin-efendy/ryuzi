@@ -3,6 +3,7 @@
 
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::draft::Draft;
+use super::grouped;
 use super::keybindings::{self, file::Profile, Chords, Context, Resolved};
 use super::shell::backend;
 use super::{conversation, printable, process, profile, settings, terminal, view, wrap};
@@ -771,10 +772,14 @@ fn preview_rows(
         .split_inclusive(|r| matches!(r, Record::TurnEnded { .. }))
     {
         for entry in conversation::preview(turn) {
-            if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) {
+            if matches!(entry, Entry::Summary(_) | Entry::ToolError(_))
+                || matches!(&entry, Entry::Group(members) if grouped::silent(members))
+            {
                 continue;
             }
-            if rows.last().is_some_and(|line| !line.is_empty()) {
+            if !matches!(entry, Entry::CallError { .. })
+                && rows.last().is_some_and(|line| !line.is_empty())
+            {
                 rows.push(String::new());
             }
             if let Entry::Reply {

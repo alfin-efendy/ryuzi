@@ -33,8 +33,9 @@ use shell_lexing::{
     unquoted_substitutions, without_comments, word_space, word_text, Read, HOME_MARK,
     MOST_READINGS,
 };
-pub use shell_lexing::{command_substitution, hidden, split_command};
+pub use shell_lexing::{command_substitution, hidden, leading_assignments, split_command};
 mod wrappers;
+pub use wrappers::ends_in_wrapper;
 
 use globs::{bash_matches, has_wildcard, inside, normalize, path_matches, wildcard};
 pub use globs::{posix_path, read_folder_rule, same_path, same_spelling};

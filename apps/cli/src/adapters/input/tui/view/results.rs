@@ -182,14 +182,24 @@ pub(super) fn mark_errors(
     folded: Option<usize>,
 ) {
     let mut failed = false;
+    // Whether the row is one of a call's own, before its result.
+    let mut call = false;
     for (row, role) in rows.iter().zip(roles) {
         let title = row.starts_with("● ");
+        call = title || call && !row.starts_with("  ⎿");
+        if call && !title && matches!(entry, Entry::Group(_)) {
+            continue;
+        }
         if title {
             failed = match entry {
                 Entry::FileError { .. } => true,
                 Entry::Group(members) => members
                     .iter()
-                    .any(|m| m.failed && m.detail.as_ref().is_some_and(|(name, _)| name == row)),
+                    .filter_map(|m| m.detail.as_ref().map(|(name, _)| (name, m.failed)))
+                    // The row holds the whole call, or the first cells of one that wraps.
+                    .filter(|(name, _)| name.starts_with(row.as_str()))
+                    .min_by_key(|(name, _)| name.len())
+                    .is_some_and(|(_, failed)| failed),
                 _ => false,
             };
         }
