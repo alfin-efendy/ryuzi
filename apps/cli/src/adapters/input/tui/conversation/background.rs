@@ -1,6 +1,6 @@
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
-use super::super::{background_panel, Input};
+use super::super::{background_panel, printable, Input};
 use super::subagent_view::{Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
@@ -717,17 +717,7 @@ impl Agents {
 /// A row's decoration as one line of at most `room` cells: escape sequences and other controls
 /// left out, cut with an ellipsis (fixtures/terminal/subagent-status-line-120x40.json `main`).
 fn decoration(content: &str, room: usize) -> String {
-    let mut plain = String::new();
-    let mut chars = content.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if chars.next_if_eq(&'[').is_some() {
-                while chars.next().is_some_and(|c| !c.is_ascii_alphabetic()) {}
-            }
-        } else if !c.is_control() {
-            plain.push(c);
-        }
-    }
+    let plain = printable::line(content.replace('\n', ""));
     if wrap::cells(&plain) <= room {
         return plain;
     }
@@ -1465,6 +1455,13 @@ impl Transcript for AgentJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decoration_holds_no_sequence_and_no_direction_mark() {
+        let content = "\x1b[31mred\x1b[0m \x1b]0;title\x07t \u{202e}rlo a\x07b";
+        assert_eq!(decoration(content, 40), "red t \u{fffd}rlo ab");
+        assert_eq!(decoration(content, 6), "red t…");
+    }
 
     /// A server names its tools: a control character in one stays visible in the row of its
     /// stopped call instead of reaching the terminal.

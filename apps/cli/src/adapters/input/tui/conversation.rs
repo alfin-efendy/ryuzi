@@ -4157,6 +4157,28 @@ mod tests {
         members[0].detail.clone().expect("a row to reveal")
     }
 
+    /// Only a command that failed loses its C1 sequences whole; output that starts as an error's
+    /// row does stays output (fixtures/terminal/control-characters-120x40.json,
+    /// `outputAndFileRows` and `toolErrors`).
+    #[test]
+    fn output_that_says_error_keeps_the_text_after_a_c1_introducer() {
+        let content = "Error: none\nc1csi[a\u{9b}31mb]c1csi";
+        for (failed, shown) in [(false, "c1csi[a31mb]c1csi"), (true, "c1csi[ab]c1csi")] {
+            let mut call = Call::streaming("Bash".into(), Instant::now(), &McpTools::new());
+            call.describe(&prompt("cat x", Offer::Nothing, 0).call, None);
+            call.failed = failed;
+            call.phase = Phase::Ran;
+            call.keep_result(content);
+            let mut entries = Vec::new();
+            call.record_run(&mut entries);
+            let rows = entries[0].transcript_rows(120, true, false);
+            assert!(
+                rows.iter().any(|row| row.trim_start() == shown),
+                "failed {failed}: {rows:#?}"
+            );
+        }
+    }
+
     /// The screen-reader mode counts the files a Glob found and names each of them, as the
     /// reference does (chunk-d6s07s7y.js, `Mg` and `qd`: `numFiles` over `filenames`): a name in
     /// parentheses is a file, and the notices of a cut and of a timed-out search are none.

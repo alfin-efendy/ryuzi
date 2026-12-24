@@ -20,6 +20,7 @@ use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
 use super::option_clicks::Clicked;
+use super::printable;
 use super::question::Route;
 use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
@@ -2999,6 +3000,11 @@ impl Shell<'_> {
             None => self.conversation.panel_styles(width),
         };
         if let Some(rows) = &mut panel {
+            // A panel hides nothing of the text it shows. The help panel draws its selected tab
+            // itself, and its list's entries have passed [`printable`].
+            if !self.conversation.help_open() {
+                rows.iter_mut().for_each(printable::visible);
+            }
             let hint = if let Some(dialog) = self.dismissal() {
                 self.cancellation.hint(dialog)
             } else if self.conversation.background_exit_open() {
@@ -3025,7 +3031,7 @@ impl Shell<'_> {
             }
             if let Some(name) = self.conversation.name_under_question() {
                 if width > 4 && rows.len() < height {
-                    rows.push(view::named_rule(width, &name));
+                    rows.push(view::named_rule(width, &printable::line(name)));
                 }
             }
         }
@@ -3166,7 +3172,16 @@ impl Shell<'_> {
             .map(|line| line.rows(width, height, self.conversation.colours()))
             .unwrap_or_default();
         for warning in &self.workflow_warnings {
-            status_rows.extend(super::workflow_warning::rows(warning, width));
+            let warning = printable::line(warning.clone());
+            status_rows.extend(super::workflow_warning::rows(&warning, width));
+        }
+        // What a running Turn shows of tools and files passes the filter the transcript's
+        // entries pass ([`printable`]).
+        if let Some(group) = &mut group {
+            group.rows.iter_mut().for_each(printable::row);
+        }
+        for text in [&mut spinner, &mut tip].into_iter().flatten() {
+            printable::row(text);
         }
         let mut shown = Shown {
             status_rows,
@@ -3178,7 +3193,7 @@ impl Shell<'_> {
                 .with_selection(self.composer.draft(), width, self.composer.vim_selection())
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_name(self.conversation.shown_name())
+                .with_name(self.conversation.shown_name().map(printable::line))
                 .with_placeholder(agent_hint.as_deref().or(placeholder))
                 .with_misspelled(self.composer.draft(), width, &misspelled, misspelled_style),
             menu: self.composer.menu(),
@@ -3188,7 +3203,8 @@ impl Shell<'_> {
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
                 .or_else(|| self.conversation.dismissal())
-                .or_else(|| self.conversation.teammate_notice()),
+                .or_else(|| self.conversation.teammate_notice())
+                .map(printable::line),
             footer: self.prefilled(
                 self.composer
                     .footer()
@@ -3204,7 +3220,7 @@ impl Shell<'_> {
             ),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
-            startup: self.conversation.startup(),
+            startup: self.conversation.startup().map(printable::line),
             spinner,
             tip,
             scroll: if panel.is_some() && scroll_test.is_none() {
@@ -3257,10 +3273,12 @@ impl Shell<'_> {
             status_rows: shown.status_rows.clone(),
             shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),
-            info: self.info.clone(),
+            info: self.info.clone().map(printable::line),
             startup: shown.startup.clone(),
-            announcement: self.conversation.announcement.clone(),
-            hidden_notices: self.conversation.hidden_notices(),
+            announcement: self.conversation.announcement.clone().map(printable::line),
+            hidden_notices: (self.conversation.hidden_notices().into_iter())
+                .map(printable::line)
+                .collect(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
             panel: shown.panel.clone(),
