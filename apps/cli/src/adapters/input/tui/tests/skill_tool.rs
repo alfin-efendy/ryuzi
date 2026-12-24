@@ -657,7 +657,7 @@ fn named_deny_precedes_ask_and_allow() {
     assert_eq!(record["message"]["content"][0]["outcome"], "not-run");
     assert!(record.get("permissionDecision").is_none());
     assert!(
-        matches!(provider.requests()[1].messages.last(),Some(Message::UserBlocks(b)) if matches!(&b[..],[Content::ToolResult(r)] if r.content.contains("denied")))
+        matches!(provider.requests()[1].messages.last(),Some(Message::UserBlocks(b)) if matches!(&b[..],[Content::ToolResult(r)] if r.content == "Skill execution blocked by permission rules"))
     );
 }
 

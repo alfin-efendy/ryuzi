@@ -62,7 +62,8 @@ fn drawn_prompt_row(text: &str) -> String {
 /// the screen before it: the wait for each run of `rows` (screen row, text as the screen draws
 /// it) on a screen `height` rows tall that shows some text, then for the drawn cursor cell. A busy
 /// machine draws a key up to half a second after it was written, longer than the quiet wait after
-/// a step. A step with nothing to wait for keeps its quiet wait.
+/// a step. A step with nothing to wait for keeps its quiet wait, and a key that changes nothing
+/// these waits read is snapshot on a quiet screen too: the shell draws nothing to wait for.
 fn drawn_after(
     step: Step,
     rows: &[(usize, String)],
@@ -2275,12 +2276,22 @@ fn kill_wait(label: &str, before: &[String], now: &[String]) -> Step {
     wait_for(label, "❯")
 }
 
+/// The wait, under `label`, for the drawn cursor of the recorded `step`.
+fn cursor_wait(label: &str, step: &Json) -> Step {
+    let cursor = &step["drawnCursor"];
+    wait_for_inverse(
+        label,
+        cursor["row"].integer() as usize,
+        cursor["column"].integer() as usize,
+    )
+}
+
 /// Replays `name` of fixtures/terminal/composer-kill-yank-120x40.json against a mock Provider:
-/// every step's input, a wait for the draft rows it changed (or for the reply after Enter, or the
-/// recorded 5000 ms where it sent nothing), then the rows from the notice row's rule down and the
-/// drawn cursor as recorded. The notice row is compared where it shows the Ctrl+U hint or the
-/// stop chord's notice; after a Ctrl+U the recording shows without the hint, and after the
-/// recorded wait, the hint must be gone. Then the submitted prompts as recorded.
+/// every step's input, a wait for the draft rows it changed and its cursor (or for the reply after
+/// Enter, or the recorded 5000 ms where it sent nothing), then the rows from the notice row's rule
+/// down and the drawn cursor as recorded. The notice row is compared where it shows the Ctrl+U
+/// hint or the stop chord's notice; after a Ctrl+U the recording shows without the hint, and after
+/// the recorded wait, the hint must be gone. Then the submitted prompts as recorded.
 fn replay_kill_yank(name: &str) {
     let fixture = common::fixture("terminal/composer-kill-yank-120x40.json");
     let case = fixture["cases"]
@@ -2312,20 +2323,28 @@ fn replay_kill_yank(name: &str) {
                 steps.push(keys(&at, &names));
             }
         }
-        let (_, _, rows) = kill_rows(step);
+        let (_, notice, rows) = kill_rows(step);
         let now: Vec<String> = rows
             .iter()
             .filter(|(_, text)| !text.starts_with('─'))
             .map(|(_, text)| text.clone())
             .collect();
-        steps.push(if submits {
-            wait_for(&label, &format!("● {}", reply.next().expect("a reply")))
+        if submits {
+            let reply = reply.next().expect("a reply");
+            steps.push(wait_for(&label, &format!("● {reply}")));
         } else if step["input"].array().is_empty() {
             // The recording's own wait: the hint lasts 5000 ms from the key.
-            sleep(&label, 5000)
+            steps.push(sleep(&label, 5000));
         } else {
-            kill_wait(&label, &before, &now)
-        });
+            // The draft's text, the compared notice and the cursor: a motion leaves the text as
+            // it was. A key that changes none of them, such as Ctrl+Y before any deletion, draws
+            // nothing to wait for, so its snapshot is taken on a quiet screen.
+            steps.push(kill_wait(&format!("{label} text"), &before, &now));
+            if notice.contains(KILL_HINT) || notice.contains("No background agents") {
+                steps.push(wait_for(&format!("{label} notice"), notice.trim_start()));
+            }
+            steps.push(cursor_wait(&label, step));
+        }
         before = now;
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
@@ -5389,8 +5408,9 @@ fn rows_from_rule(step: &Json) -> Vec<(usize, String)> {
 
 /// Replays `name` of fixtures/terminal/multiline-history-keys-120x40.json against a mock
 /// Provider: the three seeded prompts (the second of two lines), then every recorded step's
-/// input and a wait for the draft rows it changed (or for the reply after Enter), then the rows
-/// from the rule above the draft down and the drawn cursor as recorded, and the prompts sent.
+/// input and a wait for the draft rows it changed and its cursor (or for the reply after Enter),
+/// then the rows from the rule above the draft down and the drawn cursor as recorded, and the
+/// prompts sent.
 fn replay_history_keys(name: &str) {
     let fixture = common::fixture("terminal/multiline-history-keys-120x40.json");
     let case = fixture["cases"]
@@ -5453,25 +5473,31 @@ fn replay_history_keys(name: &str) {
             }
         }
         // The sent prompts stay in the transcript above, so a wait reads the label, or a line
-        // of the draft no prompt holds; a move alone waits for quiet output. The last such line
-        // is drawn when all of the typed text is: the first can be drawn while the rest still
-        // waits on a busy machine.
+        // of the draft no prompt holds, and then the cursor, which is all a move changes. The last
+        // such line is drawn when all of the typed text is: the first can be drawn while the rest
+        // still waits on a busy machine. A key that changes neither text nor cursor draws nothing
+        // to wait for, so its snapshot is taken on a quiet screen.
         let now = shown(step);
         let new_line = now.1.iter().rev().find(|line| {
             !line.is_empty() && !before.1.contains(line) && !seeded.contains(&line.as_str())
         });
-        steps.push(if submits {
-            wait_for(&label, &format!("● {}", reply.next().expect("a reply")))
-        } else if now.0 != before.0 {
-            match &now.0 {
-                Some(history) => wait_for(&label, history),
-                None => wait_gone(&label, "History "),
-            }
-        } else if let Some(line) = new_line {
-            wait_for(&label, line)
+        if submits {
+            let reply = reply.next().expect("a reply");
+            steps.push(wait_for(&label, &format!("● {reply}")));
         } else {
-            wait_for(&label, "❯")
-        });
+            let text = format!("{label} text");
+            steps.push(if now.0 != before.0 {
+                match &now.0 {
+                    Some(history) => wait_for(&text, history),
+                    None => wait_gone(&text, "History "),
+                }
+            } else if let Some(line) = new_line {
+                wait_for(&text, line)
+            } else {
+                wait_for(&text, "❯")
+            });
+            steps.push(cursor_wait(&label, step));
+        }
         before = now;
     }
     steps.extend(common::shell::exit_by_ctrl_c_twice());
@@ -5854,6 +5880,8 @@ fn replay_draft_clicks(
                     common::shell::wait_for_inverse(label, row, column)
                 });
             } else {
+                // No row changes and no cell is highlighted, so there is nothing drawn to wait
+                // for: the snapshot is taken on a quiet screen.
                 steps.push(step(label));
             }
         } else {

@@ -15522,6 +15522,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
         view::Entry::ToolError(v()),
         view::Entry::Folded(Box::new(view::Entry::Notice(p()))),
         view::Entry::Refusal(p()),
+        view::Entry::CallError {
+            shown: p(),
+            detail: v(),
+        },
         view::Entry::Pasted(p()),
         view::Entry::Notice(p()),
         view::Entry::Row(p()),

@@ -621,7 +621,7 @@ impl Conversation {
                     }
                     _ => (None, None),
                 };
-                let reason = failure::reason(&error);
+                let reason = failure::reason_in(&error, true);
                 let text = match error {
                     TurnError::Answered(_)
                     | TurnError::Overloaded(_)

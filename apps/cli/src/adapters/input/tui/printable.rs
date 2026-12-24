@@ -323,6 +323,12 @@ macro_rules! strings {
                     $each(row, Source::Error);
                 }
             }
+            Entry::CallError { shown, detail } => {
+                $each(shown, Source::Error);
+                for row in detail {
+                    $each(row, Source::Error);
+                }
+            }
             Entry::Folded(folded) => $again(folded, $each),
             Entry::Framed { title, parts } => {
                 $each(title, Source::Output);

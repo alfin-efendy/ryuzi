@@ -285,6 +285,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
         Entry::Folded(folded) if detailed => entry_lines(folded, width, code, detailed),
         Entry::ToolError(error) if detailed => error.clone(),
         Entry::ToolError(_) => vec!["Invalid tool parameters".into()],
+        Entry::CallError { detail, .. } if detailed => detail.clone(),
         Entry::Shell { line, result } => format!("!  {line}")
             .split('\n')
             .chain(result.iter().map(|row| row.trim_end()))
@@ -423,6 +424,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
         // The other kinds read as their collapsed rows do, without their glyphs.
         Entry::Folded(_)
         | Entry::Refusal(_)
+        | Entry::CallError { .. }
         | Entry::Pasted(_)
         | Entry::Notice(_)
         | Entry::Row(_)
@@ -581,6 +583,7 @@ fn group_lines(members: &[Folded], detailed: bool) -> Vec<String> {
                 flush(&mut run, &mut lines);
                 lines.extend(call_lines(title, result, member.failed));
             }
+            _ if member.kind == Kind::Unshown => {}
             _ => run.push(member.clone()),
         }
     }

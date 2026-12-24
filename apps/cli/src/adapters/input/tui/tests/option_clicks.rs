@@ -891,11 +891,9 @@ fn url_prompt<'a>(boot: &'a mut Boot, prompt: &str) -> (Shell<'a>, ToolRecord, I
 }
 
 /// Ryuzi's words for a recorded row, or nothing for a row it has not: its Bash prompt has no
-/// auto-mode choice, so "No" is its third, and the rule it offers for this command is its own.
+/// auto-mode choice, so "No" is its third.
 fn ryuzi_row(recorded: &str) -> Option<String> {
-    let row = recorded
-        .replace("./run.sh *", "*")
-        .replace("4. No", "3. No");
+    let row = recorded.replace("4. No", "3. No");
     (!recorded.contains("switch to auto mode")).then_some(row)
 }
 

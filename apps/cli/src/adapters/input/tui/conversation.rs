@@ -101,9 +101,9 @@ use permission_rows::{
 pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT};
 pub(super) use running::MOVE_HINT;
 use running::{
-    message_rows, resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call,
-    CallContext, McpTool, McpTools, Phase, Running, Stop, Thinking, Wait, INTERRUPTION,
-    STILL_RUNNING,
+    call_error, message_rows, no_such_task, resend_may_cure, search_error, single_bash,
+    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Running, Stop, Thinking,
+    Wait, INTERRUPTION, STILL_RUNNING,
 };
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
@@ -637,6 +637,29 @@ fn transcript(
                         };
                         entries.push(entry_rows(entering));
                         continue;
+                    }
+                    // As live: a refused Skill call says why, and a Task call, or one of a tool a
+                    // rule removed, leaves no row of its own.
+                    if result.outcome == Outcome::NotRun {
+                        let report = match result.content.starts_with("<tool_use_error>") {
+                            true => Report::Refused,
+                            false => Report::Denied,
+                        };
+                        if let Some(entry) = call.refused_skill(&report, &result.content) {
+                            entries.push(entry);
+                            continue;
+                        }
+                        let task = grouped::is_task(&call.tool);
+                        if task && no_such_task(&result.content) {
+                            call.record_run(&mut entries);
+                            continue;
+                        }
+                        if task || call.removed_by_rule(&result.content) {
+                            if let Some(entry) = call_error(&result.content) {
+                                entries.push(entry);
+                                continue;
+                            }
+                        }
                     }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
@@ -3135,7 +3158,10 @@ impl Conversation {
             .as_ref()
             .and_then(|running| running.call.as_ref())
             .is_some_and(|call| {
-                matches!(call.phase, Phase::Running | Phase::Ran) && call.kind().is_some()
+                matches!(call.phase, Phase::Running | Phase::Ran)
+                    && call
+                        .kind()
+                        .is_some_and(|kind| kind != grouped::Kind::Unshown)
             })
     }
 
@@ -3172,7 +3198,10 @@ impl Conversation {
             return running
                 .call
                 .as_ref()
-                .or_else(|| running.pending.last())
+                .or_else(|| {
+                    let mut pending = running.pending.iter().rev();
+                    pending.find(|call| !grouped::is_task(&call.tool))
+                })
                 .filter(|call| call.shows_running())
                 .map(|call| {
                     let mut writes = running
@@ -3198,6 +3227,7 @@ impl Conversation {
                         }
                         rows.rows.extend(hint);
                     }
+                    call.push_after(&mut rows, width);
                     rows
                 });
         };
