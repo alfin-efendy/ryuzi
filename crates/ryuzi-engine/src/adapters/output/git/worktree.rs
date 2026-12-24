@@ -7,11 +7,16 @@
 //! a lock taken off, what removal would discard and the removal itself
 //! (fixtures/background/worktree-tools-print.json).
 
+use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
-use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(windows)]
+use crate::adapters::output::tools;
 use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
@@ -29,6 +34,16 @@ pub enum Refusal {
 /// A FETCH_HEAD younger than this means origin was fetched recently enough (chunk-nxp9v23a.js,
 /// 86400000 ms, by static reading).
 const FETCHED_LATELY: Duration = Duration::from_secs(86_400);
+
+/// How long the refresh of a branch of origin that was fetched before may take: the reference
+/// ends it after 5000 ms and goes on with the branch as it was (chunk-nxp9v23a.js, `timeout:ri`,
+/// by static reading).
+const REFRESH_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long the first fetch of the branch may take. The reference sets no limit for it there: its
+/// runner's default of ten minutes applies (chunk-61syjq9n.js `rt`, `timeout:10*ce*ae`), and it
+/// goes on with the local HEAD when the fetch fails.
+const FIRST_FETCH_LIMIT: Duration = Duration::from_secs(600);
 
 /// Makes the worktree for the Session of process `pid` in the repository that holds `working`,
 /// named `name` or a generated name. Only -w reuses a branch (ADR 0087, taken).
@@ -493,24 +508,148 @@ impl Git {
         Some(git)
     }
 
-    /// Runs git in `dir`: what it printed, or the first line of what it said on failure.
-    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
-        let output = Command::new(&self.program)
+    /// git for `args` in `dir`, started so that it asks nobody, as the reference starts the git of
+    /// a fetch (chunk-61syjq9n.js `_Ee`, which chunk-nxp9v23a.js `d6o` hands to each fetch; by
+    /// static reading). The shell owns the console and its screen: what git, Git Credential
+    /// Manager or ssh asks of a console is asked on a console of its own that nobody sees, and
+    /// what they would ask of a person fails. The reference gives `GIT_TERMINAL_PROMPT=0` to each
+    /// git it runs and the rest to its fetches; every call here gets all of them, which a call
+    /// that never reaches origin does not notice.
+    fn command(&self, dir: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(&self.program);
+        command
             .args(args)
             .current_dir(dir)
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // An empty askpass program is set, not absent: it also overrides `core.askPass`.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ASKPASS", "")
+            .env("GCM_INTERACTIVE", "never");
+        // The credential manager's setting too, after the configuration entries already given.
+        let count = env::var("GIT_CONFIG_COUNT")
+            .ok()
+            .and_then(|count| count.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        command
+            .env("GIT_CONFIG_COUNT", count.saturating_add(1).to_string())
+            .env(format!("GIT_CONFIG_KEY_{count}"), "credential.interactive")
+            .env(format!("GIT_CONFIG_VALUE_{count}"), "false");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        }
+        command
+    }
+
+    /// Runs git in `dir`: what it printed, or what it said on failure.
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        let output = self
+            .command(dir, args)
             .output()
             .map_err(|error| error.to_string())?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        said(output)
+    }
+
+    /// The command that fetches `branch` of origin in the main checkout. ssh is kept from asking
+    /// too, as the reference's `d6o` does for its fetches (chunk-apeq4vjx.js; by static reading):
+    /// on Windows, where ssh would ask on the hidden console that nobody sees, it runs in batch
+    /// mode; elsewhere it may not use an askpass program.
+    fn fetch_command(&self, branch: &str) -> Command {
+        let args = ["fetch", "--upload-pack=git-upload-pack", "origin", branch];
+        let mut command = self.command(&self.root, &args);
+        let var = |name: &str| env::var(name).ok();
+        if cfg!(windows) {
+            let ssh = unattended_ssh(
+                var("GIT_SSH_COMMAND").as_deref(),
+                var("GIT_SSH").as_deref(),
+                var("GIT_SSH_VARIANT").as_deref(),
+                || self.configured_ssh(),
+            );
+            if let Some(ssh) = ssh {
+                command.env("GIT_SSH_COMMAND", ssh).env_remove("GIT_SSH");
+            }
+        } else if ssh_askpass_off(var("SSH_ASKPASS_REQUIRE").as_deref(), has_terminal()) {
+            command
+                .env("SSH_ASKPASS_REQUIRE", "never")
+                .env("SSH_ASKPASS", "false");
         }
-        let said = String::from_utf8_lossy(&output.stderr);
-        Err(said.trim().to_owned())
+        command
+    }
+
+    /// What `core.sshCommand` says in this repository, as the reference reads it: with `--null`,
+    /// the value ends at the first NUL, and a key that is not set or cannot be read has none.
+    fn configured_ssh(&self) -> Option<String> {
+        let said = self
+            .run(
+                &self.root,
+                &["config", "--null", "--get", "core.sshCommand"],
+            )
+            .ok()?;
+        said.contains('\0')
+            .then(|| said.split('\0').next().unwrap_or_default().to_owned())
+    }
+
+    /// Fetches `branch` of origin in the main checkout. Git and what it started are ended when it
+    /// has not finished after `limit`, and the fetch has failed then as one that said so.
+    fn fetch(&self, branch: &str, limit: Duration) -> Result<String, String> {
+        let mut command = self.fetch_command(branch);
+        // A job on Windows, a process group elsewhere: ssh and the transport programs that git
+        // starts end with it, and cannot go on asking a console that nobody sees.
+        #[cfg(windows)]
+        let job = {
+            tools::job::suspended_without_window(&mut command);
+            tools::job::Job::new()
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        if let Err(error) = job.start(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        let stdout = drain(child.stdout.take());
+        let stderr = drain(child.stderr.take());
+        let deadline = Instant::now() + limit;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    #[cfg(windows)]
+                    job.end();
+                    #[cfg(unix)]
+                    // SAFETY: process_group(0) made the child's PID its own group ID.
+                    unsafe {
+                        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+                    }
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "git fetch did not finish in {} seconds",
+                        limit.as_secs()
+                    ));
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        said(Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        })
     }
 
     /// The commit a new worktree starts at: the local HEAD with `baseRef: head`; otherwise
     /// origin's default branch, fetched unless FETCH_HEAD is less than a day old, or the local
-    /// HEAD when origin cannot be fetched.
+    /// HEAD when origin cannot be fetched or does not answer in time.
     fn base(&self, head: bool) -> Result<String, Refusal> {
         let resolve = |name: &str| {
             self.run(&self.root, &["rev-parse", "--verify", "--quiet", name])
@@ -542,20 +681,15 @@ impl Git {
             })
             .unwrap_or_else(|| "main".to_owned());
         let remote = format!("refs/remotes/origin/{default}");
-        let fetch = || {
-            self.run(
-                &self.root,
-                &["fetch", "--upload-pack=git-upload-pack", "origin", &default],
-            )
-        };
+        let fetch = |limit| self.fetch(&default, limit);
         match resolve(&remote) {
             Some(known) => {
-                if !self.fetched_lately() && fetch().is_ok() {
+                if !self.fetched_lately() && fetch(REFRESH_LIMIT).is_ok() {
                     return Ok(resolve(&remote).unwrap_or(known));
                 }
                 Ok(known)
             }
-            None => match fetch() {
+            None => match fetch(FIRST_FETCH_LIMIT) {
                 Ok(_) => resolve(&remote).map_or_else(local, Ok),
                 Err(_) => local(),
             },
@@ -623,9 +757,165 @@ impl Git {
     }
 }
 
+/// What git printed, or what it said when it failed.
+fn said(output: Output) -> Result<String, String> {
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Err(stderr.trim().to_owned())
+}
+
+/// Reads `pipe` to its end on a thread of its own, so that git never waits on a full pipe.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        bytes
+    })
+}
+
+/// The `GIT_SSH_COMMAND` of a fetch whose ssh must not wait for a person, or `None` when ssh is
+/// left as it is. It is the command git would run ssh with, and a flag after it: `-o BatchMode=yes`
+/// for ssh, `-batch` for plink (unless it has it), nothing for a program that is neither. As the
+/// reference composes it (chunk-61syjq9n.js `yic`, `f6n`, `de`, `nn`, `en`; by static reading),
+/// the command is the first that is not blank of `command` (`GIT_SSH_COMMAND`), what `configured`
+/// reads of `core.sshCommand`, `program` (`GIT_SSH`, as one shell word) and `ssh`; a command that
+/// is only blanks, in either variable, leaves ssh as it is. `variant` is `GIT_SSH_VARIANT`. The
+/// program is `ssh` as git's own search finds it, where the reference gives the path it found.
+fn unattended_ssh(
+    command: Option<&str>,
+    program: Option<&str>,
+    variant: Option<&str>,
+    configured: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let given = match command {
+        Some(command) if command.trim().is_empty() => return None,
+        Some(command) => Some(command.to_owned()),
+        None => match configured() {
+            Some(configured) if configured.trim().is_empty() => return None,
+            configured => configured,
+        },
+    };
+    let program = program.filter(|program| !program.trim().is_empty());
+    let (chosen, named) = match (&given, program) {
+        (Some(command), _) => (command.clone(), Some(first_word(command).to_owned())),
+        (None, Some(program)) => (shell_word(program), Some(program.to_owned())),
+        (None, None) => ("ssh".to_owned(), None),
+    };
+    // What the program is: GIT_SSH_VARIANT decides when it says something other than `auto`.
+    let flag = match named.as_deref() {
+        None => Some("-o BatchMode=yes"),
+        Some(named) => match variant {
+            Some(variant) if variant != "auto" => match variant {
+                "plink" => Some("-batch"),
+                "putty" | "tortoiseplink" | "simple" => None,
+                _ => Some("-o BatchMode=yes"),
+            },
+            _ => match program_name(named).as_str() {
+                "ssh" => Some("-o BatchMode=yes"),
+                "plink" => Some("-batch"),
+                _ => None,
+            },
+        },
+    }?;
+    if flag == "-batch" && has_batch(&chosen) {
+        return None;
+    }
+    Some(format!("{chosen} {flag}"))
+}
+
+/// The first word of a command line as the reference reads it (`on`): one in double or single
+/// quotes without them, or up to the first blank.
+fn first_word(command: &str) -> &str {
+    let command = command.trim();
+    for quote in ['"', '\''] {
+        if let Some((word, _)) = command
+            .strip_prefix(quote)
+            .and_then(|rest| rest.split_once(quote))
+        {
+            return word;
+        }
+    }
+    command.split_whitespace().next().unwrap_or_default()
+}
+
+/// What a program is called, as the reference tells `ssh` from `plink` (`Ke`): the name of its
+/// file in either kind of path, in lower case and without `.exe`.
+fn program_name(program: &str) -> String {
+    let program = program.trim().replace('\\', "/");
+    let name = program
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).to_owned()
+}
+
+/// Whether the arguments of a command line, after its program, have `-batch` (`rn`).
+fn has_batch(command: &str) -> bool {
+    let command = command.trim();
+    // The program's end: after its closing quote, or at the first blank.
+    let program = ['"', '\'']
+        .into_iter()
+        .find_map(|quote| Some(command.strip_prefix(quote)?.find(quote)? + 2))
+        .unwrap_or_else(|| command.find(char::is_whitespace).unwrap_or(command.len()));
+    command[program..]
+        .split_whitespace()
+        .any(|word| word == "-batch")
+}
+
+/// One word for a shell (`Jo`): as it is when it holds only plain characters, else in single
+/// quotes.
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:=@+,-".contains(c));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r#"'"'"'"#))
+    }
+}
+
+/// Whether a fetch takes ssh's askpass program away: unless the user chose how ssh may use one
+/// (`require` is `SSH_ASKPASS_REQUIRE` with something in it), and only where `terminal` says there
+/// is a terminal that ssh could ask on instead (chunk-apeq4vjx.js `d6o`).
+fn ssh_askpass_off(require: Option<&str>, terminal: bool) -> bool {
+    require.is_none_or(|require| require.trim().is_empty()) && terminal
+}
+
+/// Whether this process has a controlling terminal that ssh could ask on.
+#[cfg(unix)]
+fn has_terminal() -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open("/dev/tty")
+        .is_ok()
+}
+
+#[cfg(not(unix))]
+fn has_terminal() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard};
+
     use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
 
     /// Two agents of a workflow end together: one's unlock takes a lock file away while git lists
     /// the worktrees for the other. The list is read again, so the other's unchanged worktree is
@@ -711,5 +1001,525 @@ mod tests {
         git.run(&made.path, &["switch", "-q", "-c", "other"])
             .unwrap();
         assert!(make().is_err());
+    }
+
+    /// The loopback server of a fetch: `serve` answers each connection on a thread of its own, for
+    /// as long as the test process lives. Its port.
+    fn loopback(serve: impl Fn(TcpStream) + Send + Sync + 'static) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serve = Arc::new(serve);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let serve = Arc::clone(&serve);
+                thread::spawn(move || serve(stream));
+            }
+        });
+        port
+    }
+
+    /// Process variables for one test, given back when it ends. git reads them from the process
+    /// that starts it, so the tests that set them run one at a time.
+    struct Ambient {
+        saved: Vec<(&'static str, Option<OsString>)>,
+        _one_at_a_time: MutexGuard<'static, ()>,
+    }
+
+    impl Ambient {
+        fn set(variables: &[(&'static str, Option<&str>)]) -> Ambient {
+            static LOCK: Mutex<()> = Mutex::new(());
+            let held = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut saved = Vec::new();
+            for (name, value) in variables {
+                saved.push((*name, env::var_os(name)));
+                match value {
+                    Some(value) => env::set_var(name, value),
+                    None => env::remove_var(name),
+                }
+            }
+            Ambient {
+                saved,
+                _one_at_a_time: held,
+            }
+        }
+    }
+
+    impl Drop for Ambient {
+        fn drop(&mut self) {
+            for (name, value) in self.saved.drain(..).rev() {
+                match value {
+                    Some(value) => env::set_var(name, value),
+                    None => env::remove_var(name),
+                }
+            }
+        }
+    }
+
+    /// `path` as a git configuration and a shell script take it.
+    fn forward(path: &Path) -> String {
+        path.to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .replace('\\', "/")
+    }
+
+    /// A repository of two commits whose origin is `port` of the loopback. Its only credential
+    /// helper is `probe`, which the tests also give git as its askpass program: it writes what it
+    /// was asked and the variables git gave it to `log`, and answers nobody's question.
+    struct Fixture {
+        _scratch: Scratch,
+        root: PathBuf,
+        git: Git,
+        probe: PathBuf,
+        log: PathBuf,
+        first: String,
+        second: String,
+    }
+
+    fn fixture(name: &str, port: u16) -> Fixture {
+        let scratch = Scratch::new(name);
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let probe = scratch.0.join("probe.sh");
+        let log = scratch.0.join("probe.log");
+        let seen = "GIT_TERMINAL_PROMPT|GIT_ASKPASS|GCM_INTERACTIVE|GIT_CONFIG_[A-Z]+(_[0-9]+)?";
+        let script = format!(
+            "#!/bin/sh\n{{\n  echo \"ran $1\"\n  env | grep -E '^({seen})=' | sort\n}} >> \"{}\"\ncase \"$1\" in\n  get|store|erase) cat >/dev/null ;;\n  *) echo x ;;\nesac\n",
+            forward(&log)
+        );
+        fs::write(&probe, script).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        let helper = forward(&probe);
+        let origin = format!("http://127.0.0.1:{port}/repo.git");
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            // No proxy in the way of the loopback, and no helper of the system: only the probe.
+            &["config", "http.proxy", ""],
+            &["config", "--add", "credential.helper", ""],
+            &["config", "--add", "credential.helper", &helper],
+            &["remote", "add", "origin", &origin],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        let head = || {
+            git.run(&root, &["rev-parse", "HEAD"])
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        let first = head();
+        git.run(&root, &["commit", "-q", "--allow-empty", "-m", "second"])
+            .unwrap();
+        let second = head();
+        Fixture {
+            _scratch: scratch,
+            root,
+            git,
+            probe,
+            log,
+            first,
+            second,
+        }
+    }
+
+    /// A fetch that needs a login asks nobody, through an askpass program, Git Credential Manager
+    /// or the terminal, and sends no credential: the worktree starts at the local HEAD. The test
+    /// leaves git every way to ask (`GIT_TERMINAL_PROMPT=1`, an askpass program that answers), so
+    /// that only Ryuzi's own variables switch them off (chunk-61syjq9n.js `_Ee`, which
+    /// chunk-nxp9v23a.js `d6o` hands to each fetch), and it has a configuration count of its own
+    /// that is extended, not replaced.
+    #[test]
+    fn a_fetch_that_needs_a_login_asks_nobody_and_the_worktree_starts_at_the_local_head() {
+        let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+        let port = loopback({
+            let requests = Arc::clone(&requests);
+            move |mut stream| {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.ends_with(b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                requests
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).into_owned());
+                let _ = stream.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let fixture = fixture("fetch-login", port);
+        let askpass = forward(&fixture.probe);
+        let _ambient = Ambient::set(&[
+            ("GIT_ALLOW_PROTOCOL", Some("file:http")),
+            ("GIT_TERMINAL_PROMPT", Some("1")),
+            ("GIT_ASKPASS", Some(askpass.as_str())),
+            ("GCM_INTERACTIVE", None),
+            ("GIT_CONFIG_COUNT", Some("1")),
+            ("GIT_CONFIG_KEY_0", Some("user.name")),
+            ("GIT_CONFIG_VALUE_0", Some("Probe")),
+        ]);
+        let made = create(
+            &fixture.root,
+            Some("login"),
+            &Settings::default(),
+            std::process::id(),
+        )
+        .expect("a worktree");
+        assert_eq!(made.base, fixture.second, "the local HEAD");
+        let seen = requests.lock().unwrap();
+        assert!(!seen.is_empty(), "git never reached the server");
+        assert!(
+            seen.iter()
+                .all(|request| !request.to_ascii_lowercase().contains("authorization:")),
+            "a credential was sent: {seen:?}"
+        );
+        let log = fs::read_to_string(&fixture.log).expect("git ran the credential helper");
+        let asked: Vec<_> = log
+            .lines()
+            .filter(|line| line.starts_with("ran "))
+            .collect();
+        assert!(
+            !asked.is_empty() && asked.iter().all(|line| *line == "ran get"),
+            "{log}"
+        );
+        for line in [
+            "GIT_TERMINAL_PROMPT=0",
+            "GIT_ASKPASS=",
+            "GCM_INTERACTIVE=never",
+            "GIT_CONFIG_COUNT=2",
+            "GIT_CONFIG_KEY_0=user.name",
+            "GIT_CONFIG_VALUE_0=Probe",
+            "GIT_CONFIG_KEY_1=credential.interactive",
+            "GIT_CONFIG_VALUE_1=false",
+        ] {
+            assert!(
+                log.lines().any(|seen| seen == line),
+                "{line} is not in {log}"
+            );
+        }
+    }
+
+    /// The refresh of a branch of origin that was fetched before is ended after five seconds when
+    /// origin does not answer (chunk-nxp9v23a.js: `timeout:ri`, 5000 ms), and the worktree starts
+    /// at the branch as it was. Without a limit the fetch has no end; this server lets go after
+    /// forty seconds, so that a missing limit fails the test and does not hang it.
+    #[test]
+    fn a_refresh_of_origin_that_never_answers_is_ended_and_the_worktree_starts_at_the_known_branch()
+    {
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let port = loopback({
+            let accepted = Arc::clone(&accepted);
+            move |mut stream| {
+                accepted.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(40)));
+                let mut sink = [0u8; 1024];
+                while stream.read(&mut sink).is_ok_and(|read| read > 0) {}
+            }
+        });
+        let fixture = fixture("fetch-silent", port);
+        // origin's default branch was fetched at the first commit; HEAD has moved on since.
+        fixture
+            .git
+            .run(
+                &fixture.root,
+                &["update-ref", "refs/remotes/origin/main", &fixture.first],
+            )
+            .unwrap();
+        let _ambient = Ambient::set(&[("GIT_ALLOW_PROTOCOL", Some("file:http"))]);
+        let started = Instant::now();
+        let made = create(
+            &fixture.root,
+            Some("silent"),
+            &Settings::default(),
+            std::process::id(),
+        )
+        .expect("a worktree");
+        let waited = started.elapsed();
+        assert!(
+            accepted.load(Ordering::SeqCst) > 0,
+            "git never reached the server"
+        );
+        assert!(
+            waited < Duration::from_secs(30),
+            "the fetch was not ended, it took {waited:?}"
+        );
+        assert_eq!(made.base, fixture.first, "the known branch of origin");
+    }
+
+    /// The variables a built command sets (`None`: removes) in a test's own words.
+    fn variables(command: &Command) -> Vec<(String, Option<String>)> {
+        let mut seen: Vec<_> = command
+            .get_envs()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        seen.sort();
+        seen
+    }
+
+    /// What `unattended_ssh` makes of the variables and of what `core.sshCommand` says.
+    fn unattended(
+        command: Option<&str>,
+        program: Option<&str>,
+        variant: Option<&str>,
+        configured: Option<&str>,
+    ) -> Option<String> {
+        unattended_ssh(command, program, variant, || configured.map(str::to_owned))
+    }
+
+    /// The reference's ssh part of a fetch's environment on Windows (chunk-61syjq9n.js `yic` and
+    /// `f6n`, which chunk-apeq4vjx.js `d6o` applies; by static reading): the command ssh is
+    /// started with is the user's own, with `-o BatchMode=yes` after it, and which one is the
+    /// user's own is read in the reference's order: `GIT_SSH_COMMAND`, `core.sshCommand`,
+    /// `GIT_SSH`, `ssh`.
+    #[test]
+    fn a_fetch_on_windows_runs_the_users_ssh_in_batch_mode() {
+        /// `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_SSH_VARIANT`, what `core.sshCommand` says, and the
+        /// command ssh is started with.
+        type Case = (
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
+            Option<&'static str>,
+        );
+        let cases: &[Case] = &[
+            // The variable's command is extended, and beats the configuration and GIT_SSH.
+            (
+                Some("ssh -i key"),
+                Some("/usr/bin/other"),
+                None,
+                Some("ssh -F config"),
+                Some("ssh -i key -o BatchMode=yes"),
+            ),
+            // Without the variable, the configuration's command is.
+            (
+                None,
+                Some("/usr/bin/other"),
+                None,
+                Some("ssh -F config"),
+                Some("ssh -F config -o BatchMode=yes"),
+            ),
+            // A command that is only blanks, in either place, is the user's way to say "as it is".
+            (Some("  "), None, None, Some("ssh -F config"), None),
+            (None, Some("/usr/bin/ssh"), None, Some(" "), None),
+            // GIT_SSH is quoted as a shell word when it has to be, and its program is named by it.
+            (
+                None,
+                Some("/usr/bin/ssh"),
+                None,
+                None,
+                Some("/usr/bin/ssh -o BatchMode=yes"),
+            ),
+            (
+                None,
+                Some(r"C:\Program Files\PuTTY\plink.exe"),
+                None,
+                None,
+                Some(r"'C:\Program Files\PuTTY\plink.exe' -batch"),
+            ),
+            // Nothing set: ssh itself.
+            (None, None, None, None, Some("ssh -o BatchMode=yes")),
+            // plink already in batch mode, and a program that is neither, are left as they are.
+            (Some("plink -batch -i key"), None, None, None, None),
+            (
+                Some("plink -i key"),
+                None,
+                None,
+                None,
+                Some("plink -i key -batch"),
+            ),
+            (Some("C:/tools/tunnel.exe --fast"), None, None, None, None),
+            // The program is named by the first word, quoted or not, whatever its folder or case.
+            (
+                Some(r#""C:\Program Files\Git\usr\bin\SSH.EXE" -i key"#),
+                None,
+                None,
+                None,
+                Some(r#""C:\Program Files\Git\usr\bin\SSH.EXE" -i key -o BatchMode=yes"#),
+            ),
+            (
+                Some("'D:/putty/Plink.exe' -P 22"),
+                None,
+                None,
+                None,
+                Some("'D:/putty/Plink.exe' -P 22 -batch"),
+            ),
+            // GIT_SSH_VARIANT says what the program is, unless it says `auto`.
+            (
+                Some("tunnel --fast"),
+                None,
+                Some("ssh"),
+                None,
+                Some("tunnel --fast -o BatchMode=yes"),
+            ),
+            (
+                Some("tunnel --fast"),
+                None,
+                Some("plink"),
+                None,
+                Some("tunnel --fast -batch"),
+            ),
+            (Some("ssh -i key"), None, Some("simple"), None, None),
+            (Some("ssh -i key"), None, Some("tortoiseplink"), None, None),
+            (Some("ssh -i key"), None, Some("putty"), None, None),
+            (
+                Some("ssh -i key"),
+                None,
+                Some("auto"),
+                None,
+                Some("ssh -i key -o BatchMode=yes"),
+            ),
+        ];
+        for (command, program, variant, configured, expected) in cases {
+            assert_eq!(
+                unattended(*command, *program, *variant, *configured).as_deref(),
+                *expected,
+                "GIT_SSH_COMMAND {command:?}, GIT_SSH {program:?}, GIT_SSH_VARIANT {variant:?}, \
+                 core.sshCommand {configured:?}"
+            );
+        }
+        // The configuration is read only when the variable does not decide.
+        let read = std::cell::Cell::new(false);
+        let decided = unattended_ssh(Some("ssh"), None, None, || {
+            read.set(true);
+            None
+        });
+        assert_eq!(decided.as_deref(), Some("ssh -o BatchMode=yes"));
+        assert!(!read.get(), "core.sshCommand was read");
+    }
+
+    /// Elsewhere ssh may not use an askpass program, unless the user chose how it may
+    /// (`SSH_ASKPASS_REQUIRE` with something in it), and only where there is a terminal that it
+    /// could have asked on (chunk-apeq4vjx.js `d6o`, `b5r`).
+    #[test]
+    fn a_fetch_elsewhere_takes_ssh_its_askpass_program_away_unless_the_user_chose() {
+        assert!(ssh_askpass_off(None, true));
+        assert!(ssh_askpass_off(Some(""), true));
+        assert!(ssh_askpass_off(Some("  "), true));
+        assert!(!ssh_askpass_off(Some("prefer"), true));
+        assert!(!ssh_askpass_off(None, false));
+    }
+
+    /// The fetch's command carries the ssh variables, and no other git does: a call that never
+    /// reaches origin leaves ssh alone, as the reference's other calls do.
+    #[cfg(windows)]
+    #[test]
+    fn the_fetch_command_runs_ssh_in_batch_mode_through_git_ssh_command() {
+        let fixture = fixture("fetch-ssh", 9);
+        // No other configuration than the repository's says what `core.sshCommand` is.
+        let empty = fixture.probe.with_file_name("empty.gitconfig");
+        fs::write(&empty, "").unwrap();
+        let empty = forward(&empty);
+        let ssh = |command: Option<&str>, program: Option<&str>| {
+            let _ambient = Ambient::set(&[
+                ("GIT_CONFIG_GLOBAL", Some(empty.as_str())),
+                ("GIT_CONFIG_NOSYSTEM", Some("1")),
+                ("GIT_SSH_COMMAND", command),
+                ("GIT_SSH", program),
+                ("GIT_SSH_VARIANT", None),
+                ("SSH_ASKPASS_REQUIRE", None),
+            ]);
+            let fetch = variables(&fixture.git.fetch_command("main"));
+            let other = variables(&fixture.git.command(&fixture.root, &["status"]));
+            let pick = |seen: &[(String, Option<String>)], name: &str| {
+                seen.iter()
+                    .find(|(seen, _)| seen == name)
+                    .map(|(_, value)| value.clone())
+            };
+            assert_eq!(
+                pick(&other, "GIT_SSH_COMMAND"),
+                None,
+                "a call that is no fetch"
+            );
+            assert_eq!(
+                pick(&fetch, "SSH_ASKPASS_REQUIRE"),
+                None,
+                "windows has no askpass setting"
+            );
+            (pick(&fetch, "GIT_SSH_COMMAND"), pick(&fetch, "GIT_SSH"))
+        };
+        // The variable's command is extended, and GIT_SSH, which it overrides, is removed.
+        assert_eq!(
+            ssh(Some("ssh -i key"), Some("/usr/bin/other")),
+            (
+                Some(Some("ssh -i key -o BatchMode=yes".to_owned())),
+                Some(None)
+            )
+        );
+        // Nothing set and nothing configured: ssh itself.
+        assert_eq!(
+            ssh(None, None),
+            (Some(Some("ssh -o BatchMode=yes".to_owned())), Some(None))
+        );
+        // A command that is only blanks is left as it is.
+        assert_eq!(ssh(Some(" "), None), (None, None));
+        // The repository's configuration is read when the variable is not set.
+        fixture
+            .git
+            .run(
+                &fixture.root,
+                &["config", "core.sshCommand", "ssh -F config"],
+            )
+            .unwrap();
+        assert_eq!(
+            ssh(None, Some("/usr/bin/other")),
+            (
+                Some(Some("ssh -F config -o BatchMode=yes".to_owned())),
+                Some(None)
+            )
+        );
+        fixture
+            .git
+            .run(&fixture.root, &["config", "core.sshCommand", " "])
+            .unwrap();
+        assert_eq!(ssh(None, Some("/usr/bin/other")), (None, None));
+    }
+
+    /// The same on the other systems, where git reads `SSH_ASKPASS_REQUIRE`.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_fetch_command_takes_ssh_its_askpass_program_away() {
+        let fixture = fixture("fetch-ssh", 9);
+        let seen = |require: Option<&str>| {
+            let _ambient =
+                Ambient::set(&[("GIT_SSH_COMMAND", None), ("SSH_ASKPASS_REQUIRE", require)]);
+            let fetch = variables(&fixture.git.fetch_command("main"));
+            let other = variables(&fixture.git.command(&fixture.root, &["status"]));
+            assert!(
+                other.iter().all(|(name, _)| !name.starts_with("SSH_")),
+                "a call that is no fetch"
+            );
+            assert!(
+                fetch.iter().all(|(name, _)| name != "GIT_SSH_COMMAND"),
+                "only windows composes the command"
+            );
+            fetch
+                .into_iter()
+                .filter(|(name, _)| name.starts_with("SSH_"))
+                .collect::<Vec<_>>()
+        };
+        let off = vec![
+            ("SSH_ASKPASS".to_owned(), Some("false".to_owned())),
+            ("SSH_ASKPASS_REQUIRE".to_owned(), Some("never".to_owned())),
+        ];
+        // Only where a terminal could have been asked.
+        assert_eq!(
+            seen(None),
+            if has_terminal() { off.clone() } else { vec![] }
+        );
+        assert_eq!(seen(Some(" ")), if has_terminal() { off } else { vec![] });
+        // The user's own choice stays.
+        assert_eq!(seen(Some("prefer")), vec![]);
     }
 }

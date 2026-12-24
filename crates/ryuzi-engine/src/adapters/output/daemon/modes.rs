@@ -161,11 +161,15 @@ impl Modes {
     }
 
     /// What a Client writes when it leaves (attach-120x40.json `launches[0].steps[5].output`):
-    /// synchronized output off, the set modes reset in reverse order but focus reporting, the
-    /// kitty flags popped, the cursor shown where it is, the main buffer, and modifyOtherKeys reset.
+    /// synchronized output off, every set mode reset in reverse order, the kitty flags popped, the
+    /// cursor shown where it is, the main buffer, and modifyOtherKeys reset. Focus reporting is
+    /// reset with the rest (chunk-yw9syv6a.js: `snapshot().map(Bwe).reverse()`), so that the next
+    /// program does not read `ESC[I` and `ESC[O` as keys. The recording lacks `ESC[?1004l` because
+    /// the console host keeps focus reporting for itself and writes its own reset when it closes
+    /// (`afterClientExit`).
     pub fn leave(&self) -> String {
         let mut text = "\x1b[?2026l".to_owned();
-        for mode in self.set.iter().rev().filter(|mode| **mode != 1004) {
+        for mode in self.set.iter().rev() {
             text += &format!("\x1b[?{mode}l");
         }
         text += "\x1b[<u\x1b[?25h";
@@ -247,15 +251,17 @@ mod tests {
         assert!(modes.enter(true).ends_with("\x1b[?25l\x1b]0;ryuzi\x07"));
     }
 
-    /// `launches[0].steps[5].output`: the modes reset in reverse order but focus reporting,
-    /// before the alternate buffer is left.
+    /// Every set mode is reset in reverse order, focus reporting last of them, before the
+    /// alternate buffer is left (chunk-yw9syv6a.js: `snapshot().map(Bwe).reverse()`). The recording
+    /// (`launches[0].steps[5].output`) shows these bytes without `ESC[?1004l`: the console host
+    /// keeps it for itself and writes its own at its close (`afterClientExit`).
     #[test]
-    fn leaving_resets_the_modes_in_reverse_but_focus() {
+    fn leaving_resets_every_mode_in_reverse_focus_reports_included() {
         let mut modes = Modes::default();
         modes.feed(START.as_bytes());
         assert_eq!(
             modes.leave(),
-            "\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2031l\x1b[?2004l\x1b[<u\x1b[?25h\x1b[?1049l\x1b[>4m"
+            "\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2031l\x1b[?2004l\x1b[?1004l\x1b[<u\x1b[?25h\x1b[?1049l\x1b[>4m"
         );
     }
 
