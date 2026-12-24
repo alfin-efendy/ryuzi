@@ -359,14 +359,10 @@ impl Case {
 }
 
 /// A row without what a run decides: elapsed seconds, the completion row's verb and time, the
-/// time of a reply's label, the effort hint that shows for a while, and the comparator's hints
-/// for the agent view and for stopping a selected run's row, which Ryuzi has not built
-/// (ADR 0025).
+/// time of a reply's label, the effort hint that shows for a while, and the comparator's hint
+/// for the agent view, which Ryuzi has not built (ADR 0025).
 fn settled(row: &str) -> String {
     let row = row.replace(" · ← for agents", "");
-    if row == "  enter to view · x to stop" {
-        return "  enter to view".into();
-    }
     if row.trim_start() == "◐ medium · /effort" {
         return String::new();
     }
@@ -377,7 +373,8 @@ fn settled(row: &str) -> String {
     let label = Regex::new(r"^ +(?:\d{1,2}:\d{2} [AP]M|\{clock\}) (claude-opus-5-5)$").unwrap();
     let row = label.replace(&row, "{clock} $1");
     let elapsed =
-        Regex::new(r"(Completed in |Failed in |completed · |\d+/\d+ · |▱  )\d+s").unwrap();
+        Regex::new(r"(Completed in |Failed in |Stopped in |completed · |\d+/\d+ · |▱  )\d+s")
+            .unwrap();
     elapsed.replace_all(&row, "${1}{t}").into_owned()
 }
 
@@ -637,6 +634,104 @@ fn down_moves_between_the_runs_rows_under_the_composer() {
     for label in ["down", "down-2", "escape"] {
         case.assert_screen(&capture, label);
     }
+}
+
+/// t-stop: x on a running run's selected row stops the run and its agents and leaves the row
+/// selected, to be cleared. The next prompt tells the Model that the user stopped it, under a row
+/// that says so, and 30 s after the stop the run's row leaves.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn x_stops_a_run_from_its_row_and_the_next_prompt_says_so() {
+    let case = Case::held("t-stop", &[(1, "WF53-CHILD hold.")]);
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("launched", "✻ Waiting for 1 dynamic workflow"),
+        press("down", "Down"),
+        press("key-stop", "x"),
+        wait_for("stop", "✘ Stopped"),
+    ]);
+    steps.extend(submit("again", "Again."));
+    steps.extend([
+        wait_for("answered", "AGAIN-ANSWER"),
+        sleep("again", 1_000),
+        sleep("evicting", 31_000),
+        sleep("later", 500),
+    ]);
+    // An agent the stop left running would answer now, and its run's end would start a Turn.
+    let capture = case.launch(steps, |label| {
+        if label == "stop" {
+            case.open_gate(1);
+        }
+    });
+    for label in ["down", "stop", "again", "later"] {
+        case.assert_screen(&capture, label);
+    }
+    // The recorded requests 1, 2 and 4; the third is the agent's one.
+    let requests = case.main_requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(case.agent_requests().len(), 1);
+    let (launched, error) = result_of(&requests[1], "toolu_wf53_1");
+    assert!(!error, "{launched}");
+    let task = launched
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("The workflow runs in the background as task "))
+        .and_then(|rest| rest.strip_suffix('.'))
+        .unwrap_or_else(|| panic!("no task in {launched}"));
+    // Request 4 follows the prompt with the notification as its last message, as recorded: the
+    // recorded status and summary, and the run it is of. Its other words are Ryuzi's own: that
+    // the user stopped a workflow, that the notice is no user input, and that the run gives no
+    // result.
+    let messages = requests[2]["messages"].as_array().unwrap();
+    let prompt = messages[messages.len() - 2].to_string();
+    assert!(prompt.contains("Again."), "{prompt}");
+    let told = last_texts(&requests[2]);
+    for fact in [
+        format!("<task-id>{task}</task-id>"),
+        "<tool-use-id>toolu_wf53_1</tool-use-id>".to_owned(),
+        "<status>killed</status>".to_owned(),
+        "<summary>Task \"One held agent\" was stopped by the user</summary>".to_owned(),
+        "The user stopped".to_owned(),
+        "not user input".to_owned(),
+        "no result".to_owned(),
+    ] {
+        assert!(told.contains(&fact), "{fact}: {told}");
+    }
+}
+
+/// The row takes x while a Turn runs too, here with the reply after the call still to come; the
+/// stop is told with the next prompt. Not recorded.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn x_stops_a_run_from_its_row_while_a_turn_runs() {
+    let case = Case::gated("t-stop", &[(1, "WF53-CHILD hold.")], Some(1));
+    let mut steps = submit("run", "Run it.").to_vec();
+    steps.extend([
+        wait_for("launched", "◯ held-one"),
+        press("down", "Down"),
+        press("key-stop", "x"),
+        wait_for("stop", "✘ Stopped"),
+        wait_for("replied", "LAUNCHED-FIFTY-THREE"),
+        sleep("idle", 1_000),
+    ]);
+    steps.extend(submit("again", "Again."));
+    steps.push(wait_for("answered", "AGAIN-ANSWER"));
+    let capture = case.launch(steps, |label| {
+        if label == "stop" {
+            case.open_gate(0);
+            case.open_gate(1);
+        }
+    });
+    let screen = capture.screen("stop");
+    let stopped: Vec<String> = (0..40).map(|n| row(screen, n)).collect();
+    let stopped = stopped.join("\n");
+    assert!(!stopped.contains("LAUNCHED-FIFTY-THREE"), "{stopped}");
+    assert!(stopped.contains("x to clear"), "{stopped}");
+    let requests = case.main_requests();
+    assert_eq!(requests.len(), 3);
+    let told = last_texts(&requests[2]);
+    assert!(told.contains("<status>killed</status>"), "{told}");
+    assert!(!requests[1].to_string().contains("<status>killed</status>"));
 }
 
 /// r-inline-yes and r-named-yes: without an allow rule the script is reviewed; nothing runs

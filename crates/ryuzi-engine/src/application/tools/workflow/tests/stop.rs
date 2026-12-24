@@ -228,6 +228,49 @@ fn a_stopped_runs_exit_waits_for_its_held_workers_and_takes_no_late_outcome() {
     assert!(actions.workflow_runs()[1].exited());
 }
 
+/// The stop of a run's row in the shell holds no Actions, which a Turn may hold, and is the stop
+/// TaskStop makes: the agents are cancelled, the run is stopped and tells no end, and TaskStop
+/// finds it no more. It leaves the row and the notice of the next prompt, with the recorded
+/// status and summary (workflow-shell-120x40.json, t-stop: requests); the notice's other words
+/// are Ryuzi's own. Facts: the user stopped a workflow, the notice is no user input, and the run
+/// gives no result.
+#[test]
+fn a_stop_from_the_runs_row_is_task_stops_and_leaves_a_notice() {
+    let mut memory = Memory::default();
+    memory.workflows = true;
+    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+    let (spawner, asked) = held_workers();
+    actions.start_workflow_agents_with(spawner, 1);
+    let id = launched(&mut actions, "Held <run>", "return await agent('held');");
+    let watch = actions.launched_workflows().lock().unwrap()[0].clone();
+    let [held] = attempts(&asked);
+
+    let stopped = watch.stop_by_person().expect("a running run");
+    assert_eq!(stopped.row, "Task \"Held <run>\" was stopped by the user");
+    for fact in [
+        &*format!("<task-id>{id}</task-id>"),
+        "<tool-use-id>toolu_wf43</tool-use-id>",
+        "<status>killed</status>",
+        "<summary>Task \"Held &lt;run&gt;\" was stopped by the user</summary>",
+        "The user stopped",
+        "workflow",
+        "not user input",
+        "no result",
+    ] {
+        assert!(stopped.note.contains(fact), "{fact}: {}", stopped.note);
+    }
+    assert!(held.cancel.is_cancelled());
+    assert_eq!(watch.state(), State::Stopped);
+    assert!(watch.stop_by_person().is_none(), "stopped once");
+    assert!(!actions.running() && !actions.awaits_workflow());
+    assert_eq!(stop(&mut actions, &id), refused(&id));
+
+    held.end.send(End::Completed("LATE".into())).unwrap();
+    until("the run's exit", || actions.workflow_runs()[0].exited());
+    assert!(actions.notification().is_none(), "no notice of its end");
+    assert_eq!(actions.workflow_runs()[0].state, State::Stopped);
+}
+
 /// A run whose script has returned is decided, though an agent it did not wait for is still
 /// ending: TaskStop finds no task to stop, as for any ended one (R29), and the run's completion
 /// is still told.

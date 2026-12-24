@@ -525,8 +525,8 @@ pub enum State {
     Running,
     Completed,
     Failed,
-    /// Stopped by TaskStop ([`Runs::kill`]) or by print mode's wait ceiling
-    /// ([`Runs::stop_running`]): the reference's `killed`.
+    /// Stopped by TaskStop ([`Runs::kill`]), from its row ([`Watch::stop_by_person`]) or by print
+    /// mode's wait ceiling ([`Runs::stop_running`]): the reference's `killed`.
     Stopped,
 }
 
@@ -551,7 +551,7 @@ pub struct Run {
     script_file: Option<PathBuf>,
     started: Instant,
     stop: Stop,
-    /// Set once the run's outcome is decided: by its script's end, or by a TaskStop before it.
+    /// Set once the run's outcome is decided: by its script's end, or by a stop before it.
     decided: Arc<AtomicBool>,
     /// How and when the run ended, for its [`Watch`].
     end: Arc<OnceLock<(State, Instant)>>,
@@ -593,7 +593,17 @@ impl Run {
             started: self.started,
             ended: self.end.clone(),
             agents: self.agents.clone(),
+            call: self.call.clone(),
+            resume: resume_call(self, '\'', self.args.as_ref()),
+            stop: self.stop.clone(),
+            decided: self.decided.clone(),
         }
+    }
+
+    /// Whether it has not ended, or ended without its end taken up. One stopped from its row has
+    /// ended though its `state` does not say so yet: that stop holds no Actions.
+    fn running(&self) -> bool {
+        self.state == State::Running && !matches!(self.end.get(), Some((State::Stopped, _)))
     }
 
     /// What the notification counts of the run's agents.
@@ -663,7 +673,7 @@ impl Runs {
 
     /// Whether a run has not ended, or ended without its end taken up.
     pub(super) fn running(&self) -> bool {
-        self.list.iter().any(|run| run.state == State::Running)
+        self.list.iter().any(Run::running)
     }
 
     /// Starts `validated` with `args` on a thread of its own, run by `runner`, as the task and run
@@ -687,8 +697,8 @@ impl Runs {
         let decided = run.decided.clone();
         let end = run.end.clone();
         let ended = move |outcome| {
-            // From here on TaskStop finds no run to stop.
-            decided.store(true, Ordering::SeqCst);
+            // From here on TaskStop and the run's row find no run to stop.
+            let stopped = decided.swap(true, Ordering::SeqCst);
             let took = started.elapsed();
             // An agent the script did not wait for ends with the run, before the end is sent:
             // not once the main conversation takes it up, which may be much later
@@ -702,7 +712,8 @@ impl Runs {
                 Outcome::Stopped => State::Stopped,
                 _ => State::Failed,
             };
-            // A run that TaskStop stopped keeps the end its stop gave it.
+            // A run that a stop decided keeps the end its stop gives it.
+            let state = if stopped { State::Stopped } else { state };
             let _ = end.set((state, Instant::now()));
             // The Session may have ended: then nobody takes the end up.
             if sender
@@ -756,26 +767,18 @@ impl Runs {
         })
     }
 
-    /// Stops the [`Runs::stoppable`] run of the Task `task` for TaskStop, without waiting for its
-    /// workers (chunk-j66yfj5v.js, `g$r`: the task is killed and its controllers are aborted):
-    /// the script is stopped, its agents are cancelled and its waiting calls never start. Its end
-    /// is never told. Its description, or none when there is no such run.
+    /// Stops the [`Runs::stoppable`] run of the Task `task` for TaskStop ([`Watch::kill`]). Its
+    /// description, or none when there is no such run.
     pub(super) fn kill(&mut self, task: &str) -> Option<String> {
         let mut running = self
             .list
             .iter_mut()
             .filter(|run| run.state == State::Running);
         let run = running.find(|run| run.task == task)?;
-        // The script may end at any moment: the first of the two decides the run.
-        if run.decided.swap(true, Ordering::SeqCst) {
+        if !run.watch().kill() {
             return None;
         }
-        run.stop.stop();
-        if let Some(agents) = &run.agents {
-            agents.cancel();
-        }
         run.state = State::Stopped;
-        let _ = run.end.set((State::Stopped, Instant::now()));
         Some(run.description.clone())
     }
 
@@ -785,9 +788,12 @@ impl Runs {
     fn ended(&mut self) -> Option<(&Run, Outcome, Duration)> {
         let ended = loop {
             let ended = self.ends.try_recv().ok()?;
-            if self.by_task(&ended.task)?.state == State::Running {
+            let mut runs = self.list.iter_mut().chain(&mut self.replaced);
+            let run = runs.find(|run| run.task == ended.task)?;
+            if run.running() {
                 break ended;
             }
+            run.state = State::Stopped;
         };
         let mut runs = self.list.iter_mut().chain(&mut self.replaced);
         let run = runs.find(|run| run.task == ended.task)?;

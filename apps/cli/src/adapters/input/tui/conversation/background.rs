@@ -160,8 +160,10 @@ impl Conversation {
     /// A key on the workflow runs' rows under the composer while no background command or moved
     /// MCP call has the footer (`shells`), as fixtures/background/workflow-shell-120x40.json records it: Down
     /// selects the first row and then the next, Up the one before and none from the first,
-    /// Escape none, and Enter opens the selected run's view in /workflows. Any other key leaves
-    /// the rows to the composer. Whether the key was taken.
+    /// Escape none, Enter opens the selected run's view in /workflows, and x stops the selected
+    /// run or clears an ended one's row ([`workflows::Workflows::close_selected`]). A stop is told
+    /// with the next prompt, under its row. Any other key leaves the rows to the composer.
+    /// Whether the key was taken.
     fn workflow_input(&mut self, input: &Input, shells: bool) -> bool {
         let selected = self.workflows.selected();
         match input {
@@ -180,6 +182,13 @@ impl Conversation {
                 };
                 self.workflows.unselect();
                 self.show_workflow(&id);
+                true
+            }
+            Input::Key(Key::Char('x')) if selected.is_some() => {
+                if let Some(stopped) = self.workflows.close_selected() {
+                    self.chat.note_prompt_context(Message::System(stopped.note));
+                    self.stop_rows.push(stopped.row);
+                }
                 true
             }
             _ => {

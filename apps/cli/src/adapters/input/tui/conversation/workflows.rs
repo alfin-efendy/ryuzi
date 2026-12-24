@@ -7,6 +7,7 @@ use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
 use crate::adapters::output::workflow::QuickJs;
+use crate::application::tools::mcp_task::StoppedByPerson;
 use crate::application::tools::workflow::{Launched, Seen, State, Watch, NOT_LAUNCHED};
 use crate::application::workflow::validation::{self, Origin};
 use crate::domain::orchestration::Switches;
@@ -56,6 +57,8 @@ struct Shown {
     watch: Watch,
     /// Its end's notification went out.
     told: bool,
+    /// The user cleared its row; an end not told yet still comes.
+    cleared: bool,
 }
 
 impl Shown {
@@ -111,8 +114,17 @@ impl Workflows {
         let mut launched = self.launched.lock().unwrap_or_else(|p| p.into_inner());
         for watch in launched.drain(..) {
             self.session.push(watch.clone());
-            self.runs.push(Shown { watch, told: false });
+            self.runs.push(Shown {
+                watch,
+                told: false,
+                cleared: false,
+            });
         }
+    }
+
+    /// The runs that have a row under the composer, in launch order.
+    fn listed(&self) -> impl Iterator<Item = &Shown> {
+        self.runs.iter().filter(|run| !run.cleared)
     }
 
     /// Marks the end of the run of the Task `task` told, and gives how long it ran.
@@ -139,20 +151,26 @@ impl Workflows {
     /// Where the selected row is among the rows.
     fn focused(&self) -> Option<usize> {
         let task = self.focus.as_ref()?;
-        self.runs.iter().position(|run| run.watch.task == *task)
+        self.listed().position(|run| run.watch.task == *task)
+    }
+
+    /// Selects the row at `at` among the rows, or none where there is none.
+    fn point(&mut self, at: Option<usize>) {
+        let run = at.and_then(|at| self.listed().nth(at));
+        self.focus = run.map(|run| run.watch.task.clone());
     }
 
     /// Selects the first row, or the row after the selected one, which the last row stays
     /// (fixtures/background/workflow-shell-120x40.json, t-two: down, down-2). Whether a row is
     /// selected.
     pub(super) fn select_next(&mut self) -> bool {
-        let last = self.runs.len().checked_sub(1);
+        let last = self.listed().count().checked_sub(1);
         let next = match (self.focused(), last) {
             (_, None) => return false,
             (None, Some(_)) => 0,
             (Some(at), Some(last)) => (at + 1).min(last),
         };
-        self.focus = Some(self.runs[next].watch.task.clone());
+        self.point(Some(next));
         true
     }
 
@@ -160,32 +178,54 @@ impl Workflows {
     /// again.
     pub(super) fn select_previous(&mut self) {
         let before = self.focused().and_then(|at| at.checked_sub(1));
-        self.focus = before.map(|at| self.runs[at].watch.task.clone());
+        self.point(before);
     }
 
     pub(super) fn unselect(&mut self) {
         self.focus = None;
     }
 
+    /// The run whose row is selected.
+    fn chosen(&self) -> Option<&Watch> {
+        let at = self.focused()?;
+        self.listed().nth(at).map(|run| &run.watch)
+    }
+
     /// The ID of the run whose row is selected, as /workflows names it.
     pub(super) fn selected(&self) -> Option<String> {
-        self.focused().map(|at| self.runs[at].watch.seen().id)
+        self.chosen().map(|watch| watch.seen().id)
+    }
+
+    /// Whether the run of the selected row runs.
+    pub(super) fn selected_runs(&self) -> Option<bool> {
+        self.chosen().map(|watch| watch.state() == State::Running)
+    }
+
+    /// x on the selected row (chunk-7efwbsvy.js `OCe`, which `footer:close` calls): a running run
+    /// is stopped and keeps its row, and what the next prompt tells of it is given. An ended
+    /// run's row is cleared, and the row that takes its place is selected, the one before for the
+    /// last (the effect that keeps `workflowFooterIndex` inside the list).
+    pub(super) fn close_selected(&mut self) -> Option<StoppedByPerson> {
+        let at = self.focused()?;
+        let run = self.runs.iter_mut().filter(|run| !run.cleared).nth(at)?;
+        if run.watch.state() == State::Running {
+            return run.watch.stop_by_person();
+        }
+        run.cleared = true;
+        let last = self.listed().count().checked_sub(1);
+        self.point(last.map(|last| at.min(last)));
+        None
     }
 
     /// A row for each run on a screen `width` columns wide: the pointer on the selected one, its
     /// name, padded so that the bars align, then what [`progress`] shows of it, with a warning
     /// while a running run is large for a Session of `model`.
     pub(super) fn rows(&self, width: usize, model: &str) -> Vec<String> {
-        let names: Vec<String> = self
-            .runs
-            .iter()
-            .map(|run| one_line(&run.watch.name))
-            .collect();
+        let names: Vec<String> = self.listed().map(|run| one_line(&run.watch.name)).collect();
         let widest = names.iter().map(|name| wrap::cells(name)).max();
         let column = widest.unwrap_or_default().clamp(NAMES.0, NAMES.1);
         let focused = self.focused();
-        self.runs
-            .iter()
+        self.listed()
             .zip(&names)
             .enumerate()
             .map(|(at, (run, name))| {
@@ -230,7 +270,7 @@ impl Workflows {
             else {
                 continue;
             };
-            let run = self.runs.iter().find(|run| run.watch.task == *task);
+            let run = self.listed().find(|run| run.watch.task == *task);
             let row = run.map_or_else(
                 || VIEW_RUNS.to_owned(),
                 |run| status(&run.watch, self.switches.size.is_none()),

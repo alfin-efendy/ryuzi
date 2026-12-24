@@ -616,8 +616,9 @@ impl Conversation {
         if let Some(footer) = self.agents.footer(&row, empty, busy, width) {
             return footer;
         }
-        if self.workflows.selected().is_some() {
-            return super::super::background_panel::WORKFLOW_FOCUSED.into();
+        if let Some(running) = self.workflows.selected_runs() {
+            let [stop, clear] = super::super::background_panel::WORKFLOW_FOCUSED;
+            return if running { stop } else { clear }.into();
         }
         if busy && !empty {
             return row;
