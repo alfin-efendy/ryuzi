@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: the mermaid ADR renumbered 0089 to 0090 because main took 0089; no other content changed)"
-approved_digest: "sha256:b16af3a1b22920b11c7db9809a5ef75eb91797e9d1ae210c31938e531397c030"
+approved: "2026-12-24 by alfin-efendy (delegated to the orchestrator: R43 now says 'in; Deviates: ADR 0095', written by F12's image-resize hot fix de56c58f; no other content changed)"
+approved_digest: "sha256:a6c80045854fa433c5d7c50fd34c7424a0302fa7e957ac8a59a791f70746db22"
 language: id
 published: []
 tickets: ""
@@ -82,7 +82,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R40** | The screen-reader mode (the `--ax-screen-reader` root option) and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. | chunk-ht86dyvc.js: "Render screen-reader friendly output (flat text, no decorative borders or animations" | in |
 | **R41** | The composer edits a multiline draft: Enter submits, Ctrl+J, backslash and Enter, and Alt+Enter insert a newline, and the readline keys move and delete by character, word and line. Ctrl+Y pastes back text deleted by Ctrl+K, Ctrl+W or Ctrl+U. | chunk-vd2jpngb.js: "kill-paste-hint", chunk-z0vtgbmd.js: ""ctrl+j":"chat:newline""; research/register.md, the composer editing rows | in |
 | **R42** | A long paste becomes a numbered `[Pasted text #N +M lines]` placeholder past the threshold, with its hint, its expansion on a second paste and its edges, and a shorter paste is inserted whole. | chunk-19h2agpx.js: "D.match.startsWith("[Pasted text #")"; research/register.md, the paste rows | in |
-| **R43** | On Windows Alt+V inserts an `[Image #N]` chip at the draft cursor. Left and Right cross it whole. Backspace at its end or Delete at its start removes it. The main composer has no attachments row. A question’s select option with text input uses the Attachments keys to browse and remove images. | `tests/fixtures/terminal/image-paste-120x40.json` (`expected.rule`), chunk-mj5w9p1s.js: "function svt", chunk-z0vtgbmd.js: "h=m?"alt+v":"ctrl+v"", "[h]:"chat:imagePaste"", "attachments:remove" | in |
+| **R43** | On Windows Alt+V inserts an `[Image #N]` chip at the draft cursor. Left and Right cross it whole. Backspace at its end or Delete at its start removes it. The main composer has no attachments row. A question’s select option with text input uses the Attachments keys to browse and remove images. | `tests/fixtures/terminal/image-paste-120x40.json` (`expected.rule`), chunk-mj5w9p1s.js: "function svt", chunk-z0vtgbmd.js: "h=m?"alt+v":"ctrl+v"", "[h]:"chat:imagePaste"", "attachments:remove" | in; Deviates: ADR 0095 |
 | **R44** | Up on the first row and Down on the last row walk the prompt history, and the draft comes back after the newest entry. | chunk-z0vtgbmd.js: "up:"history:previous",down:"history:next"" | in |
 | **R45** | Ctrl+R opens a search over the prompt history that filters as the user types, cycles matches and scope, and accepts, runs or cancels the match. | chunk-z0vtgbmd.js: ""ctrl+r":"history:search""; research/register.md, the Ctrl+R history search row | in |
 | **R46** | Ctrl+S stashes the draft and brings it back after the next submit. | chunk-z0vtgbmd.js: ""ctrl+s":"chat:stash""; research/register.md, the draft stash rows | in |

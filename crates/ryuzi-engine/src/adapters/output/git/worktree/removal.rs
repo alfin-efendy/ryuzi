@@ -129,7 +129,7 @@ impl Recorded {
         };
         self.unlock(listed);
         if !unlink_links(&self.path) {
-            return Err(by_hand("unremovable reparse point in the worktree"));
+            return Err(by_hand(UNREMOVABLE_LINK));
         }
         let link = fs::read(self.path.join(".git")).ok();
         let target = self.path.to_string_lossy();
@@ -462,9 +462,14 @@ fn restore(path: &Path, link: Option<Vec<u8>>) {
     }
 }
 
+/// Why a removal is refused when a link below the worktree could not be taken away (`l3t`).
+pub(super) const UNREMOVABLE_LINK: &str = "unremovable reparse point in the worktree";
+
 /// On Windows, removes the links below `folder` and leaves what they lead to (`l3t`): git takes a
 /// junction for a folder of the worktree and deletes the files behind it. Whether none is left.
-fn unlink_links(folder: &Path) -> bool {
+/// The removals of ExitWorktree, of an agent's worktree and of a job's worktree run it before git
+/// does, as the reference's do (chunk-nxp9v23a.js `Ai`, `jSe` and `Sr`, by static reading).
+pub(super) fn unlink_links(folder: &Path) -> bool {
     if !cfg!(windows) {
         return true;
     }

@@ -949,6 +949,11 @@ impl Effects for Local {
         super::patterns::test
     }
 
+    /// Pictures are fitted to the limits by the image codec (ADR 0095).
+    fn pictures(&self) -> crate::domain::image::Fit {
+        super::picture::fit
+    }
+
     /// The workflow files of the profile and the projects (ticket 45).
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
         super::workflows::discover(cwd, print).found

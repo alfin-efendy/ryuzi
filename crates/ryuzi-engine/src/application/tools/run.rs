@@ -682,6 +682,20 @@ impl<E: Effects> Actions<E> {
                         total,
                     });
                 });
+            // A picture is fitted to the limits before it enters the history, and one that
+            // cannot be sent fails the Read (chunk-apeq4vjx.js `ORa`; ADR 0095).
+            self.pictured = None;
+            let reading = match reading {
+                Reading::Image(image) => match (self.effects.pictures())(&bytes) {
+                    Err(reason) => return failed(reason),
+                    Ok(Some(fitted)) => {
+                        self.pictured = fitted.note(None);
+                        Reading::Image(fitted.image())
+                    }
+                    Ok(None) => Reading::Image(image),
+                },
+                lines => lines,
+            };
             if let Some(slot) = capture {
                 *slot = match &reading {
                     Reading::Image(image) => Some(Completion::Image {
@@ -711,6 +725,11 @@ impl<E: Effects> Actions<E> {
                 change: None,
             },
         )
+    }
+
+    /// What the Model is told beside the picture the last Read scaled down, once.
+    pub(super) fn take_pictured(&mut self) -> Option<String> {
+        self.pictured.take()
     }
 
     /// Runs a Glob listing: the files its pattern matches, least recently modified first, at most
