@@ -553,11 +553,49 @@ impl Git {
         said(output)
     }
 
+    /// The command that fetches `branch` of origin in the main checkout. ssh is kept from asking
+    /// too, as the reference's `d6o` does for its fetches (chunk-apeq4vjx.js; by static reading):
+    /// on Windows, where ssh would ask on the hidden console that nobody sees, it runs in batch
+    /// mode; elsewhere it may not use an askpass program.
+    fn fetch_command(&self, branch: &str) -> Command {
+        let args = ["fetch", "--upload-pack=git-upload-pack", "origin", branch];
+        let mut command = self.command(&self.root, &args);
+        let var = |name: &str| env::var(name).ok();
+        if cfg!(windows) {
+            let ssh = unattended_ssh(
+                var("GIT_SSH_COMMAND").as_deref(),
+                var("GIT_SSH").as_deref(),
+                var("GIT_SSH_VARIANT").as_deref(),
+                || self.configured_ssh(),
+            );
+            if let Some(ssh) = ssh {
+                command.env("GIT_SSH_COMMAND", ssh).env_remove("GIT_SSH");
+            }
+        } else if ssh_askpass_off(var("SSH_ASKPASS_REQUIRE").as_deref(), has_terminal()) {
+            command
+                .env("SSH_ASKPASS_REQUIRE", "never")
+                .env("SSH_ASKPASS", "false");
+        }
+        command
+    }
+
+    /// What `core.sshCommand` says in this repository, as the reference reads it: with `--null`,
+    /// the value ends at the first NUL, and a key that is not set or cannot be read has none.
+    fn configured_ssh(&self) -> Option<String> {
+        let said = self
+            .run(
+                &self.root,
+                &["config", "--null", "--get", "core.sshCommand"],
+            )
+            .ok()?;
+        said.contains('\0')
+            .then(|| said.split('\0').next().unwrap_or_default().to_owned())
+    }
+
     /// Fetches `branch` of origin in the main checkout. Git and what it started are ended when it
     /// has not finished after `limit`, and the fetch has failed then as one that said so.
     fn fetch(&self, branch: &str, limit: Duration) -> Result<String, String> {
-        let args = ["fetch", "--upload-pack=git-upload-pack", "origin", branch];
-        let mut command = self.command(&self.root, &args);
+        let mut command = self.fetch_command(branch);
         // A job on Windows, a process group elsewhere: ssh and the transport programs that git
         // starts end with it, and cannot go on asking a console that nobody sees.
         #[cfg(windows)]
@@ -737,6 +775,135 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8
         }
         bytes
     })
+}
+
+/// The `GIT_SSH_COMMAND` of a fetch whose ssh must not wait for a person, or `None` when ssh is
+/// left as it is. It is the command git would run ssh with, and a flag after it: `-o BatchMode=yes`
+/// for ssh, `-batch` for plink (unless it has it), nothing for a program that is neither. As the
+/// reference composes it (chunk-61syjq9n.js `yic`, `f6n`, `de`, `nn`, `en`; by static reading),
+/// the command is the first that is not blank of `command` (`GIT_SSH_COMMAND`), what `configured`
+/// reads of `core.sshCommand`, `program` (`GIT_SSH`, as one shell word) and `ssh`; a command that
+/// is only blanks, in either variable, leaves ssh as it is. `variant` is `GIT_SSH_VARIANT`. The
+/// program is `ssh` as git's own search finds it, where the reference gives the path it found.
+fn unattended_ssh(
+    command: Option<&str>,
+    program: Option<&str>,
+    variant: Option<&str>,
+    configured: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let given = match command {
+        Some(command) if command.trim().is_empty() => return None,
+        Some(command) => Some(command.to_owned()),
+        None => match configured() {
+            Some(configured) if configured.trim().is_empty() => return None,
+            configured => configured,
+        },
+    };
+    let program = program.filter(|program| !program.trim().is_empty());
+    let (chosen, named) = match (&given, program) {
+        (Some(command), _) => (command.clone(), Some(first_word(command).to_owned())),
+        (None, Some(program)) => (shell_word(program), Some(program.to_owned())),
+        (None, None) => ("ssh".to_owned(), None),
+    };
+    // What the program is: GIT_SSH_VARIANT decides when it says something other than `auto`.
+    let flag = match named.as_deref() {
+        None => Some("-o BatchMode=yes"),
+        Some(named) => match variant {
+            Some(variant) if variant != "auto" => match variant {
+                "plink" => Some("-batch"),
+                "putty" | "tortoiseplink" | "simple" => None,
+                _ => Some("-o BatchMode=yes"),
+            },
+            _ => match program_name(named).as_str() {
+                "ssh" => Some("-o BatchMode=yes"),
+                "plink" => Some("-batch"),
+                _ => None,
+            },
+        },
+    }?;
+    if flag == "-batch" && has_batch(&chosen) {
+        return None;
+    }
+    Some(format!("{chosen} {flag}"))
+}
+
+/// The first word of a command line as the reference reads it (`on`): one in double or single
+/// quotes without them, or up to the first blank.
+fn first_word(command: &str) -> &str {
+    let command = command.trim();
+    for quote in ['"', '\''] {
+        if let Some((word, _)) = command
+            .strip_prefix(quote)
+            .and_then(|rest| rest.split_once(quote))
+        {
+            return word;
+        }
+    }
+    command.split_whitespace().next().unwrap_or_default()
+}
+
+/// What a program is called, as the reference tells `ssh` from `plink` (`Ke`): the name of its
+/// file in either kind of path, in lower case and without `.exe`.
+fn program_name(program: &str) -> String {
+    let program = program.trim().replace('\\', "/");
+    let name = program
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).to_owned()
+}
+
+/// Whether the arguments of a command line, after its program, have `-batch` (`rn`).
+fn has_batch(command: &str) -> bool {
+    let command = command.trim();
+    // The program's end: after its closing quote, or at the first blank.
+    let program = ['"', '\'']
+        .into_iter()
+        .find_map(|quote| Some(command.strip_prefix(quote)?.find(quote)? + 2))
+        .unwrap_or_else(|| command.find(char::is_whitespace).unwrap_or(command.len()));
+    command[program..]
+        .split_whitespace()
+        .any(|word| word == "-batch")
+}
+
+/// One word for a shell (`Jo`): as it is when it holds only plain characters, else in single
+/// quotes.
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:=@+,-".contains(c));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r#"'"'"'"#))
+    }
+}
+
+/// Whether a fetch takes ssh's askpass program away: unless the user chose how ssh may use one
+/// (`require` is `SSH_ASKPASS_REQUIRE` with something in it), and only where `terminal` says there
+/// is a terminal that ssh could ask on instead (chunk-apeq4vjx.js `d6o`).
+fn ssh_askpass_off(require: Option<&str>, terminal: bool) -> bool {
+    require.is_none_or(|require| require.trim().is_empty()) && terminal
+}
+
+/// Whether this process has a controlling terminal that ssh could ask on.
+#[cfg(unix)]
+fn has_terminal() -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open("/dev/tty")
+        .is_ok()
+}
+
+#[cfg(not(unix))]
+fn has_terminal() -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -1083,5 +1250,273 @@ mod tests {
             "the fetch was not ended, it took {waited:?}"
         );
         assert_eq!(made.base, fixture.first, "the known branch of origin");
+    }
+
+    /// The variables a built command sets (`None`: removes) in a test's own words.
+    fn variables(command: &Command) -> Vec<(String, Option<String>)> {
+        let mut seen: Vec<_> = command
+            .get_envs()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        seen.sort();
+        seen
+    }
+
+    /// What `unattended_ssh` makes of the variables and of what `core.sshCommand` says.
+    fn unattended(
+        command: Option<&str>,
+        program: Option<&str>,
+        variant: Option<&str>,
+        configured: Option<&str>,
+    ) -> Option<String> {
+        unattended_ssh(command, program, variant, || configured.map(str::to_owned))
+    }
+
+    /// The reference's ssh part of a fetch's environment on Windows (chunk-61syjq9n.js `yic` and
+    /// `f6n`, which chunk-apeq4vjx.js `d6o` applies; by static reading): the command ssh is
+    /// started with is the user's own, with `-o BatchMode=yes` after it, and which one is the
+    /// user's own is read in the reference's order: `GIT_SSH_COMMAND`, `core.sshCommand`,
+    /// `GIT_SSH`, `ssh`.
+    #[test]
+    fn a_fetch_on_windows_runs_the_users_ssh_in_batch_mode() {
+        let cases: &[(
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+        )] = &[
+            // The variable's command is extended, and beats the configuration and GIT_SSH.
+            (
+                Some("ssh -i key"),
+                Some("/usr/bin/other"),
+                None,
+                Some("ssh -F config"),
+                Some("ssh -i key -o BatchMode=yes"),
+            ),
+            // Without the variable, the configuration's command is.
+            (
+                None,
+                Some("/usr/bin/other"),
+                None,
+                Some("ssh -F config"),
+                Some("ssh -F config -o BatchMode=yes"),
+            ),
+            // A command that is only blanks, in either place, is the user's way to say "as it is".
+            (Some("  "), None, None, Some("ssh -F config"), None),
+            (None, Some("/usr/bin/ssh"), None, Some(" "), None),
+            // GIT_SSH is quoted as a shell word when it has to be, and its program is named by it.
+            (
+                None,
+                Some("/usr/bin/ssh"),
+                None,
+                None,
+                Some("/usr/bin/ssh -o BatchMode=yes"),
+            ),
+            (
+                None,
+                Some(r"C:\Program Files\PuTTY\plink.exe"),
+                None,
+                None,
+                Some(r"'C:\Program Files\PuTTY\plink.exe' -batch"),
+            ),
+            // Nothing set: ssh itself.
+            (None, None, None, None, Some("ssh -o BatchMode=yes")),
+            // plink already in batch mode, and a program that is neither, are left as they are.
+            (Some("plink -batch -i key"), None, None, None, None),
+            (
+                Some("plink -i key"),
+                None,
+                None,
+                None,
+                Some("plink -i key -batch"),
+            ),
+            (Some("C:/tools/tunnel.exe --fast"), None, None, None, None),
+            // The program is named by the first word, quoted or not, whatever its folder or case.
+            (
+                Some(r#""C:\Program Files\Git\usr\bin\SSH.EXE" -i key"#),
+                None,
+                None,
+                None,
+                Some(r#""C:\Program Files\Git\usr\bin\SSH.EXE" -i key -o BatchMode=yes"#),
+            ),
+            (
+                Some("'D:/putty/Plink.exe' -P 22"),
+                None,
+                None,
+                None,
+                Some("'D:/putty/Plink.exe' -P 22 -batch"),
+            ),
+            // GIT_SSH_VARIANT says what the program is, unless it says `auto`.
+            (
+                Some("tunnel --fast"),
+                None,
+                Some("ssh"),
+                None,
+                Some("tunnel --fast -o BatchMode=yes"),
+            ),
+            (
+                Some("tunnel --fast"),
+                None,
+                Some("plink"),
+                None,
+                Some("tunnel --fast -batch"),
+            ),
+            (Some("ssh -i key"), None, Some("simple"), None, None),
+            (Some("ssh -i key"), None, Some("tortoiseplink"), None, None),
+            (Some("ssh -i key"), None, Some("putty"), None, None),
+            (
+                Some("ssh -i key"),
+                None,
+                Some("auto"),
+                None,
+                Some("ssh -i key -o BatchMode=yes"),
+            ),
+        ];
+        for (command, program, variant, configured, expected) in cases {
+            assert_eq!(
+                unattended(*command, *program, *variant, *configured).as_deref(),
+                *expected,
+                "GIT_SSH_COMMAND {command:?}, GIT_SSH {program:?}, GIT_SSH_VARIANT {variant:?}, \
+                 core.sshCommand {configured:?}"
+            );
+        }
+        // The configuration is read only when the variable does not decide.
+        let read = std::cell::Cell::new(false);
+        let decided = unattended_ssh(Some("ssh"), None, None, || {
+            read.set(true);
+            None
+        });
+        assert_eq!(decided.as_deref(), Some("ssh -o BatchMode=yes"));
+        assert!(!read.get(), "core.sshCommand was read");
+    }
+
+    /// Elsewhere ssh may not use an askpass program, unless the user chose how it may
+    /// (`SSH_ASKPASS_REQUIRE` with something in it), and only where there is a terminal that it
+    /// could have asked on (chunk-apeq4vjx.js `d6o`, `b5r`).
+    #[test]
+    fn a_fetch_elsewhere_takes_ssh_its_askpass_program_away_unless_the_user_chose() {
+        assert!(ssh_askpass_off(None, true));
+        assert!(ssh_askpass_off(Some(""), true));
+        assert!(ssh_askpass_off(Some("  "), true));
+        assert!(!ssh_askpass_off(Some("prefer"), true));
+        assert!(!ssh_askpass_off(None, false));
+    }
+
+    /// The fetch's command carries the ssh variables, and no other git does: a call that never
+    /// reaches origin leaves ssh alone, as the reference's other calls do.
+    #[cfg(windows)]
+    #[test]
+    fn the_fetch_command_runs_ssh_in_batch_mode_through_git_ssh_command() {
+        let fixture = fixture("fetch-ssh", 9);
+        // No other configuration than the repository's says what `core.sshCommand` is.
+        let empty = fixture.probe.with_file_name("empty.gitconfig");
+        fs::write(&empty, "").unwrap();
+        let empty = forward(&empty);
+        let ssh = |command: Option<&str>, program: Option<&str>| {
+            let _ambient = Ambient::set(&[
+                ("GIT_CONFIG_GLOBAL", Some(empty.as_str())),
+                ("GIT_CONFIG_NOSYSTEM", Some("1")),
+                ("GIT_SSH_COMMAND", command),
+                ("GIT_SSH", program),
+                ("GIT_SSH_VARIANT", None),
+                ("SSH_ASKPASS_REQUIRE", None),
+            ]);
+            let fetch = variables(&fixture.git.fetch_command("main"));
+            let other = variables(&fixture.git.command(&fixture.root, &["status"]));
+            let pick = |seen: &[(String, Option<String>)], name: &str| {
+                seen.iter()
+                    .find(|(seen, _)| seen == name)
+                    .map(|(_, value)| value.clone())
+            };
+            assert_eq!(
+                pick(&other, "GIT_SSH_COMMAND"),
+                None,
+                "a call that is no fetch"
+            );
+            assert_eq!(
+                pick(&fetch, "SSH_ASKPASS_REQUIRE"),
+                None,
+                "windows has no askpass setting"
+            );
+            (pick(&fetch, "GIT_SSH_COMMAND"), pick(&fetch, "GIT_SSH"))
+        };
+        // The variable's command is extended, and GIT_SSH, which it overrides, is removed.
+        assert_eq!(
+            ssh(Some("ssh -i key"), Some("/usr/bin/other")),
+            (
+                Some(Some("ssh -i key -o BatchMode=yes".to_owned())),
+                Some(None)
+            )
+        );
+        // Nothing set and nothing configured: ssh itself.
+        assert_eq!(
+            ssh(None, None),
+            (Some(Some("ssh -o BatchMode=yes".to_owned())), Some(None))
+        );
+        // A command that is only blanks is left as it is.
+        assert_eq!(ssh(Some(" "), None), (None, None));
+        // The repository's configuration is read when the variable is not set.
+        fixture
+            .git
+            .run(
+                &fixture.root,
+                &["config", "core.sshCommand", "ssh -F config"],
+            )
+            .unwrap();
+        assert_eq!(
+            ssh(None, Some("/usr/bin/other")),
+            (
+                Some(Some("ssh -F config -o BatchMode=yes".to_owned())),
+                Some(None)
+            )
+        );
+        fixture
+            .git
+            .run(&fixture.root, &["config", "core.sshCommand", " "])
+            .unwrap();
+        assert_eq!(ssh(None, Some("/usr/bin/other")), (None, None));
+    }
+
+    /// The same on the other systems, where git reads `SSH_ASKPASS_REQUIRE`.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_fetch_command_takes_ssh_its_askpass_program_away() {
+        let fixture = fixture("fetch-ssh", 9);
+        let seen = |require: Option<&str>| {
+            let _ambient =
+                Ambient::set(&[("GIT_SSH_COMMAND", None), ("SSH_ASKPASS_REQUIRE", require)]);
+            let fetch = variables(&fixture.git.fetch_command("main"));
+            let other = variables(&fixture.git.command(&fixture.root, &["status"]));
+            assert!(
+                other.iter().all(|(name, _)| !name.starts_with("SSH_")),
+                "a call that is no fetch"
+            );
+            assert!(
+                fetch.iter().all(|(name, _)| name != "GIT_SSH_COMMAND"),
+                "only windows composes the command"
+            );
+            fetch
+                .into_iter()
+                .filter(|(name, _)| name.starts_with("SSH_"))
+                .collect::<Vec<_>>()
+        };
+        let off = vec![
+            ("SSH_ASKPASS".to_owned(), Some("false".to_owned())),
+            ("SSH_ASKPASS_REQUIRE".to_owned(), Some("never".to_owned())),
+        ];
+        // Only where a terminal could have been asked.
+        assert_eq!(
+            seen(None),
+            if has_terminal() { off.clone() } else { vec![] }
+        );
+        assert_eq!(seen(Some(" ")), if has_terminal() { off } else { vec![] });
+        // The user's own choice stays.
+        assert_eq!(seen(Some("prefer")), vec![]);
     }
 }
