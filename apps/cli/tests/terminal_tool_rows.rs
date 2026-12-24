@@ -1602,43 +1602,40 @@ mod result_kinds {
             .collect()
     }
 
-    /// `screen` with a file call's head row whose path wrapped joined back into one row, the rows
-    /// below moved up with their styles: a test folder with a longer path than the recording's
-    /// takes more rows for the same head, and the rows compared are the same either way.
-    fn unwrapped(screen: &Json) -> Json {
-        let mut screen = screen.clone();
-        let Json::Object(members) = &mut screen else {
-            return screen;
+    /// The characters of the recording's `<run>`, as [`replay`] pads a shorter test folder.
+    const RUN: usize = 77;
+
+    /// Compares the call that `rows` show, from its head to its result's end, without its row
+    /// breaks: a test folder with a longer path than the recording's breaks them elsewhere.
+    fn assert_unbroken(screen: &Json, rows: &[(usize, String)], folder: &str, context: &str) {
+        let unbroken = |rows: Vec<String>| rows.concat().replace(' ', "");
+        let drawn = (rows[0].0..40)
+            .map(|at| row(screen, at))
+            .take_while(|text| !text.is_empty());
+        let want = rows.iter().map(|(_, text)| text.replace("<run>", folder));
+        assert_eq!(
+            unbroken(drawn.collect()),
+            unbroken(want.collect()),
+            "{context}"
+        );
+    }
+
+    /// The styles of the screen row that shows the recorded row `y`, a call's head or the first
+    /// row of its result, under the number `y`: a head broken by a long path moves the result.
+    fn moved_styles(screen: &Json, y: i64, result: bool) -> Vec<Json> {
+        let at = match result {
+            true => (y..40)
+                .find(|&at| row(screen, at as usize).starts_with("  ⎿ "))
+                .expect("a result row"),
+            false => y,
         };
-        let mut removed = Vec::new();
-        if let Some((_, Json::Array(rows))) = members.iter_mut().find(|(name, _)| name == "rows") {
-            let text = |row: &Json| row.str().trim_end_matches(' ').to_owned();
-            if let Some(at) = rows.iter().position(|row| row.str().starts_with("● Read(")) {
-                while !text(&rows[at]).ends_with(')') && !text(&rows[at + 1]).is_empty() {
-                    let rest = text(&rows.remove(at + 1));
-                    let head = text(&rows[at]);
-                    rows[at] = Json::String(head + rest.trim_start());
-                    rows.push(Json::String(String::new()));
-                    removed.push(at + 1);
-                }
+        let mut runs = pointer_styles(screen, at);
+        for run in &mut runs {
+            if let Json::Array(run) = run {
+                run[0] = Json::Number(y as f64);
             }
         }
-        if let Some((_, Json::Array(runs))) = members.iter_mut().find(|(name, _)| name == "styles")
-        {
-            for row in removed {
-                let row = row as i64;
-                runs.retain(|run| run[0].integer() != row);
-                for run in runs.iter_mut() {
-                    let at = run[0].integer();
-                    if let Json::Array(run) = run {
-                        if at > row {
-                            run[0] = Json::Number((at - 1) as f64);
-                        }
-                    }
-                }
-            }
-        }
-        screen
+        runs
     }
 
     fn replay(name: &str, closed: &str, opened: Option<&str>) {
@@ -1649,7 +1646,7 @@ mod result_kinds {
         // row of its own ("missing", rows 9 and 10). A shorter test root keeps the path on the
         // row before, so the Workspace stands in a folder that makes its path 80 characters
         // long, which wraps as recorded. Rows read that folder as <run>.
-        let run = match 76usize.checked_sub(probe.home.display().to_string().chars().count()) {
+        let run = match (RUN - 1).checked_sub(probe.home.display().to_string().chars().count()) {
             Some(pad) if pad > 0 => probe.home.join("p".repeat(pad)),
             _ => probe.home.clone(),
         };
@@ -1806,24 +1803,33 @@ mod result_kinds {
         }
         // Each compared step's snapshot also waits for the rows compared on it.
         let folder = run.display().to_string();
+        // Only the missing file's call is compared in a folder with a path longer than recorded.
+        let longer = name == "missing" && folder.chars().count() > RUN;
         for recorded in case["steps"].array() {
             let label = recorded["label"].str();
             if label.starts_with("send-") {
                 continue;
             }
-            // A row that names the test folder wraps with its path's length: the wait is for
-            // the others, drawn in the same frame.
+            let at = steps
+                .iter()
+                .position(|step| step.label() == label)
+                .unwrap_or_else(|| panic!("no step {label}"));
             let mut rows = compared_rows(recorded);
+            if longer && rows.iter().any(|(_, text)| text.contains("<run>")) {
+                // The result's text up to the folder, wherever its row breaks after it.
+                let (_, text) = &rows[1];
+                let wait = wait_for(label, text);
+                steps.splice(at..=at, [common::shell::acting(steps[at].clone()), wait]);
+                continue;
+            }
+            // A row that names the test folder is left out of the wait: the others are drawn in
+            // the same frame.
             if rows.iter().any(|(_, text)| !text.contains("<run>")) {
                 rows.retain(|(_, text)| !text.contains("<run>"));
             }
             for (_, text) in &mut rows {
                 *text = text.replace("<run>", &folder);
             }
-            let at = steps
-                .iter()
-                .position(|step| step.label() == label)
-                .unwrap_or_else(|| panic!("no step {label}"));
             let waits = common::shell::drawn_rows(steps.remove(at), &rows, 40);
             steps.splice(at..at, waits);
         }
@@ -1849,7 +1855,7 @@ mod result_kinds {
             if label.starts_with("send-") {
                 continue;
             }
-            let screen = &unwrapped(capture.screen(label));
+            let screen = capture.screen(label);
             if label == "first-click" {
                 let rows: &[i64] = match name {
                     "sixty" | "huge" => &[9, 30],
@@ -1859,16 +1865,21 @@ mod result_kinds {
                     _ => &[],
                 };
                 for &y in rows {
-                    assert_eq!(
-                        pointer_styles(screen, y),
-                        pointer_styles(step, y),
-                        "{name} row {y}"
-                    );
+                    let styles = match longer {
+                        true => moved_styles(screen, y, y == 9),
+                        false => pointer_styles(screen, y),
+                    };
+                    assert_eq!(styles, pointer_styles(step, y), "{name} row {y}");
                 }
             }
+            let compared = compared_rows(step);
+            if longer && compared.iter().any(|(_, want)| want.contains("<run>")) {
+                assert_unbroken(screen, &compared, &folder, &format!("{name} {label}"));
+                continue;
+            }
             let mut checked = 0;
-            for (at, want) in compared_rows(step) {
-                let actual = row(screen, at).replace(&run.display().to_string(), "<run>");
+            for (at, want) in compared {
+                let actual = row(screen, at).replace(&folder, "<run>");
                 assert_eq!(actual, want, "{name} {label} row {at}");
                 checked += 1;
             }
