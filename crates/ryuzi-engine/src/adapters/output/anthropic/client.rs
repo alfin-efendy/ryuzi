@@ -1121,9 +1121,18 @@ mod tests {
         let (on, off) = (Streaming::On, Streaming::Off);
         assert_eq!(waits(&own, 0, on, false), (180, 180, unanswered(180, None)));
         assert_eq!(waits(&own, 1, on, false), (181, 180, unanswered(181, None)));
-        assert_eq!(waits(&own, 65_537, on, false), (183, 180, unanswered(183, None)));
-        assert_eq!(waits(&own, 50 << 20, on, false), (599, 180, unanswered(599, None)));
-        assert_eq!(waits(&own, 1, on, true), (599, 180, unanswered(181, Some(599))));
+        assert_eq!(
+            waits(&own, 65_537, on, false),
+            (183, 180, unanswered(183, None))
+        );
+        assert_eq!(
+            waits(&own, 50 << 20, on, false),
+            (599, 180, unanswered(599, None))
+        );
+        assert_eq!(
+            waits(&own, 1, on, true),
+            (599, 180, unanswered(181, Some(599)))
+        );
         assert_eq!(waits(&own, 1, off, false), (600, 180, timed_out.clone()));
         assert_eq!(waits(&gateway, 1, on, false), (600, 300, timed_out.clone()));
         assert_eq!(waits(&gateway, 1, on, true), (600, 300, timed_out));
