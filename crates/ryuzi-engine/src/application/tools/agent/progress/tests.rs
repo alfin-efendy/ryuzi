@@ -707,7 +707,7 @@ fn an_own_model_that_refuses_the_short_request_forks_from_then_on() {
 
 /// A refusal that a fork of the conversation would get too leaves the short request in place: of
 /// the account, or of the conversation's length or content (chunk-apeq4vjx.js,
-/// `resendCannotCure`).
+/// `resendCannotCure`). A length refused in another Provider's words does not (`One`).
 #[test]
 fn a_refusal_a_fork_would_get_too_keeps_the_short_request() {
     let refused = |fill: &dyn Fn(&mut Answer)| {
@@ -725,7 +725,6 @@ fn a_refusal_a_fork_would_get_too_keeps_the_short_request() {
         "authentication_error",
         "workspace_access_denied",
         "strong_session_required",
-        "context_length_exceeded",
     ] {
         let of_kind = |answer: &mut Answer| answer.kind = Some(kind.into());
         assert_eq!(refused(&of_kind), kept, "{kind}");
@@ -734,14 +733,21 @@ fn a_refusal_a_fork_would_get_too_keeps_the_short_request() {
         "Your credit balance is too low to access the API.",
         "This organization has been disabled.",
         "prompt is too long: 210000 tokens > 200000 maximum",
-        "This model's maximum context length is 8192 tokens.",
         "Output blocked by content filtering policy",
     ] {
         let saying = |answer: &mut Answer| answer.message = message.into();
         assert_eq!(refused(&saying), kept, "{message}");
     }
-    let other = |answer: &mut Answer| answer.message = "Unsupported parameter: reasoning".into();
-    assert_eq!(refused(&other), Writer::Fork);
+    let of_kind = |answer: &mut Answer| answer.kind = Some("context_length_exceeded".into());
+    assert_eq!(refused(&of_kind), Writer::Fork);
+    for message in [
+        "This model's maximum context length is 8192 tokens.",
+        "Your input exceeds the context window of this model.",
+        "Unsupported parameter: reasoning",
+    ] {
+        let saying = |answer: &mut Answer| answer.message = message.into();
+        assert_eq!(refused(&saying), Writer::Fork, "{message}");
+    }
 }
 
 #[test]

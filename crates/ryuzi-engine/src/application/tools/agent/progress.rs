@@ -442,22 +442,20 @@ impl Looks {
 }
 
 /// Whether `answer` refuses the account, or a conversation of this length or content, and so
-/// would refuse a fork of the conversation too (chunk-apeq4vjx.js, `resendCannotCure`).
+/// would refuse a fork of the conversation too (chunk-apeq4vjx.js, `resendCannotCure`). The
+/// comparator does not count the words other Providers refuse a length with (`One`).
 fn refuses_a_fork_too(answer: &Answer) -> bool {
-    const KINDS: [&str; 5] = [
+    const KINDS: [&str; 4] = [
         "authentication_error",
         "billing_error",
-        "context_length_exceeded",
         "strong_session_required",
         "workspace_access_denied",
     ];
-    const TEXTS: [&str; 8] = [
+    const TEXTS: [&str; 6] = [
         "content filtering policy",
         "credit balance is too low",
         "exceed context limit",
-        "exceeds the context window",
         "input is too long",
-        "maximum context length",
         "organization has been disabled",
         "prompt is too long",
     ];

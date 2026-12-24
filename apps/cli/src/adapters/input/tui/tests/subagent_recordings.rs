@@ -1963,6 +1963,26 @@ fn subagent_progress_summary_takes_the_description_in_the_footer() {
     assert_eq!(shell.conversation.kept_agent_views(), 0);
 }
 
+/// A sub-agent that runs on after the Session was cleared keeps its label on its row.
+#[test]
+fn subagent_progress_summary_outlasts_a_cleared_session() {
+    let viewed = Viewed::new(0);
+    let clock = Stepped::new();
+    let mut boot = Boot::default();
+    let on = summaries(&clock, &[]);
+    let (mut shell, _record, release, open) =
+        viewing_with(&mut boot, &viewed, None, on, Some("ok"));
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    clock.advance(Duration::from_secs(30));
+    shell.wait(|s| shows(s, "general-purpose  ok "));
+    shell.conversation.reset_session();
+    shell.tick(Instant::now());
+    let screen = shell.screen();
+    assert!(shows(&shell, "general-purpose  ok "), "{screen:#?}");
+    open.send(()).unwrap();
+}
+
 /// The footer row draws a label without its control characters, the description in place of one
 /// that has nothing else, and a label too long for the row cut before its time, as the source's
 /// row does (chunk-7efwbsvy.js, `axe`).
@@ -1983,9 +2003,10 @@ fn subagent_progress_summary_is_filtered_and_cut_to_its_row() {
         release.send(viewed.reply(2)).unwrap();
         shell.wait(|s| shows(s, "sub-one (2s)"));
         clock.advance(Duration::from_secs(30));
-        shell.wait(|_| record.provider.requests().len() == 4);
-        // Long enough for the label to have come.
-        std::thread::sleep(Duration::from_millis(200));
+        shell.wait(|s| {
+            let task = &s.conversation.agent_tasks()[0];
+            s.conversation.agent_label(task) == label
+        });
         let screen = shell.screen();
         let row = regex::Regex::new(&format!(r"^❯ ● general-purpose  {drawn}\d+s$")).unwrap();
         let found = screen.iter().find(|line| line.starts_with("❯ ●")).unwrap();

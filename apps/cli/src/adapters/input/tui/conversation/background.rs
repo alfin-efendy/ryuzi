@@ -564,18 +564,17 @@ impl Agents {
     }
 
     /// Drops what is kept for the view of each agent whose view cannot be opened anymore: one
-    /// that neither runs nor is viewed, and has no failed or stopped row. The summaries go with
-    /// the agents `subagentStatusLine` reads.
+    /// that neither runs nor is viewed, and has no failed or stopped row. The summaries stay with
+    /// the agents `subagentStatusLine` reads too.
     pub(super) fn forget_cleared(&mut self) {
-        let known = &self.known;
-        self.summaries
-            .retain(|id, _| known.iter().any(|task| task.id == *id));
         let listed = self.active.iter();
         let listed = listed.chain(self.stopped.iter().map(|(task, _)| task));
         let listed = listed.map(|task| &task.task.id).chain(&self.view);
         let failed = self.known.iter().filter(|task| task.status == "failed");
         let kept: Vec<&String> = listed.chain(failed.map(|task| &task.id)).collect();
         self.said.retain(|id, _| kept.contains(&id));
+        self.summaries
+            .retain(|id, _| kept.contains(&id) || self.known.iter().any(|task| task.id == *id));
     }
 
     fn viewing_failed(&self) -> bool {
