@@ -190,7 +190,7 @@ impl Conversation {
                 *plan = Some(layout);
                 Some(rows)
             }
-            Panel::Switch(switch) => Some(switch_rows(switch, width)),
+            Panel::Switch(switch) => Some(switch_rows(switch, width, &mut Options::default())),
             Panel::Connect(panel) => Some(panel.rows(width, height)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
             Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
@@ -629,7 +629,7 @@ impl Conversation {
     pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let prompt = match self.panel.as_ref()? {
             Panel::Help(panel) => return panel.cursor(),
-            Panel::Rewind(picker) => return picker.cursor(),
+            Panel::Rewind(picker) => return picker.cursor(&self.points, width),
             Panel::Collect(dialog) => {
                 return dialog.cursor(width, tools::judged(&self.judgement).plan_path().is_some())
             }
@@ -823,8 +823,9 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 }
 
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
-/// (fixtures/selection/model-picker-populated-120x40.json).
-pub(super) fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+/// (fixtures/selection/model-picker-populated-120x40.json). `options` takes the cells of the
+/// two choices.
+pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -> Vec<String> {
     let target = &panel.target;
     let (subtitle, explanation) = match &panel.reason {
         SwitchReason::Cache => (
@@ -850,9 +851,13 @@ pub(super) fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
             .map(|row| format!("  {row}")),
     );
     rows.push(String::new());
-    rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
-    rows.push(format!("  {} 2. No, go back", marker(1)));
+    let yes = format!("  {} 1. Yes, switch to {}", marker(0), target.id);
+    options.draw(&mut rows, yes, width, 2, 0);
+    let no = format!("  {} 2. No, go back", marker(1));
+    options.draw(&mut rows, no, width, 2, 1);
     rows.push(String::new());
     rows.push("  Enter to confirm · Esc to cancel".into());
+    #[cfg(test)]
+    super::super::option_clicks::row_below(&mut rows);
     rows
 }

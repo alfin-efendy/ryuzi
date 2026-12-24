@@ -36,16 +36,16 @@ impl Offer {
         None
     }
 
-    /// The cells of the two choices: the rows above the footer and its blank row.
-    pub fn options(&self, width: usize) -> Options {
-        Options::list(self.rows(width).len() - 4, 2, width, 2)
-    }
-
     pub fn focus_on(&mut self, option: usize) {
         self.not_now = option == 1;
     }
 
     pub fn rows(&self, width: usize) -> Vec<String> {
+        self.rows_in(width, &mut Options::default())
+    }
+
+    /// The offer's rows, and in `options` the cells of the two choices.
+    pub fn rows_in(&self, width: usize, options: &mut Options) -> Vec<String> {
         let mut rows = vec![
             String::new(),
             "─".repeat(width),
@@ -56,15 +56,18 @@ impl Offer {
             "  · Selected text auto-copies to your clipboard".into(),
             String::new(),
         ];
-        for (focused, label) in [
+        let choices = [
             (!self.not_now, "1. Yes, try it"),
             (self.not_now, "2. Not now"),
-        ] {
+        ];
+        for (option, (focused, label)) in choices.into_iter().enumerate() {
             let mark = if focused { "❯" } else { " " };
-            rows.push(format!("  {mark} {label}"));
+            options.draw(&mut rows, format!("  {mark} {label}"), width, 2, option);
         }
         rows.push(String::new());
         rows.push("  Enter to confirm · Esc to cancel".into());
+        #[cfg(test)]
+        super::option_clicks::row_below(&mut rows);
         rows
     }
 }
