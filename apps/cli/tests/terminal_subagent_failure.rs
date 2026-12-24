@@ -7,8 +7,62 @@ mod common;
 
 use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
-use common::shell::{exit_by_ctrl_c_twice, keys, text, wait_for, wait_for_within, Probe};
+use common::shell::{exit_when_idle, keys, text, wait_for, wait_for_within, Probe};
+use serde_json::json;
 use std::fs;
+
+/// What the sub-agent of [`failing_agent_mock`] says when its request does not fail.
+const CHILD_REPLY: &str = "CHILD-FIFTY-FOUR";
+
+/// A mock Provider for the recording's failing agent
+/// (fixtures/background/failed-subagent-request.json), `ticks` holding every event until a tick:
+/// the Agent call, the Turn's reply after it, the sub-agent's reply (the API error `failure`, or
+/// text), the notification's reply and the reply of one more prompt. The Turn's request after the
+/// call and the sub-agent's first one leave together and reach the mock in either order, so each
+/// reply names the request it answers: the Turn's holds the launch result and the prompt, the
+/// sub-agent's only its task.
+fn failing_agent_mock(probe: &Probe, ticks: bool, failure: Option<i64>) -> MockProvider {
+    use common::mock::text_script;
+
+    let fixture = common::fixture("background/failed-subagent-request.json");
+    let agent = &fixture["agent"];
+    let (prompt, id) = (fixture["prompt"].str(), agent["id"].str());
+    let launched = fixture["comparatorShell"]["agentResult"]["prefix"].str();
+    let lifetime = &fixture["comparatorShellLifetime"];
+    let child = match failure {
+        Some(status) => (format!("@unless {prompt}\n@status {status}"), String::new()),
+        None => (
+            format!("@unless {prompt}"),
+            text_script("msg_child54", CHILD_REPLY),
+        ),
+    };
+    let scripts = [
+        (
+            format!("@match {prompt}\n@unless {id}"),
+            tool_use_script(
+                "msg_agent54",
+                id,
+                agent["name"].str(),
+                &agent["input"].to_text(),
+            ),
+        ),
+        (
+            format!("@match {launched}\n@unless task-notification"),
+            text_script("msg_main54", fixture["mainReply"].str()),
+        ),
+        child,
+        (
+            "@match task-notification".to_owned(),
+            text_script("msg_notified54", fixture["notificationReply"].str()),
+        ),
+        (
+            format!("@match {}", lifetime["nextPrompt"].str()),
+            text_script("msg_next54", lifetime["nextReply"].str()),
+        ),
+    ];
+    let flags: &[&str] = if ticks { &["--manual-ticks"] } else { &[] };
+    queued_mock_with(probe, flags, &scripts)
+}
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -19,39 +73,8 @@ fn a_failed_sub_agent_request_notifies_the_shell_and_the_turn_continues() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
-
-    let script = probe.dir("queue").join("agent.sse");
-    fs::write(
-        &script,
-        tool_use_script(
-            "msg_agent54",
-            agent["id"].str(),
-            agent["name"].str(),
-            &agent["input"].to_text(),
-        ),
-    )
-    .unwrap();
-    let main = format!("reply:{}", fixture["mainReply"].str());
-    let failure = format!(
-        "status:{}",
-        fixture["provider"]["failure"]["status"].integer()
-    );
-    let notification = format!("reply:{}", fixture["notificationReply"].str());
-    let mock = MockProvider::start_with(
-        &probe.dir("mock"),
-        &[
-            "--queue-events",
-            script.to_str().unwrap(),
-            "--respond",
-            "reply",
-            "--respond",
-            &main,
-            "--respond",
-            &failure,
-            "--respond",
-            &notification,
-        ],
-    );
+    let failure = Some(fixture["provider"]["failure"]["status"].integer());
+    let mock = failing_agent_mock(&probe, false, failure);
 
     let mut steps = vec![
         wait_for("composer", fixture["provider"]["model"].str()),
@@ -64,7 +87,7 @@ fn a_failed_sub_agent_request_notifies_the_shell_and_the_turn_continues() {
             20_000,
         ),
     ];
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(exit_when_idle());
     let capture = probe.launch_with(
         &["--model", fixture["provider"]["model"].str()],
         &ws,
@@ -76,12 +99,21 @@ fn a_failed_sub_agent_request_notifies_the_shell_and_the_turn_continues() {
     assert!(capture.waited("failure notification"));
     let requests = mock.finish();
     assert_eq!(requests.len(), 4);
-    let launch = requests[1]["bodyUtf8"].str();
-    assert!(launch.contains(expected["agentResult"]["prefix"].str()));
-    assert!(requests[2]["bodyUtf8"]
-        .str()
-        .contains(agent["input"]["prompt"].str()));
-    let follow_up = requests[3]["bodyUtf8"].str();
+    // The Turn's request after the call, which holds the prompt, and the sub-agent's first one,
+    // which does not, leave together and reach the mock in either order.
+    let bodies: Vec<&str> = requests.iter().map(|r| r["bodyUtf8"].str()).collect();
+    let (turn, child): (Vec<&str>, Vec<&str>) = bodies[1..3]
+        .iter()
+        .copied()
+        .partition(|body| body.contains(fixture["prompt"].str()));
+    assert_eq!(
+        (turn.len(), child.len()),
+        (1, 1),
+        "the Turn's and the sub-agent's"
+    );
+    assert!(turn[0].contains(expected["agentResult"]["prefix"].str()));
+    assert!(child[0].contains(agent["input"]["prompt"].str()));
+    let follow_up = bodies[3];
     assert!(follow_up.contains("<status>failed</status>"));
     assert!(follow_up.contains(agent["id"].str()));
     // The comparator's row of the failed agent, up to the Provider's error, which Ryuzi words
@@ -106,48 +138,11 @@ fn lifetime(failed: bool) -> common::shell::Capture {
     use common::shell::{post, quick, resize, sleep};
 
     let fixture = common::fixture("background/failed-subagent-request.json");
-    let agent = &fixture["agent"];
     let lifetime = &fixture["comparatorShellLifetime"];
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
-    let script = probe.dir("queue").join("agent.sse");
-    fs::write(
-        &script,
-        tool_use_script(
-            "msg_agent54",
-            agent["id"].str(),
-            agent["name"].str(),
-            &agent["input"].to_text(),
-        ),
-    )
-    .unwrap();
-    let main = format!("reply:{}", fixture["mainReply"].str());
-    let child = if failed {
-        "status:400"
-    } else {
-        "reply:CHILD-FIFTY-FOUR"
-    };
-    let notification = format!("reply:{}", fixture["notificationReply"].str());
-    let next = format!("reply:{}", lifetime["nextReply"].str());
-    let mock = MockProvider::start_with(
-        &probe.dir("mock"),
-        &[
-            "--manual-ticks",
-            "--queue-events",
-            script.to_str().unwrap(),
-            "--respond",
-            "reply",
-            "--respond",
-            &main,
-            "--respond",
-            child,
-            "--respond",
-            &notification,
-            "--respond",
-            &next,
-        ],
-    );
+    let mock = failing_agent_mock(&probe, true, failed.then_some(400));
     let tick = |label, count| post(label, &format!("{}/__mock/tick?n={count}", mock.base_url()));
     let row = if failed {
         "Agent \"Run failing agent\" failed:"
@@ -158,7 +153,7 @@ fn lifetime(failed: bool) -> common::shell::Capture {
         wait_for("composer", fixture["provider"]["model"].str()),
         text("prompt", fixture["prompt"].str()),
         keys("submit", &["Enter"]),
-        tick("initial replies", if failed { 12 } else { 18 }),
+        tick("initial replies", initial_ticks(failed)),
         wait_for("notification", row),
         quick(sleep("few-seconds", 2500)),
         resize("wide notification", 180, 40),
@@ -183,7 +178,7 @@ fn lifetime(failed: bool) -> common::shell::Capture {
             keys("clear", &["x"]),
         ]);
     }
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(exit_when_idle());
     let capture = probe.launch_with(
         &["--model", fixture["provider"]["model"].str()],
         &ws,
@@ -193,6 +188,61 @@ fn lifetime(failed: bool) -> common::shell::Capture {
     );
     mock.finish();
     capture
+}
+
+/// The events [`lifetime`] releases at its start: the Agent call and the Turn's reply after it,
+/// and the sub-agent's reply when it does not fail, each of six events.
+fn initial_ticks(failed: bool) -> usize {
+    if failed {
+        12
+    } else {
+        18
+    }
+}
+
+/// The Turn's request after the Agent call and the sub-agent's first one leave together and reach
+/// the mock in either order. In each launch of this file the Turn takes the main reply and the
+/// sub-agent its error or its text, also when the sub-agent's request arrives first. The mock
+/// handed its replies out by arrival: the Turn then took the sub-agent's 400 and no main reply
+/// came (gate flake: mock replies by arrival while sub-agents run).
+#[test]
+fn failing_agent_mock_answers_each_request_whichever_arrives_first() {
+    let fixture = common::fixture("background/failed-subagent-request.json");
+    let agent = &fixture["agent"];
+    let (prompt, task) = (fixture["prompt"].str(), agent["input"]["prompt"].str());
+    let call = json!({"type":"tool_use","id":agent["id"].str(),"name":agent["name"].str(),
+        "input":{"prompt":task}});
+    let launched = fixture["comparatorShell"]["agentResult"]["prefix"].str();
+    let result = json!({"type":"tool_result","tool_use_id":agent["id"].str(),
+        "content":format!("{launched}\nagentId: a0123456789abcdef")});
+    let launch = json!([
+        {"role":"user","content":prompt},
+        {"role":"assistant","content":[call]},
+        {"role":"user","content":[result]},
+    ]);
+    // The launches: the failing one, and the lifetime's two.
+    let answers = [(false, Some(400)), (true, Some(400)), (true, None)].map(|(ticks, failure)| {
+        let probe = Probe::new();
+        let mock = failing_agent_mock(&probe, ticks, failure);
+        if ticks {
+            mock.tick(initial_ticks(failure.is_some()));
+        }
+        let called = mock.ask(json!([{"role":"user","content":prompt}]));
+        // The sub-agent's first request reaches the mock before the Turn's.
+        let child = mock.ask(json!([{"role":"user","content":task}]));
+        let turn = mock.ask(launch.clone());
+        (called, child, turn)
+    });
+    let called = (200, String::new());
+    let main = (200, fixture["mainReply"].str().to_owned());
+    let failed = (400, String::new());
+    let said = (200, CHILD_REPLY.to_owned());
+    let expected = [
+        (called.clone(), failed.clone(), main.clone()),
+        (called.clone(), failed, main.clone()),
+        (called, said, main),
+    ];
+    assert_eq!(answers, expected);
 }
 
 #[test]
@@ -701,8 +751,13 @@ fn a_running_sub_agents_row_shows_its_progress_summary() {
 
 /// A mock Provider with `scripts` queued, each its directives and its events.
 fn queued_mock(probe: &Probe, scripts: &[(String, String)]) -> MockProvider {
+    queued_mock_with(probe, &[], scripts)
+}
+
+/// [`queued_mock`] started with the mock's options `flags` first.
+fn queued_mock_with(probe: &Probe, flags: &[&str], scripts: &[(String, String)]) -> MockProvider {
     let folder = probe.dir("queue");
-    let mut args = Vec::new();
+    let mut args: Vec<String> = flags.iter().map(|flag| (*flag).to_owned()).collect();
     for (index, (directives, events)) in scripts.iter().enumerate() {
         let path = folder.join(format!("{index}.sse"));
         fs::write(&path, format!("{directives}\n\n{events}")).unwrap();

@@ -8,6 +8,9 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
+use std::time::Duration;
+
+use serde_json::{json, Value};
 
 use super::json::{quote, Json};
 
@@ -105,6 +108,32 @@ impl MockProvider {
         }
     }
 
+    /// Sends a streamed request of the conversation `messages` on a connection of its own and
+    /// leaves its reply unread: for a test that sends requests in an order of its own, such as the
+    /// losing one of a race, and reads the replies after ([`Asked::answer`]).
+    pub fn send(&self, messages: Value) -> Asked {
+        let body = json!({"model":"claude-opus-5-5","max_tokens":64,"stream":true,
+            "messages":messages})
+        .to_string();
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        write!(
+            stream,
+            "POST /v1/messages HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        Asked(stream)
+    }
+
+    /// [`send`](MockProvider::send) and [`Asked::answer`] in one.
+    pub fn ask(&self, messages: Value) -> (u16, String) {
+        self.send(messages).answer()
+    }
+
     /// Stops the mock and returns the requests it logged, in the order they arrived.
     pub fn finish(self) -> Vec<Json> {
         self.finish_log()
@@ -122,6 +151,40 @@ impl MockProvider {
             .lines()
             .map(Json::parse)
             .collect()
+    }
+}
+
+/// A request sent to the mock whose reply is still to be read.
+pub struct Asked(TcpStream);
+
+impl Asked {
+    /// The status of the reply and the text of the first text delta of its stream: no text when
+    /// the reply is an error, stops without one, or does not come within 30 s, as a reply the mock
+    /// holds does not.
+    pub fn answer(self) -> (u16, String) {
+        let mut lines = BufReader::new(self.0).lines().map_while(Result::ok);
+        let status = lines.next().unwrap_or_default();
+        let status: u16 = status
+            .split(' ')
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .unwrap_or(0);
+        if status != 200 {
+            return (status, String::new());
+        }
+        for line in lines {
+            let Some(data) = line.strip_prefix("data: ") else {
+                continue;
+            };
+            let event: Value = serde_json::from_str(data).unwrap();
+            if event["delta"]["type"] == "text_delta" {
+                return (status, event["delta"]["text"].as_str().unwrap().to_owned());
+            }
+            if event["type"] == "message_stop" {
+                break;
+            }
+        }
+        (status, String::new())
     }
 }
 
