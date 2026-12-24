@@ -1658,11 +1658,12 @@ impl Viewed {
         let step = (steps.unwrap().iter())
             .find(|step| step["label"] == label)
             .unwrap();
+        let running = label.starts_with("running");
         for &row in rows {
             let recorded = step["rows"][row.to_string()].as_str().unwrap_or("");
             assert_eq!(
-                observed(&screen[row]),
-                observed(&expanded(recorded)),
+                observed(&screen[row], running),
+                observed(&expanded(recorded), running),
                 "{label} row {row}: {screen:#?}"
             );
         }
@@ -1678,14 +1679,18 @@ fn expanded(row: &str) -> String {
     .into_owned()
 }
 
-/// `row` without what a replay cannot repeat.
-fn observed(row: &str) -> String {
+/// `row` without what a replay cannot repeat. In a step taken while a call `running`, the bullet
+/// of a call's own row blinks as well as a `Running …` row's (the detailed transcript's
+/// `● Bash(…)` drawn as `  Bash(…)`).
+fn observed(row: &str, running: bool) -> String {
     let clock = regex::Regex::new(r"(\{clock\}|\d\d:\d\d [AP]M)").unwrap();
     let seconds = regex::Regex::new(r"\d+s([)…])").unwrap();
+    let call = regex::Regex::new(r"^[A-Z][A-Za-z]*\(").unwrap();
     let row = clock.replace_all(row, "{clock}");
     let row = seconds.replace_all(&row, "Ns$1");
     match row.strip_prefix("● ") {
         Some(rest) if rest.starts_with("Running ") => format!("  {rest}"),
+        Some(rest) if running && call.is_match(rest) => format!("  {rest}"),
         _ => row.into_owned(),
     }
 }
