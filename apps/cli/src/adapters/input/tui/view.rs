@@ -800,9 +800,11 @@ pub enum Entry {
     Cut(String),
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
     /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
-    /// chunk-9pcrr9y5.js `q`; read from the source and not measured).
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message has a
+    /// `summary`: it is drawn as its row alone, and only the screen-reader mode reads its body.
     PeerMessage {
         name: String,
+        summary: Option<String>,
         body: String,
     },
     /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
@@ -878,6 +880,7 @@ pub enum Entry {
     /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
+    /// A command's line wraps as [`echo_rows`] says instead.
     Submitted {
         line: String,
         result: Vec<String>,
@@ -931,12 +934,23 @@ impl Entry {
 
     /// [`Entry::transcript_rows`] with what a selection copies of them.
     pub(super) fn laid(&self, width: usize, verbose: bool, classic: bool) -> Laid {
-        printable::entry(self, printable::Place::Drawn { reveal: false })
-            .laid_held(width, verbose, classic)
+        printable::entry(self, printable::Place::Drawn { reveal: false }).laid_held(
+            width,
+            verbose,
+            classic,
+            Alone::Commands,
+        )
     }
 
-    /// [`Entry::laid`] of the text the entry holds, which has passed [`printable`] already.
-    pub(super) fn laid_held(&self, width: usize, verbose: bool, classic: bool) -> Laid {
+    /// [`Entry::laid`] of the text the entry holds, which has passed [`printable`] already, its
+    /// calls drawn as `alone` says.
+    pub(super) fn laid_held(
+        &self,
+        width: usize,
+        verbose: bool,
+        classic: bool,
+        alone: Alone,
+    ) -> Laid {
         match self {
             Entry::Agent {
                 managed: true, row, ..
@@ -980,19 +994,12 @@ impl Entry {
                 loaded,
             } => {
                 let mut laid = if verbose || (classic && title.starts_with("● Bash(")) {
-                    let mut laid = Laid::wrapped(title, width, "", "").selectable_call();
-                    let shown = if verbose {
-                        result.len()
-                    } else {
-                        result.len().min(3)
+                    let apart = match alone {
+                        Alone::No => false,
+                        Alone::Commands => title.starts_with("● Bash("),
+                        Alone::Every => true,
                     };
-                    laid.append(result_rows(&result[..shown], width));
-                    if shown < result.len() {
-                        let extra = result.len() - shown;
-                        let noun = if extra == 1 { "line" } else { "lines" };
-                        laid.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
-                    }
-                    laid
+                    expanded_call(title, result, width, (!verbose).then_some(3), apart)
                 } else if classic {
                     vec![format!("{summary} (ctrl+o to expand)")].into()
                 } else {
@@ -1022,7 +1029,15 @@ impl Entry {
             }
             Entry::Framed { title, parts } => framed(title, parts, width).into(),
             Entry::Cut(row) => vec![cut(row, width)].into(),
-            Entry::PeerMessage { name, body } if verbose => {
+            Entry::PeerMessage {
+                name,
+                summary: Some(_),
+                ..
+            } => wrapped_at_words(
+                &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
+                width,
+            ),
+            Entry::PeerMessage { name, body, .. } if verbose => {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1039,7 +1054,7 @@ impl Entry {
                     .extend(body.into_iter().map(|row| format!("  {row}")));
                 laid
             }
-            Entry::PeerMessage { name, body } => {
+            Entry::PeerMessage { name, body, .. } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
                 let line = line.unwrap_or_default().split_whitespace();
                 let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
@@ -1090,7 +1105,7 @@ impl Entry {
                 laid.append(Laid::wrapped(&prompt, width, "", ""));
                 laid
             }
-            Entry::Group(members) => grouped::laid(members, width, verbose, classic),
+            Entry::Group(members) => grouped::laid(members, width, verbose, classic, alone),
             Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
                 let mut laid = Laid::default();
                 for row in rows {
@@ -1107,9 +1122,7 @@ impl Entry {
                 rows.into()
             }
             Entry::Submitted { line, result } => {
-                let pointer = format!("{} ", super::glyphs::glyphs().pointer);
-                let column = width.saturating_sub(ECHO_MARGIN);
-                let mut laid = Laid::wrapped(line, column, &pointer, "  ").selectable();
+                let mut laid = echo_rows(line, width).selectable();
                 if line.split_whitespace().next() == Some("/compact") {
                     // Each compaction result has its own marker, including restored skills.
                     for part in result.chunks(1) {
@@ -1139,6 +1152,114 @@ impl Entry {
             }
             Entry::Reply { text, .. } => reply_rows(text, width, MAX_PROSE_WIDTH.get()),
         }
+    }
+}
+
+/// Which calls are drawn on their own, not as a group's: the arguments of such a call are in a
+/// column of their own (fixtures/terminal/wrapped-rows-120x40.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Alone {
+    /// A group shown in place in the fullscreen renderer.
+    No,
+    /// The classic renderer: a shell command that neither searches, reads nor lists.
+    Commands,
+    /// The fullscreen renderer's detailed transcript.
+    Every,
+}
+
+/// A call that shows its result: its row, drawn on its own when `apart`, then the result's rows.
+/// A `preview` shortens a shell command ([`shortened`]) and shows as many of the result's lines.
+pub(super) fn expanded_call(
+    title: &str,
+    result: &[String],
+    width: usize,
+    preview: Option<usize>,
+    apart: bool,
+) -> Laid {
+    let title = match preview {
+        Some(_) => shortened(title),
+        None => title.into(),
+    };
+    let mut laid = match title.strip_prefix("● ") {
+        // Its arguments wrap under their opening parenthesis.
+        Some(call) if apart => call_rows("● ", call, width),
+        Some(call) => Laid::wrapped(call, width.saturating_sub(2), "● ", "  "),
+        None => Laid::wrapped(&title, width, "", ""),
+    }
+    .selectable_call();
+    let shown = preview.map_or(result.len(), |lines| result.len().min(lines));
+    laid.append(result_rows(&result[..shown], width));
+    if shown < result.len() {
+        let extra = result.len() - shown;
+        let noun = if extra == 1 { "line" } else { "lines" };
+        laid.push(format!("     … +{extra} {noun} (ctrl+o to expand)"));
+    }
+    laid
+}
+
+/// A Bash call's `title` with two lines and 160 characters of its command at most, and '…' where
+/// it was cut (fixtures/terminal/wrapped-rows-120x40.json, calls-classic; chunk-da1c6w77.js `x`).
+fn shortened(title: &str) -> std::borrow::Cow<'_, str> {
+    const LINES: usize = 2;
+    const CHARACTERS: usize = 160;
+    let command = title
+        .strip_prefix("● Bash(")
+        .and_then(|rest| rest.strip_suffix(')'));
+    let Some(command) = command else {
+        return title.into();
+    };
+    let kept = match command.match_indices('\n').nth(LINES - 1) {
+        Some((end, _)) => &command[..end],
+        None => command,
+    };
+    // The reference counts UTF-16 units.
+    let mut units = 0;
+    let end = kept.char_indices().find(|(_, c)| {
+        units += c.len_utf16();
+        units > CHARACTERS
+    });
+    let kept = end.map_or(kept, |(end, _)| &kept[..end]);
+    match kept.len() < command.len() {
+        true => format!("● Bash({}…)", kept.trim()).into(),
+        false => title.into(),
+    }
+}
+
+/// The rows of a submitted `line` after '❯' and a space. A command's line is one text one cell
+/// short of the right edge, its later rows at the left edge
+/// (fixtures/terminal/wrapped-rows-120x40.json); a prompt's later rows are two cells in.
+fn echo_rows(line: &str, width: usize) -> Laid {
+    let pointer = format!("{} ", super::glyphs::glyphs().pointer);
+    // A command's name holds no second '/', as a path's does.
+    let command = line.strip_prefix('/').is_some_and(|rest| {
+        let name = rest.split(char::is_whitespace).next().unwrap_or_default();
+        !name.is_empty() && !name.contains('/')
+    });
+    if command {
+        let echo = format!("{pointer}{line}");
+        Laid::wrapped(&echo, width.saturating_sub(1), "", "")
+    } else {
+        prompt_rows(line, width)
+    }
+}
+
+/// The rows of a prompt's `line` after '❯' and a space, the later ones two cells in.
+fn prompt_rows(line: &str, width: usize) -> Laid {
+    let pointer = format!("{} ", super::glyphs::glyphs().pointer);
+    let column = width.saturating_sub(ECHO_MARGIN);
+    Laid::wrapped(line, column, &pointer, "  ")
+}
+
+/// The rows of a `line` that waits in the queue: the reference draws a command there through its
+/// prompt too (chunk-7efwbsvy.js `D4`, chunk-mkqsfv3s.js `ULo`).
+pub(super) fn queued_rows(line: String, width: usize) -> Laid {
+    let entry = Entry::Submitted {
+        line,
+        result: Vec::new(),
+    };
+    match printable::entry(&entry, printable::Place::Drawn { reveal: false }).as_ref() {
+        Entry::Submitted { line, .. } => prompt_rows(line, width).selectable(),
+        _ => Laid::default(),
     }
 }
 
@@ -1253,11 +1374,14 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
         Entry::Submitted { line, .. } | Entry::Shell { line, .. } => {
-            let echo = line
-                .split('\n')
-                .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
-                .sum::<usize>()
-                .min(count);
+            let echo = match entry {
+                Entry::Submitted { .. } => echo_rows(line, width).rows.len(),
+                _ => line
+                    .split('\n')
+                    .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
+                    .sum(),
+            }
+            .min(count);
             roles[..echo].fill(if matches!(entry, Entry::Shell { .. }) {
                 Role::ShellInput
             } else {
@@ -1277,6 +1401,9 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Waiting { .. }
         | Entry::Workflow { .. }
         | Entry::Wrapped(_)
+        | Entry::PeerMessage {
+            summary: Some(_), ..
+        }
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1337,8 +1464,13 @@ pub fn export(
                     .collect(),
             },
             Entry::Cut(row) => Entry::Cut(redact(row)),
-            Entry::PeerMessage { name, body } => Entry::PeerMessage {
+            Entry::PeerMessage {
+                name,
+                summary,
+                body,
+            } => Entry::PeerMessage {
                 name: redact(name),
+                summary: summary.as_deref().map(redact),
                 body: redact(body),
             },
             Entry::Rows(rows)
@@ -1461,8 +1593,7 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
     if !ENDED_ECHOES.contains(&command) || line.contains('\n') {
         return None;
     }
-    let echo = format!("{} {line}", super::glyphs::glyphs().pointer);
-    let mut laid = Laid::wrapped(&echo, width.saturating_sub(1), "", "").selectable();
+    let mut laid = echo_rows(line, width).selectable();
     let widest = laid
         .rows
         .iter()
@@ -1597,6 +1728,43 @@ pub(super) fn classic_reply_rows(
                 seen_diagram = true;
             }
             styled_row(&row, &buf, 0, 0, &runs)
+        })
+        .collect()
+}
+
+/// The rows the classic renderer prints of a submitted line and its result, the line's on their
+/// background from edge to edge (fixtures/terminal/wrapped-rows-120x40.json, colour-classic).
+/// Without colours the rows are plain text.
+pub(super) fn classic_submitted_rows(
+    entry: &Entry,
+    width: usize,
+    verbose: bool,
+    colours: Colours,
+) -> Vec<String> {
+    let entry = printable::entry(entry, printable::Place::Drawn { reveal: false });
+    let rows = entry.laid_held(width, verbose, true, Alone::Commands).rows;
+    let Some(columns) = u16::try_from(width)
+        .ok()
+        .filter(|_| colours.panel_palette().is_some())
+    else {
+        return rows;
+    };
+    let roles = entry_roles(&entry, rows.len(), width);
+    let area = Rect::new(0, 0, columns, 1);
+    rows.into_iter()
+        .zip(roles)
+        .map(|(row, role)| {
+            if role != Role::Submitted {
+                return row;
+            }
+            let row = format!(
+                "{row}{}",
+                " ".repeat(width.saturating_sub(wrap::cells(&row)))
+            );
+            let mut buf = Buffer::empty(area);
+            buf.set_string(0, 0, &row, Style::default());
+            theme::paint(&mut buf, area, &[role], &[], colours, None);
+            styled_row(&row, &buf, 0, 0, &[])
         })
         .collect()
 }
@@ -2573,7 +2741,14 @@ impl Frame<'_> {
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
                         // Only the classic detailed transcript names a group's Task calls.
                         let named = classic && matches!(entry, Entry::Group(_));
-                        let mut laid = entry.laid(width, verbose, named);
+                        // The fullscreen renderer groups no call in its detailed transcript, and
+                        // draws a call shown in place as its group's.
+                        let alone = match (classic, self.detailed) {
+                            (true, _) => Alone::Commands,
+                            (false, true) => Alone::Every,
+                            (false, false) => Alone::No,
+                        };
+                        let mut laid = entry.laid_held(width, verbose, named, alone);
                         // A file result opened under a summary keeps its rows together
                         // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
                         if opened && file && in_summary.is_none() {
@@ -2584,7 +2759,7 @@ impl Frame<'_> {
                             laid.insert_blank(laid.rows.len() - errors);
                         }
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
-                        if matches!(entry, Entry::PeerMessage { .. }) {
+                        if matches!(entry, Entry::PeerMessage { summary: None, .. }) {
                             match verbose {
                                 true => entry_roles[0] = Role::Sender,
                                 false => entry_roles.fill(Role::Received),
@@ -5519,13 +5694,15 @@ pub(super) mod tests {
         }
     }
 
+    /// fixtures/terminal/wrapped-rows-120x40.json, colour: a command's typed line break starts its
+    /// row at the left edge, and every row fills the row.
     #[test]
     fn a_typed_newline_keeps_full_width_submitted_rows() {
         assert_eq!(
             echo_roles("/rename Alpha\nBeta", 120),
             [
                 ("❯ /rename Alpha".to_owned(), Role::Submitted),
-                ("  Beta".to_owned(), Role::Submitted),
+                ("Beta".to_owned(), Role::Submitted),
             ]
         );
     }
@@ -5578,17 +5755,91 @@ pub(super) mod tests {
         );
     }
 
-    /// Outside the fullscreen frame (the classic renderer's printed rows) nothing records a
-    /// wrapped command: its later rows stay two cells in, under the result as before.
+    /// fixtures/terminal/wrapped-rows-120x40.json, echo-classic: a wrapped command's later rows
+    /// start at the left edge in the classic renderer's printed rows too.
     #[test]
-    fn a_wrapped_command_keeps_its_indent_outside_the_fullscreen_frame() {
+    fn a_wrapped_command_starts_its_later_rows_at_the_left_edge_outside_the_frame() {
         let entry = Entry::Submitted {
             line: rename_of(150),
             result: vec!["done".into()],
         };
         let rows = trimmed(&entry, 120);
-        assert_eq!(rows[1], format!("  {}", "N".repeat(31)));
+        assert_eq!(rows[1], "N".repeat(31));
         assert_eq!(rows[2], "  ⎿ \u{a0}done");
+    }
+
+    /// A Read that loaded files stands on its own in the fullscreen detailed transcript as every
+    /// call does there (chunk-95501bc6.js, `expandRows`), and wraps under its parenthesis.
+    #[test]
+    fn a_read_that_loaded_files_wraps_under_its_parenthesis_in_the_detailed_transcript() {
+        let transcript = [Entry::Tool {
+            summary: "  Read 1 file".into(),
+            title: format!("● Read({})", "n".repeat(150)),
+            result: vec!["Read 2 lines".into()],
+            loaded: vec!["AGENTS.md".into()],
+        }];
+        let second_row = |detailed| {
+            let frame = Frame {
+                workspace: "w",
+                transcript: &transcript,
+                detailed,
+                verbose: true,
+                ..Default::default()
+            };
+            let rows = frame.above(120).rows.clone();
+            let first = rows
+                .iter()
+                .position(|row| row.starts_with("● Read("))
+                .unwrap();
+            rows[first + 1].clone()
+        };
+        assert_eq!(second_row(true), format!("      {})", "n".repeat(37)));
+        assert_eq!(second_row(false), format!("  {})", "n".repeat(37)));
+    }
+
+    /// The error under a failed call keeps its colour when the call takes more than one row, and
+    /// the call's later rows take none.
+    #[test]
+    fn a_failed_call_of_several_rows_marks_its_error_only() {
+        for command in [format!(": {}", "err ".repeat(40)), ": a\n: b".into()] {
+            let transcript = [Entry::Group(vec![grouped::Folded {
+                kind: grouped::Kind::Command,
+                path: None,
+                failed: true,
+                detail: Some((
+                    format!("● Bash({command})"),
+                    vec!["Error: Exit code 3".into()],
+                )),
+            }])];
+            let frame = Frame {
+                workspace: "w",
+                transcript: &transcript,
+                detailed: true,
+                ..Default::default()
+            };
+            let above = frame.above(120);
+            let first = (above.rows.iter())
+                .position(|row| row.starts_with("● Bash("))
+                .unwrap();
+            let failed: Vec<bool> = above.roles[first..first + 3]
+                .iter()
+                .map(|role| matches!(role, Role::Failed(..)))
+                .collect();
+            assert_eq!(failed, [true, false, true], "{command}");
+        }
+    }
+
+    /// A prompt that starts with a path, or with two slashes, names no command: its later rows
+    /// stay two cells in (fixtures/terminal/wrapped-rows-120x40.json, the /nodir prompt).
+    #[test]
+    fn a_wrapped_prompt_that_starts_with_a_slash_keeps_its_indent() {
+        for head in ["/nodir/file.txt", "//note"] {
+            let entry = Entry::Submitted {
+                line: format!("{head} {}", "word ".repeat(30).trim_end()),
+                result: Vec::new(),
+            };
+            assert!(trimmed(&entry, 120)[1].starts_with("  word"), "{head}");
+        }
     }
 
     #[test]

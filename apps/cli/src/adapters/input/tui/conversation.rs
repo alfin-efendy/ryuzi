@@ -3300,6 +3300,7 @@ mod tests {
             [
                 Entry::PeerMessage {
                     name: "beta".into(),
+                    summary: None,
                     body: "Hi".into()
                 },
                 Entry::Wrapped("● Dynamic workflow \"W\" completed".into()),

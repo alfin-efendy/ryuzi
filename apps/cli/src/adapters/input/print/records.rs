@@ -475,6 +475,7 @@ impl Records {
             ),
             Err(
                 error @ (TurnError::Dropped { usage, .. }
+                | TurnError::Stalled { usage, .. }
                 | TurnError::StreamStopped {
                     partial: Some(usage),
                     ..

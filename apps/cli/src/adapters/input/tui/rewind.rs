@@ -124,24 +124,35 @@ impl Picker {
         Decision::Stay
     }
 
-    pub fn cursor(&self) -> Option<(usize, usize)> {
+    /// The cursor cell of the focused "Summarize" input, on the row that draws it.
+    pub fn cursor(&self, points: &[Point], width: usize) -> Option<(usize, usize)> {
         if self.pending {
             return None;
         }
         let focus = self.option?;
         let action = self.options()[focus];
-        matches!(action, From | Until).then(|| {
-            let end = if self.context.is_empty() {
-                CONTEXT.len()
-            } else {
-                2 + self.context.position(&self.context.rows(usize::MAX / 2)).1
-            };
-            (10 + focus, 7 + action.label().len() + end)
-        })
+        if !matches!(action, From | Until) {
+            return None;
+        }
+        let end = if self.context.is_empty() {
+            CONTEXT.len()
+        } else {
+            2 + self.context.position(&self.context.rows(usize::MAX / 2)).1
+        };
+        let mut cells = Options::default();
+        self.rows_in(points, width, &mut cells);
+        Some((cells.row_of(focus)?, 7 + action.label().len() + end))
     }
 
     /// rewind-confirmation-120x40.json. The one-line summaries move the top rule down.
-    fn confirmation(&self, rows: &mut Vec<String>, point: &Point, focus: usize) {
+    fn confirmation(
+        &self,
+        rows: &mut Vec<String>,
+        point: &Point,
+        focus: usize,
+        width: usize,
+        cells: &mut Options,
+    ) {
         let elapsed = point.sent.elapsed().as_secs();
         let age = if elapsed < 60 {
             format!("{elapsed}s")
@@ -185,7 +196,8 @@ impl Picker {
             } else {
                 String::new()
             };
-            rows.push(format!("  {marker} {}. {}{context}", i + 1, action.label()));
+            let row = format!("  {marker} {}. {}{context}", i + 1, action.label());
+            cells.draw(rows, row, width, 2, i);
         }
         if self.with_files() {
             rows.extend([
@@ -196,6 +208,8 @@ impl Picker {
                 String::new(),
             ]);
         }
+        #[cfg(test)]
+        super::option_clicks::row_below(rows);
     }
 
     pub fn new(previous: Option<String>, changes: Vec<Entry>) -> Self {
@@ -240,15 +254,6 @@ impl Picker {
     /// Whether the confirmation of a point, with its choices, is shown.
     pub fn confirming(&self) -> bool {
         self.option.is_some() && !self.pending && self.failed.is_none()
-    }
-
-    /// The cells of the confirmation's choices, which end its rows or stand above the warning
-    /// about restored files.
-    pub fn choice_cells(&self, points: &[Point], width: usize) -> Options {
-        let count = self.options().len();
-        let warning = if self.with_files() { 3 } else { 0 };
-        let first = self.rows(points, width).len() - warning - count;
-        Options::list(first, count, width, 2)
     }
 
     /// Gives the confirmation's choice `index` the focus, and returns whether Enter is then to
@@ -343,6 +348,11 @@ impl Picker {
     }
 
     pub fn rows(&self, points: &[Point], width: usize) -> Vec<String> {
+        self.rows_in(points, width, &mut Options::default())
+    }
+
+    /// The picker's rows, and in `cells` the cells of a confirmation's choices.
+    pub fn rows_in(&self, points: &[Point], width: usize, cells: &mut Options) -> Vec<String> {
         let mut rows = vec!["▔".repeat(width), "  Rewind".into(), String::new()];
         if self.pending {
             rows.extend([
@@ -365,7 +375,8 @@ impl Picker {
             return rows;
         }
         if let Some(focus) = self.option {
-            self.confirmation(&mut rows, &points[self.focus - self.offset()], focus);
+            let point = &points[self.focus - self.offset()];
+            self.confirmation(&mut rows, point, focus, width, cells);
             return rows;
         }
         if points.is_empty() && self.previous.is_none() {

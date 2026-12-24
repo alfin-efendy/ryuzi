@@ -339,8 +339,15 @@ macro_rules! strings {
                     }
                 }
             }
-            Entry::PeerMessage { name, body } => {
+            Entry::PeerMessage {
+                name,
+                summary,
+                body,
+            } => {
                 $each(name, Source::Output);
+                if let Some(summary) = summary {
+                    $each(summary, Source::Output);
+                }
                 $each(body, Source::Markdown);
             }
             Entry::Group(members) => {

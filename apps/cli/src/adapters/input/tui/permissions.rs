@@ -487,12 +487,6 @@ impl Permissions {
         matches!(self.step, Step::Destination { .. })
     }
 
-    /// The cells of the destinations: the rows above the footer and its blank row.
-    pub fn destination_cells(&self, width: usize, host: &dyn View) -> Options {
-        let count = DESTINATIONS.len();
-        Options::list(self.rows(width, host).len() - 2 - count, count, width, 2)
-    }
-
     pub fn focus_destination(&mut self, option: usize) {
         if let Step::Destination { focus, .. } = &mut self.step {
             *focus = option;
@@ -501,6 +495,11 @@ impl Permissions {
 
     /// The panel's rows on a screen `width` columns wide, from its rule to its footer.
     pub fn rows(&self, width: usize, host: &dyn View) -> Vec<String> {
+        self.rows_in(width, host, &mut Options::default())
+    }
+
+    /// The panel's rows, and in `options` the cells of a new rule's destinations.
+    pub fn rows_in(&self, width: usize, host: &dyn View, options: &mut Options) -> Vec<String> {
         let mut rows = vec![UPPER_RULE.to_string().repeat(width)];
         let kind = match self.tab() {
             Tab::Rules(kind) => kind,
@@ -543,16 +542,19 @@ impl Permissions {
                 let label = DESTINATIONS.iter().map(|(_, label, _)| label.len()).max();
                 for (index, (_, name, file)) in DESTINATIONS.iter().enumerate() {
                     let pad = label.unwrap_or(0) + 2;
-                    rows.push(format!(
+                    let row = format!(
                         "  {} {}. {name:<pad$}{file}",
                         marker(index == *focus),
                         index + 1
-                    ));
+                    );
+                    options.draw(&mut rows, row, width, 2, index);
                 }
                 rows.extend([
                     String::new(),
                     "  ↑/↓ to navigate · Enter to select · Esc to cancel".to_owned(),
                 ]);
+                #[cfg(test)]
+                super::option_clicks::row_below(&mut rows);
             }
             Step::Delete {
                 rule,
@@ -573,7 +575,10 @@ impl Permissions {
                 rows.extend(yes_no(*focus, "Yes, delete"));
             }
             Step::AddDirectory(form) => rows.extend(directory_form(width, form)),
-            Step::Trust { folder, focus } => rows.extend(trust_question(width, folder, *focus)),
+            // This tab's trust question takes no click.
+            Step::Trust { folder, focus } => {
+                trust_question(&mut rows, width, folder, *focus, &mut Options::default());
+            }
             Step::Remove { folder, focus } => {
                 rows.extend([
                     "  Remove directory from workspace?".to_owned(),
@@ -1063,10 +1068,16 @@ fn will_be_able() -> String {
     )
 }
 
-/// The add-directory trust question in the panel's layout, after its rule: three cells in, with
-/// `focus` 0 on 'No, leave it out'.
-fn trust_question(width: usize, folder: &Path, focus: usize) -> Vec<String> {
-    let mut rows = vec!["   Adding a new directory:".to_owned(), String::new()];
+/// Draws the add-directory trust question in the panel's layout, after its rule: three cells in,
+/// with `focus` 0 on 'No, leave it out'. `options` takes the cells of its two choices.
+fn trust_question(
+    rows: &mut Vec<String>,
+    width: usize,
+    folder: &Path,
+    focus: usize,
+    options: &mut Options,
+) {
+    rows.extend(["   Adding a new directory:".to_owned(), String::new()]);
     rows.extend(
         wrap::graphemes(&folder.to_string_lossy(), width.saturating_sub(6).max(1))
             .into_iter()
@@ -1083,16 +1094,15 @@ fn trust_question(width: usize, folder: &Path, focus: usize) -> Vec<String> {
          there lasts, and covers its whole repository or everything below it."
     );
     rows.extend(indented(&able, width, 3));
+    rows.extend([String::new(), "   Security guide".to_owned(), String::new()]);
+    for (option, choice) in ["No, leave it out", "Yes, add it"].iter().enumerate() {
+        let row = format!("   {} {choice}", marker(focus == option));
+        options.draw(rows, row, width, 3, option);
+    }
     rows.extend([
-        String::new(),
-        "   Security guide".to_owned(),
-        String::new(),
-        format!("   {} No, leave it out", marker(focus == 0)),
-        format!("   {} Yes, add it", marker(focus == 1)),
         String::new(),
         "   Enter to confirm · Esc to cancel".to_owned(),
     ]);
-    rows
 }
 
 /// The /add-dir dialogs: the path form of a bare /add-dir, the trust question and the three
@@ -1196,16 +1206,6 @@ impl AddDir {
         }
     }
 
-    /// The cells of the shown question's choices, which end above the footer and its blank row.
-    pub fn options(&self, width: usize) -> Options {
-        let (count, padding) = match self.step {
-            AddStep::Form(_) => return Options::default(),
-            AddStep::Trust { .. } => (2, 3),
-            AddStep::Choice { .. } => (3, 2),
-        };
-        Options::list(self.rows(width).len() - 2 - count, count, width, padding)
-    }
-
     pub fn focus_on(&mut self, option: usize) {
         match &mut self.step {
             AddStep::Trust { focus, .. } | AddStep::Choice { focus, .. } => *focus = option,
@@ -1215,11 +1215,16 @@ impl AddDir {
 
     /// The dialog's rows on a screen `width` columns wide, from its rule to its footer.
     pub fn rows(&self, width: usize) -> Vec<String> {
+        self.rows_in(width, &mut Options::default())
+    }
+
+    /// The dialog's rows, and in `options` the cells of the shown question's choices.
+    pub fn rows_in(&self, width: usize, options: &mut Options) -> Vec<String> {
         let mut rows = vec![UPPER_RULE.to_string().repeat(width)];
         match &self.step {
             AddStep::Form(form) => rows.extend(directory_form(width, form)),
             AddStep::Trust { folder, focus, .. } => {
-                rows.extend(trust_question(width, folder, *focus))
+                trust_question(&mut rows, width, folder, *focus, options);
             }
             AddStep::Choice { folder, focus } => {
                 rows.extend([
@@ -1236,11 +1241,8 @@ impl AddDir {
                     "No",
                 ];
                 for (index, choice) in choices.iter().enumerate() {
-                    rows.push(format!(
-                        "  {} {}. {choice}",
-                        marker(index == *focus),
-                        index + 1
-                    ));
+                    let row = format!("  {} {}. {choice}", marker(index == *focus), index + 1);
+                    options.draw(&mut rows, row, width, 2, index);
                 }
                 rows.extend([
                     String::new(),
@@ -1248,6 +1250,8 @@ impl AddDir {
                 ]);
             }
         }
+        #[cfg(test)]
+        super::option_clicks::row_below(&mut rows);
         rows
     }
 }

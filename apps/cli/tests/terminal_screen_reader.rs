@@ -16,7 +16,7 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::json::Json;
+use common::json::{quote, Json};
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, inverse_cells, keys, post, quick, resize, sleep, text, wait_for,
@@ -1914,4 +1914,306 @@ fn a_written_files_clipboard_sequence_never_reaches_the_screen_reader() {
     assert!(written.windows(4).any(|bytes| bytes == b"\x1b]52"));
     assert_eq!(capture.raw_count(b"\x1b]52"), 0);
     assert!(capture.raw_count(b"beforeafter") > 0, "the line is read");
+}
+
+const BACKGROUND: &str = "terminal/screen-reader-background-entries-120x40.json";
+/// What only a teammate's requests hold: its instructions.
+const MATE: &str = "You are a teammate in a team of agents";
+/// What only a Workflow agent's request holds: the first sentence of its instructions.
+const AGENT: &str = "You are an agent that a workflow script started.";
+/// The prompt's line, which a transcript starts with.
+const PROMPT: &str = "you: Run it.";
+
+/// One launch in the screen-reader mode that sends `Run it.` and runs `steps`: the mock answers
+/// `replies`, each script under the directive lines it opens with, the Workspace's local settings
+/// allow the tool `allow` and `variables` are set.
+fn background_run(
+    replies: &[String],
+    allow: &str,
+    variables: &[(&'static str, &str)],
+    steps: Vec<Step>,
+) -> (Capture, PathBuf) {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    let settings = format!(r#"{{"permissions":{{"allow":["{allow}"]}}}}"#);
+    fs::write(ws.join(".ryuzi/settings.local.json"), settings).unwrap();
+    let mut args: Vec<String> = vec!["--reply".into(), "ok".into(), "--target-tools".into()];
+    for (index, script) in replies.iter().enumerate() {
+        let file = queue(&probe, &format!("reply-{index}"), script.clone());
+        args.extend(["--queue-events".into(), file]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mut all = vec![
+        wait_for("start", BANNER_FLAG),
+        text("type", "Run it."),
+        wait_for("typed", "Run it."),
+        keys("submit", &["Enter"]),
+    ];
+    all.extend(steps);
+    all.extend(exit_by_ctrl_c_twice());
+    let mut env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    env.extend(
+        variables
+            .iter()
+            .map(|(name, value)| (*name, (*value).into())),
+    );
+    let capture = probe.launch_with(&["--ax-screen-reader"], &ws, SIZE, &all, &env);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    (capture, ws)
+}
+
+/// The end of a Turn that replies `reply`, as the step `label`.
+fn ended(label: &str, reply: &str) -> [Step; 2] {
+    [
+        wait_for_within(&format!("{label}-reply"), reply, 30_000),
+        wait_gone(label, "esc to interrupt"),
+    ]
+}
+
+/// Ctrl+O and Ctrl+O again, as the steps `<tag>detail` and `<tag>back`.
+fn toggle(tag: &str) -> [Step; 4] {
+    [
+        keys(&format!("{tag}open"), &["Ctrl+O"]),
+        wait_for(&format!("{tag}detail"), DETAILED),
+        keys(&format!("{tag}close"), &["Ctrl+O"]),
+        wait_gone(&format!("{tag}back"), DETAILED),
+    ]
+}
+
+/// The lines of the recorded snapshot `label` of the launch `name`, its blank rows among them.
+fn recorded_lines(name: &str, label: &str) -> Vec<String> {
+    let fixture = common::fixture(BACKGROUND);
+    let Json::Object(rows) = &snapshot(recorded(&fixture, name), label)["rows"] else {
+        panic!("rows is an object")
+    };
+    let at = |row: &str| row.parse::<usize>().unwrap();
+    let last = rows.iter().map(|(row, _)| at(row)).max().unwrap();
+    let mut lines = vec![String::new(); last + 1];
+    for (row, text) in rows {
+        lines[at(row)] = text.str().to_owned();
+    }
+    lines
+}
+
+/// A run's tokens are the Provider's: their number is not compared.
+fn untold(line: &str) -> String {
+    let counted = line.strip_suffix(" tokens");
+    match counted.and_then(|line| line.rsplit_once(' ')) {
+        Some((head, _)) => format!("{head} N tokens"),
+        None => line.to_owned(),
+    }
+}
+
+/// From the only line that starts with `from`, the screen after `step` shows `count` lines of the
+/// recorded snapshot `label` of the launch `name`: the lines under them, with no row of an earlier
+/// frame left on the screen.
+fn assert_span(
+    capture: &Capture,
+    step: &str,
+    (name, label): (&str, &str),
+    from: &str,
+    count: usize,
+    ws: &Path,
+) -> Vec<String> {
+    let span = |mut lines: Vec<String>, from: &str| {
+        let starts = |line: &String| line.starts_with(from);
+        let at = (lines.iter().position(starts))
+            .unwrap_or_else(|| panic!("{name}, {step}: no line {from:?} in {lines:#?}"));
+        let last = lines.iter().rposition(starts);
+        assert_eq!(last, Some(at), "{name}, {step}: {from:?} twice: {lines:#?}");
+        let mut lines = lines.split_off(at);
+        let under = lines.split_off(count.min(lines.len()));
+        (lines, under)
+    };
+    let (want, _) = span(recorded_lines(name, label), from);
+    let shown: Vec<String> = capture.screen(step)["rows"]
+        .array()
+        .iter()
+        .map(|row| row.str().trim_end().to_owned())
+        .filter(|line| !is_effort(line))
+        .collect();
+    let (shown, under) = span(shown, &ours(from, ws));
+    assert_eq!(shown.len(), want.len(), "{name}, {step}: {shown:#?}");
+    for (actual, want) in shown.iter().zip(&want) {
+        let want = untold(&ours(want, ws));
+        // A script's own braces are no placeholders.
+        assert!(
+            want == untold(actual) || same(&want, &untold(actual)),
+            "{name}, {step}: {shown:#?}, recorded {want:?}"
+        );
+    }
+    under
+}
+
+/// A tool call as a reply of the lead or of a teammate.
+fn tool_call(tool: &str, input: &str) -> String {
+    let id = format!("toolu_f02115_{}", tool.to_lowercase());
+    tool_use_script("msg_f02115_c", &id, tool, input)
+}
+
+/// A call of Workflow with `script` as a reply of the lead.
+fn workflow_call(script: &str) -> String {
+    let input = format!(r#"{{"script":{}}}"#, quote(script));
+    format!("@unless {AGENT}\n\n{}", tool_call("Workflow", &input))
+}
+
+/// A text reply of the lead, after `directives`.
+fn lead_says(directives: &str, reply: &str) -> String {
+    let said = text_script("msg_f02115_l", reply);
+    format!("@unless {AGENT}\n@unless {MATE}\n{directives}\n{said}")
+}
+
+/// A teammate's message is its row, and Ctrl+O reads who sent it under which summary and its body
+/// as Markdown (fixtures/terminal/screen-reader-background-entries-120x40.json, teammate).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_a_teammates_message() {
+    let words: Vec<String> = (1..=30).map(|n| format!("mate{n:02}")).collect();
+    let body = format!(
+        "MATE-FIRST line of the report.\n\nIt has **bold** words and `code`.\n\n- item one\n\
+         - item two\n{}",
+        words.join(" ")
+    );
+    let spawn = tool_call(
+        "Agent",
+        r#"{"description":"Worker Alpha","prompt":"MATE_ALPHA: report back to the team lead.","subagent_type":"general-purpose","name":"alpha"}"#,
+    );
+    let message = quote(&body);
+    let send = tool_call(
+        "SendMessage",
+        &format!(r#"{{"to":"team-lead","summary":"alpha reports","message":{message}}}"#),
+    );
+    let done = text_script("msg_f02115_m", "ALPHA-ONE");
+    let replies = [
+        format!("@unless {MATE}\n\n{spawn}"),
+        format!("@match {MATE}\n@delay 500\n\n{send}"),
+        format!("@match {MATE}\n\n{done}"),
+        // The lead is busy until the teammate's message and notice both wait for it.
+        lead_says("@delay 4000\n", "SPAWNED"),
+        lead_says("", "NOTED-ONE"),
+    ];
+    let mut steps = ended("before", "NOTED-ONE").to_vec();
+    steps.extend(toggle(""));
+    let teams = [("RYUZI_EXPERIMENTAL_AGENT_TEAMS", "1")];
+    let (capture, ws) = background_run(&replies, "Agent", &teams, steps);
+    let row = "Message from @alpha";
+    for step in ["before", "back"] {
+        // Its rows to the last under the footer, then the draft's. The notice of a teammate that
+        // started stands above that for a time, which the recording's snapshots come after.
+        let under = assert_span(&capture, step, ("teammate", "before"), row, 7, &ws);
+        let under: Vec<&str> = under.iter().map(String::as_str).collect();
+        let under = under
+            .strip_prefix(&["1 teammate started"])
+            .unwrap_or(&under);
+        assert_eq!(under[0], "$", "{step}: {under:#?}");
+    }
+    let detail = ("teammate", "detail");
+    let under = assert_span(&capture, "detail", detail, "@ alpha", 7, &ws);
+    // The long line stands without the indent of the list the reference keeps it in: Ryuzi's
+    // Markdown ends the list at a line that is not indented.
+    let recorded = recorded_lines(detail.0, detail.1);
+    for (actual, want) in under[..2].iter().zip(&recorded[15..17]) {
+        assert_eq!(actual, want.trim_start(), "{under:#?}");
+    }
+    assert_eq!(under[2..4], recorded[17..19], "{under:#?}");
+}
+
+/// A Workflow's call is read after `tool:`, or `tool error:` when it launched none, its row after
+/// `done:` or `failed:`, and Ctrl+O reads the whole script and, after a wait that ended, the
+/// completion row in the waiting row's place
+/// (fixtures/terminal/screen-reader-background-entries-120x40.json, workflow-ok, workflow-fail and
+/// workflow-invalid).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_a_workflows_script_under_its_label() {
+    let script = |name: &str, description: &str, body: &str| {
+        let meta = format!("name: '{name}', description: '{description}', phases: []");
+        format!("export const meta = {{ {meta} }};\n{body}\n")
+    };
+    // The rows compared of each transcript: the failed run's to its completion row, whose words
+    // hold a stack of the reference's own.
+    let ran = [
+        (
+            "workflow-ok",
+            (11, 13),
+            script("ok-one", "Succeeding flow", "return { a: 1 };"),
+        ),
+        (
+            "workflow-fail",
+            (5, 8),
+            script("fail-one", "Failing flow", "throw new Error('BOOM-FAIL');"),
+        ),
+    ];
+    for (name, (collapsed, detailed), script) in ran {
+        let replies = [
+            workflow_call(&script),
+            lead_says("", "LAUNCHED-ONE"),
+            lead_says("", "NOTIFIED-ONE"),
+        ];
+        let mut steps = ended("before", "NOTIFIED-ONE").to_vec();
+        steps.extend(toggle(""));
+        let (capture, ws) = background_run(&replies, "Workflow", &[], steps);
+        for step in ["before", "back"] {
+            assert_span(&capture, step, (name, "before"), PROMPT, collapsed, &ws);
+        }
+        assert_span(&capture, "detail", (name, "detail"), PROMPT, detailed, &ws);
+    }
+    let invalid =
+        "export const meta = { name: 'bad-one', description: 'Broken flow' };\nreturn {;\n";
+    let replies = [workflow_call(invalid), lead_says("", "CASE-DONE")];
+    let mut steps = ended("before", "CASE-DONE").to_vec();
+    steps.extend(toggle(""));
+    let (capture, ws) = background_run(&replies, "Workflow", &[], steps);
+    let call = "tool error: Workflow";
+    // The words after the error's name are the compiler's own.
+    for (step, count) in [("before", 1), ("detail", 3)] {
+        let under = assert_span(&capture, step, ("workflow-invalid", step), call, count, &ws);
+        let error = "Error: Invalid workflow script: ";
+        assert!(under[0].starts_with(error), "{step}: {under:#?}");
+    }
+}
+
+/// While the lead waits for a run Ctrl+O reads the script, the run's row and the waiting row; once
+/// the run ended it reads the completion row in the waiting row's place
+/// (fixtures/terminal/screen-reader-background-entries-120x40.json, waiting).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_a_wait_while_it_waits_and_after_it_ended() {
+    let script =
+        "export const meta = { name: 'wait-one', description: 'Waiting flow', phases: [] };\n\
+                  const r = await agent('WFAGENT: answer with one word');\nreturn r;\n";
+    let done = text_script("msg_f02115_a", "AGENT-DONE");
+    let replies = [
+        workflow_call(script),
+        lead_says("", "LAUNCHED-ONE"),
+        lead_says("", "NOTIFIED-ONE"),
+        format!("@match {AGENT}\n@delay 15000\n\n{done}"),
+    ];
+    // The lead's Turn is over once the waiting row is read.
+    let mut steps = vec![wait_for_within(
+        "held-before",
+        "Waiting for 1 dynamic workflow",
+        30_000,
+    )];
+    steps.extend(toggle("held-"));
+    steps.extend(ended("before", "NOTIFIED-ONE"));
+    steps.extend(toggle(""));
+    let (capture, ws) = background_run(&replies, "Workflow", &[], steps);
+    for step in ["held-before", "held-back"] {
+        let recorded = ("waiting", "held-before");
+        assert_span(&capture, step, recorded, PROMPT, 8, &ws);
+    }
+    let held = ("waiting", "held-detail");
+    assert_span(&capture, "held-detail", held, PROMPT, 10, &ws);
+    for step in ["before", "back"] {
+        assert_span(&capture, step, ("waiting", "before"), PROMPT, 11, &ws);
+    }
+    let detail = ("waiting", "detail");
+    assert_span(&capture, "detail", detail, PROMPT, 14, &ws);
 }

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::view::{Entry, Laid};
+use super::view::{expanded_call, Alone, Laid};
 
 /// What a folded call counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,11 +161,18 @@ pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str
 /// run of the others as one row with '(ctrl+o to expand)' after it. A group of Task calls alone
 /// has no row outside the classic renderer's detailed transcript.
 pub fn rows(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Vec<String> {
-    laid(members, width, verbose, classic).rows
+    laid(members, width, verbose, classic, Alone::Commands).rows
 }
 
-/// [`rows`] with what a selection copies of them.
-pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: bool) -> Laid {
+/// [`rows`] with what a selection copies of them, the calls that show their results drawn as
+/// `alone` says.
+pub(super) fn laid(
+    members: &[Folded],
+    width: usize,
+    verbose: bool,
+    classic: bool,
+    alone: Alone,
+) -> Laid {
     if !verbose && !classic {
         return match silent(members) {
             true => Laid::default(),
@@ -193,9 +200,9 @@ pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: boo
             }
             continue;
         }
-        let own = match (&member.detail, verbose) {
+        let shown = match (&member.detail, verbose) {
             (Some(detail), true) => Some(detail),
-            (Some(detail), false) if member.kind == Kind::Command && !member.failed => Some(detail),
+            (Some(detail), false) if member.kind == Kind::Command => Some(detail),
             (None, false) if member.kind == Kind::Command => {
                 flush(&mut run, &mut parts);
                 parts.push(vec![summary(std::slice::from_ref(member))].into());
@@ -203,18 +210,20 @@ pub(super) fn laid(members: &[Folded], width: usize, verbose: bool, classic: boo
             }
             _ => None,
         };
-        let Some((title, result)) = own else {
+        let Some((title, result)) = shown else {
             run.push(member.clone());
             continue;
         };
         flush(&mut run, &mut parts);
-        let call = Entry::Tool {
-            summary: summary(std::slice::from_ref(member)),
-            title: title.clone(),
-            result: result.clone(),
-            loaded: Vec::new(),
+        let apart = match alone {
+            Alone::No => false,
+            Alone::Commands => member.kind == Kind::Command,
+            Alone::Every => true,
         };
-        parts.push(call.laid(width, verbose, classic));
+        // fixtures/terminal/control-characters-120x40.json, bash-classic.
+        let preview = if member.failed { 10 } else { 3 };
+        let preview = (!verbose).then_some(preview);
+        parts.push(expanded_call(title, result, width, preview, apart));
     }
     flush(&mut run, &mut parts);
     let mut laid = Laid::default();
@@ -258,6 +267,37 @@ mod tests {
             detail: Some((format!("● Read({path})"), vec!["Read 3 lines".to_owned()])),
             ..call(Kind::Read)
         }
+    }
+
+    /// control-characters-120x40.json, bash-classic: the failed command stands on its own with ten
+    /// lines of its error.
+    #[test]
+    fn classic_shows_a_failed_command_with_ten_lines_of_its_error() {
+        let lines: Vec<String> = (0..17).map(|line| format!("line{line}")).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let failed = Folded {
+            failed: true,
+            ..bash("sed -n p ctl.txt; (exit 3)", &lines)
+        };
+        let rows = rows(&[failed], 120, false, true);
+        assert_eq!(rows[0], "● Bash(sed -n p ctl.txt; (exit 3))");
+        assert_eq!(rows[1], "  ⎿ \u{a0}line0");
+        assert_eq!(
+            rows[10..],
+            ["     line9", "     … +7 lines (ctrl+o to expand)"]
+        );
+    }
+
+    /// chunk-da1c6w77.js `x`: outside the detailed transcript the classic renderer shows two lines
+    /// and 160 characters of a command at most, and cuts neither at the limit.
+    #[test]
+    fn classic_cuts_a_command_after_two_lines_or_160_characters() {
+        let shown = |command: &str| rows(&[bash(command, &[])], 200, false, true).join("|");
+        assert_eq!(shown(": a\n: b"), "● Bash(: a|      : b)");
+        assert_eq!(shown(": a\n: b\n: c"), "● Bash(: a|      : b…)");
+        let full = format!(": {}", "x".repeat(158));
+        assert_eq!(shown(&full), format!("● Bash({full})"));
+        assert_eq!(shown(&format!("{full}y")), format!("● Bash({full}…)"));
     }
 
     /// grouped-bash-120x40.json, singles, mixed and boundaries: the collapsed rows.

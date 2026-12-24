@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::BufRead;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -586,6 +586,23 @@ impl Stream {
             requests: 1,
             content: self.content,
         })
+    }
+
+    /// The failure of a stream that sent nothing for its `idle` limit. Before message_start the
+    /// request stopped before any response content and may be sent again; after it the Turn
+    /// stalls with the usage reported until then, and says whether a content block had streamed
+    /// (chunk-apeq4vjx.js line 2511, its `has_output`). The Turn is not re-sent (ADR 0009).
+    pub(super) fn stalled(self, idle: Duration) -> TurnError {
+        if !self.started {
+            return TurnError::StreamStopped {
+                idle: Some(idle),
+                partial: None,
+            };
+        }
+        TurnError::Stalled {
+            usage: Box::new(self.usage),
+            shown: self.in_block || !self.content.is_empty(),
+        }
     }
 }
 
