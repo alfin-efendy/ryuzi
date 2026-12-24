@@ -15632,3 +15632,20 @@ fn every_kind_of_entry_loses_its_control_characters() {
         }
     }
 }
+
+/// The reference draws a queued command's line through its prompt (chunk-7efwbsvy.js `D4`,
+/// chunk-mkqsfv3s.js `ULo`): its later rows are two cells in, unlike a submitted command's.
+#[test]
+fn a_queued_commands_wrapped_rows_keep_the_prompts_indent() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    shell.queue.push_back(Effect::Background {
+        line: format!("/background {}", "word ".repeat(30).trim_end()),
+        prompt: String::new(),
+    });
+    let screen = shell.screen();
+    let first = (screen.iter())
+        .position(|row| row.starts_with("❯ /background word"))
+        .unwrap();
+    assert!(screen[first + 1].starts_with("  word"), "{screen:#?}");
+}

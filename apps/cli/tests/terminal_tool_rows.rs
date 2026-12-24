@@ -2075,11 +2075,7 @@ fn wrapped_calls(kind: &str, renderer: &str, heads: &[&str]) {
     fs::write(format!("{ws}\\read-{}.txt", "n".repeat(100)), "one\ntwo\n").unwrap();
     let mut queued = Vec::new();
     for (i, call) in fixture["toolUses"][kind].array().iter().enumerate() {
-        // The call of several lines keeps them another way (the gap of R15).
         let input = call["input"].to_text();
-        if input.contains("\\n") {
-            continue;
-        }
         let input = input.replace("{workspace}", folder.trim_matches('"'));
         let script = tool_use_script(
             &format!("msg_{i}"),
@@ -2126,26 +2122,21 @@ fn wrapped_calls(kind: &str, renderer: &str, heads: &[&str]) {
     let mut labels = vec!["detailed"];
     if opened {
         labels.push("opened");
-    } else if renderer == "classic" && kind == "calls" {
-        // Ryuzi keeps a failed command in its group until the detailed transcript (the gap
-        // of R15).
+    } else if renderer == "classic" {
         labels.push("run");
     }
     for label in labels {
         let drawn = drawn_rows(capture.screen(label), &ws);
         let recorded = recorded_rows(&case["snapshots"][label]);
         for head in heads {
-            let (drawn, recorded) = (block(&drawn, head), block(&recorded, head));
-            // The classic renderer cuts a long command short there (the gap of R15): the rows
-            // before the cut are compared.
-            if recorded.last().is_some_and(|row| row.ends_with("…)")) {
-                assert_eq!(drawn[0], recorded[0], "{label}: {head}");
-                let cut = recorded[1].split_once('…').unwrap().0;
-                let cut = &cut[..cut.rfind(' ').unwrap()];
-                assert!(drawn[1].starts_with(cut), "{label}: {:?}", drawn[1]);
-            } else {
-                assert_eq!(drawn, recorded, "{label}: {head}");
+            // The classic renderer counts a call that only reads until the detailed transcript.
+            let starts = |rows: &[(usize, String)]| rows.iter().any(|(_, r)| r.starts_with(head));
+            if !starts(&recorded) {
+                assert!(!starts(&drawn), "{label}: {head}");
+                continue;
             }
+            let (drawn, recorded) = (block(&drawn, head), block(&recorded, head));
+            assert_eq!(drawn, recorded, "{label}: {head}");
         }
     }
 }
@@ -2156,25 +2147,29 @@ fn wrapped_call_rows_start_as_recorded_in_the_fullscreen_renderer() {
     wrapped_calls(
         "calls",
         "full",
-        &["● Bash(: tri", "● Bash(: two", "● Read("],
+        &["● Bash(: tri", "● Bash(: two", "● Read(", "● Bash(: first"],
     );
 }
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn wrapped_call_rows_start_as_recorded_in_the_classic_renderer() {
-    wrapped_calls("calls", "classic", &["● Bash(: tri", "● Bash(: two"]);
+    wrapped_calls(
+        "calls",
+        "classic",
+        &["● Bash(: tri", "● Bash(: two", "● Read(", "● Bash(: first"],
+    );
 }
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_wrapped_reading_command_and_a_failed_one_start_as_recorded() {
     wrapped_calls("more", "full", &["● Bash(cat ", "● Bash(: err"]);
-    wrapped_calls("more", "classic", &["● Bash(: err"]);
+    wrapped_calls("more", "classic", &["● Bash(cat ", "● Bash(: err"]);
 }
 
 /// Each line of `inputs` submitted in turn. Each echo of `heads` takes the recorded rows, there
-/// and in the detailed transcript; in the coloured fullscreen case its background takes the recorded cells.
+/// and in the detailed transcript; in a coloured case its background takes the recorded cells.
 fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str]) {
     let fixture = common::fixture(WRAPPED);
     let case = wrapped_case(&fixture, name);
@@ -2235,9 +2230,7 @@ fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str])
         for head in heads {
             let expected = block(&recorded, head);
             assert_eq!(block(&drawn, head), expected, "{label}: {head}");
-            // Ryuzi's classic renderer paints no background behind the rows it prints (the
-            // gap of R22).
-            if !coloured || name.ends_with("-classic") {
+            if !coloured {
                 continue;
             }
             let at = |rows: &[(usize, String)]| {

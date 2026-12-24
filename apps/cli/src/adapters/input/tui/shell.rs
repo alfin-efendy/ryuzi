@@ -3068,13 +3068,7 @@ impl Shell<'_> {
             if !rows.is_empty() {
                 rows.push(String::new());
             }
-            rows.append(
-                Entry::Submitted {
-                    line,
-                    result: Vec::new(),
-                }
-                .laid(width, false, false),
-            );
+            rows.append(view::queued_rows(line, width));
         }
         if queued && self.conversation.mcp_startup.is_none() {
             placeholder = Some("Press up to edit queued messages");
@@ -3533,6 +3527,12 @@ impl Shell<'_> {
                                     width,
                                     frame.colours,
                                     frame.plain_code,
+                                ),
+                                Entry::Submitted { .. } => view::classic_submitted_rows(
+                                    entry,
+                                    width,
+                                    frame.verbose,
+                                    frame.colours,
                                 ),
                                 _ => entry.transcript_rows(width, frame.verbose, true),
                             };

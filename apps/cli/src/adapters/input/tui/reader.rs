@@ -285,7 +285,9 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
         Entry::FileChange { rows, .. } => {
             // The error of a missing tool that joined the change's rows is not one of its lines.
             let joined = |row: &&String| row.starts_with("  ⎿ ");
-            let mut lines = entry.laid_held(width, detailed, false).rows;
+            let mut lines = entry
+                .laid_held(width, detailed, false, view::Alone::Commands)
+                .rows;
             let end = lines.iter().skip(2).position(|row| joined(&row));
             lines.truncate(end.map_or(lines.len(), |end| end + 2));
             let errors = rows.iter().skip(2).filter(joined);
@@ -378,7 +380,7 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
                 .collect()
         }
         entry => entry
-            .laid_held(width, false, false)
+            .laid_held(width, false, false, view::Alone::Commands)
             .rows
             .iter()
             .filter_map(|row| flat(row))
@@ -441,6 +443,8 @@ fn call_lines(title: &str, result: &[String], failed: bool) -> Vec<String> {
 
 /// [`call_lines`] with the call's words as they are read.
 fn result_lines(call: &str, result: &[String], failed: bool) -> Vec<String> {
+    // One line, whatever the command's own lines are.
+    let call = call.replace('\n', "\\n");
     let mut lines = vec![format!("{} {call}", label(failed))];
     let output: Vec<String> = match result {
         [only] if only == NO_OUTPUT => Vec::new(),
