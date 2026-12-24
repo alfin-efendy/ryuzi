@@ -1289,37 +1289,45 @@ impl Shell<'_> {
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
                 if pressed && !self.selection.shown() {
-                    // A click on a link passes through an openable result, which it neither
-                    // opens nor closes, and only Ctrl or Alt open the link
-                    // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
                     // A click whose press brought the window to the front chooses no option
                     // and opens no link (window-activation-clicks-120x40.json).
                     let activating = self.selection.activating;
-                    if let Some(url) = link {
-                        if mouse.ctrl_or_alt && !activating {
-                            self.links.click(url, now);
+                    let clicked = match option {
+                        Some((row, height)) => {
+                            let read = after_prompt.filter(|_| !activating);
+                            self.conversation.click_option(
+                                (row, mouse.column),
+                                (width, height),
+                                read,
+                                &mut self.composer,
+                                &mut self.transcript,
+                            )
                         }
-                        return None;
-                    }
-                    if let Some((row, height)) = option {
-                        let cell = (row, mouse.column);
-                        let screen = (width, height);
-                        let read = after_prompt.filter(|_| !activating);
-                        let transcript = &mut self.transcript;
-                        let composer = &mut self.composer;
-                        match (self.conversation)
-                            .click_option(cell, screen, read, composer, transcript)
-                        {
-                            Clicked::Nothing => {}
-                            // The next press there is a first click.
-                            Clicked::Stray => self.selection.other_press(),
-                            // As a key does.
-                            Clicked::Taken => {
-                                self.panel_scroll = 0;
-                                self.list_start = None;
+                        None => Clicked::Nothing,
+                    };
+                    // An option takes the click before a link its words show, also when it
+                    // drops it (chunk-jejvrp4j.js `handleMouseEvent`, "unhandled";
+                    // fixtures/terminal/option-label-urls-120x40.json).
+                    match clicked {
+                        // A click on a link passes through an openable result, which it
+                        // neither opens nor closes, and only Ctrl or Alt open the link
+                        // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
+                        Clicked::Nothing => {
+                            if let Some(url) = link {
+                                if mouse.ctrl_or_alt && !activating {
+                                    self.links.click(url, now);
+                                }
+                                return None;
                             }
-                            Clicked::Enter => return Some(Input::Key(Key::Enter)),
                         }
+                        // The next press there is a first click.
+                        Clicked::Stray => self.selection.other_press(),
+                        // As a key does.
+                        Clicked::Taken => {
+                            self.panel_scroll = 0;
+                            self.list_start = None;
+                        }
+                        Clicked::Enter => return Some(Input::Key(Key::Enter)),
                     }
                     match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {

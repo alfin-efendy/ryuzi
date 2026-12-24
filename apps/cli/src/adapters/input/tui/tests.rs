@@ -98,6 +98,7 @@ mod skill_tool;
 mod slash_recordings;
 mod status;
 mod subagent_recordings;
+mod table_wraps;
 mod vim_turn_keys;
 mod window_activation;
 
