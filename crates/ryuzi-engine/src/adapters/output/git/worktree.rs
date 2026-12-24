@@ -406,7 +406,8 @@ pub fn changes(path: &Path, base: &str) -> Option<worktree::Changes> {
 }
 
 /// Check the lock, directory and branch together before unlocking. Git rechecks cleanliness
-/// unless discarding was approved. Delete the branch only at the commit we checked.
+/// unless discarding was approved. Take the links in the worktree away first, so that git deletes
+/// nothing behind them. Delete the branch only at the commit we checked.
 pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree::RemovalError> {
     use worktree::RemovalError::{Branch, Worktree};
     let repository = &session.repository;
@@ -428,7 +429,14 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
     }
     args.push(&target);
     git.unlock(&session.path).map_err(Worktree)?;
-    if let Err(error) = git.run(repository, &args) {
+    // Git takes a junction for a folder of the worktree and deletes the files behind it, so the
+    // links go first; a link that cannot go keeps the worktree, as git's refusal does.
+    let removed = if removal::unlink_links(&session.path) {
+        git.run(repository, &args)
+    } else {
+        Err(removal::UNREMOVABLE_LINK.to_owned())
+    };
+    if let Err(error) = removed {
         // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
         // only if Git still lists the same checkout and nobody else has locked it.
         if session.path.join(".git").is_file() {
@@ -1001,6 +1009,140 @@ mod tests {
         git.run(&made.path, &["switch", "-q", "-c", "other"])
             .unwrap();
         assert!(make().is_err());
+    }
+
+    /// Links `link` to the folder `target` as a junction, which needs no privilege.
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        use std::os::windows::process::CommandExt;
+        let made = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "mklink /J {link:?} {target:?}");
+    }
+
+    /// An agent's worktree as `make_for_agent` makes it, with an ignored junction `linked` in it
+    /// that leads to the folder `outside` of the same scratch folder, which holds `kept`. Nothing
+    /// outside the scratch folder is linked to.
+    #[cfg(windows)]
+    struct Linked {
+        _scratch: Scratch,
+        git: Git,
+        session: worktree::Session,
+        link: PathBuf,
+        kept: PathBuf,
+    }
+
+    #[cfg(windows)]
+    fn linked(name: &str) -> Linked {
+        let scratch = Scratch::new(name);
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        // Ignored, so that git removes the worktree also without `--force`.
+        fs::write(root.join(".git").join("info").join("exclude"), "linked\n").unwrap();
+        let made = make_for_agent(&root, "linked", &Settings::default(), std::process::id())
+            .expect("a fresh worktree");
+        let outside = scratch.0.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let kept = outside.join("kept.txt");
+        fs::write(&kept, "kept").unwrap();
+        let link = made.path.join("linked");
+        junction(&link, &outside);
+        assert!(link.join("kept.txt").is_file(), "the junction leads out");
+        Linked {
+            _scratch: scratch,
+            git,
+            session: made.entered(root),
+            link,
+            kept,
+        }
+    }
+
+    /// Git takes a junction in a worktree for a folder of it and deletes the files behind it, as
+    /// a pnpm `node_modules` of junctions into a store outside the worktree shows. Removing an
+    /// agent's worktree, for ExitWorktree or the end of the sub-agent, takes the junction away
+    /// and leaves what it leads to, with and without `discard`.
+    #[cfg(windows)]
+    fn removal_keeps_the_files_behind_a_junction(discard: bool) {
+        let run = linked(if discard {
+            "junction-discard"
+        } else {
+            "junction-plain"
+        });
+        remove(&run.session, discard).unwrap();
+        assert!(!run.session.path.exists(), "the worktree is gone");
+        assert_eq!(
+            fs::read_to_string(&run.kept).ok().as_deref(),
+            Some("kept"),
+            "the file behind the junction"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn removing_a_worktree_keeps_the_files_behind_a_junction_in_it() {
+        removal_keeps_the_files_behind_a_junction(false);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn discarding_a_worktree_keeps_the_files_behind_a_junction_in_it() {
+        removal_keeps_the_files_behind_a_junction(true);
+    }
+
+    /// A junction that cannot be taken away keeps the worktree, as the reference does
+    /// (chunk-52vajhy0.js `l3t`, by static reading): the removal is refused, the lock it took off
+    /// is put back and nothing behind the junction is deleted. Once the junction can go, the same
+    /// removal works.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_that_cannot_be_taken_away_keeps_the_worktree_and_its_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let run = linked("junction-held");
+        // A handle on the junction itself that shares no delete: while it lives, the junction
+        // cannot go. 0x0220_0000 is FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT and
+        // 1 is FILE_SHARE_READ.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .custom_flags(0x0220_0000)
+            .open(&run.link)
+            .unwrap();
+        assert!(
+            fs::remove_dir(&run.link).is_err(),
+            "the held junction stays"
+        );
+        let lock = run.session.lock.clone();
+        let refused = remove(&run.session, true);
+        assert!(
+            matches!(refused, Err(worktree::RemovalError::Worktree(_))),
+            "{refused:?}"
+        );
+        assert!(run.session.path.is_dir(), "the worktree is kept");
+        assert_eq!(
+            fs::read_to_string(&run.kept).ok().as_deref(),
+            Some("kept"),
+            "the file behind the junction"
+        );
+        let entry = run.git.registered(&run.session.path).unwrap().unwrap();
+        assert_eq!(entry.lock, lock, "the lock is put back");
+        drop(held);
+        remove(&run.session, true).unwrap();
+        assert!(!run.session.path.exists());
+        assert_eq!(fs::read_to_string(&run.kept).ok().as_deref(), Some("kept"));
     }
 
     /// The loopback server of a fetch: `serve` answers each connection on a thread of its own, for
