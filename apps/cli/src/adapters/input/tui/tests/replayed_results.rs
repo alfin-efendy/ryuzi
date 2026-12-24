@@ -308,7 +308,7 @@ fn a_reopened_call_of_another_tool_shows_as_it_did_live() {
             "e",
             "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>",
         ),
-        ToolResult::not_run("f", "Permission to use Skill has been denied."),
+        ToolResult::not_run("f", "Skill execution blocked by permission rules"),
     ];
     let calls = calls.map(|(id, tool, input)| tool_call(id, tool, input));
     let entries = crate::adapters::input::tui::conversation::preview(&[
@@ -333,6 +333,30 @@ fn a_reopened_call_of_another_tool_shows_as_it_did_live() {
             "● Skill(probe-skill)",
             "  ⎿ \u{a0}Error: Skill execution blocked by permission rules",
         ]
+    );
+}
+
+/// A group of Task calls alone draws nothing, so an export has neither a row nor a second blank
+/// row for it.
+#[test]
+fn an_export_has_no_row_for_a_task_call() {
+    let entries = crate::adapters::input::tui::conversation::preview(&[
+        Record::Message(Message::User("List them.".into())),
+        Record::Message(Message::AssistantBlocks(vec![tool_call(
+            "a",
+            "TaskList",
+            serde_json::json!({}),
+        )])),
+        Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+            ToolResult::ran("a", "[]", None),
+        )])),
+        Record::Message(Message::Assistant("None.".into())),
+    ]);
+    assert_eq!(entries.len(), 3, "{entries:?}");
+    let exported = view::export("workspace", None, &entries, &Default::default());
+    assert!(
+        exported.ends_with("\n\n❯ List them.\n\n● None."),
+        "{exported:?}"
     );
 }
 

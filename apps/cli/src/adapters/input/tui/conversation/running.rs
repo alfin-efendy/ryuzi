@@ -1411,9 +1411,7 @@ impl Call {
                 let error = unwrapped(content);
                 error.starts_with("Unknown skill: ").then_some(error)?
             }
-            Report::Denied if content == "Permission to use Skill has been denied." => {
-                "Skill execution blocked by permission rules"
-            }
+            Report::Denied if content == "Skill execution blocked by permission rules" => content,
             _ => return None,
         };
         let name = web_permission_text(self.skill.as_deref().unwrap_or_default(), false);
@@ -1862,7 +1860,10 @@ impl Call {
 }
 
 fn tool_error(content: &str) -> String {
-    format!("Error: {}", permission_rows::result_text(unwrapped(content)))
+    format!(
+        "Error: {}",
+        permission_rows::result_text(unwrapped(content))
+    )
 }
 
 fn unwrapped(content: &str) -> &str {

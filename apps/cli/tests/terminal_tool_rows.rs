@@ -1992,25 +1992,25 @@ fn the_classic_renderer_shows_a_missing_tools_error_after_a_change_as_recorded()
 
 const OTHER: &str = "terminal/grouped-other-tools-120x40.json";
 
+/// Whether `row` ends the transcript: the spinner, the task panel, the composer's rule, the
+/// detailed transcript's footer or the launch's effort notice over the composer.
+fn ends_transcript(row: &str) -> bool {
+    row.starts_with(['·', '✢', '✳', '✶', '✻', '✽', '*']) && row.contains('…')
+        || row == "{spinner}"
+        || row.starts_with('─')
+        || row.starts_with("  Showing detailed")
+        || row.starts_with("  ⎿  ◻")
+        || (row.contains('/') && row.ends_with(" done") && row.contains(" task"))
+        || (row.starts_with("    ") && row.ends_with(" · /effort"))
+}
+
 /// The transcript rows of `screen`, from its first row or, `from_prompt`, its first prompt echo
-/// down to the spinner, the task panel or the composer's rule, in the words both sides share: a
-/// call's mark drawn in either blink state, a completion row without its verb and times, the model
-/// label's row without its time and the probe's home as '<run>'. The text of an
-/// InputValidationError is the engine's own, so its rows are cut to the first row's prefix.
+/// down to the row that [`ends_transcript`], in the words both sides share: a call's mark drawn
+/// in either blink state, a completion row without its verb and times, the model label's row
+/// without its time and the probe's home as '<run>'. The text of an InputValidationError is the
+/// engine's own, so its rows are cut to the first row's prefix.
 fn transcript_block(screen: &[String], from_prompt: bool, home: &str) -> Vec<String> {
     const INVALID: &str = "  ⎿  Error: InputValidationError: ";
-    let spinner =
-        |row: &str| row.starts_with(['·', '✢', '✳', '✶', '✻', '✽', '*']) && row.contains('…');
-    let boundary = |row: &str| {
-        spinner(row)
-            || row == "{spinner}"
-            || row.starts_with('─')
-            || row.starts_with("  Showing detailed")
-            || row.starts_with("  ⎿  ◻")
-            || (row.contains('/') && row.ends_with(" done") && row.contains(" task"))
-            // The launch's effort notice over the composer.
-            || (row.starts_with("    ") && row.ends_with(" · /effort"))
-    };
     let label = |row: &str| row.starts_with("     ") && row.ends_with(" claude-opus-5-5");
     let continued = |row: &str| row.starts_with("     ") && !label(row);
     let start = match from_prompt {
@@ -2022,7 +2022,7 @@ fn transcript_block(screen: &[String], from_prompt: bool, home: &str) -> Vec<Str
     };
     let rows: Vec<String> = screen[start..]
         .iter()
-        .take_while(|row| !boundary(row))
+        .take_while(|row| !ends_transcript(row))
         .map(|row| {
             let row = row.replace('\u{a0}', " ").replace(home, "<run>");
             if label(&row) {
@@ -2073,6 +2073,35 @@ fn recorded_block(snapshot: &Json) -> Vec<String> {
     }
     let first = screen.iter().position(|row| !row.is_empty()).unwrap_or(0);
     transcript_block(&screen[first..], false, "<run>")
+}
+
+/// Whether `got`, a transcript_block of Ryuzi's screen, is what `frame` recorded.
+fn shows_recorded(frame: &Json, got: &[String]) -> bool {
+    let want = recorded_block(frame);
+    // A fullscreen recording's rows end at row 33, so a transcript that fills it may go on.
+    let rows = fixture_rows(&frame["rows"], 120, "");
+    let cut =
+        rows.iter().any(|(at, _)| *at == 33) && !rows.iter().any(|(_, row)| ends_transcript(row));
+    got.ends_with(&want) || cut && got.windows(want.len()).any(|window| window == want)
+}
+
+/// A frame whose recorded rows end inside the transcript may go on below them; one that ends at
+/// its spinner or the task panel may not, although those fill row 33 too.
+#[test]
+fn a_replayed_frame_goes_on_only_where_its_recording_is_cut() {
+    let fixture = common::fixture(OTHER);
+    for (name, label, cut) in [
+        ("one", "a1-active", false),
+        ("one", "a2-done", false),
+        ("two", "b3-active", false),
+        ("fails", "c2-detail", true),
+    ] {
+        let frame = snapshot(variant(&fixture, name), label);
+        let mut got = recorded_block(frame);
+        assert!(shows_recorded(frame, &got), "{name} {label}");
+        got.extend([String::new(), "  Ran 1 call".to_owned()]);
+        assert_eq!(shows_recorded(frame, &got), cut, "{name} {label}");
+    }
 }
 
 /// One prompt of a grouped-other-tools variant: its tag, the events of the replies that call
@@ -2228,13 +2257,7 @@ fn replay_other(name: &str, skip: &[&str]) -> Vec<String> {
             let screen: Vec<String> = (0..40).map(|at| row(capture.screen(&label), at)).collect();
             let from_prompt = want.first().is_some_and(|row| row.starts_with("❯ Step "));
             let got = transcript_block(&screen, from_prompt, &home);
-            // A fullscreen recording's rows end at row 33, so a frame filled that far may go on.
-            let cut = fixture_rows(&frame["rows"], 120, "")
-                .iter()
-                .any(|(at, text)| *at == 33 && !text.is_empty());
-            let same =
-                got.ends_with(&want) || cut && got.windows(want.len()).any(|window| window == want);
-            if !same {
+            if !shows_recorded(frame, &got) {
                 differences.push(format!(
                     "{name} {label}:\n  recorded:\n{}\n  Ryuzi:\n{}",
                     want.join("\n"),
@@ -2244,7 +2267,13 @@ fn replay_other(name: &str, skip: &[&str]) -> Vec<String> {
         }
     }
 
-    let mut failed: Vec<(String, bool)> = Vec::new();
+    // An error's text is the recorded one, but for an InputValidationError, whose text is the
+    // engine's own.
+    let error = |text: &str| match text.contains("InputValidationError: ") {
+        true => "InputValidationError".to_owned(),
+        false => text.to_owned(),
+    };
+    let mut failed: Vec<(String, Option<String>)> = Vec::new();
     for request in mock.finish() {
         let body = Json::parse(request["bodyUtf8"].str());
         for message in body.get("messages").map_or(&[][..], |m| m.array()) {
@@ -2257,22 +2286,26 @@ fn replay_other(name: &str, skip: &[&str]) -> Vec<String> {
                 }
                 let id = block["tool_use_id"].str();
                 if !failed.iter().any(|(seen, _)| seen == id) {
-                    let error = matches!(block.get("is_error"), Some(Json::Bool(true)));
-                    failed.push((id.to_owned(), error));
+                    let is_error = matches!(block.get("is_error"), Some(Json::Bool(true)));
+                    let text = is_error.then(|| error(block["content"].str()));
+                    failed.push((id.to_owned(), text));
                 }
             }
         }
     }
-    let mut expected: Vec<(String, bool)> = recorded["toolResults"]
+    let mut expected: Vec<(String, Option<String>)> = recorded["toolResults"]
         .array()
         .iter()
         .map(|result| {
             let id = result["tool_use_id"].str();
             // 'fails c3' updates a task that does not exist, which the comparator runs and Ryuzi
             // refuses; neither screen shows it.
-            let error =
-                matches!(result.get("is_error"), Some(Json::Bool(true))) || id == "toolu_f02119_c5";
-            (id.to_owned(), error)
+            let text = match id {
+                "toolu_f02119_c5" => Some("Task #99 not found".to_owned()),
+                _ => matches!(result.get("is_error"), Some(Json::Bool(true)))
+                    .then(|| error(result["content"].str())),
+            };
+            (id.to_owned(), text)
         })
         .collect();
     failed.sort();

@@ -960,7 +960,7 @@ fn the_coordinators_skill_call_only_reads() {
 #[test]
 fn a_rule_about_skills_holds_for_the_coordinator() {
     let unanswered = "Ryuzi requested permissions to use Skill, but you haven't granted it yet.";
-    let denied = "Permission to use Skill has been denied.";
+    let denied = "Skill execution blocked by permission rules";
     for (kind, rule, opening) in [
         ("ask", "Skill", unanswered),
         ("ask", "Skill(notes29)", unanswered),

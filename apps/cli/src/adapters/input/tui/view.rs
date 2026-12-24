@@ -1309,6 +1309,7 @@ pub fn export(
     for entry in transcript {
         let entry = match entry {
             Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
+            Entry::Group(members) if grouped::silent(members) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) | Entry::CallError { shown: text, .. } => {
                 Entry::Refusal(redact(text))

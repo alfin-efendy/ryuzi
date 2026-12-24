@@ -339,9 +339,6 @@ fn workflow_commands_replay_the_recording() {
                         Some(rest.split_once(')')?.0.to_owned())
                     };
                     assert_eq!(rule(ours), rule(theirs), "{name}: {ours}");
-                } else if name == "p-skill-deny" {
-                    // Ryuzi's words for a Skill deny rule are those of every skill.
-                    assert!(ours.contains("denied"), "{ours}");
                 } else {
                     assert_eq!(ours, theirs, "{name} request {n}");
                 }
