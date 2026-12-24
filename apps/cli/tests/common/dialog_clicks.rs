@@ -16,6 +16,7 @@ use crate::common::shell::{
     exit_by_ctrl_c_twice, keys, quick, raw, row, sleep, text, wait_for, wait_gone, Capture, Probe,
     Step, PRODUCT, VERSION,
 };
+use crate::mouse::{queued, report};
 
 const FIXTURE: &str = "terminal/dialog-option-clicks-120x40.json";
 const MODEL: &str = "claude-opus-5-5";
@@ -156,14 +157,14 @@ impl Run {
 
     /// The report of the recorded case `name`, on the row `at` of Ryuzi's screen.
     fn report(&self, name: &str, at: i64) -> String {
-        let column = self.cell(name).1 + 1;
-        let press = format!("\x1b[<0;{column};{}", at + 1);
+        let column = self.cell(name).1;
+        let press = report(0, at, column, 'M');
         match self.case(name)["gesture"].str() {
-            "click" => format!("{press}M{press}m"),
+            "click" => press + &report(0, at, column, 'm'),
             "drag" => {
                 let to = &self.case(name)["to"];
-                let end = format!(";{};{}", to[1].integer() + 1, to[0].integer() + 1);
-                format!("{press}M\x1b[<32{end}M\x1b[<0{end}m")
+                let (row, column) = (to[0].integer(), to[1].integer());
+                press + &report(32, row, column, 'M') + &report(0, row, column, 'm')
             }
             other => panic!("{name}: gesture {other}"),
         }
@@ -611,24 +612,17 @@ const STAY: i64 = 37;
 /// The exit cases: Stay stays, and Exit, the launch's last click, exits with the resume hint.
 pub fn exit() {
     let (probe, workspace) = prepared(r#"{"theme":"auto","permissions":{"allow":["Bash"]}}"#);
-    let root = probe.dir("mock");
     let call = tool_use_script(
         "msg_bg",
         "toolu_bg",
         "Bash",
         r#"{"command":"sleep 90","description":"Wait in the background","run_in_background":true}"#,
     );
-    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
-    for (i, reply) in [call, text_script("msg_done", "STARTED_DONE")]
-        .iter()
-        .enumerate()
-    {
-        let path = root.join(format!("{i}.sse"));
-        fs::write(&path, reply).unwrap();
-        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
-    }
-    let mock =
-        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let mock = queued(
+        &probe,
+        MODEL,
+        &[call, text_script("msg_done", "STARTED_DONE")],
+    );
     let title = "Background work is running";
     let mut run = Run::new();
     let (go, done, idle) = (run.label("go"), run.label("done"), run.label("idle"));
@@ -669,18 +663,6 @@ pub fn exit() {
     mock.finish();
 }
 
-/// The Provider of the rewind cases, its replies in order.
-fn replies(probe: &Probe, scripts: &[String]) -> MockProvider {
-    let root = probe.dir("mock");
-    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
-    for (i, reply) in scripts.iter().enumerate() {
-        let path = root.join(format!("{i}.sse"));
-        fs::write(&path, reply).unwrap();
-        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
-    }
-    MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>())
-}
-
 /// Opens the confirmation of the newest point of /rewind.
 fn confirmation(run: &mut Run) {
     run.open("/rewind", "Enter to continue");
@@ -706,8 +688,9 @@ fn recorded_rows(run: &mut Run, name: &str, from: usize) {
 /// 'Never mind' and 'Restore conversation' are chosen.
 pub fn rewind() {
     let (probe, workspace) = prepared(r#"{"theme":"auto"}"#);
-    let mock = replies(
+    let mock = queued(
         &probe,
+        MODEL,
         &[
             text_script("msg_one", "REPLY_ONE"),
             text_script("msg_two", "REPLY_TWO"),
@@ -790,8 +773,9 @@ pub fn rewind_files() {
             r#"{{"file_path":{},"content":"NOTE\n"}}"#,
             common::json::quote(&note.display().to_string())
         );
-        let mock = replies(
+        let mock = queued(
             &probe,
+            MODEL,
             &[
                 tool_use_script("msg_write", "toolu_write", "Write", &input),
                 text_script("msg_done", "WRITE_DONE"),

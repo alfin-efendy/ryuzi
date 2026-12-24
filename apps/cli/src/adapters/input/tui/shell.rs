@@ -2763,7 +2763,7 @@ impl Shell<'_> {
             // (fixtures/terminal/screen-reader-120x40.json, firstWritten).
             console.start_inline()?;
             terminal::write(&format!(
-                "[?25h{}
+                "\x1b[?25h{}
 ",
                 reader.settings.banner()
             ))?;

@@ -2,6 +2,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/mouse.rs"]
+mod mouse;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
@@ -1072,11 +1074,11 @@ fn scroll_bindings_unbound_page_keys_in_classic() {
 /// A recorded SGR mouse report.
 fn sgr(mouse: &Json) -> String {
     let end = if mouse["release"].bool() { 'm' } else { 'M' };
-    format!(
-        "\x1b[<{};{};{}{end}",
+    mouse::report(
         mouse["button"].integer(),
-        mouse["column"].integer() + 1,
-        mouse["row"].integer() + 1
+        mouse["row"].integer(),
+        mouse["column"].integer(),
+        end,
     )
 }
 

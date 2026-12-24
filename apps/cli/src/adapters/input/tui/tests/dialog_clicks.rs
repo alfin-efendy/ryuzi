@@ -3,28 +3,9 @@
 use super::super::conversation::PromptFrame;
 use super::super::option_clicks::{ADDED_ROWS, SETTLE};
 use super::super::theme::THEMES;
-use super::option_clicks::row_of;
+use super::option_clicks::{click, click_text, row_of, SCREEN};
 use super::*;
 use crate::domain::permission::Launch;
-
-/// Presses and releases the left button on the 0-based cell at `at`, on a screen `height` rows
-/// tall, and returns the effects.
-fn click_on(
-    shell: &mut Shell,
-    (row, column): (usize, usize),
-    at: Instant,
-    height: usize,
-) -> Vec<Effect> {
-    let (row, column) = (row + 1, column + 1);
-    let reports = format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m");
-    (keys::Parser::default().push(&reports).into_iter())
-        .flat_map(|input| shell.input(input, at, WIDTH, height))
-        .collect()
-}
-
-fn click(shell: &mut Shell, cell: (usize, usize), at: Instant) -> Vec<Effect> {
-    click_on(shell, cell, at, HEIGHT)
-}
 
 /// Publishes the frame of the open dialog at `shown`.
 fn publish(shell: &mut Shell, shown: Instant) {
@@ -51,7 +32,7 @@ fn state(shell: &Shell, effects: &[Effect]) -> State {
 /// Whether the left button on `cell`, after the settle time, changes anything.
 fn acts(shell: &mut Shell, cell: (usize, usize), shown: Instant) -> bool {
     let before = (shell.conversation.panel(WIDTH), shell.transcript.clone());
-    let effects = click(shell, cell, shown + SETTLE);
+    let effects = click(shell, cell, SCREEN, shown + SETTLE);
     let after = (shell.conversation.panel(WIDTH), shell.transcript.clone());
     before != after || !effects.is_empty()
 }
@@ -102,8 +83,7 @@ fn a_click_on_a_theme_chooses_as_enter_on_it_does() {
             go(&mut shell, current, focus);
             let shown = Instant::now();
             publish(&mut shell, shown);
-            let row = row_of(&shell, label);
-            let effects = click(&mut shell, (row, 8), shown + SETTLE);
+            let effects = click_text(&mut shell, label, 8, SCREEN, shown + SETTLE);
             assert_eq!(state(&shell, &effects), keyed, "{label} {focused}");
         }
     }
@@ -155,7 +135,7 @@ fn a_dialog_takes_no_click_before_it_settled() {
     let row = row_of(&shell, "Dark mode");
     let open = shell.conversation.panel(WIDTH);
     // No frame was published.
-    click(&mut shell, (row, 8), start + Duration::from_secs(5));
+    click(&mut shell, (row, 8), SCREEN, start + Duration::from_secs(5));
     assert_eq!(shell.conversation.panel(WIDTH), open);
     let shown = start + Duration::from_secs(10);
     publish(&mut shell, shown);
@@ -164,6 +144,7 @@ fn a_dialog_takes_no_click_before_it_settled() {
     click(
         &mut shell,
         (row, 8),
+        SCREEN,
         shown + SETTLE - Duration::from_millis(1),
     );
     assert_eq!(shell.conversation.panel(WIDTH), open);
@@ -179,11 +160,11 @@ fn a_dialog_takes_no_click_before_it_settled() {
     assert_eq!(shell.conversation.panel(WIDTH), open);
     assert!(shell.selection.shown());
     // The click that clears the selection is a click like any other.
-    click(&mut shell, (row, 8), shown + Duration::from_secs(2));
+    click(&mut shell, (row, 8), SCREEN, shown + Duration::from_secs(2));
     assert!(!shell.conversation.modal());
     // The same dialog opened anew waits for its own frame.
     shell.enter("/theme");
-    click(&mut shell, (row, 8), shown + Duration::from_secs(9));
+    click(&mut shell, (row, 8), SCREEN, shown + Duration::from_secs(9));
     assert!(shell.conversation.modal());
 }
 
@@ -220,8 +201,13 @@ fn a_click_on_a_model_chooses_as_its_number_does() {
             }
             let shown = Instant::now();
             publish(&mut shell, shown);
-            let row = row_of(&shell, &format!("{number}. "));
-            let effects = click(&mut shell, (row, 40), shown + SETTLE);
+            let effects = click_text(
+                &mut shell,
+                &format!("{number}. "),
+                40,
+                SCREEN,
+                shown + SETTLE,
+            );
             assert_eq!(
                 (state(&shell, &effects), saved(&saves)),
                 keyed,
@@ -276,7 +262,7 @@ fn a_click_in_a_scrolled_model_list_reaches_the_row_it_shows() {
         let row = (screen.iter())
             .position(|row| row.contains(&format!("{number}. {id}")))
             .unwrap_or_else(|| panic!("{id}: {screen:#?}"));
-        click_on(&mut shell, (row, 8), shown + SETTLE, SHORT);
+        click(&mut shell, (row, 8), (WIDTH, SHORT), shown + SETTLE);
         assert!(!shell.conversation.modal(), "{id}");
         assert_eq!(saved(&saves), keyed, "{id}");
         assert_eq!(keyed, [format!("anthropic::{id}")], "{id}");
@@ -303,7 +289,7 @@ fn a_click_in_a_paged_model_list_reaches_the_row_it_shows() {
     let row = (screen.iter())
         .position(|row| row.contains("4. four"))
         .unwrap_or_else(|| panic!("{screen:#?}"));
-    click_on(&mut shell, (row, 8), shown + SETTLE, SHORT);
+    click(&mut shell, (row, 8), (WIDTH, SHORT), shown + SETTLE);
     assert_eq!(saved(&saves), ["anthropic::four"], "{screen:#?}");
 }
 
@@ -413,8 +399,7 @@ fn a_click_on_a_switch_confirmation_answers_as_its_number_does() {
             }
             let shown = Instant::now();
             publish(&mut shell, shown);
-            let row = row_of(&shell, choice);
-            let effects = click(&mut shell, (row, 100), shown + SETTLE);
+            let effects = click_text(&mut shell, choice, 100, SCREEN, shown + SETTLE);
             assert_eq!(
                 (state(&shell, &effects), saved(&saves)),
                 keyed,
@@ -472,8 +457,7 @@ fn compare<O: PartialEq + std::fmt::Debug>(
             }
             let shown = Instant::now();
             publish(&mut shell, shown);
-            let row = row_of(&shell, option);
-            let effects = click(&mut shell, (row, 8), shown + SETTLE);
+            let effects = click_text(&mut shell, option, 8, SCREEN, shown + SETTLE);
             assert_eq!(after(&shell, &effects), keyed, "{option} {focused}");
         }
     }
@@ -513,15 +497,14 @@ fn a_click_on_an_add_dir_choice_answers_as_enter_on_it_does() {
     // The choices are a new dialog: they take no click before they settled.
     let mut boot = Boot::default();
     let (mut shell, shown) = adding(&mut boot, false);
-    let row = row_of(&shell, "Yes, add it");
-    click(&mut shell, (row, 8), shown + SETTLE);
+    click_text(&mut shell, "Yes, add it", 8, SCREEN, shown + SETTLE);
     let choices = shell.conversation.panel(WIDTH);
     let row = row_of(&shell, "1. Yes, for this session");
-    click(&mut shell, (row, 8), shown + SETTLE + SETTLE);
+    click(&mut shell, (row, 8), SCREEN, shown + SETTLE + SETTLE);
     assert_eq!(shell.conversation.panel(WIDTH), choices);
     let next = shown + Duration::from_secs(1);
     publish(&mut shell, next);
-    click(&mut shell, (row, 8), next + SETTLE);
+    click(&mut shell, (row, 8), SCREEN, next + SETTLE);
     assert!(!shell.conversation.modal());
 }
 
@@ -632,8 +615,7 @@ fn rewind_clicks(label: &str, prompts: usize, chosen: &[(&str, char)], inputs: &
             }
             let shown = Instant::now();
             publish(&mut shell, shown);
-            let row = row_of(&shell, option);
-            let effects = click(&mut shell, (row, 8), shown + SETTLE);
+            let effects = click_text(&mut shell, option, 8, SCREEN, shown + SETTLE);
             assert_eq!(after(&shell, &effects, &scratch), keyed, "{option} {downs}");
         }
     }
@@ -653,11 +635,11 @@ fn rewind_clicks(label: &str, prompts: usize, chosen: &[(&str, char)], inputs: &
         let shown = Instant::now();
         publish(&mut shell, shown);
         let row = row_of(&shell, option);
-        click(&mut shell, (row, 8), shown + SETTLE);
+        click(&mut shell, (row, 8), SCREEN, shown + SETTLE);
         assert_eq!(shell.conversation.panel(WIDTH), arrowed, "{option}");
         // A click on the focused input sends nothing.
         publish(&mut shell, shown);
-        click(&mut shell, (row, 8), shown + Duration::from_secs(1));
+        click(&mut shell, (row, 8), SCREEN, shown + Duration::from_secs(1));
         assert_eq!(shell.conversation.panel(WIDTH), arrowed, "{option}");
     }
 }
@@ -691,8 +673,7 @@ fn a_click_on_the_fullscreen_offer_answers_it_only_in_fullscreen() {
     let mut shell = offered(&mut boot);
     let shown = Instant::now();
     publish(&mut shell, shown);
-    let row = row_of(&shell, "1. Yes, try it");
-    let effects = click(&mut shell, (row, 8), shown + SETTLE);
+    let effects = click_text(&mut shell, "1. Yes, try it", 8, SCREEN, shown + SETTLE);
     assert_eq!(effects, [Effect::TryFullscreen]);
     assert!(!shell.conversation.modal());
 
@@ -700,8 +681,7 @@ fn a_click_on_the_fullscreen_offer_answers_it_only_in_fullscreen() {
     let mut shell = offered(&mut boot);
     let shown = Instant::now();
     publish(&mut shell, shown);
-    let row = row_of(&shell, "2. Not now");
-    assert!(click(&mut shell, (row, 8), shown + SETTLE).is_empty());
+    assert!(click_text(&mut shell, "2. Not now", 8, SCREEN, shown + SETTLE).is_empty());
     assert!(!shell.conversation.modal());
 
     let mut boot = Boot::default();

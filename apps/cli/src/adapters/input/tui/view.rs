@@ -3517,7 +3517,7 @@ fn inverse_runs(text: &str, cells: &[(usize, usize, usize)], row: usize) -> Stri
         let to = to.unwrap_or(text.len());
         let pad = " ".repeat(end.saturating_sub(start.max(used)));
         text = format!(
-            "{}[7m{}{pad}[27m{}",
+            "{}\x1b[7m{}{pad}\x1b[27m{}",
             &text[..from],
             &text[from..to],
             &text[to..]

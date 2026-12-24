@@ -542,6 +542,24 @@ fn a_url_under_the_jump_pill_does_not_open() {
     assert!(!shell.screen().iter().any(|r| r.contains(pill)));
 }
 
+/// The shell the tests build has no stand-in until a test gives it one: a link it would open
+/// fails that test.
+#[test]
+#[should_panic(expected = "a test would open https://example.invalid/unopened")]
+fn a_clicked_link_without_a_stand_in_fails_the_test() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.links.vscode = false;
+    let line = "see https://example.invalid/unopened";
+    shell.transcript.push(result("/context", line));
+    let screen = shell.screen();
+    let row = screen.iter().position(|r| r.contains("see https")).unwrap();
+    let column = screen[row].find("https").unwrap();
+    let now = Instant::now();
+    click(&mut shell, 16, (row, column), now);
+    shell.tick(now + Duration::from_secs(1));
+}
+
 /// The pinned prompt covers the transcript's first row: what that row says opens nowhere.
 #[test]
 fn a_url_under_the_pinned_prompt_does_not_open() {

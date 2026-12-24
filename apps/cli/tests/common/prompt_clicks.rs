@@ -10,11 +10,12 @@ use std::path::Path;
 
 use crate::common;
 use crate::common::json::{quote, Json};
-use crate::common::mock::{text_script, tool_use_script, MockProvider};
+use crate::common::mock::{text_script, tool_use_script};
 use crate::common::shell::{
     exit_by_ctrl_c_twice, inverse_runs, keys, quick, raw, row, sleep, text, wait_for, wait_gone,
     Capture, Probe, Step, PRODUCT, VERSION,
 };
+use crate::mouse::{queued, report};
 
 const FIXTURE: &str = "terminal/prompt-option-clicks-120x40.json";
 const MODEL: &str = "claude-opus-5-5";
@@ -69,15 +70,8 @@ pub fn replay(names: &[&str]) {
     if let Some(settings) = launch.get("settings") {
         probe.write_settings(&settings.to_text());
     }
-    let root = probe.dir("mock");
-    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
-    for (i, reply) in turns.iter().flat_map(|turn| &turn.replies).enumerate() {
-        let path = root.join(format!("{i}.sse"));
-        fs::write(&path, reply).unwrap();
-        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
-    }
-    let mock =
-        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let scripts: Vec<String> = turns.iter().flat_map(|turn| turn.replies.clone()).collect();
+    let mock = queued(&probe, MODEL, &scripts);
     let log = probe.dir("clipboard").join("writes.jsonl");
     fs::write(&log, "").unwrap();
     let mut env = vec![
@@ -100,7 +94,10 @@ pub fn replay(names: &[&str]) {
         steps.extend(turn.steps(i));
     }
     // A click away from the prompts drops any selection, which Ctrl+C would copy.
-    steps.push(raw("clear", &report(&[(0, 2, 100, 'M'), (0, 2, 100, 'm')])));
+    steps.push(raw(
+        "clear",
+        &reports(&[(0, 2, 100, 'M'), (0, 2, 100, 'm')]),
+    ));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(
         &["--permission-mode", mode],
@@ -124,11 +121,11 @@ pub fn replay(names: &[&str]) {
     assert_eq!(requests.len(), expected, "{names:?}");
 }
 
-/// SGR mouse reports of `(button, row, column, end)`, rows and columns counted from 0.
-fn report(events: &[(u8, i64, i64, char)]) -> String {
+/// The reports of `(button, row, column, end)`, rows and columns counted from 0.
+fn reports(events: &[(u8, i64, i64, char)]) -> String {
     events
         .iter()
-        .map(|(button, row, column, end)| format!("\x1b[<{button};{};{}{end}", column + 1, row + 1))
+        .map(|&(button, row, column, end)| report(i64::from(button), row, column, end))
         .collect()
 }
 
@@ -328,7 +325,7 @@ impl Turn<'_> {
             let cell = |end: usize, axis: usize| select[end][axis].integer();
             steps.push(raw(
                 &label("select"),
-                &report(&[
+                &reports(&[
                     (0, cell(0, 0), cell(0, 1), 'M'),
                     (32, cell(1, 0), cell(1, 1), 'M'),
                     (0, cell(1, 0), cell(1, 1), 'm'),
@@ -379,7 +376,7 @@ impl Turn<'_> {
         let label = format!("click-{i}");
         let cell = &self.case["cell"];
         let (row, column) = (mapped(self.prompt, cell[0].integer()), cell[1].integer());
-        let click = |button| report(&[(button, row, column, 'M'), (button, row, column, 'm')]);
+        let click = |button| reports(&[(button, row, column, 'M'), (button, row, column, 'm')]);
         match self.case["gesture"].str() {
             "click" => vec![raw(&label, &click(0))],
             "ctrl" => vec![raw(&label, &click(16))],
@@ -388,7 +385,7 @@ impl Turn<'_> {
                 let (to_row, to_column) = (mapped(self.prompt, to[0].integer()), to[1].integer());
                 vec![raw(
                     &label,
-                    &report(&[
+                    &reports(&[
                         (0, row, column, 'M'),
                         (32, to_row, to_column, 'M'),
                         (0, to_row, to_column, 'm'),

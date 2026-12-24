@@ -15,6 +15,8 @@
 mod common;
 #[path = "common/dialog_clicks.rs"]
 mod dialog_clicks;
+#[path = "common/mouse.rs"]
+mod mouse;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 
@@ -393,11 +395,11 @@ fn asked(name: &str, presses: usize) -> (Capture, Vec<String>, Json) {
         .map(|step| {
             let mouse = &step["input"][0]["mouse"];
             let end = if mouse["release"].bool() { 'm' } else { 'M' };
-            let report = format!(
-                "\x1b[<{};{};{}{end}",
+            let report = mouse::report(
                 mouse["button"].integer(),
-                mouse["column"].integer() + 1,
-                mouse["row"].integer() + 1
+                mouse["row"].integer(),
+                mouse["column"].integer(),
+                end,
             );
             raw(step["label"].str(), &report)
         })
@@ -1665,10 +1667,8 @@ fn copy_soft_wraps(name: &str) {
     // before it is not the second of a double click, and before the exit keys so that they exit.
     let clear = "\x1b[<0;101;5M\x1b[<0;101;5m";
     for drag in drags {
-        let report = |button: u8, end: char, at: &Json| {
-            let (row, column) = (at[0].integer(), at[1].integer());
-            format!("[<{button};{};{}{end}", column + 1, row + 1)
-        };
+        let report =
+            |button, end, at: &Json| mouse::report(button, at[0].integer(), at[1].integer(), end);
         let (from, to) = (&drag["from"], &drag["to"]);
         let sent = [
             report(0, 'M', from),

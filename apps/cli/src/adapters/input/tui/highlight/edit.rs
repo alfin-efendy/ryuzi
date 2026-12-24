@@ -14,6 +14,7 @@ use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use super::super::javascript;
 use super::super::theme::{self, Level};
 use super::registry;
 use super::runtime::{Node, Reason, Tokens};
@@ -574,7 +575,7 @@ fn foregrounds(
         .into_iter()
         .map(|(text, path)| {
             let scope = match path.last().copied() {
-                Some("keyword") if STORAGE.contains(&text.trim_matches(js_space)) => {
+                Some("keyword") if STORAGE.contains(&text.trim_matches(javascript::space)) => {
                     Some("_storage")
                 }
                 scope => scope,
@@ -1017,14 +1018,14 @@ pub(in crate::adapters::input::tui) fn token(value: &str) -> Token {
     fn space(text: &str) -> &str {
         let mut chars = text.chars();
         match chars.next() {
-            Some(c) if js_space(c) => chars.as_str(),
+            Some(c) if javascript::space(c) => chars.as_str(),
             _ => text,
         }
     }
     fn trailing(text: &str) -> &str {
         let mut chars = text.chars();
         match chars.next_back() {
-            Some(c) if js_space(c) => chars.as_str(),
+            Some(c) if javascript::space(c) => chars.as_str(),
             _ => text,
         }
     }
@@ -1081,21 +1082,6 @@ const ANSI: [&str; 16] = [
     "cyanBright",
     "whiteBright",
 ];
-
-/// Whether `c` is JavaScript's white space: `\s` and what `trim` removes.
-fn js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
 
 /// `paint` as a cell colour in `mode`: a true colour keeps its value only at true colours and
 /// goes to the 256-colour palette otherwise, as the Edit renderer quantises it (`we`).
@@ -1398,7 +1384,7 @@ fn tokens(text: &str) -> Vec<&str> {
             0
         } else if word.is_match(c.encode_utf8(&mut [0; 4])) {
             1
-        } else if js_space(c) {
+        } else if javascript::space(c) {
             2
         } else {
             0
@@ -1423,7 +1409,7 @@ fn words(text: &str) -> Vec<&str> {
         };
         if word {
             1
-        } else if e != 10 && e != 13 && js_space(c) {
+        } else if e != 10 && e != 13 && javascript::space(c) {
             2
         } else {
             0
