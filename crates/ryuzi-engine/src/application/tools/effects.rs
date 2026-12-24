@@ -321,6 +321,11 @@ pub trait Effects {
     fn patterns(&self) -> crate::domain::json_schema::Patterns {
         |_, _, _| Ok(true)
     }
+    /// What fits a picture a Read or a tool server brings in to the limits (ADR 0095): without a
+    /// codec, every picture goes as it is.
+    fn pictures(&self) -> crate::domain::image::Fit {
+        crate::domain::image::as_it_is
+    }
     /// The custom workflows a Workflow call's `name` can run from `cwd`, as print mode (`print`)
     /// or the shell reads them (F12 R66, ticket 45): none without a file system.
     fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
@@ -734,6 +739,9 @@ impl Effects for Box<dyn Effects + Send> {
     }
     fn patterns(&self) -> crate::domain::json_schema::Patterns {
         (**self).patterns()
+    }
+    fn pictures(&self) -> crate::domain::image::Fit {
+        (**self).pictures()
     }
 
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {

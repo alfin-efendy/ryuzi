@@ -1066,6 +1066,16 @@ pub fn run_with_hooks<E: Effects>(
             moves.extend(actions.take_moved());
             // Keep Read attachments in discovery order after the whole batch.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
+                // The size of a picture the Read scaled down comes first, a text after its
+                // result (tests/fixtures/context/read-tool-results-more-print.json, PNG larger
+                // than 2000 pixels).
+                if let Some(note) = actions.take_pictured() {
+                    let note = vec![Content::Text(note)];
+                    if actions.judged().entrypoint == Entrypoint::Shell {
+                        record(&Message::UserBlocks(note.clone()), None)?;
+                    }
+                    reminders.extend(note);
+                }
                 found_skills.extend(actions.discover_skills(call, &mut announcements));
                 let attached = actions.after_read(call);
                 if actions.tap.is_some() {

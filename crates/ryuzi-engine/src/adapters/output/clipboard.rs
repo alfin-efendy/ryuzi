@@ -58,11 +58,12 @@ pub fn text_arguments() -> [&'static str; 4] {
     ["-NoProfile", "-NonInteractive", "-Command", TEXT_COMMAND]
 }
 
-/// The clipboard's image, else its text, else nothing. The image is saved in
+/// The clipboard's image, scaled to the limits ([`pasted`]), else its text, else nothing. The
+/// image is saved in
 /// `<temporary>/ryuzi-paste-<32 hex digits>/clipboard.png`, the comparator's `claude-paste-`
 /// folder under Ryuzi's name (ADR 0019), which is removed with the file once read.
 pub fn read() -> Clipboard {
-    if let Some(image) = read_image() {
+    if let Some(image) = read_image().and_then(pasted) {
         return Clipboard::Image(image);
     }
     let text = if cfg!(windows) {
@@ -112,6 +113,17 @@ fn read_image() -> Option<Vec<u8>> {
 #[cfg(not(windows))]
 fn read_image() -> Option<Vec<u8>> {
     None
+}
+
+/// The clipboard's picture as a paste keeps it: scaled to the limits when a side is over them;
+/// none, as if the clipboard held no picture, when it cannot be sent (chunk-5kd81x6n.js `EJe`;
+/// ADR 0095).
+fn pasted(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    match super::picture::scale(&bytes) {
+        Ok(Some(fitted)) => Some(fitted.bytes),
+        Ok(None) => Some(bytes),
+        Err(_) => None,
+    }
 }
 
 fn read_text(system: System) -> Option<String> {
@@ -256,12 +268,15 @@ pub fn media_type(bytes: &[u8]) -> &'static str {
 }
 
 /// An image file's bytes as a request carries them: its media type and its bytes in base64,
-/// unchanged. The comparator scales an image larger than its limit down (3000x1200 was sent as
-/// 2000x800); Ryuzi has no image codec and sends every image as it was pasted.
+/// fitted to the limits, so one over 512,000 bytes goes as a JPEG (chunk-2x0z8mdn.js `qI`; ADR
+/// 0095), else unchanged.
 pub fn image(bytes: &[u8]) -> Image {
-    Image {
-        media_type: media_type(bytes).to_owned(),
-        data: STANDARD.encode(bytes),
+    match super::picture::fit(bytes) {
+        Ok(Some(fitted)) => fitted.image(),
+        _ => Image {
+            media_type: media_type(bytes).to_owned(),
+            data: STANDARD.encode(bytes),
+        },
     }
 }
 
@@ -439,6 +454,34 @@ mod tests {
         let mostly = "\u{fffd}".repeat(4) + &"x".repeat(40);
         assert!(binary(&mostly));
         assert!(!binary(&"x".repeat(40)));
+    }
+
+    /// A PNG of `width` by `height` pixels of one colour.
+    fn solid_png(width: u32, height: u32) -> Vec<u8> {
+        let pixels = image::RgbImage::from_pixel(width, height, image::Rgb([40, 90, 160]));
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgb8(pixels)
+            .write_with_encoder(image::codecs::png::PngEncoder::new(&mut bytes))
+            .unwrap();
+        bytes
+    }
+
+    /// A pasted picture over 2000 pixels on a side is kept scaled down, as the reference keeps the
+    /// picture it read (chunk-5kd81x6n.js `EJe`; the recorded 3000x1200 went as a 2000x800 PNG,
+    /// tests/fixtures/terminal/image-paste-120x40.json, `images.big`), and sent so; one within the
+    /// limit is kept as it is, and one that cannot be sent is no picture.
+    #[test]
+    fn a_pasted_picture_over_the_limit_is_kept_scaled() {
+        let big = solid_png(3000, 12);
+        let kept = pasted(big.clone()).unwrap();
+        let size = crate::domain::image::size(&kept).map(|size| (size.width, size.height));
+        assert_eq!((media_type(&kept), size), ("image/png", Some((2000, 8))));
+        assert_eq!(image(&big).data, STANDARD.encode(&kept));
+        let small = solid_png(60, 30);
+        assert_eq!(pasted(small.clone()), Some(small));
+        let mut broken = big;
+        broken.truncate(broken.len() / 2);
+        assert_eq!(pasted(broken), None);
     }
 
     #[test]

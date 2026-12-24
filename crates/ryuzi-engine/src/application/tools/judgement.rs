@@ -829,6 +829,7 @@ impl<E: Effects> Actions<E> {
             arrivals: std::sync::mpsc::channel(),
             worktree: None,
             moved: None,
+            pictured: None,
             workflows: Default::default(),
             mcp_tasks: Default::default(),
             workflow_agents: None,

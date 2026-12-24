@@ -157,6 +157,9 @@ pub struct Actions<E: Effects> {
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
+    /// What the Model is told beside the picture the last Read scaled down
+    /// ([`Actions::take_pictured`]).
+    pictured: Option<String>,
     /// The Session's workflow runs.
     workflows: workflow::Runs,
     /// What starts the agents of a workflow run on the Session's shared child runner, and how

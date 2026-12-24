@@ -47,6 +47,9 @@ oxiarc-lzw.workspace = true
 # QuickJS for workflow scripts (ADR 0088), at the version and with the features of the shell's
 # highlighter (ADR 0085), which keeps an engine of its own.
 rquickjs = "0.15.0"
+# Pictures scaled to the reference's limits before they enter a conversation (ADR 0095): the four
+# formats the reference sends, nothing else.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [target.'cfg(unix)'.dependencies]
 # Poll and count raw terminal bytes at a screen handoff.
