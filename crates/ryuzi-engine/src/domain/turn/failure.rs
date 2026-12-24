@@ -34,8 +34,16 @@ pub const INVALID_KEY: &str = "Invalid API key · Fix external API key";
 /// (retry-notice-terminal-stderr.json) and a connection that failed; Ryuzi's own reason for
 /// other failures.
 pub fn reason(error: &TurnError) -> Cow<'_, str> {
+    reason_in(error, false)
+}
+
+/// [`reason`], in a client that has `/compact` when `compact` is set: the shell.
+pub fn reason_in(error: &TurnError, compact: bool) -> Cow<'_, str> {
     match error {
         TurnError::Failed(reason) | TurnError::Invalid(reason) => Cow::Borrowed(reason),
+        TurnError::Answered(answer) if many_image_refusal(answer) => {
+            Cow::Owned(many_images(&answer.message, compact))
+        }
         TurnError::Answered(answer) => Cow::Owned(answered(answer)),
         TurnError::Overloaded(answer) => Cow::Owned(format!(
             "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually \
@@ -117,6 +125,37 @@ fn answered(answer: &Answer) -> String {
             gateway(answer)
         ),
         _ => format!("API Error: {status} {message}"),
+    }
+}
+
+/// Whether `answer` refuses a request for a picture over the many-image limit (chunk-apeq4vjx.js,
+/// `Vro`).
+fn many_image_refusal(answer: &Answer) -> bool {
+    answer.status == 400
+        && answer.message.contains("image dimensions exceed")
+        && answer.message.contains("many-image")
+}
+
+/// The comparator's message for a request still refused for a picture over the many-image limit
+/// once no picture is left to replace: the limit when `message` names it, then `/compact` in a
+/// client that has it (`compact`), else a new Session (chunk-apeq4vjx.js, `Ijs` and `p4o`).
+fn many_images(message: &str, compact: bool) -> String {
+    let limit = message
+        .split_once("many-image requests: ")
+        .and_then(|(_, rest)| {
+            let digits = &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()];
+            let named = !digits.is_empty() && rest[digits.len()..].starts_with(" pixels");
+            named.then(|| format!(" ({digits}px)"))
+        })
+        .unwrap_or_default();
+    let opening = format!(
+        "An image in the conversation exceeds the dimension limit for many-image requests{limit}."
+    );
+    match compact {
+        true => format!(
+            "{opening} Run /compact to remove old images from context, or start a new session."
+        ),
+        false => format!("{opening} Start a new session with fewer images."),
     }
 }
 
@@ -337,5 +376,44 @@ mod tests {
         let mut own = answer(500, "Internal server error");
         own.gateway = None;
         assert!(reason(&TurnError::Answered(own)).ends_with("try again in a moment."));
+    }
+
+    /// A request still refused for a picture over the many-image limit, once no picture is left
+    /// to replace, reads as the comparator's message: the shell names `/compact`, print mode a
+    /// new Session (chunk-apeq4vjx.js, `Ijs` and `p4o`). Without the limit in the message it
+    /// names none.
+    #[test]
+    fn a_refusal_for_many_images_names_the_way_out() {
+        let refused = TurnError::Answered(answer(
+            400,
+            "messages.53.content.1.image.source.base64.data: At least one of the image dimensions \
+             exceed max allowed size for many-image requests: 3000 pixels",
+        ));
+        let opening =
+            "An image in the conversation exceeds the dimension limit for many-image requests";
+        assert_eq!(
+            reason(&refused),
+            format!("{opening} (3000px). Start a new session with fewer images.")
+        );
+        assert_eq!(
+            reason_in(&refused, true),
+            format!(
+                "{opening} (3000px). Run /compact to remove old images from context, or start a \
+                 new session."
+            )
+        );
+        let unnamed = TurnError::Answered(answer(
+            400,
+            "image dimensions exceed max allowed size for many-image requests",
+        ));
+        assert_eq!(
+            reason(&unnamed),
+            format!("{opening}. Start a new session with fewer images.")
+        );
+        let other = TurnError::Answered(answer(400, "image exceeds 5 MB maximum"));
+        assert_eq!(
+            reason_in(&other, true),
+            "API Error: 400 image exceeds 5 MB maximum"
+        );
     }
 }
