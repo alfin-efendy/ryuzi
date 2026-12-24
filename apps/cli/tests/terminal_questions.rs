@@ -1755,3 +1755,64 @@ fn prompt_clicks_drags_and_modes() {
     prompt_clicks::replay(&["single-classic"]);
     prompt_clicks::replay(&["single-clicks-off"]);
 }
+
+/// option-label-urls-120x40.json, label_ctrl: the recorded Ctrl+click on the URL in an option's
+/// label answers the question with it. No browser starts (RYUZI_NO_BROWSER).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prompt_click_on_a_url_in_an_option_label() {
+    let fixture = common::fixture("terminal/option-label-urls-120x40.json");
+    let case = &fixture["cases"]["label_ctrl"];
+    let input = r#"{"questions":[{"question":"Which link?","header":"Link","multiSelect":false,"options":[{"label":"https://example.invalid/a","description":"The first one"},{"label":"Blue","description":"The cold one"}]}]}"#;
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let replies = [
+        tool_use_script("msg_0", "toolu_q", "AskUserQuestion", input),
+        text_script("msg_1", "LINK-DONE"),
+    ];
+    let mut args = Vec::new();
+    for (i, script) in replies.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("RYUZI_NO_BROWSER", "1".to_owned()),
+    ];
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt-text", "Ask me."),
+        keys("prompt-enter", &["Enter"]),
+        wait_for("question", "4. Chat about this"),
+        // A prompt takes no click in its first 300 ms.
+        sleep("settle", 400),
+        raw("click", case["write"].str()),
+        wait_for("done", "LINK-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &env,
+    );
+    assert_eq!(capture.exit_code(), 0);
+    // The click's row is the recorded one.
+    let clicked = case["cell"][0].integer() as usize;
+    assert_eq!(
+        row(capture.screen("question"), clicked),
+        "❯ 1. https://example.invalid/a"
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let body: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let result = &body["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(result["content"], case["toolResults"][0]["content"].str());
+}

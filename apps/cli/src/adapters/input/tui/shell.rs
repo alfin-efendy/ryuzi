@@ -15,6 +15,7 @@ use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
+use super::grouped;
 use super::joined::Joined;
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
@@ -1289,37 +1290,45 @@ impl Shell<'_> {
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
                 if pressed && !self.selection.shown() {
-                    // A click on a link passes through an openable result, which it neither
-                    // opens nor closes, and only Ctrl or Alt open the link
-                    // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
                     // A click whose press brought the window to the front chooses no option
                     // and opens no link (window-activation-clicks-120x40.json).
                     let activating = self.selection.activating;
-                    if let Some(url) = link {
-                        if mouse.ctrl_or_alt && !activating {
-                            self.links.click(url, now);
+                    let clicked = match option {
+                        Some((row, height)) => {
+                            let read = after_prompt.filter(|_| !activating);
+                            self.conversation.click_option(
+                                (row, mouse.column),
+                                (width, height),
+                                read,
+                                &mut self.composer,
+                                &mut self.transcript,
+                            )
                         }
-                        return None;
-                    }
-                    if let Some((row, height)) = option {
-                        let cell = (row, mouse.column);
-                        let screen = (width, height);
-                        let read = after_prompt.filter(|_| !activating);
-                        let transcript = &mut self.transcript;
-                        let composer = &mut self.composer;
-                        match (self.conversation)
-                            .click_option(cell, screen, read, composer, transcript)
-                        {
-                            Clicked::Nothing => {}
-                            // The next press there is a first click.
-                            Clicked::Stray => self.selection.other_press(),
-                            // As a key does.
-                            Clicked::Taken => {
-                                self.panel_scroll = 0;
-                                self.list_start = None;
+                        None => Clicked::Nothing,
+                    };
+                    // An option takes the click before a link its words show, also when it
+                    // drops it (chunk-jejvrp4j.js `handleMouseEvent`, "unhandled";
+                    // fixtures/terminal/option-label-urls-120x40.json).
+                    match clicked {
+                        // A click on a link passes through an openable result, which it
+                        // neither opens nor closes, and only Ctrl or Alt open the link
+                        // (chunk-95501bc6.js `Xx`; fixtures/terminal/url-clicks-120x40.json).
+                        Clicked::Nothing => {
+                            if let Some(url) = link {
+                                if mouse.ctrl_or_alt && !activating {
+                                    self.links.click(url, now);
+                                }
+                                return None;
                             }
-                            Clicked::Enter => return Some(Input::Key(Key::Enter)),
                         }
+                        // The next press there is a first click.
+                        Clicked::Stray => self.selection.other_press(),
+                        // As a key does.
+                        Clicked::Taken => {
+                            self.panel_scroll = 0;
+                            self.list_start = None;
+                        }
+                        Clicked::Enter => return Some(Input::Key(Key::Enter)),
                     }
                     match target.filter(|_| !below) {
                         Some(Target::Result(entry)) => {
@@ -3068,13 +3077,7 @@ impl Shell<'_> {
             if !rows.is_empty() {
                 rows.push(String::new());
             }
-            rows.append(
-                Entry::Submitted {
-                    line,
-                    result: Vec::new(),
-                }
-                .laid(width, false, false),
-            );
+            rows.append(view::queued_rows(line, width));
         }
         if queued && self.conversation.mcp_startup.is_none() {
             placeholder = Some("Press up to edit queued messages");
@@ -3482,7 +3485,7 @@ impl Shell<'_> {
                     .transcript
                     .last()
                     .filter(|entry| {
-                        matches!(entry, Entry::Group(_))
+                        matches!(entry, Entry::Group(members) if !grouped::silent(members))
                             && !frame.detailed
                             && self.conversation.turn_running()
                             && !self.conversation.folding()
@@ -3515,29 +3518,33 @@ impl Shell<'_> {
                         *drawn += 1;
                     }
                 }
-                printed.extend(
-                    entries
-                        .iter()
-                        .filter(|entry| {
-                            !matches!(
-                                entry,
-                                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
-                            )
-                        })
-                        .flat_map(|entry| {
-                            let mut rows = match entry {
-                                Entry::Reply { text, .. } => view::classic_reply_rows(
-                                    text,
-                                    width,
-                                    frame.colours,
-                                    frame.plain_code,
-                                ),
-                                _ => entry.transcript_rows(width, frame.verbose, true),
-                            };
-                            rows.push(String::new());
-                            rows
-                        }),
-                );
+                let shown = entries.iter().filter(|entry| match entry {
+                    Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => false,
+                    Entry::Group(members) => !grouped::silent(members),
+                    _ => true,
+                });
+                for entry in shown {
+                    // A call's own error goes under what precedes it, over the blank row printed
+                    // after that.
+                    if matches!(entry, Entry::CallError { .. })
+                        && !frame.detailed
+                        && printed.pop().is_none()
+                        && !switching
+                        && drawing.printed > 0
+                    {
+                        *drawn += 1;
+                    }
+                    printed.extend(match entry {
+                        Entry::Reply { text, .. } => {
+                            view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
+                        }
+                        Entry::Submitted { .. } => {
+                            view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
+                        }
+                        _ => entry.transcript_rows(width, frame.verbose, true),
+                    });
+                    printed.push(String::new());
+                }
                 // The detailed frame replaces even the rows already printed above the draft.
                 if frame.detailed {
                     *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
@@ -3593,7 +3600,7 @@ impl Shell<'_> {
                     call: self.conversation.reader_call(),
                     digits,
                     permission: numbered == Some(true),
-                    draft: (draft.text(), wrap::cells(&before)),
+                    draft: (draft.text(), before),
                     question: self.conversation.reader_question(),
                     group: self.conversation.reader_group(
                         Instant::now(),

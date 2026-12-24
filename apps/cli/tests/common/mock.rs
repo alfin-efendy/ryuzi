@@ -154,6 +154,31 @@ pub fn tool_use_script(message: &str, id: &str, name: &str, input: &str) -> Stri
     script(&events)
 }
 
+/// A queued mock script (`--queue-events`) of one reply holding a tool_use block for each
+/// (id, name, input) of `calls`, then `tool_use` as the stop reason: 3 + 3 * `calls` events.
+pub fn tool_uses_script(message: &str, calls: &[(&str, &str, &str)]) -> String {
+    let mut events = vec![format!(
+        r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+    )];
+    for (index, (id, name, input)) in calls.iter().enumerate() {
+        events.extend([
+            format!(
+                r#"{{"type":"content_block_start","index":{index},"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+            ),
+            format!(
+                r#"{{"type":"content_block_delta","index":{index},"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+                quote(input)
+            ),
+            format!(r#"{{"type":"content_block_stop","index":{index}}}"#),
+        ]);
+    }
+    events.extend([
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
+        r#"{"type":"message_stop"}"#.to_owned(),
+    ]);
+    script(&events)
+}
+
 /// A queued mock script (`--queue-events`) of one text block, `text`, ending the turn: the
 /// default stream's shape with the text in one delta.
 pub fn text_script(message: &str, text: &str) -> String {

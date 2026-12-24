@@ -1797,7 +1797,9 @@ pub(super) fn denial_text(tool: &str, denial: &Denial) -> String {
             "Execute skill: {name}. This skill declares tools of its own, so a person has to \
              approve loading it, and nobody can be asked here."
         ),
-        Denial::SkillRule => denied(tool),
+        // fixtures/terminal/grouped-other-tools-120x40.json, skilldeny, and
+        // fixtures/background/workflow-commands-print.json, p-skill-deny.
+        Denial::SkillRule => "Skill execution blocked by permission rules".to_owned(),
         Denial::Command(command) | Denial::Redirection { command, .. } => {
             denied(&format!("Bash with command {command}"))
         }

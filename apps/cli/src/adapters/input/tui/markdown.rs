@@ -4,7 +4,8 @@
 //! markers removed (a link shows its text), bullets as '- ' and numbered items renumbered from
 //! the list's first, a nested list one column past its parent's marker, fenced and indented code
 //! without its fences or indentation, a block quote after '▎ ', and a table drawn with
-//! box-drawing lines, a rule between every two rows.
+//! box-drawing lines, a rule between every two rows. On the screen a table is fitted to the
+//! terminal ([`fit::table`]).
 //!
 //! The rows are laid out as the comparator's reply component lays them out (chunk-jqy333nh.js):
 //! paragraphs, headings, code and blank lines gather into one text, each source line of which
@@ -30,6 +31,8 @@
 //! share one allowance of highlighting work, in their order ([`Message`]).
 //!
 //! [`reply_block`]: super::highlight::reply::reply_block
+
+mod fit;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
@@ -64,7 +67,7 @@ pub(super) fn joined_rows(text: &str, width: usize) -> (Vec<String>, Vec<(usize,
         theme: Some("dark"),
         level: Level::None,
     };
-    let (rows, _, copying) = layout(text, width, width, false, code);
+    let (rows, _, copying) = layout(text, width, width, false, code, Tables::Natural);
     (rows, copying.joins)
 }
 
@@ -77,6 +80,8 @@ pub enum Mark {
     Language,
     Struck,
     Syntax(Style),
+    /// A label of a table drawn as a list.
+    Bold,
     /// A hidden character's marker (RYUZI_SHOW_HIDDEN_CHARACTERS).
     Hidden,
     Edit(Style),
@@ -181,8 +186,16 @@ pub fn marked_with(
     struck: bool,
     highlighting: Code,
 ) -> (Vec<String>, Vec<Vec<Marked>>) {
-    let (rows, marks, _) = layout(text, width, prose, struck, highlighting);
+    let (rows, marks, _) = layout(text, width, prose, struck, highlighting, Tables::Natural);
     (rows, marks)
+}
+
+/// The widths a table's columns take: their widest cells, as a plan and the screen reader draw
+/// them, or what fits the terminal ([`fit::table`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tables {
+    Natural,
+    Fitted,
 }
 
 /// The reply's rows, the marks of their cells and what a selection copies of them.
@@ -192,6 +205,7 @@ pub(super) fn layout(
     prose: usize,
     struck: bool,
     highlighting: Code,
+    tables: Tables,
 ) -> (Vec<String>, Vec<Vec<Marked>>, Copying) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
@@ -228,9 +242,18 @@ pub(super) fn layout(
             reply.marked(&inline_marked(title, struck), 2);
             skip(&lines, at + 1, str::is_empty)
         } else if is_table(&lines, at) {
-            let (rows, next) = table(&lines, at);
-            reply.block(rows, Drawn::Block);
-            next
+            match tables {
+                Tables::Natural => {
+                    let (rows, next) = table(&lines, at);
+                    reply.block(rows, Drawn::Block);
+                    next
+                }
+                Tables::Fitted => {
+                    let (rows, next) = fit::table(&lines, at, reply.code_width, struck);
+                    reply.nested(rows, Drawn::Block, "");
+                    next
+                }
+            }
         } else if quote(line).is_some() {
             let end = skip(&lines, at, |line| quote(line).is_some());
             let held = lines[at..end]

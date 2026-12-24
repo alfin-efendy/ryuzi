@@ -1,0 +1,588 @@
+{
+ "case": "wrapped-rows-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "f7c3eb8b-4456-4944-ae08-f2cc34158961",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-117 (driver/f02_117_cases.py, label f02-117; this file is built by driver/f02_117_build.py). Fresh trusted workspace, seeded profile, loopback scripted Provider; a title request gets 'ok'. The workspace's .claude/settings.local.json allows Bash and Read. Settings {\"theme\":\"auto\"} for the -full cases (the fullscreen renderer), with \"tui\":\"default\" for the -classic cases. NO_COLOR is set but for the colour- cases, which keep each snapshot's cell styles.",
+  "calls-: one prompt 'Run them.' whose Turn makes the calls of toolUses, then answers. opened is the screen after a click on row 8, detailed the screen after Ctrl+O, run the classic screen after the Turn.",
+  "echo- and colour-: each line of inputs typed and submitted with Enter (a '\\n' is typed with Ctrl+J), pathlike the screen after the last, detailed after Ctrl+O. The workspace holds .claude/commands/probe.md with 'Probe $ARGUMENTS'.",
+  "runCells is the length of the run folder written <run>. Blank rows are left out; trailing blanks trimmed; the completion row is {completion} and a reply's time {time}."
+ ],
+ "coverage": [
+  "Not recorded: the verbose-output setting, a queued command, the screen-reader mode (its rows are recorded elsewhere) and a wrapped call of a tool other than Bash and Read."
+ ],
+ "toolUses": {
+  "calls": [
+   {
+    "name": "Bash",
+    "input": {
+     "command": ": tri01 tri02 tri03 tri04 tri05 tri06 tri07 tri08 tri09 tri10 tri11 tri12 tri13 tri14 tri15 tri16 tri17 tri18 tri19 tri20 tri21 tri22 tri23 tri24 tri25 tri26 tri27 tri28 tri29 tri30 tri31 tri32 tri33 tri34 tri35 tri36 tri37 tri38 tri39 tri40 tri41 tri42 tri43 tri44 tri45 tri46 tri47 tri48 tri49 tri50"
+    }
+   },
+   {
+    "name": "Bash",
+    "input": {
+     "command": ": two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18 two19 two20 two21 two22 two23 two24"
+    }
+   },
+   {
+    "name": "Read",
+    "input": {
+     "file_path": "{workspace}\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt"
+    }
+   },
+   {
+    "name": "Bash",
+    "input": {
+     "command": ": first line\n: second sec01 sec02 sec03 sec04 sec05 sec06 sec07 sec08 sec09 sec10 sec11 sec12 sec13 sec14 sec15 sec16 sec17 sec18 sec19 sec20 sec21 sec22 sec23 sec24\n: third line"
+    }
+   }
+  ],
+  "more": [
+   {
+    "name": "Bash",
+    "input": {
+     "command": "cat read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt"
+    }
+   },
+   {
+    "name": "Bash",
+    "input": {
+     "command": ": err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18 err19 err20 err21 err22 err23 err24; exit 3"
+    }
+   }
+  ]
+ },
+ "inputs": {
+  "echo": [
+   "/effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16",
+   "/effort qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+   "/probe skl01 skl02 skl03 skl04 skl05 skl06 skl07 skl08 skl09 skl10 skl11 skl12 skl13 skl14 skl15 skl16 skl17 skl18 skl19 skl20 skl21 skl22 skl23 skl24",
+   "pro01 pro02 pro03 pro04 pro05 pro06 pro07 pro08 pro09 pro10 pro11 pro12 pro13 pro14 pro15 pro16 pro17 pro18 pro19 pro20 pro21 pro22 pro23 pro24 pro25 pro26",
+   "/nodir/file.txt pth01 pth02 pth03 pth04 pth05 pth06 pth07 pth08 pth09 pth10 pth11 pth12 pth13 pth14 pth15 pth16 pth17 pth18 pth19 pth20 pth21 pth22 pth23 pth24"
+  ],
+  "colour": [
+   "/effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11 arg12 arg13 arg14 arg15 arg16",
+   "/probe one01 one02 one03 one04 one05 one06 one07 one08 one09 one10 one11 one12 one13 one14 one15 one16 one17 one18 one19 one20 one21 one22 one23 one24\nnxt01 nxt02 nxt03 nxt04 nxt05 nxt06 nxt07 nxt08 nxt09 nxt10 nxt11 nxt12 nxt13 nxt14 nxt15 nxt16 nxt17 nxt18 nxt19 nxt20 nxt21 nxt22 nxt23 nxt24 nxt25 nxt26"
+  ]
+ },
+ "cases": [
+  {
+   "name": "calls-full",
+   "runCells": 67,
+   "snapshots": {
+    "opened": {
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run them.",
+      "8": "● Bash(: tri01 tri02 tri03 tri04 tri05 tri06 tri07 tri08 tri09 tri10 tri11 tri12 tri13 tri14 tri15 tri16 tri17 tri18",
+      "9": "  tri19 tri20 tri21 tri22 tri23 tri24 tri25 tri26 tri27 tri28 tri29 tri30 tri31 tri32 tri33 tri34 tri35 tri36 tri37",
+      "10": "  tri38 tri39 tri40 tri41 tri42 tri43 tri44 tri45 tri46 tri47 tri48 tri49 tri50)",
+      "11": "  ⎿  (No output)",
+      "13": "● Bash(: two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18",
+      "14": "  two19 two20 two21 two22 two23 two24)",
+      "15": "  ⎿  (No output)",
+      "17": "● Read(<run>\\ws\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "18": "  nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)",
+      "19": "  ⎿  Read 2 lines",
+      "21": "● Bash(: first line",
+      "22": "  : second sec01 sec02 sec03 sec04 sec05 sec06 sec07 sec08 sec09 sec10 sec11 sec12 sec13 sec14 sec15 sec16 sec17 sec18",
+      "23": "  sec19 sec20 sec21 sec22 sec23 sec24",
+      "24": "  : third line)",
+      "25": "  ⎿  (No output)",
+      "28": "● CALLS-DONE",
+      "30": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    "detailed": {
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run them.",
+      "8": "● Bash(: tri01 tri02 tri03 tri04 tri05 tri06 tri07 tri08 tri09 tri10 tri11 tri12 tri13 tri14 tri15 tri16 tri17 tri18",
+      "9": "      tri19 tri20 tri21 tri22 tri23 tri24 tri25 tri26 tri27 tri28 tri29 tri30 tri31 tri32 tri33 tri34 tri35 tri36 tri37",
+      "10": "      tri38 tri39 tri40 tri41 tri42 tri43 tri44 tri45 tri46 tri47 tri48 tri49 tri50)",
+      "11": "  ⎿  (No output)",
+      "13": "● Bash(: two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18",
+      "14": "      two19 two20 two21 two22 two23 two24)",
+      "15": "  ⎿  (No output)",
+      "17": "● Read(<run>\\ws\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "18": "      nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)",
+      "19": "  ⎿  Read 2 lines",
+      "21": "● Bash(: first line",
+      "22": "      : second sec01 sec02 sec03 sec04 sec05 sec06 sec07 sec08 sec09 sec10 sec11 sec12 sec13 sec14 sec15 sec16 sec17",
+      "23": "      sec18 sec19 sec20 sec21 sec22 sec23 sec24",
+      "24": "      : third line)",
+      "25": "  ⎿  (No output)",
+      "27": "                                                                                               {time} claude-opus-5-5",
+      "28": "● CALLS-DONE",
+      "30": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    }
+   }
+  },
+  {
+   "name": "calls-classic",
+   "runCells": 70,
+   "snapshots": {
+    "run": {
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run them.",
+      "7": "● Bash(: tri01 tri02 tri03 tri04 tri05 tri06 tri07 tri08 tri09 tri10 tri11 tri12 tri13 tri14 tri15 tri16 tri17 tri18",
+      "8": "      tri19 tri20 tri21 tri22 tri23 tri24 tri25 tri26 tr…)",
+      "9": "  ⎿  (No output)",
+      "11": "● Bash(: two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18",
+      "12": "      two19 two20 two21 two22 two23 two24)",
+      "13": "  ⎿  (No output)",
+      "15": "  Read 1 file (ctrl+o to expand)",
+      "17": "● Bash(: first line",
+      "18": "      : second sec01 sec02 sec03 sec04 sec05 sec06 sec07 sec08 sec09 sec10 sec11 sec12 sec13 sec14 sec15 sec16 sec17",
+      "19": "      sec18 sec19 sec20 sec21 sec22 sec23…)",
+      "20": "  ⎿  (No output)",
+      "22": "● CALLS-DONE",
+      "24": "{completion}",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": "❯",
+      "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "29": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+     }
+    },
+    "detailed": {
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run them.",
+      "7": "● Bash(: tri01 tri02 tri03 tri04 tri05 tri06 tri07 tri08 tri09 tri10 tri11 tri12 tri13 tri14 tri15 tri16 tri17 tri18",
+      "8": "      tri19 tri20 tri21 tri22 tri23 tri24 tri25 tri26 tri27 tri28 tri29 tri30 tri31 tri32 tri33 tri34 tri35 tri36 tri37",
+      "9": "      tri38 tri39 tri40 tri41 tri42 tri43 tri44 tri45 tri46 tri47 tri48 tri49 tri50)",
+      "10": "  ⎿  (No output)",
+      "12": "● Bash(: two01 two02 two03 two04 two05 two06 two07 two08 two09 two10 two11 two12 two13 two14 two15 two16 two17 two18",
+      "13": "      two19 two20 two21 two22 two23 two24)",
+      "14": "  ⎿  (No output)",
+      "16": "● Read(<run>\\ws\\read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "17": "  nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)",
+      "18": "  ⎿  Read 2 lines",
+      "20": "● Bash(: first line",
+      "21": "      : second sec01 sec02 sec03 sec04 sec05 sec06 sec07 sec08 sec09 sec10 sec11 sec12 sec13 sec14 sec15 sec16 sec17",
+      "22": "      sec18 sec19 sec20 sec21 sec22 sec23 sec24",
+      "23": "      : third line)",
+      "24": "  ⎿  (No output)",
+      "26": "                                                                                               {time} claude-opus-5-5",
+      "27": "● CALLS-DONE",
+      "29": "{completion}",
+      "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "32": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    }
+   }
+  },
+  {
+   "name": "more-full",
+   "runCells": 66,
+   "snapshots": {
+    "detailed": {
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ Run them.",
+      "8": "● Bash(cat read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt",
+      "9": "      read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)",
+      "10": "  ⎿  one",
+      "11": "     two",
+      "12": "     one",
+      "13": "     two",
+      "15": "● Bash(: err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18",
+      "16": "      err19 err20 err21 err22 err23 err24; exit 3)",
+      "17": "  ⎿  Error: Exit code 3",
+      "20": "     (Bash returned no output)",
+      "22": "                                                                                               {time} claude-opus-5-5",
+      "23": "● MORE-DONE",
+      "25": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    }
+   }
+  },
+  {
+   "name": "more-classic",
+   "runCells": 69,
+   "snapshots": {
+    "run": {
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run them.",
+      "7": "  Read 1 file (ctrl+o to expand)",
+      "9": "● Bash(: err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18",
+      "10": "      err19 err20 err21 err22 err23 err24; exit 3)",
+      "11": "  ⎿  Error: Exit code 3",
+      "14": "     (Bash returned no output)",
+      "16": "● MORE-DONE",
+      "18": "{completion}",
+      "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "21": "❯",
+      "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "23": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+     }
+    },
+    "detailed": {
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ Run them.",
+      "7": "● Bash(cat read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt",
+      "8": "  read-nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.txt)",
+      "9": "  ⎿  one",
+      "10": "     two",
+      "11": "     one",
+      "12": "     two",
+      "14": "● Bash(: err01 err02 err03 err04 err05 err06 err07 err08 err09 err10 err11 err12 err13 err14 err15 err16 err17 err18",
+      "15": "      err19 err20 err21 err22 err23 err24; exit 3)",
+      "16": "  ⎿  Error: Exit code 3",
+      "19": "     (Bash returned no output)",
+      "21": "                                                                                               {time} claude-opus-5-5",
+      "22": "● MORE-DONE",
+      "24": "{completion}",
+      "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "27": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    }
+   }
+  },
+  {
+   "name": "echo-full",
+   "runCells": 66,
+   "snapshots": {
+    "pathlike": {
+     "rows": {
+      "2": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+      "3": "arg12 arg13 arg14 arg15 arg16",
+      "4": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+      "5": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+      "7": "❯ /effort qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "8": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "9": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "10": "  ⎿  Unknown option: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "11": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "12": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq. Options: low, medium, high, xhigh, max, auto, ultracode",
+      "13": "     [on|off]",
+      "15": "❯ /probe skl01 skl02 skl03 skl04 skl05 skl06 skl07 skl08 skl09 skl10 skl11 skl12 skl13 skl14 skl15 skl16 skl17 skl18",
+      "16": "skl19 skl20 skl21 skl22 skl23 skl24",
+      "18": "● SKILL-DONE",
+      "20": "{completion}",
+      "22": "❯ pro01 pro02 pro03 pro04 pro05 pro06 pro07 pro08 pro09 pro10 pro11 pro12 pro13 pro14 pro15 pro16 pro17 pro18 pro19",
+      "23": "  pro20 pro21 pro22 pro23 pro24 pro25 pro26",
+      "25": "● PROMPT-DONE",
+      "27": "{completion}",
+      "29": "❯ /nodir/file.txt pth01 pth02 pth03 pth04 pth05 pth06 pth07 pth08 pth09 pth10 pth11 pth12 pth13 pth14 pth15 pth16 pth17",
+      "30": "  pth18 pth19 pth20 pth21 pth22 pth23 pth24",
+      "32": "● PATH-DONE",
+      "34": "{completion}",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    "detailed": {
+     "rows": {
+      "1": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+      "2": "arg12 arg13 arg14 arg15 arg16",
+      "3": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+      "4": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+      "6": "❯ /effort qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "7": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "8": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "9": "  ⎿  Unknown option: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "10": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "11": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq. Options: low, medium, high, xhigh, max, auto, ultracode",
+      "12": "     [on|off]",
+      "14": "❯ /probe skl01 skl02 skl03 skl04 skl05 skl06 skl07 skl08 skl09 skl10 skl11 skl12 skl13 skl14 skl15 skl16 skl17 skl18",
+      "15": "skl19 skl20 skl21 skl22 skl23 skl24",
+      "17": "                                                                                               {time} claude-opus-5-5",
+      "18": "● SKILL-DONE",
+      "20": "{completion}",
+      "22": "❯ pro01 pro02 pro03 pro04 pro05 pro06 pro07 pro08 pro09 pro10 pro11 pro12 pro13 pro14 pro15 pro16 pro17 pro18 pro19",
+      "23": "  pro20 pro21 pro22 pro23 pro24 pro25 pro26",
+      "25": "                                                                                               {time} claude-opus-5-5",
+      "26": "● PROMPT-DONE",
+      "28": "{completion}",
+      "30": "❯ /nodir/file.txt pth01 pth02 pth03 pth04 pth05 pth06 pth07 pth08 pth09 pth10 pth11 pth12 pth13 pth14 pth15 pth16 pth17",
+      "31": "  pth18 pth19 pth20 pth21 pth22 pth23 pth24",
+      "33": "                                                                                               {time} claude-opus-5-5",
+      "34": "● PATH-DONE",
+      "36": "{completion}",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    }
+   }
+  },
+  {
+   "name": "echo-classic",
+   "runCells": 69,
+   "snapshots": {
+    "pathlike": {
+     "rows": {
+      "1": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+      "2": "arg12 arg13 arg14 arg15 arg16",
+      "3": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+      "4": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+      "6": "❯ /effort qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "7": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "8": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "9": "  ⎿  Unknown option: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "10": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "11": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq. Options: low, medium, high, xhigh, max, auto, ultracode",
+      "12": "     [on|off]",
+      "14": "❯ /probe skl01 skl02 skl03 skl04 skl05 skl06 skl07 skl08 skl09 skl10 skl11 skl12 skl13 skl14 skl15 skl16 skl17 skl18",
+      "15": "skl19 skl20 skl21 skl22 skl23 skl24",
+      "17": "● SKILL-DONE",
+      "19": "{completion}",
+      "21": "❯ pro01 pro02 pro03 pro04 pro05 pro06 pro07 pro08 pro09 pro10 pro11 pro12 pro13 pro14 pro15 pro16 pro17 pro18 pro19",
+      "22": "  pro20 pro21 pro22 pro23 pro24 pro25 pro26",
+      "24": "● PROMPT-DONE",
+      "26": "{completion}",
+      "28": "❯ /nodir/file.txt pth01 pth02 pth03 pth04 pth05 pth06 pth07 pth08 pth09 pth10 pth11 pth12 pth13 pth14 pth15 pth16 pth17",
+      "29": "  pth18 pth19 pth20 pth21 pth22 pth23 pth24",
+      "31": "● PATH-DONE",
+      "33": "{completion}",
+      "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "36": "❯",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    "detailed": {
+     "rows": {
+      "0": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+      "1": "arg12 arg13 arg14 arg15 arg16",
+      "2": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+      "3": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+      "5": "❯ /effort qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "6": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "7": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "8": "  ⎿  Unknown option: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "9": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "10": "     qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq. Options: low, medium, high, xhigh, max, auto, ultracode",
+      "11": "     [on|off]",
+      "13": "❯ /probe skl01 skl02 skl03 skl04 skl05 skl06 skl07 skl08 skl09 skl10 skl11 skl12 skl13 skl14 skl15 skl16 skl17 skl18",
+      "14": "skl19 skl20 skl21 skl22 skl23 skl24",
+      "16": "                                                                                               {time} claude-opus-5-5",
+      "17": "● SKILL-DONE",
+      "19": "{completion}",
+      "21": "❯ pro01 pro02 pro03 pro04 pro05 pro06 pro07 pro08 pro09 pro10 pro11 pro12 pro13 pro14 pro15 pro16 pro17 pro18 pro19",
+      "22": "  pro20 pro21 pro22 pro23 pro24 pro25 pro26",
+      "24": "                                                                                               {time} claude-opus-5-5",
+      "25": "● PROMPT-DONE",
+      "27": "{completion}",
+      "29": "❯ /nodir/file.txt pth01 pth02 pth03 pth04 pth05 pth06 pth07 pth08 pth09 pth10 pth11 pth12 pth13 pth14 pth15 pth16 pth17",
+      "30": "  pth18 pth19 pth20 pth21 pth22 pth23 pth24",
+      "32": "                                                                                               {time} claude-opus-5-5",
+      "33": "● PATH-DONE",
+      "35": "{completion}",
+      "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    }
+   }
+  },
+  {
+   "name": "colour-full",
+   "runCells": 68,
+   "snapshots": {
+    "lines": {
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+      "7": "arg12 arg13 arg14 arg15 arg16",
+      "8": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+      "9": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+      "11": "❯ /probe one01 one02 one03 one04 one05 one06 one07 one08 one09 one10 one11 one12 one13 one14 one15 one16 one17 one18",
+      "12": "one19 one20 one21 one22 one23 one24",
+      "13": "nxt01 nxt02 nxt03 nxt04 nxt05 nxt06 nxt07 nxt08 nxt09 nxt10 nxt11 nxt12 nxt13 nxt14 nxt15 nxt16 nxt17 nxt18 nxt19 nxt20",
+      "14": "nxt21 nxt22 nxt23 nxt24 nxt25 nxt26",
+      "16": "● SKILL-DONE",
+      "18": "{completion}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "styles": [
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       7,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       11,
+       0,
+       1,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       11,
+       1,
+       2,
+       "bg=#373737"
+      ],
+      [
+       11,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       12,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       13,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       14,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "colour-classic",
+   "runCells": 71,
+   "snapshots": {
+    "lines": {
+     "rows": {
+      "0": " ▐▛███▛█   Claude Code v2.1.337",
+      "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "2": " ▝▝   ▝▝   ~\\ws",
+      "5": "❯ /effort zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09 arg10 arg11",
+      "6": "arg12 arg13 arg14 arg15 arg16",
+      "7": "  ⎿  Unknown option: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz arg01 arg02 arg03 arg04 arg05 arg06 arg07 arg08 arg09",
+      "8": "     arg10 arg11 arg12 arg13 arg14 arg15 arg16. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+      "10": "❯ /probe one01 one02 one03 one04 one05 one06 one07 one08 one09 one10 one11 one12 one13 one14 one15 one16 one17 one18",
+      "11": "one19 one20 one21 one22 one23 one24",
+      "12": "nxt01 nxt02 nxt03 nxt04 nxt05 nxt06 nxt07 nxt08 nxt09 nxt10 nxt11 nxt12 nxt13 nxt14 nxt15 nxt16 nxt17 nxt18 nxt19 nxt20",
+      "13": "nxt21 nxt22 nxt23 nxt24 nxt25 nxt26",
+      "15": "● SKILL-DONE",
+      "17": "{completion}",
+      "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "20": "❯",
+      "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "22": "  ⏸ manual mode on · ? for shortcuts                                                                ◐ medium · /effort"
+     },
+     "styles": [
+      [
+       5,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       5,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       6,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       10,
+       0,
+       1,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       10,
+       1,
+       2,
+       "bg=#373737"
+      ],
+      [
+       10,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       11,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       12,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       13,
+       0,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

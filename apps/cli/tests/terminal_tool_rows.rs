@@ -2,16 +2,18 @@
 //! fixtures/terminal/tool-call-rows-wide-120x40.json (f02-terminal-interaction R15), and the
 //! grouped row counting Bash reads, searches and listings against
 //! fixtures/terminal/grouped-bash-120x40.json (R79), and a click that opens and closes a grouped
-//! row in place against fixtures/terminal/result-clicks-120x40.json (R80).
+//! row in place against fixtures/terminal/result-clicks-120x40.json (R80), and where the later
+//! rows of a wrapped call row and command echo start against
+//! fixtures/terminal/wrapped-rows-120x40.json (R15, R22).
 #![cfg(windows)]
 
 mod common;
 
 use common::json::Json;
-use common::mock::{text_script, tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, tool_uses_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick, raw, row,
-    rows_text, sleep, text, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    cell_styles, exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick,
+    raw, row, rows_text, sleep, text, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -1988,4 +1990,773 @@ fn an_opened_changes_background_stops_above_a_missing_tools_error() {
 fn the_classic_renderer_shows_a_missing_tools_error_after_a_change_as_recorded() {
     assert_missing_tool("write-classic");
     assert_missing_tool("edit-classic");
+}
+
+const OTHER: &str = "terminal/grouped-other-tools-120x40.json";
+
+/// Whether `row` ends the transcript: the spinner, the task panel, the composer's rule, the
+/// detailed transcript's footer or the launch's effort notice over the composer.
+fn ends_transcript(row: &str) -> bool {
+    row.starts_with(['·', '✢', '✳', '✶', '✻', '✽', '*']) && row.contains('…')
+        || row == "{spinner}"
+        || row.starts_with('─')
+        || row.starts_with("  Showing detailed")
+        || row.starts_with("  ⎿  ◻")
+        || (row.contains('/') && row.ends_with(" done") && row.contains(" task"))
+        || (row.starts_with("    ") && row.ends_with(" · /effort"))
+}
+
+/// The transcript rows of `screen`, from its first row or, `from_prompt`, its first prompt echo
+/// down to the row that [`ends_transcript`], in the words both sides share: a call's mark drawn
+/// in either blink state, a completion row without its verb and times, the model label's row
+/// without its time and the probe's home as '<run>'. The text of an InputValidationError is the
+/// engine's own, so its rows are cut to the first row's prefix.
+fn transcript_block(screen: &[String], from_prompt: bool, home: &str) -> Vec<String> {
+    const INVALID: &str = "  ⎿  Error: InputValidationError: ";
+    let label = |row: &str| row.starts_with("     ") && row.ends_with(" claude-opus-5-5");
+    let continued = |row: &str| row.starts_with("     ") && !label(row);
+    let start = match from_prompt {
+        true => screen
+            .iter()
+            .position(|row| row.starts_with("❯ Step "))
+            .unwrap_or(0),
+        false => 0,
+    };
+    let rows: Vec<String> = screen[start..]
+        .iter()
+        .take_while(|row| !ends_transcript(row))
+        .map(|row| {
+            let row = row.replace('\u{a0}', " ").replace(home, "<run>");
+            if label(&row) {
+                "{time}".to_owned()
+            } else if row.starts_with("✻ ") {
+                "✻ {done}".to_owned()
+            } else if let Some(rest) = row
+                .strip_prefix("{blink}")
+                .or_else(|| row.strip_prefix("  ").filter(|r| r.starts_with("Reading ")))
+            {
+                format!("● {rest}")
+            } else {
+                row
+            }
+        })
+        .collect();
+    let mut block: Vec<String> = Vec::new();
+    let mut at = 0;
+    while at < rows.len() {
+        if rows[at].starts_with(INVALID) {
+            block.push(INVALID.to_owned());
+            at += 1;
+            while rows[at..]
+                .iter()
+                .find(|row| !row.is_empty())
+                .is_some_and(|row| continued(row))
+            {
+                at += 1;
+            }
+            continue;
+        }
+        // The end of an error whose first row has scrolled off.
+        if !(block.is_empty() && (rows[at].is_empty() || continued(&rows[at]))) {
+            block.push(rows[at].clone());
+        }
+        at += 1;
+    }
+    while block.last().is_some_and(String::is_empty) {
+        block.pop();
+    }
+    block
+}
+
+fn recorded_block(snapshot: &Json) -> Vec<String> {
+    let mut screen = vec![String::new(); 40];
+    for (at, text) in fixture_rows(&snapshot["rows"], 120, "") {
+        screen[at] = text;
+    }
+    let first = screen.iter().position(|row| !row.is_empty()).unwrap_or(0);
+    transcript_block(&screen[first..], false, "<run>")
+}
+
+/// Whether `got`, a transcript_block of Ryuzi's screen, is what `frame` recorded.
+fn shows_recorded(frame: &Json, got: &[String]) -> bool {
+    let want = recorded_block(frame);
+    // A fullscreen recording's rows end at row 33, so a transcript that fills it may go on.
+    let rows = fixture_rows(&frame["rows"], 120, "");
+    let cut =
+        rows.iter().any(|(at, _)| *at == 33) && !rows.iter().any(|(_, row)| ends_transcript(row));
+    got.ends_with(&want) || cut && got.windows(want.len()).any(|window| window == want)
+}
+
+/// A frame whose recorded rows end inside the transcript may go on below them; one that ends at
+/// its spinner or the task panel may not, although those fill row 33 too.
+#[test]
+fn a_replayed_frame_goes_on_only_where_its_recording_is_cut() {
+    let fixture = common::fixture(OTHER);
+    for (name, label, cut) in [
+        ("one", "a1-active", false),
+        ("one", "a2-done", false),
+        ("two", "b3-active", false),
+        ("fails", "c2-detail", true),
+    ] {
+        let frame = snapshot(variant(&fixture, name), label);
+        let mut got = recorded_block(frame);
+        assert!(shows_recorded(frame, &got), "{name} {label}");
+        got.extend([String::new(), "  Ran 1 call".to_owned()]);
+        assert_eq!(shows_recorded(frame, &got), cut, "{name} {label}");
+    }
+}
+
+/// One prompt of a grouped-other-tools variant: its tag, the events of the replies that call
+/// tools, and the held reply's text.
+struct Turn {
+    tag: String,
+    events: usize,
+    done: String,
+}
+
+/// Replays a grouped-other-tools variant: its settings, local settings, workspace files and
+/// scripts, one prompt per recorded tag; returns how each recorded screen, other than `skip`,
+/// differs from Ryuzi's, and how a call failed or succeeded other than as recorded.
+fn replay_other(name: &str, skip: &[&str]) -> Vec<String> {
+    let fixture = common::fixture(OTHER);
+    let recorded = variant(&fixture, name);
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(&recorded["settings"].to_text());
+    fs::create_dir_all(ws.join(".ryuzi/skills/probe-skill")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        recorded["localSettings"].to_text(),
+    )
+    .unwrap();
+    let Json::Object(files) = &fixture["workspaceFiles"] else {
+        panic!("workspaceFiles is not an object")
+    };
+    for (path, content) in files {
+        fs::write(ws.join(path.replace(".claude/", ".ryuzi/")), content.str()).unwrap();
+    }
+
+    let folder = ws.display().to_string().replace('\\', "\\\\");
+    let tags: Vec<String> = recorded["snapshots"]
+        .array()
+        .iter()
+        .flat_map(|s| s["labels"].strings())
+        .filter_map(|label| label.strip_suffix("-active").map(str::to_owned))
+        .collect();
+    let mut turns: Vec<Turn> = Vec::new();
+    let mut events = 0;
+    let mut args = vec![
+        "--target-model".to_owned(),
+        MODEL.to_owned(),
+        "--manual-ticks".to_owned(),
+    ];
+    for (index, script) in fixture["scripts"][name].array().iter().enumerate() {
+        let calls: Vec<&Json> = match (script.get("toolUse"), script.get("toolUses")) {
+            (Some(call), _) => vec![call],
+            (None, Some(calls)) => calls.array().iter().collect(),
+            (None, None) => Vec::new(),
+        };
+        let calls: Vec<(&str, &str, String)> = calls
+            .iter()
+            .map(|call| {
+                let tool = call["name"].str();
+                let mut input = call["input"].to_text().replace("{workspace}", &folder);
+                // The comparator creates a task without a subject; Ryuzi requires one, and the
+                // screen of a created task shows neither.
+                if tool == "TaskCreate" && call["input"].get("subject").is_none() {
+                    input = input.replacen('{', r#"{"subject":"No subject","#, 1);
+                }
+                (call["id"].str(), tool, input)
+            })
+            .collect();
+        let calls: Vec<(&str, &str, &str)> = calls
+            .iter()
+            .map(|(id, tool, input)| (*id, *tool, input.as_str()))
+            .collect();
+        let reply = match calls[..] {
+            [] => {
+                let done = script["text"]["text"].str().to_owned();
+                let tag = tags[turns.len()].clone();
+                turns.push(Turn { tag, events, done });
+                events = 0;
+                text_script(script["text"]["id"].str(), script["text"]["text"].str())
+            }
+            [(id, tool, input)] => {
+                events += 6;
+                tool_use_script(&format!("msg_{id}"), id, tool, input)
+            }
+            _ => {
+                events += 3 + 3 * calls.len();
+                tool_uses_script(&format!("msg_{}", calls[0].0), &calls)
+            }
+        };
+        args.push("--queue-events".into());
+        args.push(queue(&probe, &format!("{name}-{index}"), reply));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+
+    let tick = |n: usize| format!("{}/__mock/tick?n={n}", mock.base_url());
+    let has = |label: &str| {
+        recorded["snapshots"]
+            .array()
+            .iter()
+            .any(|s| s["labels"].strings().iter().any(|l| l == label))
+    };
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for Turn { tag, events, done } in &turns {
+        steps.extend([
+            post(&format!("{tag}-calls"), &tick(*events)),
+            text(&format!("{tag}-type"), &format!("Step {tag}.")),
+            keys(&format!("{tag}-send"), &["Enter"]),
+        ]);
+        // The held reply shows nothing: the calls have run once their last row shows, and a
+        // call that leaves no row has only its time.
+        let active = recorded_block(snapshot(recorded, &format!("{tag}-active")));
+        let last = active.last().cloned().unwrap_or_default();
+        if !last.starts_with('❯') {
+            let seen = last.trim_start_matches(['●', ' ']);
+            steps.push(observe_text(&format!("{tag}-seen"), seen, 8000));
+        }
+        steps.extend([
+            sleep(&format!("{tag}-active"), 2500),
+            post(&format!("{tag}-release"), &tick(6)),
+            wait_for(&format!("{tag}-done"), &format!("● {done}\n\n✻ ")),
+        ]);
+        if has(&format!("{tag}-detail")) {
+            steps.extend([
+                keys(&format!("{tag}-open"), &["Ctrl+O"]),
+                wait_for(&format!("{tag}-detail"), "Showing detailed transcript"),
+                keys(&format!("{tag}-close"), &["Ctrl+O"]),
+                wait_gone(&format!("{tag}-closed"), "Showing detailed transcript"),
+            ]);
+        }
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+            ("RYUZI_ENABLE_TODO_TOOLS", "true".into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{name}");
+
+    let home = probe.home.display().to_string();
+    let mut differences = Vec::new();
+    for Turn { tag, .. } in &turns {
+        for kind in ["active", "done", "detail"] {
+            let label = format!("{tag}-{kind}");
+            if !has(&label) || skip.contains(&label.as_str()) {
+                continue;
+            }
+            let frame = snapshot(recorded, &label);
+            let want = recorded_block(frame);
+            let screen: Vec<String> = (0..40).map(|at| row(capture.screen(&label), at)).collect();
+            let from_prompt = want.first().is_some_and(|row| row.starts_with("❯ Step "));
+            let got = transcript_block(&screen, from_prompt, &home);
+            if !shows_recorded(frame, &got) {
+                differences.push(format!(
+                    "{name} {label}:\n  recorded:\n{}\n  Ryuzi:\n{}",
+                    want.join("\n"),
+                    got.join("\n")
+                ));
+            }
+        }
+    }
+
+    // An error's text is the recorded one, but for an InputValidationError, whose text is the
+    // engine's own.
+    let error = |text: &str| match text.contains("InputValidationError: ") {
+        true => "InputValidationError".to_owned(),
+        false => text.to_owned(),
+    };
+    let mut failed: Vec<(String, Option<String>)> = Vec::new();
+    for request in mock.finish() {
+        let body = Json::parse(request["bodyUtf8"].str());
+        for message in body.get("messages").map_or(&[][..], |m| m.array()) {
+            let Json::Array(content) = &message["content"] else {
+                continue;
+            };
+            for block in content {
+                if block["type"].str() != "tool_result" {
+                    continue;
+                }
+                let id = block["tool_use_id"].str();
+                if !failed.iter().any(|(seen, _)| seen == id) {
+                    let is_error = matches!(block.get("is_error"), Some(Json::Bool(true)));
+                    let text = is_error.then(|| error(block["content"].str()));
+                    failed.push((id.to_owned(), text));
+                }
+            }
+        }
+    }
+    let mut expected: Vec<(String, Option<String>)> = recorded["toolResults"]
+        .array()
+        .iter()
+        .map(|result| {
+            let id = result["tool_use_id"].str();
+            // 'fails c3' updates a task that does not exist, which the comparator runs and Ryuzi
+            // refuses; neither screen shows it.
+            let text = match id {
+                "toolu_f02119_c5" => Some("Task #99 not found".to_owned()),
+                _ => matches!(result.get("is_error"), Some(Json::Bool(true)))
+                    .then(|| error(result["content"].str())),
+            };
+            (id.to_owned(), text)
+        })
+        .collect();
+    failed.sort();
+    expected.sort();
+    if failed != expected {
+        differences.push(format!(
+            "{name}: results failed {failed:?}, recorded {expected:?}"
+        ));
+    }
+    differences
+}
+
+fn assert_replays(variants: &[(&str, &[&str])]) {
+    let differences: Vec<String> = variants
+        .iter()
+        .flat_map(|(name, skip)| replay_other(name, skip))
+        .collect();
+    assert!(differences.is_empty(), "{}", differences.join("\n\n"));
+}
+
+/// Task calls that succeed leave no row and no count, alone or beside a Read, in the composer and
+/// detailed views; the classic detailed transcript names each (R79, ticket 119).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_task_call_leaves_no_row_as_recorded() {
+    assert_replays(&[
+        ("one", &[]),
+        ("classic", &[]),
+        ("two", &[]),
+        ("classic-two", &[]),
+    ]);
+}
+
+/// A Task call still running leaves the group before it drawn as running.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_running_task_call_leaves_the_group_as_recorded() {
+    assert_replays(&[("running", &[]), ("classic-running", &[])]);
+}
+
+/// A Task call refused for its input says 'Invalid tool parameters', in full in the detailed
+/// transcript.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_invalid_task_call_says_so_as_recorded() {
+    // 'fails c2-active' draws the Turn's second group as 'Reading 1 file…', which is not about
+    // Task calls (ledger R79).
+    assert_replays(&[
+        ("fails", &["c2-active"]),
+        ("failalone", &[]),
+        ("classic-fails", &[]),
+    ]);
+}
+
+/// A call of a tool a bare deny rule removes says there is no such tool.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_denied_tools_call_says_so_as_recorded() {
+    assert_replays(&[
+        ("denied", &[]),
+        ("classic-denied", &[]),
+        ("denied-others", &[]),
+    ]);
+}
+
+/// A Skill call that is unknown or refused by a rule has its own row and reason.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_refused_skill_call_says_why_as_recorded() {
+    assert_replays(&[
+        ("skill", &[]),
+        ("classic-skill", &[]),
+        ("skilldeny", &[]),
+        ("classic-skilldeny", &[]),
+    ]);
+}
+
+/// The classic renderer prints a Read that follows a Task call with no call of a group before it:
+/// the Task call draws nothing, and nothing printed for it may stand for the Read.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_read_after_a_task_call_alone_is_printed_by_the_classic_renderer() {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    fs::write(ws.join("sample.txt"), "alpha\n").unwrap();
+    let file = ws.join("sample.txt").display().to_string();
+    let list = queue(
+        &probe,
+        "list",
+        tool_use_script("msg_t1", "toolu_t1", "TaskList", "{}"),
+    );
+    let read = queue(
+        &probe,
+        "read",
+        tool_use_script(
+            "msg_t2",
+            "toolu_t2",
+            "Read",
+            &format!(r#"{{"file_path":"{}"}}"#, file.replace('\\', "\\\\")),
+        ),
+    );
+    let done = queue(&probe, "done", text_script("msg_t3", "AFTER-DONE"));
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--target-model",
+            MODEL,
+            "--queue-events",
+            &list,
+            "--queue-events",
+            &read,
+            "--queue-events",
+            &done,
+        ],
+    );
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "List and read."),
+        keys("send", &["Enter"]),
+        wait_for("done", "● AFTER-DONE\n\n✻ "),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+            ("RYUZI_ENABLE_TODO_TOOLS", "true".into()),
+        ],
+    );
+    let screen = (0..40)
+        .map(|at| row(capture.screen("done"), at))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        screen.contains("❯ List and read.\n\n  Read 1 file (ctrl+o to expand)\n\n● AFTER-DONE"),
+        "{screen}"
+    );
+    assert_eq!(capture.exit_code(), 0);
+}
+
+const WRAPPED: &str = "terminal/wrapped-rows-120x40.json";
+
+fn wrapped_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// The rows of one call or echo among `rows`: from the first that starts with `head`, as far as
+/// they follow each other without a blank row and no result starts.
+fn block(rows: &[(usize, String)], head: &str) -> Vec<String> {
+    let from = (rows.iter())
+        .position(|(_, text)| text.starts_with(head))
+        .unwrap_or_else(|| panic!("no row starts {head:?} in {rows:#?}"));
+    let first = rows[from].0;
+    (rows[from..].iter().enumerate())
+        .take_while(|(i, (at, text))| *at == first + i && !text.starts_with("  ⎿"))
+        .map(|(_, (_, text))| text.clone())
+        .collect()
+}
+
+fn recorded_rows(snapshot: &Json) -> Vec<(usize, String)> {
+    let Json::Object(rows) = &snapshot["rows"] else {
+        panic!("no rows");
+    };
+    let mut rows: Vec<(usize, String)> = (rows.iter())
+        .map(|(at, text)| (at.parse().unwrap(), text.str().to_owned()))
+        .collect();
+    rows.sort();
+    rows
+}
+
+fn drawn_rows(screen: &Json, ws: &str) -> Vec<(usize, String)> {
+    (0..40)
+        .map(|at| (at, row(screen, at).replace(ws, "<run>\\ws")))
+        .filter(|(_, text)| !text.is_empty())
+        .collect()
+}
+
+/// A workspace as long as the recording's, so that a path wraps at the recorded cells, with a
+/// /probe command and Bash and Read allowed.
+fn wrapped_workspace(probe: &Probe, case: &Json) -> String {
+    let home = probe.dir("home").display().to_string().replace('/', "\\");
+    let run = case["runCells"].integer() as usize;
+    let folder = (run + 2)
+        .checked_sub(home.len())
+        .filter(|&length| length > 0)
+        .unwrap_or_else(|| panic!("{home} is too long for a workspace {} long", run + 3));
+    let ws = format!("{home}\\{}", "w".repeat(folder));
+    fs::create_dir_all(format!("{ws}\\.ryuzi\\commands")).unwrap();
+    fs::write(
+        format!("{ws}\\.ryuzi\\settings.local.json"),
+        r#"{"permissions":{"allow":["Bash","Read"]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        format!("{ws}\\.ryuzi\\commands\\probe.md"),
+        "Probe $ARGUMENTS\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[Path::new(&ws)]);
+    if case["name"].str().ends_with("-classic") {
+        probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    } else {
+        probe.write_settings(r#"{"theme":"auto"}"#);
+    }
+    ws
+}
+
+/// One Turn of the recorded calls `kind`, its group opened by a click in the fullscreen
+/// renderer, then the detailed transcript. Each call of `heads` breaks and indents as recorded on
+/// each of those screens.
+fn wrapped_calls(kind: &str, renderer: &str, heads: &[&str]) {
+    let fixture = common::fixture(WRAPPED);
+    let case = wrapped_case(&fixture, &format!("{kind}-{renderer}"));
+    let probe = Probe::with_short_home();
+    let ws = wrapped_workspace(&probe, case);
+    let folder = Json::String(ws.clone()).to_text();
+    fs::write(format!("{ws}\\read-{}.txt", "n".repeat(100)), "one\ntwo\n").unwrap();
+    let mut queued = Vec::new();
+    for (i, call) in fixture["toolUses"][kind].array().iter().enumerate() {
+        let input = call["input"].to_text();
+        let input = input.replace("{workspace}", folder.trim_matches('"'));
+        let script = tool_use_script(
+            &format!("msg_{i}"),
+            &format!("toolu_{i}"),
+            call["name"].str(),
+            &input,
+        );
+        queued.push(queue(&probe, &format!("call{i}"), script));
+    }
+    queued.push(queue(&probe, "done", text_script("msg_done", "CALLS-DONE")));
+    let mut args = vec!["--target-model", MODEL];
+    for script in &queued {
+        args.extend(["--queue-events", script]);
+    }
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Run them."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "CALLS-DONE"),
+        wait_for("run", " · done "),
+    ];
+    let opened = kind == "calls" && renderer == "full";
+    if opened {
+        steps.push(raw("click", "\x1b[<0;5;9M\x1b[<0;5;9m"));
+        steps.push(wait_for("opened", "● Bash("));
+    }
+    steps.push(keys("ctrl-o", &["Ctrl+O"]));
+    steps.push(wait_for("detailed", "Showing detailed transcript"));
+    steps.push(keys("back", &["Ctrl+O"]));
+    steps.push(wait_gone("closed", "Showing detailed transcript"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        Path::new(&ws),
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let mut labels = vec!["detailed"];
+    if opened {
+        labels.push("opened");
+    } else if renderer == "classic" {
+        labels.push("run");
+    }
+    for label in labels {
+        let drawn = drawn_rows(capture.screen(label), &ws);
+        let recorded = recorded_rows(&case["snapshots"][label]);
+        for head in heads {
+            // The classic renderer counts a call that only reads until the detailed transcript.
+            let starts = |rows: &[(usize, String)]| rows.iter().any(|(_, r)| r.starts_with(head));
+            if !starts(&recorded) {
+                assert!(!starts(&drawn), "{label}: {head}");
+                continue;
+            }
+            let (drawn, recorded) = (block(&drawn, head), block(&recorded, head));
+            assert_eq!(drawn, recorded, "{label}: {head}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_call_rows_start_as_recorded_in_the_fullscreen_renderer() {
+    wrapped_calls(
+        "calls",
+        "full",
+        &["● Bash(: tri", "● Bash(: two", "● Read(", "● Bash(: first"],
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_call_rows_start_as_recorded_in_the_classic_renderer() {
+    wrapped_calls(
+        "calls",
+        "classic",
+        &["● Bash(: tri", "● Bash(: two", "● Read(", "● Bash(: first"],
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wrapped_reading_command_and_a_failed_one_start_as_recorded() {
+    wrapped_calls("more", "full", &["● Bash(cat ", "● Bash(: err"]);
+    wrapped_calls("more", "classic", &["● Bash(cat ", "● Bash(: err"]);
+}
+
+/// Each line of `inputs` submitted in turn. Each echo of `heads` takes the recorded rows, there
+/// and in the detailed transcript; in a coloured case its background takes the recorded cells.
+fn wrapped_echoes(name: &str, inputs: &[String], waits: &[&str], heads: &[&str]) {
+    let fixture = common::fixture(WRAPPED);
+    let case = wrapped_case(&fixture, name);
+    let probe = Probe::with_short_home();
+    let ws = wrapped_workspace(&probe, case);
+    let skill = queue(&probe, "skill", text_script("msg_s", "SKILL-DONE"));
+    let prompt = queue(&probe, "prompt", text_script("msg_p", "PROMPT-DONE"));
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--target-model",
+            MODEL,
+            "--queue-events",
+            &skill,
+            "--queue-events",
+            &prompt,
+        ],
+    );
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for (i, (input, wait)) in inputs.iter().zip(waits).enumerate() {
+        for (j, line) in input.split('\n').enumerate() {
+            if j > 0 {
+                steps.push(keys(&format!("newline-{i}-{j}"), &["Ctrl+J"]));
+            }
+            steps.push(text(&format!("type-{i}-{j}"), line));
+        }
+        steps.push(quick(keys(&format!("submit-{i}"), &["Enter"])));
+        steps.push(wait_for(&format!("shown-{i}"), wait));
+    }
+    let coloured = name.starts_with("colour");
+    let last = format!("shown-{}", inputs.len() - 1);
+    if !coloured {
+        steps.push(keys("ctrl-o", &["Ctrl+O"]));
+        steps.push(wait_for("detailed", "Showing detailed transcript"));
+        steps.push(keys("back", &["Ctrl+O"]));
+        steps.push(wait_gone("closed", "Showing detailed transcript"));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let (cwd, size) = (Path::new(&ws), (120, 40));
+    let capture = match coloured {
+        true => probe.launch_coloured(&[], cwd, size, &steps, &extra),
+        false => probe.launch_with(&[], cwd, size, &steps, &extra),
+    };
+    assert_eq!(capture.exit_code(), 0);
+    let screens = match coloured {
+        true => vec![(last.as_str(), "lines")],
+        false => vec![(last.as_str(), "pathlike"), ("detailed", "detailed")],
+    };
+    for (label, recorded_label) in screens {
+        let screen = capture.screen(label);
+        let drawn = drawn_rows(screen, &ws);
+        let snapshot = &case["snapshots"][recorded_label];
+        let recorded = recorded_rows(snapshot);
+        for head in heads {
+            let expected = block(&recorded, head);
+            assert_eq!(block(&drawn, head), expected, "{label}: {head}");
+            if !coloured {
+                continue;
+            }
+            let at = |rows: &[(usize, String)]| {
+                rows.iter()
+                    .find(|(_, text)| text.starts_with(head))
+                    .unwrap()
+                    .0
+            };
+            let (first, from) = (at(&drawn), at(&recorded));
+            for offset in 0..expected.len() {
+                let painted: Vec<bool> = cell_styles(screen, first + offset)
+                    .iter()
+                    .map(|style| style.contains("bg=#373737"))
+                    .collect();
+                let mut cells = vec![false; 120];
+                for run in snapshot["styles"].array() {
+                    if run[0].integer() as usize == from + offset {
+                        let (a, b) = (run[1].integer() as usize, run[2].integer() as usize);
+                        cells[a..b].fill(run[3].str().contains("bg=#373737"));
+                    }
+                }
+                assert_eq!(painted, cells, "{label}: {head} row {offset}");
+            }
+        }
+    }
+}
+
+/// The long option, the custom command and the typed prompt.
+fn long_echoes(name: &str) {
+    let fixture = common::fixture(WRAPPED);
+    let inputs = fixture["inputs"]["echo"].strings()[1..4].to_vec();
+    wrapped_echoes(
+        name,
+        &inputs,
+        &["q. Options", "SKILL-DONE", "PROMPT-DONE"],
+        &["❯ /effort qqq", "❯ /probe", "❯ pro01"],
+    );
+}
+
+fn coloured_echoes(name: &str) {
+    let fixture = common::fixture(WRAPPED);
+    let inputs = fixture["inputs"]["colour"].strings();
+    wrapped_echoes(
+        name,
+        &inputs,
+        &["auto, ultracode", "SKILL-DONE"],
+        &["❯ /effort zzz", "❯ /probe"],
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_command_echoes_start_as_recorded_in_the_fullscreen_renderer() {
+    long_echoes("echo-full");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wrapped_command_echoes_start_as_recorded_in_the_classic_renderer() {
+    long_echoes("echo-classic");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wrapped_command_echo_keeps_the_recorded_background() {
+    coloured_echoes("colour-full");
+    coloured_echoes("colour-classic");
 }
