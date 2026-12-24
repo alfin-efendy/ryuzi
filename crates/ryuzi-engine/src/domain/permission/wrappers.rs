@@ -259,6 +259,22 @@ fn general_arguments<'a>(
     Some(Skip::Words(i))
 }
 
+/// Whether a rule for the words of `prefix` ends in a wrapper's own words (`env A=x`,
+/// `timeout 5`, `sudo`), so that it allows any command after them. A prompt leaves such a rule
+/// out of its offer; this grants nothing.
+pub fn ends_in_wrapper(prefix: &str) -> bool {
+    let words = shell_words(prefix);
+    [false, true].into_iter().any(|wide| {
+        unwrapped(&words, wide).is_some_and(|command| {
+            options(&command.name).is_some()
+                || matches!(
+                    command.name.as_str(),
+                    "time" | "nohup" | "timeout" | "nice" | "stdbuf" | "xargs"
+                )
+        })
+    })
+}
+
 fn bare(words: &[String], wide: bool) -> Option<String> {
     let command = unwrapped(words, wide)?;
     let mut text = command.name;
