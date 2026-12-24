@@ -346,6 +346,31 @@ fn responses_stream_keeps_encrypted_reasoning_and_function_outputs_stateless() {
         .any(|item| item["type"] == "function_call_output" && item["call_id"] == "call-1"));
 }
 
+/// A short helper request's own bounds take the place of the Model's limit and level.
+#[test]
+fn a_bounded_request_keeps_to_its_bounds() {
+    use crate::application::retry::{Bounds, RequestTurn};
+    let id = "m";
+    let (go, worker) = provider(
+        json!([{"id":id,"recommended_api":"responses","limit":{"output":500},
+            "capabilities":{"reasoning":{"effort":["low","high"]}}}]),
+        vec![sse(RESPONSES)],
+    );
+    go.effort.select(OpenCodeGo::ID, id, "high").unwrap();
+    let bounds = Bounds {
+        effort: "low",
+        max_output: 2108,
+        attempts: 2,
+    };
+    let turn = RequestTurn::child("s", "agent-summary").bounded(bounds);
+    let interrupt = Interrupt::default().for_turn(Some(Arc::new(turn)));
+    go.stream(&request(id), &key(), &mut |_| {}, &mut |_| {}, &interrupt)
+        .unwrap();
+    let body = &worker.join().unwrap()[1].body;
+    assert_eq!(body["max_output_tokens"], 2108);
+    assert_eq!(body["reasoning"]["effort"], "low");
+}
+
 #[test]
 fn messages_stream_defaults_and_override_preserve_tool_turns() {
     let (go, worker) = provider(

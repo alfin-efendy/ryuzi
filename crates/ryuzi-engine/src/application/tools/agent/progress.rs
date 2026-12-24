@@ -1,21 +1,29 @@
-//! Progress summaries of a background sub-agent (spec f12-background-and-delegated-work R22):
-//! with RYUZI_AGENT_PROGRESS_SUMMARIES set in print mode, and RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES
-//! not, a running background sub-agent is looked at every 30 seconds from its start. With at
-//! least three messages in its conversation, and a conversation changed since the last summary
-//! request, a one-Turn fork of its conversation on its own Model asks for a short label of its
-//! current activity; a usable label becomes a task_progress record of its task
-//! (fixtures/background/agent-progress-print.json; chunk-4zpg8dzx.js, `Sa`, `Vd`, `Ta`, `ha`).
-//! The comparator's other mode, a summary from notes on another Model, is the one print mode does
-//! not take (chunk-4zpg8dzx.js, `jd`: with the switch set no served mode is read).
+//! Progress summaries of a background sub-agent (spec f12-background-and-delegated-work R22): a
+//! running background sub-agent is looked at every 30 seconds from its start, and with at least
+//! three messages in its conversation, changed since the last summary request, a short label of
+//! its current activity is asked for. A usable label is the sub-agent's summary
+//! (fixtures/background/agent-progress-print.json, subagent-view-activity-120x40.json;
+//! chunk-4zpg8dzx.js, `Sa`, `Vd`, `Ta`, `ha`).
+//!
+//! Print mode has them with RYUZI_AGENT_PROGRESS_SUMMARIES set, asked of a one-Turn fork of the
+//! sub-agent's conversation on its own Model: the comparator's other mode, a short request of
+//! notes on another Model, is the one print mode does not take (chunk-4zpg8dzx.js, `jd`: with the
+//! switch set no served mode is read). The shell has them unless RYUZI_FORK_SUBAGENT turns the
+//! fork sub-agent off, asked with that short request ([`notes`]) of the writer ADR 0001 names
+//! ([`Writer`]). RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES turns both off.
 
+mod notes;
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::super::{Message, Reply, ToolSpec, TurnError};
-use super::Progress;
+use super::{Fork, Progress, Switches};
 use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::context::Context;
+pub(in crate::application) use notes::{BOUNDS, TIMEOUT};
 
 /// The time between two looks at a sub-agent (chunk-4zpg8dzx.js, `Pd`).
 pub(super) const EVERY: Duration = Duration::from_secs(30);
@@ -33,14 +41,27 @@ const LONGEST_LABEL: usize = 100;
 const ON: &str = "RYUZI_AGENT_PROGRESS_SUMMARIES";
 const OFF: &str = "RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES";
 
-/// The summaries switched on: RYUZI_AGENT_PROGRESS_SUMMARIES, the comparator's
-/// CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES (ADR 0004), and the variables read again at each look,
-/// where RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES stops them as at setup (chunk-4zpg8dzx.js, `le`).
+/// The summaries switched on, the variables read again at each look, where
+/// RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES stops them as at setup (chunk-4zpg8dzx.js, `le`), the
+/// writer of the labels and the time the looks are paced by.
 #[derive(Clone)]
 pub struct Summaries {
     live: Variables,
     reader: Arc<OnceLock<Reader>>,
     task: Arc<Mutex<Updates>>,
+    writer: Writer,
+    pace: Arc<dyn Pace>,
+}
+
+/// Who writes a sub-agent's labels, and from what (ADR 0001, amendment of 2026-12-24).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Writer {
+    /// The sub-agent's own Model, on a one-Turn fork of its conversation.
+    #[default]
+    Fork,
+    /// A short request of notes to this Model ID, or without one to the sub-agent's own Model,
+    /// which forks from then on once it refuses that request.
+    Short(Option<String>),
 }
 
 // All workers share the Session's reader, including those launched by another worker.
@@ -72,18 +93,47 @@ impl std::fmt::Debug for Summaries {
 }
 
 impl Summaries {
-    /// The summaries the variables `setup` gives switch on, with RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES
-    /// taking precedence, and `live` the variables read at each look (chunk-sk23fbq3.js, `pvr`;
-    /// chunk-4zpg8dzx.js, `vt`).
+    /// Print mode's summaries: RYUZI_AGENT_PROGRESS_SUMMARIES, the comparator's
+    /// CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES (ADR 0004), among the variables `setup` gives
+    /// switches them on, RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES taking precedence, and `live`
+    /// gives the variables read at each look (chunk-sk23fbq3.js, `pvr`; chunk-4zpg8dzx.js, `vt`).
     pub fn from_env(
         setup: impl Fn(&str) -> Option<String>,
         live: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     ) -> Option<Self> {
-        (truthy(setup(ON)) && !truthy(setup(OFF))).then(|| Summaries {
-            live: Arc::new(live),
+        (truthy(setup(ON)) && !truthy(setup(OFF))).then(|| Self::new(Arc::new(live), Writer::Fork))
+    }
+
+    /// The shell's summaries, on with the fork sub-agent unless
+    /// RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES is set in the variables `var` gives
+    /// (chunk-g998fret.js, `enableSummarization`).
+    pub fn in_shell(var: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Option<Self> {
+        (!truthy(var(OFF)) && Switches::from_env(&var).fork != Fork::Off)
+            .then(|| Self::new(Arc::new(var), Writer::Short(None)))
+    }
+
+    fn new(live: Variables, writer: Writer) -> Self {
+        Summaries {
+            live,
             reader: Arc::default(),
             task: Arc::default(),
-        })
+            writer,
+            pace: Arc::new(Steady),
+        }
+    }
+
+    /// These summaries with their looks paced by `pace`.
+    pub fn paced(self, pace: Arc<dyn Pace>) -> Self {
+        Self { pace, ..self }
+    }
+
+    pub(in crate::application) fn pace(&self) -> Arc<dyn Pace> {
+        self.pace.clone()
+    }
+
+    /// `writer` writes the labels of this worker's summaries and of those it launches.
+    pub(super) fn written_by(&mut self, writer: Writer) {
+        self.writer = writer;
     }
 
     pub(super) fn for_worker(&self) -> Self {
@@ -152,6 +202,8 @@ fn truthy(value: Option<String>) -> bool {
 /// tokens of its last reply.
 #[derive(Default)]
 pub struct Watch {
+    /// The prompt it was given.
+    task: String,
     /// The messages of its last request, then the reply to it once that came.
     transcript: Vec<Message>,
     tools: Vec<ToolSpec>,
@@ -175,6 +227,14 @@ struct Requests {
 pub type Watched = Arc<Mutex<Watch>>;
 
 impl Watch {
+    /// The watch of the sub-agent given `task`.
+    pub fn of(task: String) -> Self {
+        Watch {
+            task,
+            ..Watch::default()
+        }
+    }
+
     /// The sub-agent sends `request`, a request of its own conversation.
     pub fn sending(&mut self, agent: &AgentTurn, request: &Request) {
         self.agent.get_or_insert_with(|| agent.clone());
@@ -232,12 +292,15 @@ pub(super) enum Look {
     Off,
     /// Its conversation has fewer messages than a summary needs.
     TooFew,
-    /// Its conversation is the one the last summary request described.
+    /// Its conversation is the one the last summary request described, or holds nothing to tell.
     Unchanged,
     /// Its own request waits for a response with a cold cache: look again soon.
     Held,
-    /// Describe these messages, its conversation less the calls with no result yet.
+    /// Describe these messages, its conversation less the calls with no result yet, on a fork.
     Describe(Vec<Message>),
+    /// Ask the Model named, or the sub-agent's own, about these notes and its line of tools
+    /// ([`notes::of`]).
+    Note(String, String, Option<String>),
 }
 
 /// What the looks at one sub-agent remember (chunk-4zpg8dzx.js, `Sa`): the conversation the last
@@ -245,7 +308,9 @@ pub(super) enum Look {
 /// begun when it started, and the last label with the messages it was asked from.
 #[derive(Debug, Default)]
 pub(super) struct Looks {
+    writer: Writer,
     described: Option<(usize, Option<Message>)>,
+    noted: Option<String>,
     held: Duration,
     responses_at_hold: usize,
     previous: Option<String>,
@@ -253,6 +318,14 @@ pub(super) struct Looks {
 }
 
 impl Looks {
+    /// The looks of summaries that `writer` writes.
+    fn writing(writer: Writer) -> Self {
+        Looks {
+            writer,
+            ..Looks::default()
+        }
+    }
+
     /// How long to wait before the next look.
     pub(super) fn wait(&self) -> Duration {
         if self.held.is_zero() {
@@ -275,15 +348,14 @@ impl Looks {
         if disabled {
             return Look::Off;
         }
+        if let Writer::Short(model) = self.writer.clone() {
+            return self.note(watch, model);
+        }
         if watch.transcript.len() < FEWEST {
             return Look::TooFew;
         }
         let context = answered(&watch.transcript);
-        // The previous label stands for messages the next request would lack.
-        if !context.starts_with(&self.basis) {
-            self.previous = None;
-            self.basis.clear();
-        }
+        self.forget_unless_in(&context);
         let key = (context.len(), context.last().cloned());
         if self.described.as_ref() == Some(&key) {
             return Look::Unchanged;
@@ -304,6 +376,39 @@ impl Looks {
         }
         self.described = Some(key);
         Look::Describe(context)
+    }
+
+    /// The look of a short request to `model`, which needs no response of the sub-agent's to
+    /// reuse a cache, and so holds for none.
+    fn note(&mut self, watch: &Watch, model: Option<String>) -> Look {
+        if notes::messages(&watch.transcript) < FEWEST {
+            return Look::TooFew;
+        }
+        self.forget_unless_in(&watch.transcript);
+        let (notes, tools) = notes::of(&watch.task, &watch.transcript);
+        if notes.is_empty() || self.noted.as_ref() == Some(&notes) {
+            return Look::Unchanged;
+        }
+        self.noted = Some(notes.clone());
+        Look::Note(notes, tools, model)
+    }
+
+    /// The previous label stands for messages: forgets it when `context` lacks one of them.
+    fn forget_unless_in(&mut self, context: &[Message]) {
+        if !context.starts_with(&self.basis) {
+            self.previous = None;
+            self.basis.clear();
+        }
+    }
+
+    /// A summary request failed with `error`. The sub-agent's own Model that refused the short
+    /// request as one it does not take is asked on a fork from then on (`f3o`).
+    fn failed(&mut self, error: &TurnError) {
+        if self.writer == Writer::Short(None)
+            && matches!(error, TurnError::Answered(answer) if matches!(answer.status, 400 | 403 | 404))
+        {
+            self.writer = Writer::Fork;
+        }
     }
 
     /// The summary request for `context`, which [`Looks::look`] gave, in `watch`'s conversation.
@@ -383,6 +488,11 @@ fn guidance(previous: Option<&str>) -> String {
 /// The label a summary's reply gives: its first text, when it is a usable label, unless the
 /// reply called a tool, which ends the summary without one (chunk-4zpg8dzx.js, `Vd` and `le`).
 pub(super) fn label_of(reply: &Reply) -> Option<String> {
+    usable(said(reply)?)
+}
+
+/// The first text of a summary's reply that called no tool, unless it is blank.
+fn said(reply: &Reply) -> Option<&str> {
     let called = |block: &Content| matches!(block, Content::ToolUse(_));
     if reply.content.iter().any(called) {
         return None;
@@ -391,10 +501,7 @@ pub(super) fn label_of(reply: &Reply) -> Option<String> {
         Content::Text(text) => Some(text),
         _ => None,
     })?;
-    if text.trim().is_empty() {
-        return None;
-    }
-    usable(text)
+    (!text.trim().is_empty()).then_some(text)
 }
 
 /// `text` as a label: trimmed, on one line, without invisible characters, at most 100
@@ -433,6 +540,27 @@ fn invisible(c: char) -> bool {
         | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
+/// The time the looks are paced by: the machine's, or a test's.
+pub trait Pace: Send + Sync {
+    /// The time now.
+    fn now(&self) -> Instant;
+    /// Waits `wait` of this time; false once `ended` gives a value or lost its sender.
+    fn wait(&self, wait: Duration, ended: &Receiver<()>) -> bool;
+}
+
+/// The machine's time.
+struct Steady;
+
+impl Pace for Steady {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait(&self, wait: Duration, ended: &Receiver<()>) -> bool {
+        ended.recv_timeout(wait) == Err(RecvTimeoutError::Timeout)
+    }
+}
+
 /// The time of the looks: the time now, and a wait that ends early, with false, once the
 /// sub-agent has ended or was stopped.
 pub trait Clock {
@@ -442,35 +570,61 @@ pub trait Clock {
     fn ended(&self) -> bool;
 }
 
+/// A request for a label.
+pub enum LabelRequest {
+    /// A one-Turn fork of the sub-agent's conversation ([`Writer::Fork`]).
+    Fork(Request),
+    /// A short request of notes to the Model ID given, or to the sub-agent's own
+    /// ([`Writer::Short`]).
+    Short(Request, Option<String>),
+}
+
 /// Looks at the sub-agent `watch` follows until `clock` says it ended: sends each summary request
 /// with `send` and tells each usable label to `told`.
 pub fn summarize(
     summaries: &Summaries,
     watch: &Mutex<Watch>,
     clock: &mut dyn Clock,
-    send: &mut dyn FnMut(Request, &AgentTurn) -> Result<Reply, TurnError>,
+    send: &mut dyn FnMut(LabelRequest, &AgentTurn) -> Result<Reply, TurnError>,
     told: &mut dyn FnMut(Label),
 ) {
-    let mut looks = Looks::default();
+    let mut looks = Looks::writing(summaries.writer.clone());
     while clock.wait(looks.wait()) {
         let now = clock.now();
         let disabled = summaries.disabled();
         let (request, agent, context) = {
             let watch = watch.lock().unwrap_or_else(PoisonError::into_inner);
-            let Look::Describe(context) = looks.look(&watch, now, disabled) else {
-                continue;
-            };
+            let look = looks.look(&watch, now, disabled);
             let Some(agent) = watch.agent.clone() else {
                 continue;
             };
-            let request = looks.request(&watch, context.clone());
-            (request, agent, context)
+            match look {
+                Look::Describe(context) => {
+                    let request = looks.request(&watch, context.clone());
+                    (LabelRequest::Fork(request), agent, context)
+                }
+                Look::Note(notes, tools, model) => {
+                    let request = notes::request(&notes, &tools, looks.previous.as_deref());
+                    let context = watch.transcript.clone();
+                    (LabelRequest::Short(request, model), agent, context)
+                }
+                _ => continue,
+            }
         };
+        let short = matches!(request, LabelRequest::Short(..));
         let reply = send(request, &agent);
         if clock.ended() {
             break;
         }
-        if let Some(text) = reply.ok().as_ref().and_then(label_of) {
+        let label = match &reply {
+            Ok(reply) if short => notes::label_of(reply),
+            Ok(reply) => label_of(reply),
+            Err(error) => {
+                looks.failed(error);
+                None
+            }
+        };
+        if let Some(text) = label {
             looks.accepted(&text, context);
             let at = clock.now();
             let (tool_uses, tokens) = {

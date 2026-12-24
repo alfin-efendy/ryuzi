@@ -37,7 +37,10 @@ mod nesting;
 pub mod observers;
 pub use nesting::Limits;
 mod progress;
-pub use progress::{summarize, Clock, Label, Summaries, Watch, Watched};
+pub use progress::{
+    summarize, Clock, Label, LabelRequest, Pace, Summaries, Watch, Watched, Writer,
+};
+pub(in crate::application) use progress::{BOUNDS, TIMEOUT};
 mod resume;
 pub(super) use resume::{run_within, Kept};
 
@@ -853,6 +856,8 @@ impl<E: Effects> Actions<E> {
         let queued = self.agents.mates.pop_front()?;
         let cancel = queued.child.mate.clone()?;
         let mut worker = self.worker(effects(), &queued.child, &cancel);
+        // Neither a teammate nor what it launches is summarized (chunk-g998fret.js, `je`).
+        worker.agents.summaries = None;
         let task = queued.task(None, Vec::new());
         worker.agents.queued.push_back(queued);
         Some((worker, task, cancel))
@@ -1636,8 +1641,9 @@ impl<E: Effects> Actions<E> {
         self.agents.limits = limits;
     }
 
-    /// Takes the progress summaries up ([`Summaries::from_env`]). Print mode does, as only a run
-    /// that is not interactive switches them on (chunk-sk23fbq3.js, `pvr`).
+    /// Takes the progress summaries up: print mode's ([`Summaries::from_env`]), which only a run
+    /// that is not interactive switches on (chunk-sk23fbq3.js, `pvr`), or the shell's
+    /// ([`Summaries::in_shell`]).
     pub fn set_progress_summaries(&mut self, summaries: Option<Summaries>) {
         self.agents.summaries = summaries;
     }

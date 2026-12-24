@@ -712,6 +712,13 @@ fn tools_used(history: &[Message]) -> String {
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
+/// The tag line of the tools `history` called ([`tools_used`]), when it called any.
+pub(crate) fn tools_used_line(history: &[Message]) -> Option<String> {
+    let names = tools_used(history);
+    let line = || format!("<tools-used-before-summary>{names}</tools-used-before-summary>");
+    (!names.is_empty()).then(line)
+}
+
 /// The Skill instructions carried across full summaries, in first-load order.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RestoredSkills(Vec<(String, String)>);

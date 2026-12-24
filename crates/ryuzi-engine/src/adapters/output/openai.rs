@@ -106,7 +106,7 @@ impl OpenAi {
         {
             return Ok(reply);
         }
-        let Some(follow_up) = reply.follow_up() else {
+        let Some(follow_up) = interrupt.follow_up_of(&reply) else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
@@ -186,7 +186,12 @@ impl OpenAi {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(request, follow_up, streaming, effort);
+        let mut body = request_body(request, follow_up, streaming, effort);
+        if let Some(bounds) = interrupt.bounds() {
+            let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
+            json["max_completion_tokens"] = json!(bounds.max_output);
+            body = json.to_string();
+        }
         let authorization = identity::authorization(api_key);
         let headers = if let Some(session) = self.free_session.as_deref() {
             let [agent, rest @ ..] = super::opencode::identity::free_headers(session);
@@ -342,9 +347,11 @@ impl Provider for OpenAi {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        // Only a bounded helper request asks for a level of its own here.
+        let asked = interrupt.bounds().map(|bounds| bounds.effort);
         let effort = self
             .effort
-            .openai_level(&request.model, credential)
+            .openai_level(&request.model, credential, asked)
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
         if credential.is_plan() {

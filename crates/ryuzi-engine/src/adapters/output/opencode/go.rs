@@ -57,12 +57,17 @@ impl OpenCodeGo {
                 model = self.effort.go_model_for(key, &request.model);
             }
         }
-        let model = model.ok_or_else(|| {
+        let mut model = model.ok_or_else(|| {
             TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
         })?;
+        // A bounded helper request asks for a level and an output limit of its own.
+        let bounds = interrupt.bounds();
+        if let Some(bounds) = bounds {
+            model.limits.max_output_tokens = Some(bounds.max_output);
+        }
         let effort = self
             .effort
-            .level(Self::ID, &model.id)
+            .level_asked(Self::ID, &model.id, bounds.map(|bounds| bounds.effort))
             .map_err(TurnError::Invalid)?;
         let effort = effort.as_deref();
         let limited;
@@ -90,7 +95,7 @@ impl OpenCodeGo {
         {
             return Ok(reply);
         }
-        let Some(follow_up) = reply.follow_up() else {
+        let Some(follow_up) = interrupt.follow_up_of(&reply) else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));

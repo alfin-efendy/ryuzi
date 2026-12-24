@@ -1,10 +1,11 @@
 //! The looks at a background sub-agent on a controlled clock, the summary request they send and
-//! the labels its replies give (fixtures/background/agent-progress-print.json; chunk-4zpg8dzx.js,
-//! `Sa`, `Pd`, `ir`, `ma`).
+//! the labels its replies give (fixtures/background/agent-progress-print.json,
+//! subagent-view-activity-120x40.json; chunk-4zpg8dzx.js, `Sa`, `Pd`, `ir`, `ma`, `pa`, `ha`).
 
 use super::*;
 use crate::application::tools::tests::{call, reply};
-use crate::domain::action::ToolResult;
+use crate::domain::action::{Outcome, ToolResult};
+use crate::domain::turn::Answer;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -31,6 +32,13 @@ fn request(messages: Vec<Message>) -> Request {
         messages,
         tools: vec![super::super::SPEC],
         context: Arc::default(),
+    }
+}
+
+fn answer(status: u16) -> Answer {
+    Answer {
+        status,
+        ..Default::default()
     }
 }
 
@@ -354,11 +362,7 @@ impl Clock for Fake {
 
 /// The summaries on, with the disable switch never set.
 fn on() -> Summaries {
-    Summaries {
-        live: Arc::new(|_| None),
-        reader: Arc::default(),
-        task: Arc::default(),
-    }
+    Summaries::new(Arc::new(|_| None), Writer::Fork)
 }
 
 #[test]
@@ -504,6 +508,194 @@ fn a_sub_agent_stopped_while_its_summary_runs_gets_no_label() {
         &mut |_| panic!("no label"),
     );
     assert_eq!(sent, 1);
+}
+
+#[test]
+fn the_shells_summaries_need_the_disable_switch_off_and_the_fork_on() {
+    let shell = |pairs: &'static [(&'static str, &'static str)]| {
+        Summaries::in_shell(move |name| {
+            let found = pairs.iter().find(|(key, _)| *key == name);
+            found.map(|(_, value)| (*value).to_owned())
+        })
+    };
+    let writer = |summaries: Option<Summaries>| summaries.map(|on| on.writer);
+    let notes = Some(Writer::Short(None));
+    assert_eq!(writer(shell(&[])), notes);
+    assert_eq!(writer(shell(&[(OFF, "0")])), notes);
+    assert_eq!(writer(shell(&[("RYUZI_FORK_SUBAGENT", "1")])), notes);
+    assert_eq!(writer(shell(&[(OFF, "1")])), None);
+    assert_eq!(writer(shell(&[("RYUZI_FORK_SUBAGENT", "false")])), None);
+}
+
+/// A sub-agent that said what it does and asked for one call: two messages here, and the three
+/// the comparator keeps, one for each block.
+fn after_saying(start: Instant, said: &str, input: &str) -> Watch {
+    let mut watch = Watch::of("Say SUB_VIEW.".into());
+    watch.sending(
+        &agent(),
+        &request(vec![Message::User("Say SUB_VIEW.".into())]),
+    );
+    let blocks = vec![
+        Content::Text(said.into()),
+        Content::ToolUse(call("b1", "Bash", input)),
+    ];
+    watch.replied(&Ok(reply(blocks, "tool_use")), start);
+    watch
+}
+
+const SLEEP: &str = r#"{"command":"sleep 46;\necho <one>","description":"Echo (one) later"}"#;
+
+#[test]
+fn a_short_look_counts_the_blocks_of_a_reply_and_takes_no_hold() {
+    let start = Instant::now();
+    let watch = after_saying(start, "SUB_SAYS I run it.", SLEEP);
+    let mut looks = Looks::writing(Writer::Short(Some("haiku".into())));
+    let Look::Note(notes, tools, model) = looks.look(&watch, start + COLD, false) else {
+        panic!("noted");
+    };
+    assert_eq!(model.as_deref(), Some("haiku"));
+    assert_eq!(
+        tools,
+        "<tools-used-before-summary>Bash</tools-used-before-summary>"
+    );
+    assert_eq!(
+        notes,
+        "<task>\nSay SUB_VIEW.\n</task>\n<recent_steps>\nsaid: SUB_SAYS I run it.\n\
+         </recent_steps>\n<started_not_finished>\nBash - sleep 46; \u{21b5} echo &lt;one&gt; \
+         (described as: Echo [one] later)\n</started_not_finished>"
+    );
+    assert_eq!(looks.look(&watch, start + 2 * COLD, false), Look::Unchanged);
+    // One block fewer is too few.
+    let mut looks = Looks::writing(Writer::Short(None));
+    let mut two = Watch::of("Say SUB_VIEW.".into());
+    two.sending(&agent(), &request(vec![prompt()]));
+    let replied = reply(vec![Content::ToolUse(call("b1", "Read", "{}"))], "tool_use");
+    two.replied(&Ok(replied), start);
+    assert_eq!(looks.look(&two, start + EVERY, false), Look::TooFew);
+}
+
+#[test]
+fn the_notes_tell_results_and_drop_calls_left_open_behind() {
+    let answered = |id: &str, outcome| {
+        let mut result = ToolResult::ran(id, "out", None);
+        result.outcome = outcome;
+        Content::ToolResult(result)
+    };
+    let calls = vec![
+        Content::ToolUse(call("r1", "Read", r#"{"file_path":"D:\\w\\note.txt"}"#)),
+        Content::ToolUse(call("g1", "Grep", r#"{"pattern":"a&b"}"#)),
+        Content::ToolUse(call("x1", "Custom", "{}")),
+    ];
+    let history = vec![
+        Message::User("<fork>\nrules\n</fork>\n\nDirective: go".into()),
+        Message::AssistantBlocks(calls),
+        Message::UserBlocks(vec![
+            answered("r1", Outcome::Ran(None)),
+            answered("g1", Outcome::NotRun),
+        ]),
+    ];
+    // A fork's directive hides the parent's steps before it.
+    let mut before = vec![Message::Assistant("Parent's words.".into())];
+    before.extend(history.clone());
+    let (notes, _) = notes::of("go", &before);
+    assert_eq!(
+        notes,
+        "<task>\ngo\n</task>\n<recent_steps>\ndid: Read - Reading note.txt\n\
+         did: Grep - Searching for a&amp;b (failed)\n</recent_steps>\n\
+         <started_not_finished>\nCustom\n</started_not_finished>"
+    );
+    // A later prompt leaves a call of the reply before it behind.
+    let mut prompted = history;
+    prompted.push(Message::User("Stop.".into()));
+    let (notes, tools) = notes::of("go", &prompted);
+    assert!(!notes.contains("Custom"), "{notes}");
+    assert_eq!(
+        tools,
+        "<tools-used-before-summary>Custom, Grep, Read</tools-used-before-summary>"
+    );
+    assert_eq!(notes::of("go", &[prompt()]).0, "");
+}
+
+#[test]
+fn the_notes_keep_the_newest_steps_within_their_budget() {
+    let task = "t".repeat(5000);
+    let history: Vec<Message> = (0..40)
+        .map(|n| Message::Assistant(format!("step {n} {}", "x".repeat(400))))
+        .collect();
+    let (notes, _) = notes::of(&task, &history);
+    assert!(notes.contains("step 39"), "{notes}");
+    assert!(!notes.contains("step 0 "), "{notes}");
+    // Each said text is cut to 300 characters, the task to 800.
+    assert!(notes.contains(&format!("\n{}\u{2026}\n</task>", "t".repeat(800))));
+    assert!(notes.len() / 3 <= 1500, "{}", notes.len());
+}
+
+#[test]
+fn a_short_request_names_the_previous_label_and_reads_a_reply_as_a_label() {
+    let first = notes::request("<notes>", "<tools>", None);
+    assert!(first.tools.is_empty());
+    let [Message::User(prompt)] = &first.messages[..] else {
+        panic!("{:?}", first.messages);
+    };
+    assert!(prompt.starts_with("<notes>\n<tools>\n"), "{prompt}");
+    assert!(!prompt.contains("last label"), "{prompt}");
+    let next = notes::request("<notes>", "", Some("Reading <a>"));
+    let Some(Message::User(prompt)) = next.messages.first() else {
+        panic!("{:?}", next.messages);
+    };
+    assert!(prompt.contains("\"Reading &lt;a&gt;\""), "{prompt}");
+
+    let read = |text: &str| {
+        let text = Content::Text(text.into());
+        notes::label_of(&reply(vec![text], "end_turn"))
+    };
+    assert_eq!(read("Reading `a &amp; b`"), Some("Reading a & b".into()));
+    assert_eq!(
+        read("<label>Running tests</label>"),
+        Some("Running tests".into())
+    );
+    assert_eq!(read("&lt;l&gt;`Running`&lt;/l&gt;"), Some("Running".into()));
+    assert_eq!(
+        read("Running <b>all</b> tests"),
+        Some("Running <b>all</b> tests".into())
+    );
+    assert_eq!(
+        read("<tools-used-before-summary>Bash</tools-used-before-summary>"),
+        None
+    );
+    assert_eq!(read("# Running"), None);
+}
+
+/// The sub-agent's own Model that refuses the short request is asked on a fork from then on; the
+/// writer of a family is not (chunk-4zpg8dzx.js, `f3o`).
+#[test]
+fn an_own_model_that_refuses_the_short_request_forks_from_then_on() {
+    for (writer, status, forks) in [
+        (None, 400, true),
+        (None, 403, true),
+        (None, 404, true),
+        (None, 429, false),
+        (Some("claude-haiku-5-5"), 400, false),
+    ] {
+        let mut summaries = on();
+        summaries.written_by(Writer::Short(writer.map(str::to_owned)));
+        let mut clock = Fake::new(2);
+        let watch = Mutex::new(after_one_round(clock.now()));
+        let mut asked = Vec::new();
+        summarize(
+            &summaries,
+            &watch,
+            &mut clock,
+            &mut |request, _| {
+                asked.push(matches!(request, LabelRequest::Fork(_)));
+                Err(TurnError::Answered(Box::new(answer(status))))
+            },
+            &mut |_| panic!("no label"),
+        );
+        // Refused, the fork is asked at the next look; the notes, unchanged, are not.
+        let expected: &[bool] = if forks { &[false, true] } else { &[false] };
+        assert_eq!(asked, expected, "{writer:?} {status}");
+    }
 }
 
 #[test]

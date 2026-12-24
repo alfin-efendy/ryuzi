@@ -237,7 +237,7 @@ fn send_turn(
     {
         return Ok(reply);
     }
-    let Some(follow_up) = reply.follow_up() else {
+    let Some(follow_up) = interrupt.follow_up_of(&reply) else {
         return Ok(reply);
     };
     (sinks.event)(Event::FollowUp(follow_up));

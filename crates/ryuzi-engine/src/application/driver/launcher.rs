@@ -18,7 +18,8 @@ use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
 use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
 use crate::application::tools::agent::{
-    summarize, tokens, Clock, Final, Progress, Summaries, Template, Watched,
+    summarize, tokens, Clock, Final, LabelRequest, Pace, Progress, Summaries, Template, Watch,
+    Watched, Writer, BOUNDS, TIMEOUT,
 };
 use crate::application::tools::workflow::agents::{
     Attempt, Began, End, Isolate, Replied, Requested, Resolved, Spawned, Spawner, Start, Waiting,
@@ -194,6 +195,13 @@ impl<E: Effects> ChildRequest<E> {
     /// Keeps the sub-agent's run in `transcript`.
     pub fn with_transcript(mut self, transcript: Box<dyn Transcript>) -> Self {
         self.transcript = Some(transcript);
+        self
+    }
+
+    /// `writer` writes the progress summaries of the sub-agent and of what it launches, when
+    /// they have them ([`crate::application::chat::Chat::label_writer`]).
+    pub fn with_label_writer(mut self, writer: Writer) -> Self {
+        self.worker.agents.write_labels_with(writer);
         self
     }
 }
@@ -549,6 +557,7 @@ struct Summarizing {
     task: String,
     call: String,
     kind: String,
+    prompt: String,
     started: Instant,
 }
 
@@ -564,6 +573,7 @@ struct Summarized {
 
 /// The time of a sub-agent's looks: waits end at once when the sub-agent ended.
 struct Ticking {
+    pace: Arc<dyn Pace>,
     alive: Receiver<()>,
     stop: Interrupt,
     cancel: Cancel,
@@ -571,15 +581,12 @@ struct Ticking {
 
 impl Clock for Ticking {
     fn now(&self) -> Instant {
-        Instant::now()
+        self.pace.now()
     }
 
     fn wait(&mut self, wait: Duration) -> bool {
         // The sender is dropped when the sub-agent ended.
-        matches!(
-            self.alive.recv_timeout(wait),
-            Err(RecvTimeoutError::Timeout)
-        ) && !self.ended()
+        self.pace.wait(wait, &self.alive) && !self.ended()
     }
 
     fn ended(&self) -> bool {
@@ -589,28 +596,36 @@ impl Clock for Ticking {
 
 impl Summarizing {
     fn new(summaries: Summaries, task: &Background) -> Self {
-        let kind = task.launched.as_ref().map(|launched| launched.kind.clone());
+        let launched = task.launched.as_ref();
+        let kind = launched.map(|launched| launched.kind.clone());
+        // What it was asked to do, or else what its launch calls it (`pa`, `task`).
+        let prompt = launched
+            .map(|launched| launched.prompt.clone())
+            .filter(|prompt| !prompt.is_empty());
         Summarizing {
             summaries,
             task: task.task.id.clone(),
             call: task.call.clone(),
             kind: kind.unwrap_or_default(),
+            prompt: prompt.unwrap_or_else(|| task.shell.description.clone()),
             started: task.shell.started,
         }
     }
 
-    /// Starts the looks at the sub-agent: each summary request goes out on `outgoing`, as the
-    /// sub-agent's own requests do, and is counted in the Session's running total.
+    /// Starts the looks at the sub-agent: each summary request goes out on `outgoing`, on the
+    /// Provider and account that answer the sub-agent's own requests, and is counted in the
+    /// Session's running total.
     fn start(
         self,
         outgoing: Arc<Outgoing>,
         session: Arc<SessionState>,
         cancel: Cancel,
     ) -> Summarized {
-        let watch = Watched::default();
+        let watch: Watched = Arc::new(Mutex::new(Watch::of(self.prompt.clone())));
         let stop = Interrupt::default();
         let (alive, waiting) = mpsc::channel();
         let mut clock = Ticking {
+            pace: self.summaries.pace(),
             alive: waiting,
             stop: stop.clone(),
             cancel,
@@ -622,7 +637,7 @@ impl Summarizing {
                 &self.summaries,
                 &watched,
                 &mut clock,
-                &mut |request, agent| {
+                &mut |asked, agent| {
                     // A tool call ends just this summary at the start of the block. Only
                     // the usage already reported counts (agent-progress-print, tool-reply).
                     let attempt = Interrupt::default();
@@ -637,7 +652,15 @@ impl Summarizing {
                             }
                         }
                     };
-                    let reply = outgoing.isolated(request, Some(agent), &mut event, &attempt);
+                    let reply = match asked {
+                        LabelRequest::Fork(request) => {
+                            outgoing.isolated(request, Some(agent), &mut event, &attempt)
+                        }
+                        LabelRequest::Short(request, model) => limited(TIMEOUT, &attempt, || {
+                            let model = model.as_deref();
+                            outgoing.brief(request, model, agent, BOUNDS, &mut event, &attempt)
+                        }),
+                    };
                     interrupt.clear_close();
                     let completed = reply.as_ref().ok().map(|r| (&r.model, &r.usage));
                     if let Some((model, usage)) =
@@ -924,6 +947,21 @@ impl Transcript for Conversation {
     }
 
     fn ended(&mut self, _stopped: bool) {}
+}
+
+/// Sends with `send` a request that `interrupt` stops once it has taken `longest`.
+fn limited<T>(longest: Duration, interrupt: &Interrupt, send: impl FnOnce() -> T) -> T {
+    thread::scope(|scope| {
+        let (done, waiting) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            if waiting.recv_timeout(longest) == Err(RecvTimeoutError::Timeout) {
+                interrupt.set();
+            }
+        });
+        let sent = send();
+        drop(done);
+        sent
+    })
 }
 
 /// Sends a background sub-agent's request with `send`, on an interrupt of its own that the

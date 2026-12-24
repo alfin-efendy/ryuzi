@@ -426,6 +426,8 @@ pub(super) struct Agents {
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
+    /// The progress summaries of each launched agent, by Task id, which its row then shows.
+    summaries: HashMap<String, tools::agent::Summaries>,
     /// What each listed agent said and did so far, for its view, by Task id.
     pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
     /// The viewed agent's conversation as laid out.
@@ -438,6 +440,7 @@ impl Default for Agents {
         Self {
             handed: None,
             launched: Vec::new(),
+            summaries: HashMap::new(),
             said: HashMap::new(),
             viewed: Viewed::default(),
             factory: None,
@@ -657,7 +660,12 @@ impl Agents {
                 let pad = self.mates.name_width().saturating_sub(wrap::cells(&kind));
                 kind.push_str(&" ".repeat(pad));
             }
-            let title = web_permission_text(&task.shell.description, false);
+            // Its latest progress summary takes the description's place
+            // (subagent-view-activity-120x40.json, the step returned). Both are Model text.
+            let summary = self.summaries.get(&task.task.id);
+            let summary = summary.and_then(tools::agent::Summaries::summary);
+            let title = summary.as_deref().unwrap_or(&task.shell.description);
+            let title = web_permission_text(title, false);
             let icon = if self.view.as_ref() == Some(&task.task.id) {
                 "●"
             } else {
@@ -712,6 +720,10 @@ impl Agents {
         }
         Some(rows)
     }
+}
+
+fn launched_summaries(task: &tools::Background) -> Option<tools::agent::Summaries> {
+    task.launched.as_ref()?.summaries.clone()
 }
 
 /// A row's decoration as one line of at most `room` cells: escape sequences and other controls
@@ -968,6 +980,18 @@ impl Conversation {
         }
     }
 
+    /// The background sub-agents launched from now on get `summaries`, when the shell has them
+    /// (spec f12-background-and-delegated-work R22).
+    pub(in super::super) fn summarize_agents(
+        &mut self,
+        summaries: Option<tools::agent::Summaries>,
+    ) {
+        if let Some((shared, _)) = &self.actions {
+            let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
+            actions.set_progress_summaries(summaries);
+        }
+    }
+
     pub(in super::super) fn background_agents(
         &mut self,
         effects: impl Fn() -> Box<dyn Effects + Send> + Send + Sync + 'static,
@@ -1124,6 +1148,11 @@ impl Conversation {
                 None => self.agents.known.push(row),
             }
         }
+        // A run a message resumed has summaries of its own.
+        match launched_summaries(&task) {
+            Some(summaries) => self.agents.summaries.insert(id.clone(), summaries),
+            None => self.agents.summaries.remove(&id),
+        };
         self.agents.active.push(task);
         self.agents.point(on);
         self.agents.cancels.insert(id.clone(), cancel.clone());
@@ -1135,7 +1164,10 @@ impl Conversation {
             keep: keep.clone(),
             ask: Some(self.agents.send.clone()),
         };
-        let mut child = child.with_hooks(self.turn_hooks()).with_nesting(nesting);
+        let mut child = child
+            .with_hooks(self.turn_hooks())
+            .with_nesting(nesting)
+            .with_label_writer(self.chat.label_writer(outgoing));
         let model = task_model.unwrap_or_else(|| outgoing.model().id);
         let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone(), look)));

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use crate::domain::retry::{self, Decision, Retries};
 pub use crate::domain::retry::{Policy, Retrying};
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{Reply, TurnError};
 
 /// Whether a request is streamed, as every attempt is until the last resort without streaming.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,12 +43,17 @@ pub fn send_with<T>(
 ) -> Result<T, TurnError> {
     let mut retries = Retries::default();
     let mut random = random;
+    let mut sent = 0;
     loop {
+        sent += 1;
         let error = match exchange(Streaming::On, &mut retries.policy) {
             Ok(reply) => return Ok(reply),
             Err(_) if interrupt.is_set() => return Err(TurnError::Interrupted),
             Err(error) => error,
         };
+        if interrupt.bounds().is_some_and(|b| sent >= b.attempts) {
+            return Err(error);
+        }
         match retries.after(error.clone(), &mut random) {
             Decision::Stop(error) => return Err(error),
             Decision::Unstreamed => {
@@ -107,6 +112,19 @@ pub struct RequestTurn {
     account: Mutex<Option<AccountTurn>>,
     /// The effort a sub-agent's requests ask for in place of the Model's level in force.
     pub(crate) effort: Option<String>,
+    /// The bounds of a short helper request ([`RequestTurn::bounded`]).
+    bounds: Option<Bounds>,
+}
+
+/// What a short helper request may cost, in place of what its Model's settings allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bounds {
+    /// The effort it asks for, where the Model has that level.
+    pub effort: &'static str,
+    /// The most tokens its reply may have.
+    pub max_output: u64,
+    /// The most times it is sent. Nothing follows its reply up.
+    pub attempts: u32,
 }
 
 struct AccountTurn {
@@ -125,6 +143,16 @@ impl RequestTurn {
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
             effort: None,
+            bounds: None,
+        }
+    }
+
+    /// This turn as a short helper's, whose requests keep to `bounds`.
+    pub(crate) fn bounded(self, bounds: Bounds) -> Self {
+        Self {
+            effort: Some(bounds.effort.to_owned()),
+            bounds: Some(bounds),
+            ..self
         }
     }
 
@@ -133,7 +161,7 @@ impl RequestTurn {
         Self { effort, ..self }
     }
 
-    pub(super) fn child(parent: &str, role: &str) -> Self {
+    pub(crate) fn child(parent: &str, role: &str) -> Self {
         Self {
             parent_session_id: (!parent.is_empty()).then(|| parent.to_owned()),
             helper: true,
@@ -192,6 +220,16 @@ impl Interrupt {
 
     pub fn turn(&self) -> Option<&RequestTurn> {
         self.1.as_deref()
+    }
+
+    /// The bounds of the request's turn, when it is a short helper's.
+    pub(crate) fn bounds(&self) -> Option<Bounds> {
+        self.turn().and_then(|turn| turn.bounds)
+    }
+
+    /// The follow-up to send for `reply` ([`Reply::follow_up`]): none for a bounded request.
+    pub(crate) fn follow_up_of(&self, reply: &Reply) -> Option<&'static str> {
+        reply.follow_up().filter(|_| self.bounds().is_none())
     }
 
     /// Interrupts the Turn: wakes its wait and closes its connection.
@@ -307,6 +345,30 @@ mod tests {
             &mut |_| panic!("announced a retry"),
         );
         assert_eq!(result, Err(TurnError::Failed("x".into())));
+    }
+
+    /// A short helper request is sent at most as often as its bounds say, also where the rules
+    /// would send it again.
+    #[test]
+    fn a_bounded_request_is_sent_at_most_its_attempts() {
+        let bounds = Bounds {
+            effort: "low",
+            max_output: 2108,
+            attempts: 2,
+        };
+        let turn = RequestTurn::child("s", "agent-summary").bounded(bounds);
+        let interrupt = Interrupt::default().for_turn(Some(Arc::new(turn)));
+        let mut sent = 0;
+        let result: Result<(), _> = send(
+            &interrupt,
+            &mut |_| {
+                sent += 1;
+                Err(TurnError::Unreachable(Connection::Dropped))
+            },
+            &mut |_| {},
+        );
+        assert_eq!(result, Err(TurnError::Unreachable(Connection::Dropped)));
+        assert_eq!(sent, 2);
     }
 
     /// An interrupt during a wait ends it at once, and no further request is sent; one set before

@@ -256,7 +256,7 @@ impl Anthropic {
         if request.search.is_some() {
             return Ok(reply);
         }
-        let Some(follow_up) = reply.follow_up() else {
+        let Some(follow_up) = interrupt.follow_up_of(&reply) else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
@@ -383,8 +383,10 @@ impl Anthropic {
             && self
                 .cache
                 .hour(main, self.subscription.then_some(credential));
+        let bounded = interrupt.bounds().map(|bounds| bounds.max_output);
+        let max_tokens = bounded.or(settings.max_output_tokens);
         if effort.is_some()
-            || settings.max_output_tokens.is_some()
+            || max_tokens.is_some()
             || thinking != Thinking::Disabled
             || self.subscription
             || extend_cache
@@ -404,7 +406,7 @@ impl Anthropic {
                 // No default is known for this Model: the comparator's last resort.
                 json["output_config"] = json!({"effort": "high"});
             }
-            if let Some(max) = settings.max_output_tokens {
+            if let Some(max) = max_tokens {
                 json["max_tokens"] = json!(max);
             }
             // The search body has no thinking member to rewrite.
@@ -1838,8 +1840,16 @@ mod tests {
     }
 
     fn capture_outbound(
+        client: Anthropic,
+        request: &Outbound<'_>,
+    ) -> super::super::super::catalog::tests::WireRequest {
+        capture_bounded(client, request, &Interrupt::default())
+    }
+
+    fn capture_bounded(
         mut client: Anthropic,
         request: &Outbound<'_>,
+        interrupt: &Interrupt,
     ) -> super::super::super::catalog::tests::WireRequest {
         let (endpoint, worker) = super::super::super::catalog::tests::serve(vec![(
             "200 OK",
@@ -1856,7 +1866,7 @@ mod tests {
                 &Credential::api_key("synthetic-plan"),
                 &mut |_| {},
                 &mut |_| {},
-                &Interrupt::default(),
+                interrupt,
             )
             .unwrap();
         worker.join().unwrap().pop().unwrap()
@@ -2026,6 +2036,25 @@ mod tests {
                 assert_eq!(limits.context_window, Some(1_000_000), "{model}");
                 assert_eq!(limits.max_output_tokens, Some(32000), "{model}");
             }
+        }
+
+        /// A short helper request's own bounds take the place of the Model's limit and level.
+        #[test]
+        fn a_bounded_request_keeps_to_its_bounds() {
+            use crate::application::retry::{Bounds, RequestTurn};
+            let bounds = Bounds {
+                effort: "low",
+                max_output: 2108,
+                attempts: 2,
+            };
+            let turn = RequestTurn::child("s", "agent-summary").bounded(bounds);
+            let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+            let messages = [Message::User("notes".into())];
+            let request = outbound("claude-haiku-5-5", &messages);
+            let client = Anthropic::new(|_| None);
+            let sent = capture_bounded(client, &request, &interrupt).body;
+            assert_eq!(sent["max_tokens"], 2108);
+            assert_eq!(sent["output_config"]["effort"], "low");
         }
 
         #[test]

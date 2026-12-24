@@ -663,6 +663,10 @@ pub(super) fn session<P: Profile>(
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
+    // Their progress summaries take their descriptions' place in the footer (F12 R22).
+    conversation.summarize_agents(crate::application::tools::agent::Summaries::in_shell(
+        |name| std::env::var(name).ok(),
+    ));
     // A workflow's agents, at most a limit of a run's at once, those of the same prompt prefix
     // waiting for the first one's reply (F12 R66), as print mode runs them.
     let processors = std::thread::available_parallelism().map_or(1, usize::from);

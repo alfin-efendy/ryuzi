@@ -168,7 +168,7 @@ fn send(
     {
         return Ok(reply);
     }
-    let Some(follow_up) = reply.follow_up() else {
+    let Some(follow_up) = interrupt.follow_up_of(&reply) else {
         return Ok(reply);
     };
     event(Event::FollowUp(follow_up));
@@ -229,7 +229,13 @@ fn exchange(
         return Err(TurnError::Interrupted);
     }
     let streaming = streaming == Streaming::On;
-    let body = build_body(request, follow_up, project, seed);
+    let mut body = build_body(request, follow_up, project, seed);
+    if let Some(bounds) = interrupt.bounds() {
+        let mut json: Value = serde_json::from_str(&body)
+            .map_err(|_| TurnError::Invalid("Invalid Antigravity request.".into()))?;
+        json["request"]["generationConfig"]["maxOutputTokens"] = json!(bounds.max_output);
+        body = json.to_string();
+    }
     let action = if streaming {
         identity::STREAM_PATH
     } else {
