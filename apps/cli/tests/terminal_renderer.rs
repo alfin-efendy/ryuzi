@@ -1230,6 +1230,47 @@ fn offer_steps(case: &str, offered: bool, end: &str) -> Vec<Step> {
     steps
 }
 
+/// fullscreen-offer-digits-120x40.json, o-down-d1 under Ryuzi's names (ADR 0004): 1 answers
+/// `Yes, try it` with the focus on `Not now`. The frames, the exit code and the profile after the
+/// exit are compared as in `the_forced_fullscreen_offer_and_its_answers`.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_digit_answers_the_fullscreen_offer() {
+    let fixture = common::fixture("terminal/fullscreen-offer-digits-120x40.json");
+    let launch = fixture["expected"]["launches"]
+        .array()
+        .iter()
+        .find(|launch| launch["case"].str() == "down-d1")
+        .unwrap();
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&launch["settings"].to_text());
+    let extra: Vec<(&'static str, String)> = sorted(&launch["env"])
+        .iter()
+        .map(|(name, value)| (offer_variable(name), value.str().to_owned()))
+        .collect();
+    let mut steps = vec![
+        wait_for("offer", OFFER),
+        keys("move", &["Down"]),
+        wait_for("before0", "❯ 2. Not now"),
+        keys("digit", &["1"]),
+        wait_for("relaunched", "for shortcuts"),
+        sleep("relaunch-idle", 1500),
+        wait_for("d1", "for shortcuts"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let shown = workspace.to_string_lossy();
+    assert_offer_frames(&capture, launch["frames"].array(), &shown, "o-down-d1");
+    assert_eq!(capture.exit_code(), launch["exitCode"].integer());
+    assert_offer_state(&probe, &launch["globalStateAfterExit"], "o-down-d1");
+    assert_eq!(
+        sorted(&probe.settings()),
+        sorted(&launch["settingsAfterExit"])
+    );
+}
+
 /// A JSON object's members in name order, for files whose writer may order them differently.
 fn sorted(object: &Json) -> Vec<(String, Json)> {
     let Json::Object(members) = object else {

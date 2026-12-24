@@ -1,0 +1,963 @@
+{
+ "case": "window-activation-clicks-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "01d10514-2207-4e40-b8c9-0f3d5d9f16a5",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-111 (driver/f02_111_cases.py with f02_111_common.py, label f02-111), one launch per case, after smoke.py printed pin 22c67de30d21ccd5. Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"}, so the default renderer is fullscreen, NO_COLOR set, copyOnSelect unset (on). Loopback scripted Provider. BROWSER names a stand-in program that only logs its argument, a copy of it stands first on PATH as rundll32.exe and explorer.exe, and a stand-in powershell.exe takes the clipboard writes.",
+  "replies permission: one Bash call 'mkdir m1' (Create directory m1), then 'Done.'. question: one AskUserQuestion call ('Which color?', header Color, Red 'The warm one' and Blue 'The cold one', one choice), then 'Noted.'. reply: a Bash call, allowed by the workspace's settings, that prints the lines one to four, then the reply 'Alpha bravo charlie delta see https://example.invalid/docs now.' with 'REPLY-END' after a blank line. theme: no reply; /theme opens the picker.",
+  "Each case submits 'Go.' (the theme case types /theme), waits for its screen and leaves it still for more than 900 ms before its gestures; stray_once and stray_twice wait for nothing but the prompt's words. A focus report is raw input: ESC [ O when the window loses the focus, ESC [ I when it gets it back. A click is one raw write of an SGR 1006 press and release at one cell (button 0, 16 with Ctrl), a drag a press, a motion with the button held (32) and a release in one write; column and row are one based on the wire. A gesture lists its writes with the milliseconds since the write before (measured from the harness's input log; 0 for the first, whose screen had been still); the first write of stray_once and stray_twice counts from the moment the prompt's words were first on the screen.",
+  "screens holds every row from row 5 down that is not blank, trailing spaces removed, and the cells drawn in inverse video as [row, first column, column after the last]; rows and cells are zero based. {ws} and {profile} stand for the run's workspace and profile folders (the screen shows the D:\\ spelling), {completion} for the completion row. before is the screen before the first gesture, after the screen 2 s after the gesture's last write. mainRequests counts the requests to the Provider, toolResults their tool results, opened what the stand-in browser was given and copied what the stand-in powershell.exe was given to copy."
+ ],
+ "screens": {
+  "s0": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from this",
+    "35": "      project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s1": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Done.",
+    "12": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s2": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from this",
+    "35": "      project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s3": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Done.",
+    "12": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s4": {
+   "rows": {
+    "6": "❯ Go.",
+    "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "27": " ☐ Color",
+    "29": "Which color?",
+    "31": "❯ 1. Red",
+    "32": "     The warm one",
+    "33": "  2. Blue",
+    "34": "     The cold one",
+    "35": "  3. Type something.",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "  4. Chat about this",
+    "39": "Enter to select · ↑/↓ to navigate · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s5": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Answered Claude's questions:",
+    "9": "  ⎿  · Which color? → Red",
+    "11": "● Noted.",
+    "13": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s6": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "12": "  REPLY-END",
+    "14": "✻ {completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s7": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "12": "  REPLY-END",
+    "14": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s8": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Bash(printf 'one\\ntwo\\nthree\\nfour\\n')",
+    "9": "  ⎿  one",
+    "10": "     two",
+    "11": "     three",
+    "12": "     four",
+    "15": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "17": "  REPLY-END",
+    "19": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "inverse": [
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s9": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "12": "  REPLY-END",
+    "14": "✻ {completion}",
+    "35": "                                                                                                    ◐ medium · /effort",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ draft words here",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on"
+   },
+   "inverse": [
+    [
+     37,
+     18,
+     19
+    ]
+   ]
+  },
+  "s10": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "12": "  REPLY-END",
+    "14": "✻ {completion}",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯ draft words here",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on"
+   },
+   "inverse": [
+    [
+     37,
+     10,
+     11
+    ]
+   ]
+  },
+  "s11": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "12": "  REPLY-END",
+    "14": "✻ {completion}",
+    "35": "                                                           copied 5 chars to clipboard · turn off auto-copy in /config",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "inverse": [
+    [
+     10,
+     8,
+     13
+    ],
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s12": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Ran 1 shell command",
+    "10": "● Alpha bravo charlie delta see https://example.invalid/docs now.",
+    "12": "  REPLY-END",
+    "14": "✻ {completion}",
+    "35": "                                                          copied 19 chars to clipboard · turn off auto-copy in /config",
+    "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "37": "❯",
+    "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "39": "  ⏸ manual mode on · ? for shortcuts"
+   },
+   "inverse": [
+    [
+     10,
+     2,
+     21
+    ],
+    [
+     37,
+     2,
+     3
+    ]
+   ]
+  },
+  "s13": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "● Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from",
+    "35": "      this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s14": {
+   "rows": {
+    "6": "❯ Go.",
+    "8": "  Creating directory m1",
+    "9": "  ⎿  $ mkdir m1",
+    "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "25": " Bash command",
+    "26": " Create directory m1",
+    "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "29": " mkdir m1",
+    "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": " Do you want to proceed?",
+    "33": " ❯ 1. Yes",
+    "34": "   2. Yes, and always allow access to {ws} from",
+    "35": "      this project",
+    "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "37": "   4. No",
+    "39": " Esc to cancel · Tab to amend"
+   },
+   "inverse": []
+  },
+  "s15": {
+   "rows": {
+    "18": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "19": "  Theme",
+    "20": "  Choose the text style that looks best with your terminal",
+    "22": "  ❯ ✔ Auto (match terminal)",
+    "23": "      Dark mode",
+    "24": "      Light mode",
+    "25": "      Dark mode (colorblind-friendly)",
+    "26": "      Light mode (colorblind-friendly)",
+    "27": "      Dark mode (ANSI colors only)",
+    "28": "      Light mode (ANSI colors only)",
+    "29": "      New custom theme…",
+    "31": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "32": "   1  function greet() {",
+    "33": "   2 -  console.log(\"Hello, World!\");",
+    "34": "   2 +  console.log(\"Hello, Claude!\");",
+    "35": "   3  }",
+    "36": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "37": "   Syntax theme: Monokai Extended (ctrl+t to disable)",
+    "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+   },
+   "inverse": []
+  }
+ },
+ "cases": {
+  "perm_early": {
+   "replies": "permission",
+   "before": "s0",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 715,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 108,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s0"
+    },
+    {
+     "label": "again",
+     "writes": [
+      {
+       "afterMs": 2821,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "perm_late": {
+   "replies": "permission",
+   "before": "s0",
+   "gestures": [
+    {
+     "label": "late",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 709,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 709,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "perm_second": {
+   "replies": "permission",
+   "before": "s2",
+   "gestures": [
+    {
+     "label": "second",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 709,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 62,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      },
+      {
+       "afterMs": 107,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "stray_once": {
+   "replies": "permission",
+   "gestures": [
+    {
+     "label": "first",
+     "writes": [
+      {
+       "afterMs": 2,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s2"
+    }
+   ],
+   "mainRequests": 1,
+   "toolResults": [],
+   "opened": [],
+   "copied": []
+  },
+  "stray_twice": {
+   "replies": "permission",
+   "gestures": [
+    {
+     "label": "second",
+     "writes": [
+      {
+       "afterMs": 2,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      },
+      {
+       "afterMs": 369,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s3"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "question_early": {
+   "replies": "question",
+   "before": "s4",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 709,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 110,
+       "data": "\u001b[<0;7;32M\u001b[<0;7;32m"
+      }
+     ],
+     "after": "s4"
+    },
+    {
+     "label": "again",
+     "writes": [
+      {
+       "afterMs": 2422,
+       "data": "\u001b[<0;7;32M\u001b[<0;7;32m"
+      }
+     ],
+     "after": "s5"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "Your questions have been answered: \"Which color?\"=\"Red\". You",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "url_early": {
+   "replies": "reply",
+   "before": "s6",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 711,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 109,
+       "data": "\u001b[<16;41;11M\u001b[<16;41;11m"
+      }
+     ],
+     "after": "s7"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "one\ntwo\nthree\nfour",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "url_control": {
+   "replies": "reply",
+   "before": "s6",
+   "gestures": [
+    {
+     "label": "plain",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[<16;41;11M\u001b[<16;41;11m"
+      }
+     ],
+     "after": "s7"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "one\ntwo\nthree\nfour",
+     "isError": false
+    }
+   ],
+   "opened": [
+    "https://example.invalid/docs"
+   ],
+   "copied": []
+  },
+  "result_early": {
+   "replies": "reply",
+   "before": "s6",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 710,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 108,
+       "data": "\u001b[<0;5;9M\u001b[<0;5;9m"
+      }
+     ],
+     "after": "s8"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "one\ntwo\nthree\nfour",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "draft_early": {
+   "replies": "reply",
+   "before": "s9",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 712,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 110,
+       "data": "\u001b[<0;11;38M\u001b[<0;11;38m"
+      }
+     ],
+     "after": "s10"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "one\ntwo\nthree\nfour",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "double_early": {
+   "replies": "reply",
+   "before": "s6",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 712,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 108,
+       "data": "\u001b[<0;11;11M\u001b[<0;11;11m"
+      },
+      {
+       "afterMs": 109,
+       "data": "\u001b[<0;11;11M\u001b[<0;11;11m"
+      }
+     ],
+     "after": "s7"
+    },
+    {
+     "label": "control",
+     "writes": [
+      {
+       "afterMs": 2417,
+       "data": "\u001b[<0;11;11M\u001b[<0;11;11m"
+      },
+      {
+       "afterMs": 108,
+       "data": "\u001b[<0;11;11M\u001b[<0;11;11m"
+      }
+     ],
+     "after": "s11"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "one\ntwo\nthree\nfour",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": [
+    "bravo"
+   ]
+  },
+  "drag_early": {
+   "replies": "reply",
+   "before": "s7",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 738,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 107,
+       "data": "\u001b[<0;3;11M\u001b[<32;21;11M\u001b[<0;21;11m"
+      }
+     ],
+     "after": "s12"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "one\ntwo\nthree\nfour",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": [
+    "Alpha bravo charlie"
+   ]
+  },
+  "key_between": {
+   "replies": "permission",
+   "before": "s0",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 709,
+       "data": "\u001b[Ix\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "focus_only": {
+   "replies": "permission",
+   "before": "s2",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[88;45;120;1;0;1_\u001b[88;45;120;0;0;1_"
+      },
+      {
+       "afterMs": 914,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 106,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s2"
+    },
+    {
+     "label": "again",
+     "writes": [
+      {
+       "afterMs": 2639,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "focus_after_key": {
+   "replies": "permission",
+   "before": "s13",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[88;45;120;1;0;1_\u001b[88;45;120;0;0;1_"
+      },
+      {
+       "afterMs": 61,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 63,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "blurred_press": {
+   "replies": "permission",
+   "before": "s14",
+   "gestures": [
+    {
+     "label": "blurred",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 709,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s13"
+    },
+    {
+     "label": "again",
+     "writes": [
+      {
+       "afterMs": 2432,
+       "data": "\u001b[<0;8;34M\u001b[<0;8;34m"
+      }
+     ],
+     "after": "s1"
+    }
+   ],
+   "mainRequests": 2,
+   "toolResults": [
+    {
+     "content": "(Bash completed with no output)",
+     "isError": false
+    }
+   ],
+   "opened": [],
+   "copied": []
+  },
+  "theme_early": {
+   "replies": "theme",
+   "before": "s15",
+   "gestures": [
+    {
+     "label": "early",
+     "writes": [
+      {
+       "afterMs": 0,
+       "data": "\u001b[O"
+      },
+      {
+       "afterMs": 708,
+       "data": "\u001b[I"
+      },
+      {
+       "afterMs": 106,
+       "data": "\u001b[<0;9;25M\u001b[<0;9;25m"
+      }
+     ],
+     "after": "s15"
+    }
+   ],
+   "mainRequests": 0,
+   "toolResults": [],
+   "opened": [],
+   "copied": []
+  }
+ },
+ "coverage": [
+  "Recorded at 120x40 in the fullscreen renderer, the only one with a mouse, on conhost. Whether Windows Terminal passes on the click that activates its window is unmeasured.",
+  "The console host passes a focus report on to the program as key records of its characters (ESC, [ and I or O) and sends no focus record: a probe in the same pseudo console that read ReadConsoleInputW in raw virtual-terminal input mode (0x0208) with focus reporting on got key records only (probe-focus.ps1). The comparator reads the focus from those characters.",
+  "perm_early, perm_late, perm_second, question_early, url_early, result_early, draft_early, double_early, drag_early and stray_twice are the cases of the ticket; stray_once is the first click of stray_twice alone, which the prompt ignored, and url_control the same Ctrl+click without a focus report. key_between (the focus, a key and the click in one write), focus_only (a focus report with no loss before it, 900 ms after a key), focus_after_key (one right after a key), blurred_press (a press while the window is away, with no report of its return) and theme_early (an option of a command's dialog) record the trace's other branches.",
+  "Not recorded: a press of the right or middle button after a focus report, a paste between, a focus report during a drag, an early click on the jump pill and the window of 400 ms at its edges (399 and 400 ms are chunk-jejvrp4j.js Tx)."
+ ]
+}

@@ -25,7 +25,10 @@ impl Offer {
         match key {
             Key::Up => self.not_now = false,
             Key::Down => self.not_now = true,
-            Key::Esc => return Some(Answer::NotNow),
+            // A digit answers with the option of that number, wherever the focus is
+            // (fixtures/terminal/fullscreen-offer-digits-120x40.json).
+            Key::Esc | Key::Char('2') => return Some(Answer::NotNow),
+            Key::Char('1') => return Some(Answer::Try),
             Key::Enter if self.not_now => return Some(Answer::NotNow),
             Key::Enter => return Some(Answer::Try),
             _ => {}

@@ -23,7 +23,7 @@ use std::fs;
 use std::os::windows::ffi::OsStrExt;
 
 use common::json::Json;
-use common::mock::{text_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, cell_width, ending_at,
     exit_by_ctrl_c_twice_apart, fixture_rows, forward, inverse_cells, keys, keys_apart, paste,
@@ -3319,4 +3319,65 @@ fn draft_cursor_after_a_spacing_mark_and_a_toned_emoji() {
     assert_drawn_cursor(capture.screen("after-spacing"), 37, 8, "spacing mark");
     assert_drawn_cursor(capture.screen("after-tone"), 37, 16, "toned emoji");
     assert_eq!(capture.exit_code(), 0);
+}
+
+/// A file a Write makes holds an OSC 52: neither the classic renderer's prompt nor the rows it
+/// prints of the written file send the terminal a sequence of the file's
+/// (fixtures/terminal/control-characters-120x40.json, files-classic).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_written_files_clipboard_sequence_never_reaches_the_classic_renderer() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(CLASSIC_SETTINGS);
+    let file = workspace.join("new.txt");
+    let input = format!(
+        r#"{{"file_path":"{}","content":"before\u001b]52;c;cnl1emktb3NjNTItcHJvYmU=\u0007after\n"}}"#,
+        file.display().to_string().replace('\\', "\\\\"),
+    );
+    let mock_dir = probe.dir("mock");
+    let call = mock_dir.join("write.sse");
+    fs::write(
+        &call,
+        tool_use_script("msg_f02113_1", "toolu_f02113_1", "Write", &input),
+    )
+    .unwrap();
+    let done = mock_dir.join("done.sse");
+    fs::write(&done, text_script("msg_f02113_2", "WRITE-DONE")).unwrap();
+    let mock = MockProvider::start_with(
+        &mock_dir,
+        &[
+            "--reply",
+            "ok",
+            "--target-model",
+            MODEL,
+            "--queue-events",
+            call.to_str().unwrap(),
+            "--queue-events",
+            done.to_str().unwrap(),
+        ],
+    );
+    let mut steps = vec![
+        composer(),
+        text("type", "Write it."),
+        wait_for("typed", "Write it."),
+        keys("submit", &["Enter"]),
+        wait_for("ask", "Do you want to create new.txt?"),
+        keys("answer", &["1"]),
+        wait_for("done", "WRITE-DONE"),
+        wait_gone("ended", "esc to interrupt"),
+    ];
+    steps.extend(exit_steps());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    let written = fs::read(&file).unwrap();
+    assert!(written.windows(4).any(|bytes| bytes == b"\x1b]52"));
+    assert_eq!(capture.raw_count(b"\x1b]52"), 0);
+    assert!(capture.raw_count(b"beforeafter") > 0, "the line is drawn");
 }
