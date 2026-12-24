@@ -7,11 +7,16 @@
 //! a lock taken off, what removal would discard and the removal itself
 //! (fixtures/background/worktree-tools-print.json).
 
+use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
-use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(windows)]
+use crate::adapters::output::tools;
 use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
@@ -29,6 +34,16 @@ pub enum Refusal {
 /// A FETCH_HEAD younger than this means origin was fetched recently enough (chunk-nxp9v23a.js,
 /// 86400000 ms, by static reading).
 const FETCHED_LATELY: Duration = Duration::from_secs(86_400);
+
+/// How long the refresh of a branch of origin that was fetched before may take: the reference
+/// ends it after 5000 ms and goes on with the branch as it was (chunk-nxp9v23a.js, `timeout:ri`,
+/// by static reading).
+const REFRESH_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long the first fetch of the branch may take. The reference sets no limit for it there: its
+/// runner's default of ten minutes applies (chunk-61syjq9n.js `rt`, `timeout:10*ce*ae`), and it
+/// goes on with the local HEAD when the fetch fails.
+const FIRST_FETCH_LIMIT: Duration = Duration::from_secs(600);
 
 /// Makes the worktree for the Session of process `pid` in the repository that holds `working`,
 /// named `name` or a generated name. Only -w reuses a branch (ADR 0087, taken).
@@ -493,24 +508,110 @@ impl Git {
         Some(git)
     }
 
-    /// Runs git in `dir`: what it printed, or the first line of what it said on failure.
-    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
-        let output = Command::new(&self.program)
+    /// git for `args` in `dir`, started so that it asks nobody, as the reference starts the git of
+    /// a fetch (chunk-61syjq9n.js `_Ee`, which chunk-nxp9v23a.js `d6o` hands to each fetch; by
+    /// static reading). The shell owns the console and its screen: what git, Git Credential
+    /// Manager or ssh asks of a console is asked on a console of its own that nobody sees, and
+    /// what they would ask of a person fails. The reference gives `GIT_TERMINAL_PROMPT=0` to each
+    /// git it runs and the rest to its fetches; every call here gets all of them, which a call
+    /// that never reaches origin does not notice.
+    fn command(&self, dir: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(&self.program);
+        command
             .args(args)
             .current_dir(dir)
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // An empty askpass program is set, not absent: it also overrides `core.askPass`.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ASKPASS", "")
+            .env("GCM_INTERACTIVE", "never");
+        // The credential manager's setting too, after the configuration entries already given.
+        let count = env::var("GIT_CONFIG_COUNT")
+            .ok()
+            .and_then(|count| count.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        command
+            .env("GIT_CONFIG_COUNT", count.saturating_add(1).to_string())
+            .env(format!("GIT_CONFIG_KEY_{count}"), "credential.interactive")
+            .env(format!("GIT_CONFIG_VALUE_{count}"), "false");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        }
+        command
+    }
+
+    /// Runs git in `dir`: what it printed, or what it said on failure.
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        let output = self
+            .command(dir, args)
             .output()
             .map_err(|error| error.to_string())?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        said(output)
+    }
+
+    /// Fetches `branch` of origin in the main checkout. Git and what it started are ended when it
+    /// has not finished after `limit`, and the fetch has failed then as one that said so.
+    fn fetch(&self, branch: &str, limit: Duration) -> Result<String, String> {
+        let args = ["fetch", "--upload-pack=git-upload-pack", "origin", branch];
+        let mut command = self.command(&self.root, &args);
+        // A job on Windows, a process group elsewhere: ssh and the transport programs that git
+        // starts end with it, and cannot go on asking a console that nobody sees.
+        #[cfg(windows)]
+        let job = {
+            tools::job::suspended_without_window(&mut command);
+            tools::job::Job::new()
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
         }
-        let said = String::from_utf8_lossy(&output.stderr);
-        Err(said.trim().to_owned())
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        if let Err(error) = job.start(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        let stdout = drain(child.stdout.take());
+        let stderr = drain(child.stderr.take());
+        let deadline = Instant::now() + limit;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    #[cfg(windows)]
+                    job.end();
+                    #[cfg(unix)]
+                    // SAFETY: process_group(0) made the child's PID its own group ID.
+                    unsafe {
+                        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+                    }
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "git fetch did not finish in {} seconds",
+                        limit.as_secs()
+                    ));
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        said(Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        })
     }
 
     /// The commit a new worktree starts at: the local HEAD with `baseRef: head`; otherwise
     /// origin's default branch, fetched unless FETCH_HEAD is less than a day old, or the local
-    /// HEAD when origin cannot be fetched.
+    /// HEAD when origin cannot be fetched or does not answer in time.
     fn base(&self, head: bool) -> Result<String, Refusal> {
         let resolve = |name: &str| {
             self.run(&self.root, &["rev-parse", "--verify", "--quiet", name])
@@ -542,20 +643,15 @@ impl Git {
             })
             .unwrap_or_else(|| "main".to_owned());
         let remote = format!("refs/remotes/origin/{default}");
-        let fetch = || {
-            self.run(
-                &self.root,
-                &["fetch", "--upload-pack=git-upload-pack", "origin", &default],
-            )
-        };
+        let fetch = |limit| self.fetch(&default, limit);
         match resolve(&remote) {
             Some(known) => {
-                if !self.fetched_lately() && fetch().is_ok() {
+                if !self.fetched_lately() && fetch(REFRESH_LIMIT).is_ok() {
                     return Ok(resolve(&remote).unwrap_or(known));
                 }
                 Ok(known)
             }
-            None => match fetch() {
+            None => match fetch(FIRST_FETCH_LIMIT) {
                 Ok(_) => resolve(&remote).map_or_else(local, Ok),
                 Err(_) => local(),
             },
@@ -623,9 +719,36 @@ impl Git {
     }
 }
 
+/// What git printed, or what it said when it failed.
+fn said(output: Output) -> Result<String, String> {
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Err(stderr.trim().to_owned())
+}
+
+/// Reads `pipe` to its end on a thread of its own, so that git never waits on a full pipe.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        bytes
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard};
+
     use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
 
     /// Two agents of a workflow end together: one's unlock takes a lock file away while git lists
     /// the worktrees for the other. The list is read again, so the other's unchanged worktree is
@@ -711,5 +834,254 @@ mod tests {
         git.run(&made.path, &["switch", "-q", "-c", "other"])
             .unwrap();
         assert!(make().is_err());
+    }
+
+    /// The loopback server of a fetch: `serve` answers each connection on a thread of its own, for
+    /// as long as the test process lives. Its port.
+    fn loopback(serve: impl Fn(TcpStream) + Send + Sync + 'static) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serve = Arc::new(serve);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let serve = Arc::clone(&serve);
+                thread::spawn(move || serve(stream));
+            }
+        });
+        port
+    }
+
+    /// Process variables for one test, given back when it ends. git reads them from the process
+    /// that starts it, so the tests that set them run one at a time.
+    struct Ambient {
+        saved: Vec<(&'static str, Option<OsString>)>,
+        _one_at_a_time: MutexGuard<'static, ()>,
+    }
+
+    impl Ambient {
+        fn set(variables: &[(&'static str, Option<&str>)]) -> Ambient {
+            static LOCK: Mutex<()> = Mutex::new(());
+            let held = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut saved = Vec::new();
+            for (name, value) in variables {
+                saved.push((*name, env::var_os(name)));
+                match value {
+                    Some(value) => env::set_var(name, value),
+                    None => env::remove_var(name),
+                }
+            }
+            Ambient {
+                saved,
+                _one_at_a_time: held,
+            }
+        }
+    }
+
+    impl Drop for Ambient {
+        fn drop(&mut self) {
+            for (name, value) in self.saved.drain(..).rev() {
+                match value {
+                    Some(value) => env::set_var(name, value),
+                    None => env::remove_var(name),
+                }
+            }
+        }
+    }
+
+    /// `path` as a git configuration and a shell script take it.
+    fn forward(path: &Path) -> String {
+        path.to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .replace('\\', "/")
+    }
+
+    /// A repository of two commits whose origin is `port` of the loopback. Its only credential
+    /// helper is `probe`, which the tests also give git as its askpass program: it writes what it
+    /// was asked and the variables git gave it to `log`, and answers nobody's question.
+    struct Fixture {
+        _scratch: Scratch,
+        root: PathBuf,
+        git: Git,
+        probe: PathBuf,
+        log: PathBuf,
+        first: String,
+        second: String,
+    }
+
+    fn fixture(name: &str, port: u16) -> Fixture {
+        let scratch = Scratch::new(name);
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let probe = scratch.0.join("probe.sh");
+        let log = scratch.0.join("probe.log");
+        let seen = "GIT_TERMINAL_PROMPT|GIT_ASKPASS|GCM_INTERACTIVE|GIT_CONFIG_[A-Z]+(_[0-9]+)?";
+        let script = format!(
+            "#!/bin/sh\n{{\n  echo \"ran $1\"\n  env | grep -E '^({seen})=' | sort\n}} >> \"{}\"\ncase \"$1\" in\n  get|store|erase) cat >/dev/null ;;\n  *) echo x ;;\nesac\n",
+            forward(&log)
+        );
+        fs::write(&probe, script).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        let helper = forward(&probe);
+        let origin = format!("http://127.0.0.1:{port}/repo.git");
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            // No proxy in the way of the loopback, and no helper of the system: only the probe.
+            &["config", "http.proxy", ""],
+            &["config", "--add", "credential.helper", ""],
+            &["config", "--add", "credential.helper", &helper],
+            &["remote", "add", "origin", &origin],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        let head = || {
+            git.run(&root, &["rev-parse", "HEAD"])
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        let first = head();
+        git.run(&root, &["commit", "-q", "--allow-empty", "-m", "second"])
+            .unwrap();
+        let second = head();
+        Fixture {
+            _scratch: scratch,
+            root,
+            git,
+            probe,
+            log,
+            first,
+            second,
+        }
+    }
+
+    /// A fetch that needs a login asks nobody, through an askpass program, Git Credential Manager
+    /// or the terminal, and sends no credential: the worktree starts at the local HEAD. The test
+    /// leaves git every way to ask (`GIT_TERMINAL_PROMPT=1`, an askpass program that answers), so
+    /// that only Ryuzi's own variables switch them off (chunk-61syjq9n.js `_Ee`, which
+    /// chunk-nxp9v23a.js `d6o` hands to each fetch), and it has a configuration count of its own
+    /// that is extended, not replaced.
+    #[test]
+    fn a_fetch_that_needs_a_login_asks_nobody_and_the_worktree_starts_at_the_local_head() {
+        let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+        let port = loopback({
+            let requests = Arc::clone(&requests);
+            move |mut stream| {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.ends_with(b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                requests
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).into_owned());
+                let _ = stream.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let fixture = fixture("fetch-login", port);
+        let askpass = forward(&fixture.probe);
+        let _ambient = Ambient::set(&[
+            ("GIT_ALLOW_PROTOCOL", Some("file:http")),
+            ("GIT_TERMINAL_PROMPT", Some("1")),
+            ("GIT_ASKPASS", Some(askpass.as_str())),
+            ("GCM_INTERACTIVE", None),
+            ("GIT_CONFIG_COUNT", Some("1")),
+            ("GIT_CONFIG_KEY_0", Some("user.name")),
+            ("GIT_CONFIG_VALUE_0", Some("Probe")),
+        ]);
+        let made = create(
+            &fixture.root,
+            Some("login"),
+            &Settings::default(),
+            std::process::id(),
+        )
+        .expect("a worktree");
+        assert_eq!(made.base, fixture.second, "the local HEAD");
+        let seen = requests.lock().unwrap();
+        assert!(!seen.is_empty(), "git never reached the server");
+        assert!(
+            seen.iter()
+                .all(|request| !request.to_ascii_lowercase().contains("authorization:")),
+            "a credential was sent: {seen:?}"
+        );
+        let log = fs::read_to_string(&fixture.log).expect("git ran the credential helper");
+        let asked: Vec<_> = log
+            .lines()
+            .filter(|line| line.starts_with("ran "))
+            .collect();
+        assert!(
+            !asked.is_empty() && asked.iter().all(|line| *line == "ran get"),
+            "{log}"
+        );
+        for line in [
+            "GIT_TERMINAL_PROMPT=0",
+            "GIT_ASKPASS=",
+            "GCM_INTERACTIVE=never",
+            "GIT_CONFIG_COUNT=2",
+            "GIT_CONFIG_KEY_0=user.name",
+            "GIT_CONFIG_VALUE_0=Probe",
+            "GIT_CONFIG_KEY_1=credential.interactive",
+            "GIT_CONFIG_VALUE_1=false",
+        ] {
+            assert!(
+                log.lines().any(|seen| seen == line),
+                "{line} is not in {log}"
+            );
+        }
+    }
+
+    /// The refresh of a branch of origin that was fetched before is ended after five seconds when
+    /// origin does not answer (chunk-nxp9v23a.js: `timeout:ri`, 5000 ms), and the worktree starts
+    /// at the branch as it was. Without a limit the fetch has no end; this server lets go after
+    /// forty seconds, so that a missing limit fails the test and does not hang it.
+    #[test]
+    fn a_refresh_of_origin_that_never_answers_is_ended_and_the_worktree_starts_at_the_known_branch()
+    {
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let port = loopback({
+            let accepted = Arc::clone(&accepted);
+            move |mut stream| {
+                accepted.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(40)));
+                let mut sink = [0u8; 1024];
+                while stream.read(&mut sink).is_ok_and(|read| read > 0) {}
+            }
+        });
+        let fixture = fixture("fetch-silent", port);
+        // origin's default branch was fetched at the first commit; HEAD has moved on since.
+        fixture
+            .git
+            .run(
+                &fixture.root,
+                &["update-ref", "refs/remotes/origin/main", &fixture.first],
+            )
+            .unwrap();
+        let _ambient = Ambient::set(&[("GIT_ALLOW_PROTOCOL", Some("file:http"))]);
+        let started = Instant::now();
+        let made = create(
+            &fixture.root,
+            Some("silent"),
+            &Settings::default(),
+            std::process::id(),
+        )
+        .expect("a worktree");
+        let waited = started.elapsed();
+        assert!(
+            accepted.load(Ordering::SeqCst) > 0,
+            "git never reached the server"
+        );
+        assert!(
+            waited < Duration::from_secs(30),
+            "the fetch was not ended, it took {waited:?}"
+        );
+        assert_eq!(made.base, fixture.first, "the known branch of origin");
     }
 }
