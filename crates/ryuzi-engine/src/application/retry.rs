@@ -51,6 +51,7 @@ pub fn send_with<T>(
         };
         match retries.after(error.clone(), &mut random) {
             Decision::Stop(error) => return Err(error),
+            Decision::Resend => {}
             Decision::Unstreamed => {
                 return exchange(Streaming::Off, &mut retries.policy).map_err(
                     |error| match interrupt.is_set() {
