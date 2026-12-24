@@ -2918,6 +2918,306 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
     }
 }
 
+/// A PNG's first bytes: its signature and an IHDR chunk that says `width` by `height`.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    bytes.extend(width.to_be_bytes());
+    bytes.extend(height.to_be_bytes());
+    bytes.extend([8, 6, 0, 0, 0]);
+    bytes
+}
+
+/// Effects as [`Ran`]'s that read a picture 3200 pixels wide from `wide.png` and one 100 pixels
+/// wide from `small.png`.
+#[derive(Clone, Default)]
+struct Pictures(Ran);
+
+impl Effects for Pictures {
+    fn has_shell(&self) -> bool {
+        true
+    }
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        self.0.bash(command, cancel)
+    }
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        match path.file_name().and_then(|name| name.to_str()) {
+            Some("wide.png") => Ok(png(3200, 100)),
+            Some("small.png") => Ok(png(100, 100)),
+            _ => self.0.read(path),
+        }
+    }
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        self.0.open_read(path)
+    }
+    fn write(&mut self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.0.write(path, bytes)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.0.exists(path)
+    }
+    fn is_dir(&self, path: &Path) -> bool {
+        self.0.is_dir(path)
+    }
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        self.0.resolved(path)
+    }
+    fn bash_path(&self, path: &Path, windows: bool) -> Option<PathBuf> {
+        self.0.bash_path(path, windows)
+    }
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
+        self.0.find_files(query)
+    }
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        self.0.search(query)
+    }
+    fn agent_output(&mut self, id: &str, folder: &Path, kind: &str) -> Result<PathBuf, String> {
+        self.0.agent_output(id, folder, kind)
+    }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+        self.0.save_mcp_json(folder, id, bytes)
+    }
+    fn fetch(
+        &mut self,
+        fetch: &web_fetch::Fetch<'_>,
+        folder: Option<&Path>,
+        cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        self.0.fetch(fetch, folder, cancel)
+    }
+}
+
+/// The Anthropic API's answer to a request with many images when one of them is over 3000
+/// pixels on a side, as the owner's run showed it (dogfood finding 28).
+const MANY_IMAGES: &str = "messages.3.content.0.image.source.base64.data: At least one of the \
+                           image dimensions exceed max allowed size for many-image requests: \
+                           3000 pixels";
+
+/// What a picture over the limit is replaced with (chunk-apeq4vjx.js `Xxe`, by way of `Q2`).
+const WIDE_REMOVED: &str = "[Image removed: the API could not process this image (At least one \
+                            of the image dimensions exceed max allowed size for many-image \
+                            requests: 3000 pixels). The file may be unsupported or corrupt; do \
+                            not retry reading it. If you need to inspect it, use a shell command \
+                            instead.]";
+
+/// Whether `messages` carry a picture whose bytes in base64 are `data`.
+fn carries(messages: &[Message], data: &str) -> bool {
+    messages.iter().any(|message| {
+        let Message::UserBlocks(blocks) = message else {
+            return false;
+        };
+        blocks.iter().any(|block| match block {
+            Content::Image(image) => image.data == data,
+            Content::ToolResult(result) => result.image.as_ref().is_some_and(|i| i.data == data),
+            _ => false,
+        })
+    })
+}
+
+/// A Provider that answers as `inner`, except a request that carries the picture of
+/// `wide.png`, or with `always` any request that carries the result of the call `wide`, picture
+/// or not: it fails with [`MANY_IMAGES`], as the Anthropic API fails it, without taking a reply
+/// of `inner`.
+struct RefusesWideImages {
+    inner: Arc<Recording>,
+    always: bool,
+    refused: Mutex<usize>,
+}
+
+impl Provider for RefusesWideImages {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        use base64::Engine as _;
+        let wide = base64::engine::general_purpose::STANDARD.encode(png(3200, 100));
+        let always = self.always && result_of(&request.messages, "wide").is_some();
+        if !always && !carries(&request.messages, &wide) {
+            return self
+                .inner
+                .stream(request, credential, delta, event, interrupt);
+        }
+        *self.refused.lock().unwrap() += 1;
+        Err(TurnError::Answered(Box::new(crate::domain::turn::Answer {
+            status: 400,
+            message: MANY_IMAGES.into(),
+            ..Default::default()
+        })))
+    }
+}
+
+fn read(id: &str, file: &str) -> Content {
+    call(
+        id,
+        "Read",
+        serde_json::json!({"file_path": format!(r"D:\p\ws\{file}")}),
+    )
+}
+
+/// The result of the call `id` among `messages`.
+fn result_of<'a>(messages: &'a [Message], id: &str) -> Option<&'a ToolResult> {
+    messages.iter().find_map(|message| match message {
+        Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+            Content::ToolResult(result) if result.tool_use_id == id => Some(result),
+            _ => None,
+        }),
+        _ => None,
+    })
+}
+
+/// A sub-agent whose Read brought in a picture over the many-image limit (dogfood finding 28):
+/// the Provider refuses the request that carries it with the Anthropic API's 400, and that
+/// request goes once more with the picture replaced by a text that names the refusal, while the
+/// picture within the limit stays; so the sub-agent goes on, and its later request carries the
+/// text too and is not refused again (chunk-apeq4vjx.js, `xar` and `Q2`). In both clients.
+#[test]
+fn a_picture_over_the_many_image_limit_is_replaced_and_the_sub_agents_request_sent_again() {
+    use base64::Engine as _;
+    let small = base64::engine::general_purpose::STANDARD.encode(png(100, 100));
+    for print in [true, false] {
+        let inner = provider(vec![
+            vec![foreground_agent()],
+            vec![read("wide", "wide.png"), read("small", "small.png")],
+            vec![glob()],
+            vec![text("Seen.")],
+            vec![text("Went on.")],
+        ]);
+        let refusing = Arc::new(RefusesWideImages {
+            inner: inner.clone(),
+            always: false,
+            refused: Mutex::default(),
+        });
+        let mut chat = signed_in_to(refusing.clone());
+        let actions = Some((bash_actions(Pictures::default(), print), None));
+        let turn = turn_of(&mut chat, "check", actions, None);
+        let mut handle = Handle::new(environment());
+        let submitted = handle.submit(turn);
+        let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        let turn = result.unwrap().expect("a Turn with Actions");
+        let agent = result_of(&turn.messages, "agent").expect("the Agent call's result");
+        assert!(
+            agent.content.contains("Seen."),
+            "{print} {seen:?} {agent:?}"
+        );
+        assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
+        assert_eq!(*refusing.refused.lock().unwrap(), 1);
+        let requests = inner.requests();
+        assert_eq!(requests.len(), 5);
+        for sent in &requests[2..4] {
+            let wide = result_of(&sent.messages, "wide").expect("the wide picture's result");
+            assert_eq!(
+                (wide.image.as_ref(), wide.content.as_str()),
+                (None, WIDE_REMOVED)
+            );
+            assert!(carries(&sent.messages, &small), "{:?}", sent.messages);
+        }
+    }
+}
+
+/// The main conversation's request refused for a picture over the many-image limit goes again
+/// with it replaced, and the Session's next Turn sends it replaced from the start, refused no
+/// more, as the reference keeps it replaced (chunk-apeq4vjx.js, `Q2` on the stored messages).
+#[test]
+fn a_picture_over_the_many_image_limit_stays_replaced_in_the_main_conversations_next_turn() {
+    for print in [true, false] {
+        let inner = provider(vec![
+            vec![read("wide", "wide.png")],
+            vec![text("Seen.")],
+            vec![text("Still seen.")],
+        ]);
+        let refusing = Arc::new(RefusesWideImages {
+            inner: inner.clone(),
+            always: false,
+            refused: Mutex::default(),
+        });
+        let mut chat = signed_in_to(refusing.clone());
+        let actions = bash_actions(Pictures::default(), print);
+        let mut handle = Handle::new(environment());
+        let first = turn_of(&mut chat, "look", Some((actions.clone(), None)), None);
+        let submitted = handle.submit(first);
+        let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        let turn = result.unwrap().expect("a Turn with Actions");
+        assert_eq!(turn.reply.text, "Seen.", "{print} {seen:?}");
+        chat.finish_with(turn.messages);
+        let second = turn_of(&mut chat, "again", Some((actions, None)), None);
+        let submitted = handle.submit(second);
+        let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        let turn = result.unwrap().expect("a Turn with Actions");
+        assert_eq!(turn.reply.text, "Still seen.", "{print} {seen:?}");
+        assert_eq!(*refusing.refused.lock().unwrap(), 1);
+        let requests = inner.requests();
+        assert_eq!(requests.len(), 3);
+        for sent in &requests[1..] {
+            let wide = result_of(&sent.messages, "wide").expect("the wide picture's result");
+            assert_eq!(
+                (wide.image.as_ref(), wide.content.as_str()),
+                (None, WIDE_REMOVED)
+            );
+        }
+    }
+}
+
+/// A refusal for many images that no replacement cures: the request went again with the
+/// picture over the limit replaced, then with the latest pictures replaced (chunk-apeq4vjx.js,
+/// `EZt`), and with nothing left to replace the sub-agent's call fails with the comparator's
+/// message, which names `/compact` in the shell and a new Session in print mode
+/// (chunk-apeq4vjx.js, `Ijs`); the Turn goes on.
+#[test]
+fn a_refusal_with_no_picture_left_to_replace_fails_the_sub_agents_call_with_the_way_out() {
+    for print in [true, false] {
+        let inner = provider(vec![
+            vec![foreground_agent()],
+            vec![read("wide", "wide.png"), read("small", "small.png")],
+            vec![text("Went on.")],
+        ]);
+        let refusing = Arc::new(RefusesWideImages {
+            inner: inner.clone(),
+            always: true,
+            refused: Mutex::default(),
+        });
+        let mut chat = signed_in_to(refusing.clone());
+        let actions = Some((bash_actions(Pictures::default(), print), None));
+        let turn = turn_of(&mut chat, "check", actions, None);
+        let mut handle = Handle::new(environment());
+        let submitted = handle.submit(turn);
+        let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        let turn = result.unwrap().expect("a Turn with Actions");
+        let agent = result_of(&turn.messages, "agent").expect("the Agent call's result");
+        let way_out = match print {
+            true => "Start a new session with fewer images.",
+            false => "Run /compact to remove old images from context, or start a new session.",
+        };
+        assert_eq!(
+            agent.content,
+            format!(
+                "Agent terminated early due to an API error: An image in the conversation \
+                 exceeds the dimension limit for many-image requests (3000px). {way_out}"
+            ),
+            "{seen:?}"
+        );
+        assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
+        assert_eq!(*refusing.refused.lock().unwrap(), 3);
+    }
+}
+
 /// Effects whose command waits as [`Ran`]'s does and then ends as interrupted when its Cancel was
 /// cancelled meanwhile, as Ryuzi's Bash stops a command.
 #[derive(Clone, Default)]
