@@ -2,9 +2,9 @@
 //! profile and project files, the instruction files, the global git ignore file, the prompt
 //! history, the Session journal, the repository a Workspace is in and what git says about it, the
 //! plugins and marketplaces on disk, the custom theme files, the temporary directory, the
-//! clipboard's image and text, other processes, the background service of a profile, the
-//! Anthropic Messages and OpenAI Chat Completions APIs, the shell, files and searches Actions use,
-//! and the engine that runs workflow scripts.
+//! clipboard's image and text, the codec that fits a picture to the limits, other processes, the
+//! background service of a profile, the Anthropic Messages and OpenAI Chat Completions APIs, the
+//! shell, files and searches Actions use, and the engine that runs workflow scripts.
 
 pub mod agents;
 pub mod anthropic;
@@ -34,6 +34,7 @@ pub mod opencode;
 pub mod opener;
 pub mod patterns;
 pub mod peers;
+pub mod picture;
 pub mod plan;
 pub mod plugins;
 pub mod process;
