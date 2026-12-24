@@ -1213,17 +1213,22 @@ pub(super) fn expanded_call(
     laid
 }
 
-/// A Bash call's `title` with two lines and 160 characters of its command at most, and '…' where
-/// it was cut (fixtures/terminal/wrapped-rows-120x40.json, calls-classic; chunk-da1c6w77.js `x`).
-fn shortened(title: &str) -> std::borrow::Cow<'_, str> {
-    const LINES: usize = 2;
-    const CHARACTERS: usize = 160;
+/// A Bash call's `title` with its command as [`shortened_command`] cuts it.
+pub(super) fn shortened(title: &str) -> std::borrow::Cow<'_, str> {
     let command = title
         .strip_prefix("● Bash(")
         .and_then(|rest| rest.strip_suffix(')'));
-    let Some(command) = command else {
-        return title.into();
-    };
+    match command.map(shortened_command) {
+        Some(std::borrow::Cow::Owned(cut)) => format!("● Bash({cut})").into(),
+        _ => title.into(),
+    }
+}
+
+/// Two lines and 160 characters of `command` at most, and '…' where it was cut
+/// (fixtures/terminal/wrapped-rows-120x40.json, calls-classic; chunk-da1c6w77.js `x`).
+pub(super) fn shortened_command(command: &str) -> std::borrow::Cow<'_, str> {
+    const LINES: usize = 2;
+    const CHARACTERS: usize = 160;
     let kept = match command.match_indices('\n').nth(LINES - 1) {
         Some((end, _)) => &command[..end],
         None => command,
@@ -1236,8 +1241,8 @@ fn shortened(title: &str) -> std::borrow::Cow<'_, str> {
     });
     let kept = end.map_or(kept, |(end, _)| &kept[..end]);
     match kept.len() < command.len() {
-        true => format!("● Bash({}…)", kept.trim()).into(),
-        false => title.into(),
+        true => format!("{}…", kept.trim()).into(),
+        false => command.into(),
     }
 }
 

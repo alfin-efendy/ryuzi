@@ -198,6 +198,15 @@ pub(super) fn lines(
             );
         }
         (None, Some((call, state))) => {
+            // A running command is cut as an ended one is, outside the detailed transcript
+            // (chunk-da1c6w77.js `x`, chunk-d6s07s7y.js).
+            let command = (call.strip_prefix("Bash ("))
+                .and_then(|rest| rest.strip_suffix(')'))
+                .filter(|_| !frame.detailed);
+            let call = match command {
+                Some(command) => format!("Bash ({})", view::shortened_command(command)),
+                None => call.clone(),
+            };
             lines.push(format!("tool: {call}"));
             lines.push((*state).to_owned());
         }
@@ -353,7 +362,11 @@ fn entry_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool
             result,
             ..
         } if title.starts_with("● Bash(") => {
-            call_lines(title, result, summary.ends_with(" failed"))
+            let title = match detailed {
+                true => title.into(),
+                false => view::shortened(title),
+            };
+            call_lines(&title, result, summary.ends_with(" failed"))
         }
         Entry::Tool { title, .. } => vec![format!("tool: {}", call(title)), "Done".into()],
         Entry::SuccessfulCall(rows) => {
@@ -581,7 +594,8 @@ fn group_lines(members: &[Folded], detailed: bool) -> Vec<String> {
             }
             Some((title, result)) if member.kind == Kind::Command => {
                 flush(&mut run, &mut lines);
-                lines.extend(call_lines(title, result, member.failed));
+                let title = view::shortened(title);
+                lines.extend(call_lines(&title, result, member.failed));
             }
             _ if member.kind == Kind::Unshown => {}
             _ => run.push(member.clone()),
@@ -2106,6 +2120,62 @@ mod tests {
         let (lines, caret) = lines(&Frame::default(), &extra, 120);
         assert_eq!(lines[1..], ["$\u{a0} one", "two"]);
         assert_eq!(caret, Some((2, 2)));
+    }
+
+    /// chunk-da1c6w77.js `x`: without the detailed transcript a command is read with two lines
+    /// and 160 characters at most, on its own, in its group and while it runs.
+    #[test]
+    fn a_collapsed_command_is_cut_after_two_lines_or_160_characters() {
+        let full = format!(": {}", "x".repeat(158));
+        for (command, cut) in [
+            (": a\n: b\n: c".to_owned(), ": a\n: b…".to_owned()),
+            (format!("{full}y"), format!("{full}…")),
+        ] {
+            let title = format!("● Bash({command})");
+            let alone = Entry::Tool {
+                summary: "  Ran 1 shell command".into(),
+                title: title.clone(),
+                result: owned(&["out"]),
+                loaded: Vec::new(),
+            };
+            let grouped = Entry::Group(vec![Folded {
+                kind: Kind::Command,
+                path: None,
+                failed: false,
+                detail: Some((title, owned(&["out"]))),
+            }]);
+            let read_as = |command: &str, name: &str| {
+                let lines = format!("tool: {name}{command})");
+                lines
+                    .split('\n')
+                    .map(str::to_owned)
+                    .chain(["out".into()])
+                    .collect::<Vec<_>>()
+            };
+            // A line that holds a line feed is written as two.
+            let split = |shown: &Entry, detailed: bool| -> Vec<String> {
+                let lines = entry(shown, detailed);
+                let parts = lines.iter().flat_map(|line| line.split('\n'));
+                parts.map(str::to_owned).collect()
+            };
+            assert_eq!(split(&alone, false), read_as(&cut, "Bash ("));
+            assert_eq!(split(&grouped, false), read_as(&cut, "Bash ("));
+            assert_eq!(split(&alone, true), read_as(&command, "Bash ("));
+            assert_eq!(split(&grouped, true), read_as(&command, "Bash("));
+            let extra = Extra {
+                call: Some((format!("Bash ({command})"), "Running…")),
+                ..Extra::default()
+            };
+            for (detailed, shown) in [(false, &cut), (true, &command)] {
+                let frame = Frame {
+                    detailed,
+                    ..Frame::default()
+                };
+                let read = lines(&frame, &extra, 200).0.join("\n");
+                let running = format!("tool: Bash ({shown})\nRunning…");
+                assert!(read.contains(&running), "{read:?}");
+            }
+        }
     }
 
     /// A summary and a script's line wider than the screen keep their indent and their spaces.
