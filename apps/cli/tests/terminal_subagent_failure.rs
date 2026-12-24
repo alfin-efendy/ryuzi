@@ -434,10 +434,11 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
 }
 
 /// F12 R8: the view of a running background sub-agent draws its reply and its Bash call between
-/// its prompt and its end, and Ctrl+O there shows the detailed transcript of that conversation
+/// its prompt and its end, the spinner and its tip above the composer, and Ctrl+O there shows the
+/// detailed transcript of that conversation
 /// (fixtures/background/subagent-view-activity-120x40.json, the first launch; the command here is
 /// shorter than the recorded one, and the reply after it is held until the screens of the returned
-/// call are taken).
+/// call are taken). The verb and the tip are set here, in place of the recording's own.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_sub_agents_view_draws_its_replies_and_calls() {
@@ -453,7 +454,11 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
-    probe.write_settings(r#"{"permissions":{"allow":["Bash(*)"]}}"#);
+    probe.write_settings(
+        r#"{"permissions":{"allow":["Bash(*)"]},
+            "spinnerVerbs":{"mode":"replace","verbs":["Zonking"]},
+            "spinnerTipsOverride":{"tips":["Ask for a plan first"],"excludeDefault":true}}"#,
+    );
     let gate = probe.dir("gate").join("open");
 
     let said = |index: usize| queue[index]["content"][0]["text"].str();
@@ -502,6 +507,7 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
         keys("enter-agent", &["Enter"]),
         // A call's seconds show from its third.
         wait_for("enter", "sub-one (2s)"),
+        sleep("running-later", 3000),
         keys("open-running", &["Ctrl+O"]),
         wait_for("running-detail-open", "Running\u{2026} ("),
         keys("close-running", &["Ctrl+O"]),
@@ -543,15 +549,19 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
             None => row.into_owned(),
         }
     };
+    // The spinner's glyph, verb and seconds and its tip's words are observations or Ryuzi's own.
+    let spinning = regex::Regex::new(r"^\S \S+\u{2026} \(\d+s \u{b7} ").unwrap();
+    let tip = regex::Regex::new("^(  \u{23bf} \u{a0}Tip: ).+").unwrap();
     let steps = launch["steps"].array();
     let mut failures = Vec::new();
     for (label, rows) in [
-        ("enter", &[6, 7, 8, 9, 10, 11, 12, 34, 36, 38][..]),
+        ("enter", &[6, 7, 8, 9, 10, 11, 12, 30, 31, 34, 36, 38][..]),
+        ("running-later", &[6, 7, 9, 11, 12, 30, 31, 36, 38]),
         ("running-detail-open", &[6, 7, 9, 10, 11, 12, 13]),
-        ("running-detail-close", &[6, 7, 9, 11, 12, 36, 38]),
-        ("returned", &[6, 7, 9, 11, 36, 38]),
+        ("running-detail-close", &[6, 7, 9, 11, 12, 30, 31, 36, 38]),
+        ("returned", &[6, 7, 9, 11, 30, 31, 36, 38]),
         ("returned-detail-open", &[6, 7, 9, 10, 12, 13]),
-        ("ended", &[6, 7, 9, 11, 13, 34, 36, 38]),
+        ("ended", &[6, 7, 9, 11, 13, 30, 31, 34, 36, 38]),
         ("ended-detail-open", &[6, 7, 9, 10, 12, 13, 15, 16]),
     ] {
         let step = steps.iter().find(|step| step["label"].str() == label);
@@ -560,6 +570,8 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
         // The bullet of the running call blinks in the detailed transcript too.
         let shown = |row: &str| {
             let row = observed(row);
+            let row = spinning.replace(&row, "~ Verb\u{2026} (Ns \u{b7} ");
+            let row = tip.replace(&row, "$1\u{2026}").into_owned();
             match row.strip_prefix("\u{25cf} Bash(") {
                 Some(rest) if label == "running-detail-open" => format!("  Bash({rest}"),
                 _ => row,
@@ -576,7 +588,115 @@ fn a_sub_agents_view_draws_its_replies_and_calls() {
             }
         }
     }
+    for label in ["enter", "running-later", "running-detail-close", "returned"] {
+        let rows = capture.screen(label)["rows"].strings();
+        if !rows[30].contains(" Zonking\u{2026} (") || !rows[31].contains("Ask for a plan first") {
+            failures.push(format!(
+                "{label}: not the set verb and tip: {:?}",
+                &rows[30..32]
+            ));
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// F12 R22: the running shell looks at a background sub-agent 30 s after its start and asks the
+/// haiku family for a label with the short request of notes, and the sub-agent's footer row then
+/// shows it in place of the description (ADR 0001, amendment of 2026-12-24). The sub-agent's
+/// second reply is held until the row shows it, so the look finds it running; this waits the
+/// 30 s on the machine's clock, which the unit tests of the shell replace.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_running_sub_agents_row_shows_its_progress_summary() {
+    use common::mock::text_script;
+    use common::shell::terminate;
+
+    let fixture = common::fixture("background/subagent-view-activity-120x40.json");
+    let launch = &fixture["launches"][0];
+    let agent = &launch["queue"][0]["content"][0];
+    let model = fixture["argv"][1].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"permissions":{"allow":["Bash(*)"]}}"#);
+    let gate = probe.dir("gate").join("open");
+    let hold = format!("@hold {}", gate.display());
+    let input = r#"{"command":"echo sub-one","description":"Echo sub-one"}"#;
+    let mock = queued_mock(
+        &probe,
+        &[
+            (
+                "@match Run the sub-agent.\n@unless toolu_va_1".to_owned(),
+                tool_use_script(
+                    "msg_va_1",
+                    agent["id"].str(),
+                    agent["name"].str(),
+                    &agent["input"].to_text(),
+                ),
+            ),
+            (
+                "@match toolu_va_1\n@unless task-notification".to_owned(),
+                text_script("msg_va_2", "SUB_LAUNCHED"),
+            ),
+            (
+                "@unless Run the sub-agent.\n@unless toolu_va_bash\n@unless recent_steps"
+                    .to_owned(),
+                said_and_called("SUB_SAYS I run it.", "toolu_va_bash", "Bash", input),
+            ),
+            (
+                format!("@match toolu_va_bash\n@unless task-notification\n{hold}"),
+                text_script("msg_va_4", "SUB_VIEW done"),
+            ),
+            (
+                "@match recent_steps".to_owned(),
+                text_script("msg_va_label", "Echoing the word"),
+            ),
+            (
+                "@match task-notification".to_owned(),
+                text_script("msg_va_5", "SUB_REPORTED"),
+            ),
+        ],
+    );
+    let steps = [
+        wait_for("composer", model),
+        text("prompt", "Run the sub-agent."),
+        keys("submit", &["Enter"]),
+        wait_for("launched", "SUB_LAUNCHED"),
+        wait_for_within("summary", "general-purpose  Echoing the word", 50_000),
+        wait_for("reported", "SUB_REPORTED"),
+        terminate("end"),
+    ];
+    let capture = probe.launch_observed(
+        &["--model", model],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        |record| {
+            if record["label"].str() == "summary" {
+                fs::write(&gate, "").unwrap();
+            }
+        },
+    );
+    assert!(capture.waited("summary"));
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 6);
+    let asked: Vec<&str> = (requests.iter())
+        .map(|request| request["bodyUtf8"].str())
+        .filter(|body| body.contains("recent_steps"))
+        .collect();
+    let [asked] = asked[..] else {
+        panic!("{asked:?}");
+    };
+    for part in [
+        r#""model":"claude-haiku-5-5""#,
+        r#""max_tokens":2108"#,
+        r#""effort":"low""#,
+        "did: Bash - echo sub-one (described as: Echo sub-one)",
+    ] {
+        assert!(asked.contains(part), "{part}: {asked}");
+    }
+    assert!(!asked.contains(r#""tools":"#), "{asked}");
 }
 
 /// A mock Provider with `scripts` queued, each its directives and its events.

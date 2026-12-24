@@ -3112,11 +3112,8 @@ impl Shell<'_> {
             if let Some(child) = &task.launched {
                 let kind = conversation::web_permission_text(&child.kind, false);
                 agent_hint = Some(format!("Message @{kind}…"));
-                tip = None;
-                spinner = child.end.is_none().then(|| {
-                    let elapsed = conversation::duration(task.shell.started.elapsed());
-                    format!("✽ Working… ({elapsed})")
-                });
+                let rows = self.conversation.agent_spinner(Instant::now());
+                (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
                 let verbose = detailed || self.verbose();
                 let running = self
@@ -3265,6 +3262,7 @@ impl Shell<'_> {
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer.clone(),
+            run_selected: self.conversation.run_selected(),
             status_rows: shown.status_rows.clone(),
             shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),

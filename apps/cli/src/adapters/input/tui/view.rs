@@ -1883,6 +1883,8 @@ pub struct Frame<'a> {
     pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<String>,
+    /// Whether a workflow run's row in the footer is selected.
+    pub run_selected: bool,
     pub status_rows: Vec<ratatui::text::Line<'static>>,
     pub shortcuts: Option<[&'a [&'a str]; 3]>,
     pub model: Option<String>,
@@ -2325,7 +2327,7 @@ impl Frame<'_> {
         }
         // A selected workflow run's row has the keys, and the composer draws no cursor cell
         // (fixtures/background/workflow-shell-120x40.json, t-inline: down).
-        if footer.first().map(String::as_str) == Some(super::background_panel::WORKFLOW_FOCUSED) {
+        if self.run_selected {
             return roles;
         }
         if let Some((prefix, count)) = footer

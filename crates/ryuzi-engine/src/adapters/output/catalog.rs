@@ -492,13 +492,19 @@ impl Effort {
         }
     }
 
+    /// The level a request to OpenAI's `model` asks for: `asked` where it names one of the
+    /// Model's levels, else the one in force.
     pub(super) fn openai_level(
         &self,
         model: &str,
         key: &Credential,
+        asked: Option<&str>,
     ) -> Result<Option<String>, String> {
         let levels = Self::lookup(&self.0.lock().unwrap(), "openai", model, codex_account(key));
-        self.resolve("openai", model, &levels)
+        match asked.and_then(|asked| levels.resolve(asked)) {
+            Some(level) => Ok(Some(level)),
+            None => self.resolve("openai", model, &levels),
+        }
     }
 
     pub(super) fn codex_limits(&self, model: &str, key: &Credential) -> ModelLimits {
@@ -2011,9 +2017,15 @@ pub(super) mod tests {
             assert_eq!(counts.limits.context_window, Some(window));
             assert_eq!(counts.limits.max_output_tokens, Some(output));
             assert_eq!(
-                effort.openai_level("shared", &key(id)).unwrap().as_deref(),
+                effort
+                    .openai_level("shared", &key(id), None)
+                    .unwrap()
+                    .as_deref(),
                 Some(default)
             );
+            // A short helper request asks for a level of its own.
+            let asked = effort.openai_level("shared", &key(id), Some("low"));
+            assert_eq!(asked.unwrap().as_deref(), Some("low"));
         }
         assert_eq!(effort.activate_codex("one").unwrap(), ["openai::shared"]);
         let entry = effort.levels("openai", "shared");
@@ -2037,7 +2049,7 @@ pub(super) mod tests {
         );
         assert_eq!(
             effort
-                .openai_level("shared", &Credential::api_key("key"))
+                .openai_level("shared", &Credential::api_key("key"), None)
                 .unwrap(),
             None
         );

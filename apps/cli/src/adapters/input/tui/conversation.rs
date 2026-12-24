@@ -161,6 +161,24 @@ pub(super) fn spinner_frame(elapsed: Duration, reduced_motion: bool) -> char {
     SPINNER[frame]
 }
 
+/// A spinner row: the glyph and `verb`, then in brackets the elapsed time, the token `count`
+/// where there is one, and `note`. With neither, the time shows once it is past [`TIMER`].
+fn spinner_row(
+    glyph: char,
+    verb: &str,
+    elapsed: Duration,
+    count: Option<String>,
+    note: &str,
+) -> String {
+    let mut row = format!("{glyph} {verb}…");
+    if let Some(count) = count {
+        row.push_str(&format!(" ({} · {count}{note})", duration(elapsed)));
+    } else if !note.is_empty() || elapsed > TIMER {
+        row.push_str(&format!(" ({}{note})", duration(elapsed)));
+    }
+    row
+}
+
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
 /// and two spaces every [`BLINK`], or held at '● ' when `still`.
 fn bullet(shown: Duration, still: bool) -> &'static str {
@@ -3002,7 +3020,7 @@ impl Conversation {
             .chain(demo)
             .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
-            .chain(self.workflows.deadline())
+            .chain(self.workflows.deadline(now))
             .chain(self.workflows.dismissed_until.filter(|until| *until > now))
             // The open panel follows the runs that go on.
             .chain(self.workflows_followed().then(|| now + POLL))
@@ -3105,7 +3123,6 @@ impl Conversation {
         }
         let elapsed = now.saturating_duration_since(running.started);
         let glyph = spinner_frame(elapsed, self.reduced_motion);
-        let mut row = format!("{glyph} {}…", running.look.verb);
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -3116,16 +3133,10 @@ impl Conversation {
             }
             _ => String::new(),
         };
-        if running.received > 0 {
-            let tokens = (running.received + 2) / 4;
-            row.push_str(&format!(
-                " ({} · ↓ {tokens} tokens{note})",
-                duration(elapsed)
-            ));
-        } else if !note.is_empty() || elapsed > TIMER {
-            row.push_str(&format!(" ({}{note})", duration(elapsed)));
-        }
-        Some(row)
+        let count =
+            (running.received > 0).then(|| format!("↓ {} tokens", (running.received + 2) / 4));
+        let verb = &running.look.verb;
+        Some(spinner_row(glyph, verb, elapsed, count, &note))
     }
 
     /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw

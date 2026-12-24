@@ -227,25 +227,7 @@ impl SubagentLine {
                     .get(&task.id)
                     .map(|r| r.samples(task.tokens, now))
                     .unwrap_or_else(|| vec![task.tokens]);
-                let mut row = json!({
-                    "id": task.id,
-                    "type": "local_agent",
-                    "agentType": task.kind,
-                    "status": task.status,
-                    "description": task.description,
-                    "label": task.description,
-                    "startTime": task.start,
-                });
-                if let Some(model) = &task.model {
-                    row["model"] = json!(model);
-                }
-                if let Some(window) = task.context_window {
-                    row["contextWindowSize"] = json!(window);
-                }
-                row["tokenCount"] = json!(task.tokens);
-                row["tokenSamples"] = json!(readings);
-                row["cwd"] = place.clone();
-                row
+                row(task, shell.conversation.agent_label(task), readings, &place)
             })
             .collect();
         let ids = tasks.iter().map(|task| task.id.clone()).collect();
@@ -262,6 +244,29 @@ impl SubagentLine {
             worker,
         })
     }
+}
+
+/// `task` as the command reads it, called `label`, with its token `samples`.
+pub(super) fn row(task: &AgentTask, label: String, samples: Vec<u64>, place: &Value) -> Value {
+    let mut row = json!({
+        "id": task.id,
+        "type": "local_agent",
+        "agentType": task.kind,
+        "status": task.status,
+        "description": task.description,
+        "label": label,
+        "startTime": task.start,
+    });
+    if let Some(model) = &task.model {
+        row["model"] = json!(model);
+    }
+    if let Some(window) = task.context_window {
+        row["contextWindowSize"] = json!(window);
+    }
+    row["tokenCount"] = json!(task.tokens);
+    row["tokenSamples"] = json!(samples);
+    row["cwd"] = place.clone();
+    row
 }
 
 fn epoch_ms() -> i64 {

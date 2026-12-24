@@ -1,12 +1,22 @@
 //! What a Client shows of a run it launched (F12 R66; ticket 53), read without the Session's
 //! Actions, which a Turn may hold.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::{Agents, State};
+use super::super::mcp_task::StoppedByPerson;
+use super::super::monitor;
+use super::{Agents, State, Stop};
 
-/// Follows one run: its Task, how it stands and what its agents came to.
+/// What the Model is told of a run the person stopped from its row, before its element: Ryuzi's
+/// own words with the recorded facts, that it is no user input and comes with the user's next
+/// message.
+const STOP_NOTICE: &str = "The user stopped a background workflow from its row. This notice is \
+                           not user input: Ryuzi sends it with the user's next message, and it \
+                           neither answers a question nor approves anything.";
+
+/// Follows one run: its Task, how it stands, what its agents came to, and its stop.
 #[derive(Debug, Clone)]
 pub struct Watch {
     /// The run's ID.
@@ -21,6 +31,16 @@ pub struct Watch {
     /// How and when the run ended, once it did: the run sets it.
     pub(super) ended: Arc<OnceLock<(State, Instant)>>,
     pub(super) agents: Option<Agents>,
+    /// The Workflow call that launched the run.
+    pub(super) call: String,
+    /// The call that resumes the run, when it keeps a journal.
+    pub(super) resume: Option<String>,
+    /// What stops the run's script.
+    pub(super) stop: Stop,
+    /// Set once the run's outcome is decided: by its script's end, or by a stop before it.
+    pub(super) decided: Arc<AtomicBool>,
+    /// Set once the run's script and every agent it started have ended, which is after a stop.
+    pub(super) exited: Arc<AtomicBool>,
 }
 
 /// A watch is the run it follows.
@@ -49,7 +69,18 @@ impl Watch {
             started: now,
             ended: Arc::new(ended),
             agents: None,
+            call: String::new(),
+            resume: None,
+            stop: Stop::default(),
+            decided: Arc::new(AtomicBool::new(state != State::Running)),
+            exited: Arc::new(AtomicBool::new(state != State::Running)),
         }
+    }
+
+    /// Ends the script and the agents of a run [`Watch::standing`] gave, once it was stopped.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn exit(&self) {
+        self.exited.store(true, Ordering::SeqCst);
     }
 
     pub fn state(&self) -> State {
@@ -59,6 +90,12 @@ impl Watch {
     /// When the run ended.
     pub fn ended_at(&self) -> Option<Instant> {
         self.ended.get().map(|(_, at)| *at)
+    }
+
+    /// Whether the run's script and every agent it started have ended. A stopped run has not
+    /// exited while one of them still ends.
+    pub fn exited(&self) -> bool {
+        self.exited.load(Ordering::SeqCst)
     }
 
     /// How long the run has run, or ran.
@@ -100,6 +137,62 @@ impl Watch {
             phases,
             agents,
         }
+    }
+
+    /// Stops the run unless it is decided, without waiting for its workers (chunk-j66yfj5v.js,
+    /// `g$r`: the task is killed and its controllers are aborted): the script is stopped, its
+    /// agents are cancelled and its waiting calls never start. Its end is never told. It holds no
+    /// Actions, which a Turn may hold. Whether it stopped the run.
+    pub(super) fn kill(&self) -> bool {
+        // The script may end at any moment: the first of the two decides the run.
+        if self.decided.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        // Before the script stops, whose thread then finds the run's end set.
+        let _ = self.ended.set((State::Stopped, Instant::now()));
+        self.stop.stop();
+        if let Some(agents) = &self.agents {
+            agents.cancel();
+        }
+        true
+    }
+
+    /// Stops the run for the person, from its row (chunk-7efwbsvy.js, `OCe`): what the next prompt
+    /// tells of it, or none when it no longer runs.
+    pub fn stop_by_person(&self) -> Option<StoppedByPerson> {
+        if !self.kill() {
+            return None;
+        }
+        let row = format!("Task \"{}\" was stopped by the user", self.description);
+        let recovery = self.resume.as_ref().map_or_else(String::new, |call| {
+            let note = format!(
+                "The results of the agents that finished are kept. Resume the run only when the \
+                 user asks for it, with: {call}"
+            );
+            format!("\n<recovery>{}</recovery>", monitor::escape(&note))
+        });
+        let note = format!(
+            "{STOP_NOTICE}\n\n<task-notification>\n<task-id>{}</task-id>\n\
+             <tool-use-id>{}</tool-use-id>\n<status>killed</status>\n<summary>{}</summary>\n\
+             <note>There is no result, and none follows unless the user has the run resumed.</note>\
+             {recovery}\n</task-notification>",
+            self.task,
+            monitor::escape(&self.call),
+            monitor::escape(&row)
+        );
+        Some(StoppedByPerson { row, note })
+    }
+
+    /// Signals the agents of a run that was stopped once more, as x on its row does while they still
+    /// end (chunk-7efwbsvy.js, `OCe`). Whether the run has not exited yet.
+    pub fn stop_again(&self) -> bool {
+        if self.exited() {
+            return false;
+        }
+        if let Some(agents) = &self.agents {
+            agents.cancel();
+        }
+        true
     }
 
     /// Whether the agent `id` is one of the run's.

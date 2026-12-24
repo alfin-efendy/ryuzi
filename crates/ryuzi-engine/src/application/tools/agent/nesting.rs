@@ -244,6 +244,13 @@ impl Runner {
     pub fn summaries(&self) -> Option<super::Summaries> {
         self.summaries.clone()
     }
+
+    /// `writer` writes the progress summaries of this worker and of what it launches.
+    pub(in crate::application) fn write_labels_with(&mut self, writer: super::Writer) {
+        if let Some(summaries) = &mut self.summaries {
+            summaries.written_by(writer);
+        }
+    }
 }
 
 impl Stats {

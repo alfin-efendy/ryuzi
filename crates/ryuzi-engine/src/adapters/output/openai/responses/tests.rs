@@ -1022,6 +1022,43 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
     }
 }
 
+/// The resend with a renewed token counts among the sends a short helper request may have.
+#[test]
+fn a_bounded_codex_request_is_resent_after_a_renewal_only_within_its_attempts() {
+    use crate::application::retry::{Bounds, RequestTurn};
+    let key = Credential::api_key(TOKEN);
+    let refused = |status| (status, json!({"error":"invalid_token"}).to_string());
+    let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+        effort: "low",
+        max_output: 2108,
+        attempts: 2,
+    });
+    let recovered = std::cell::Cell::new(false);
+    let (endpoint, worker) = mock(vec![
+        refused("503 Service Unavailable"),
+        refused("401 Unauthorized"),
+    ]);
+    let result = send_with_recovery(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, Some("low")),
+        },
+        &request(),
+        Sinks {
+            delta: &mut |_| {},
+            event: &mut |_| {},
+        },
+        &Interrupt::default().for_turn(Some(std::sync::Arc::new(turn))),
+        Some(Box::new(|| {
+            recovered.set(true);
+            Ok(Credential::api_key("synthetic-renewed"))
+        })),
+    );
+    assert!(!recovered.get(), "{result:?}");
+    assert!(matches!(result, Err(TurnError::Answered(answer)) if answer.status == 401));
+    assert_eq!(worker.join().unwrap().len(), 2);
+}
+
 /// A 401 that is a service restriction is final after one request, with no refresh and no
 /// resend, and it does not refuse the account.
 #[test]
@@ -3366,6 +3403,37 @@ fn a_completed_empty_reply_gets_one_streaming_follow_up() {
             .unwrap()
             .contains("no visible output")
     );
+}
+
+/// A short helper request on Codex, whose backend takes no output limit: nothing follows its
+/// reply up.
+#[test]
+fn a_bounded_codex_request_gets_no_follow_up() {
+    use crate::application::retry::{Bounds, RequestTurn};
+    let empty =
+        json!({"type":"response.completed","response":{"output":[],"usage":{"input_tokens":2}}});
+    let (endpoint, worker) = mock(vec![sse(&[empty])]);
+    let key = Credential::api_key(TOKEN);
+    let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+        effort: "low",
+        max_output: 2108,
+        attempts: 2,
+    });
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, Some("low")),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default().for_turn(Some(std::sync::Arc::new(turn))),
+    )
+    .unwrap();
+    assert_eq!(reply.requests, 1);
+    let sent = &worker.join().unwrap()[0].json;
+    assert_eq!(sent["reasoning"]["effort"], "low");
+    assert!(sent.get("max_output_tokens").is_none());
 }
 
 #[test]

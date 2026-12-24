@@ -386,6 +386,38 @@ fn a_run_is_resumed_only_once_it_has_exited() {
     assert!(told.notice.contains(r#"<result>"DONE"</result>"#));
 }
 
+/// A run stopped from its row keeps what its finished agents returned: the notice of the stop
+/// names the call that resumes it, as the comparator's does (chunk-qadq19dm.js `b$r`; read from
+/// the source, not recorded), in Ryuzi's own words around it.
+#[test]
+fn a_run_stopped_from_its_row_names_the_call_that_resumes_it() {
+    let (spawner, asked) = held_workers();
+    let mut session = Session::new("resume-row-stop", spawner);
+    assert!(session.workflow(&json!({"script": HELD, "args": "a b"})).1);
+    let held = asked.recv_timeout(WATCHDOG).unwrap();
+    let id = session.id();
+    let watch = session.actions.launched_workflows().lock().unwrap()[0].clone();
+
+    let note = watch.stop_by_person().expect("a running run").note;
+    let recovery = note.split_once("<recovery>").expect(&note).1;
+    for fact in [
+        "scriptPath: '",
+        &format!("resumeFromRunId: '{id}', args: \"a b\""),
+        "</recovery>",
+    ] {
+        assert!(recovery.contains(fact), "{fact}: {note}");
+    }
+    held.end.send(End::Stopped).unwrap();
+    until("the run's exit", || {
+        session.actions.workflow_runs()[0].exited()
+    });
+    let (result, launched) = session.workflow(&json!({"script": HELD, "resumeFromRunId": id}));
+    assert!(launched, "{result}");
+    let held = asked.recv_timeout(WATCHDOG).expect("the call runs again");
+    held.end.send(End::Completed("DONE".into())).unwrap();
+    assert!(session.told().notice.contains(r#"<result>"DONE"</result>"#));
+}
+
 /// A run that ended while nothing took up its end is resumed, and its end is still told, before
 /// the resumed run's own.
 #[test]

@@ -155,7 +155,8 @@ pub(super) fn refuse_refreshed(answer: &mut Answer) {
     answer.should_retry = Some("false".into());
 }
 
-/// Refresh at most once, and never replay a request after output or a follow-up.
+/// Refresh at most once, and never replay a request after output or a follow-up, nor a short
+/// helper's beyond its attempts.
 pub(super) fn send_authorized<T>(
     combo: bool,
     mut load: impl FnMut(Option<&Credential>) -> Result<(Credential, bool), GrantError>,
@@ -194,7 +195,7 @@ pub(super) fn send_authorized<T>(
             if answer.status == 401 && !answer.is_service_restriction() {
                 if refreshed {
                     refuse_refreshed(answer);
-                } else if !started.get() && !stop.is_set() {
+                } else if !started.get() && !stop.is_set() && !stop.spent() {
                     (key, _) = load(Some(&key)).map_err(failure)?;
                     refreshed = true;
                     delta(Delta::Resent);
@@ -1365,6 +1366,47 @@ pub mod tests {
                     matches!(result, Err(TurnError::Answered(a)) if a.account_refused != partial)
                 );
             }
+        }
+    }
+
+    /// The resend with a refreshed token counts among the sends a short helper request may have.
+    #[test]
+    fn a_bounded_request_is_resent_after_a_refresh_only_within_its_attempts() {
+        use crate::application::retry::{self, Bounds, RequestTurn};
+        for (cut_first, loaded) in [(true, 1), (false, 2)] {
+            let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+                effort: "low",
+                max_output: 2108,
+                attempts: 2,
+            });
+            let stop = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+            let (mut loads, mut sent) = (0, 0);
+            let result = send_authorized::<()>(
+                false,
+                |rejected| {
+                    loads += 1;
+                    Ok((Credential::api_key("synthetic"), rejected.is_some()))
+                },
+                |_, _, _| {
+                    let mut exchange = |_| {
+                        sent += 1;
+                        if cut_first && sent == 1 {
+                            return Err(TurnError::Cut);
+                        }
+                        Err(TurnError::Answered(Box::new(Answer {
+                            status: 401,
+                            should_retry: Some("false".into()),
+                            ..Default::default()
+                        })))
+                    };
+                    retry::send(&stop, &mut exchange, &mut |_| {})
+                },
+                &mut |_| {},
+                &mut |_| {},
+                &stop,
+            );
+            assert!(matches!(result, Err(TurnError::Answered(answer)) if answer.status == 401));
+            assert_eq!((loads, sent), (loaded, 2));
         }
     }
 

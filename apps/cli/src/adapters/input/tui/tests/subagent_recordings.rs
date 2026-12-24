@@ -1,8 +1,10 @@
 //! Interactive Agent replays, including the foreground runner in isolation.
 
 use super::*;
+use crate::application::tools::agent::{Pace, Summaries};
 use crate::application::tools::{self, search};
 use serde_json::Value;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 mod teammates;
 mod wraps;
@@ -1163,7 +1165,7 @@ fn kill_row(step: &Value, row: usize) -> String {
 }
 
 /// Ctrl+X then Ctrl+K, both read at `at`.
-fn stop_chord(shell: &mut Shell, at: Instant) {
+pub(super) fn stop_chord(shell: &mut Shell, at: Instant) {
     let mut parser = keys::Parser::default();
     let mut inputs = parser.push("\x18\x0b");
     inputs.extend(parser.flush());
@@ -1656,11 +1658,12 @@ impl Viewed {
         let step = (steps.unwrap().iter())
             .find(|step| step["label"] == label)
             .unwrap();
+        let running = label.starts_with("running");
         for &row in rows {
             let recorded = step["rows"][row.to_string()].as_str().unwrap_or("");
             assert_eq!(
-                observed(&screen[row]),
-                observed(&expanded(recorded)),
+                observed(&screen[row], running),
+                observed(&expanded(recorded), running),
                 "{label} row {row}: {screen:#?}"
             );
         }
@@ -1676,14 +1679,18 @@ fn expanded(row: &str) -> String {
     .into_owned()
 }
 
-/// `row` without what a replay cannot repeat.
-fn observed(row: &str) -> String {
+/// `row` without what a replay cannot repeat. In a step taken while a call `running`, the bullet
+/// of a call's own row blinks as well as a `Running …` row's (the detailed transcript's
+/// `● Bash(…)` drawn as `  Bash(…)`).
+fn observed(row: &str, running: bool) -> String {
     let clock = regex::Regex::new(r"(\{clock\}|\d\d:\d\d [AP]M)").unwrap();
     let seconds = regex::Regex::new(r"\d+s([)…])").unwrap();
+    let call = regex::Regex::new(r"^[A-Z][A-Za-z]*\(").unwrap();
     let row = clock.replace_all(row, "{clock}");
     let row = seconds.replace_all(&row, "Ns$1");
     match row.strip_prefix("● ") {
         Some(rest) if rest.starts_with("Running ") => format!("  {rest}"),
+        Some(rest) if running && call.is_match(rest) => format!("  {rest}"),
         _ => row.into_owned(),
     }
 }
@@ -1695,12 +1702,28 @@ fn viewing<'a>(
     viewed: &Viewed,
     journal: Option<&Path>,
 ) -> (Shell<'a>, ToolRecord, Sender<Vec<Content>>, Sender<()>) {
+    viewing_with(boot, viewed, journal, None, None)
+}
+
+/// [`viewing`] with the progress summaries `summaries`, whose first request gets `label`.
+fn viewing_with<'a>(
+    boot: &'a mut Boot,
+    viewed: &Viewed,
+    journal: Option<&Path>,
+    summaries: Option<Summaries>,
+    label: Option<&str>,
+) -> (Shell<'a>, ToolRecord, Sender<Vec<Content>>, Sender<()>) {
     let model = viewed.fixture["argv"][1].as_str().unwrap();
     let queue = viewed.fixture["launches"][viewed.launch]["queue"].as_array();
     // The held request of the sub-agent takes the empty place.
     let mut turns = vec![viewed.reply(0), viewed.reply(1), vec![]];
+    turns.extend(label.map(|label| vec![Content::Text(label.into())]));
     turns.extend((3..queue.unwrap().len()).map(|index| viewed.reply(index)));
-    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(turns);
+    // The recording's summaries ask the haiku family.
+    let models = [model, "claude-haiku-5-5"];
+    let mut provider = Recording::new("anthropic", "Anthropic", &models, Some(model)).turns(turns);
+    // What the recording's mock reports for each reply.
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
     let release = provider.hold_prompt("Say SUB_VIEW.");
     let launch = permission::Launch {
         allow: vec![Rule::parse("Bash(*)").unwrap()],
@@ -1708,6 +1731,7 @@ fn viewing<'a>(
     };
     let policy = Policy::new(&launch, &[], true);
     let (mut shell, record) = agent_shell_with(boot, provider, policy, false);
+    shell.conversation.summarize_agents(summaries);
     let (open, gate) = std::sync::mpsc::channel();
     let gate = Arc::new(Mutex::new(gate));
     let (ran, files) = (record.ran.clone(), record.files.clone());
@@ -1802,6 +1826,219 @@ fn subagent_view_activity_keeps_the_agents_journal() {
     ] {
         assert!(journal.contains(kept), "{kept}: {journal}");
     }
+}
+
+/// F12 R8, R22: while the viewed sub-agent runs, the row above the composer is the spinner's,
+/// with the time since the sub-agent started and the tokens of its last reply, and past 30 s the
+/// /btw tip is under it; neither stays once it ended (subagent-view-activity-120x40.json, the
+/// steps enter and returned).
+#[test]
+fn subagent_view_activity_draws_the_spinner_row() {
+    let viewed = Viewed::new(0);
+    let mut boot = Boot::default();
+    let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
+    let screen = shell.screen();
+    // Before the first reply there are no tokens to count and no time to show yet. Without a
+    // tip the spinner takes its row.
+    assert!(screen[31].ends_with(" Working…"), "{screen:#?}");
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    let row = regex::Regex::new(r"^\S Working… \(\d+s · ↓ 17 tokens\)$").unwrap();
+    let screen = shell.screen();
+    assert!(row.is_match(&screen[31]), "{screen:#?}");
+    shell.conversation.age_viewed_agent(Duration::from_secs(31));
+    let screen = shell.screen();
+    assert!(screen[30].contains("s · ↓ 17 tokens)"), "{screen:#?}");
+    assert_eq!(
+        screen[31], "  ⎿ \u{a0}Tip: Use /btw to ask a side question without interrupting Ryuzi",
+        "{screen:#?}"
+    );
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    assert!(!shows(&shell, "Working…"), "{:#?}", shell.screen());
+    assert!(!shows(&shell, "/btw"), "{:#?}", shell.screen());
+}
+
+/// A clock that moves only when the test says so.
+struct Stepped {
+    start: Instant,
+    passed: Mutex<Duration>,
+}
+
+impl Stepped {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            start: Instant::now(),
+            passed: Mutex::default(),
+        })
+    }
+
+    fn advance(&self, by: Duration) {
+        *self.passed.lock().unwrap() += by;
+    }
+}
+
+impl Pace for Stepped {
+    fn now(&self) -> Instant {
+        self.start + *self.passed.lock().unwrap()
+    }
+
+    fn wait(&self, wait: Duration, ended: &Receiver<()>) -> bool {
+        let due = *self.passed.lock().unwrap() + wait;
+        while *self.passed.lock().unwrap() < due {
+            let step = ended.recv_timeout(Duration::from_millis(5));
+            if step != Err(RecvTimeoutError::Timeout) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// The shell's progress summaries on `clock`, with the variables `set` names set to 1.
+fn summaries(clock: &Arc<Stepped>, set: &'static [&'static str]) -> Option<Summaries> {
+    let var = move |name: &str| set.contains(&name).then(|| "1".to_owned());
+    Summaries::in_shell(var).map(|on| on.paced(clock.clone()))
+}
+
+/// F12 R22, AC2: 30 s after its start a running background sub-agent is looked at, and a short
+/// request of notes to the haiku family gives the label its footer row then shows in place of its
+/// description, on the finished row too (subagent-view-activity-120x40.json, the steps returned
+/// and ended; the notes are the recording's first summary request's, ADR 0001 amendment).
+#[test]
+fn subagent_progress_summary_takes_the_description_in_the_footer() {
+    let viewed = Viewed::new(0);
+    let clock = Stepped::new();
+    let mut boot = Boot::default();
+    let on = summaries(&clock, &[]);
+    let (mut shell, record, release, open) = viewing_with(&mut boot, &viewed, None, on, Some("ok"));
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    assert!(shows(&shell, "❯ ● general-purpose  Say SUB_VIEW "));
+    clock.advance(Duration::from_secs(30));
+    shell.wait(|s| shows(s, "❯ ● general-purpose  ok "));
+
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4, "{requests:#?}");
+    let asked = &requests[3];
+    assert_eq!(asked.model, "claude-haiku-5-5");
+    assert!(asked.tools.is_empty());
+    assert!(asked.context.reminders.is_empty() && asked.context.environment.is_none());
+    assert!(asked.context.system.iter().all(|block| !block.cached));
+    let system = &asked.context.system.last().unwrap().text;
+    assert!(system.contains("3 to 5 words"), "{system}");
+    let [Message::User(notes)] = &asked.messages[..] else {
+        panic!("{:#?}", asked.messages);
+    };
+    let recorded = concat!(
+        "<task>\nSay SUB_VIEW.\n</task>\n",
+        "<recent_steps>\nsaid: SUB_SAYS I run it.\n</recent_steps>\n",
+        "<started_not_finished>\n",
+        "Bash - ping -n 46 127.0.0.1 &gt;/dev/null; echo sub-one ",
+        "(described as: Echo sub-one after a pause)\n",
+        "</started_not_finished>\n",
+        "<tools-used-before-summary>Bash</tools-used-before-summary>\n",
+    );
+    assert!(notes.starts_with(recorded), "{notes}");
+
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    assert!(
+        shows(&shell, "❯ ● general-purpose  ok "),
+        "{:#?}",
+        shell.screen()
+    );
+
+    // `subagentStatusLine` reads the label too (chunk-7efwbsvy.js, `WHo`).
+    let task = &shell.conversation.agent_tasks()[0];
+    let label = shell.conversation.agent_label(task);
+    let row = subagent_line::row(task, label, vec![0], &serde_json::json!("ws"));
+    assert_eq!(
+        (&row["label"], &row["description"]),
+        (&serde_json::json!("ok"), &serde_json::json!("Say SUB_VIEW"))
+    );
+
+    // Once it ended nothing looks at it, and its label goes with its Session.
+    clock.advance(Duration::from_secs(60));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(record.provider.requests().len(), 6);
+    shell.key(Key::Esc);
+    shell.conversation.reset_session();
+    shell.tick(Instant::now());
+    assert_eq!(shell.conversation.kept_agent_views(), 0);
+}
+
+/// A sub-agent that runs on after the Session was cleared keeps its label on its row.
+#[test]
+fn subagent_progress_summary_outlasts_a_cleared_session() {
+    let viewed = Viewed::new(0);
+    let clock = Stepped::new();
+    let mut boot = Boot::default();
+    let on = summaries(&clock, &[]);
+    let (mut shell, _record, release, open) =
+        viewing_with(&mut boot, &viewed, None, on, Some("ok"));
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    clock.advance(Duration::from_secs(30));
+    shell.wait(|s| shows(s, "general-purpose  ok "));
+    shell.conversation.reset_session();
+    shell.tick(Instant::now());
+    let screen = shell.screen();
+    assert!(shows(&shell, "general-purpose  ok "), "{screen:#?}");
+    open.send(()).unwrap();
+}
+
+/// The footer row draws a label without its control characters, the description in place of one
+/// that has nothing else, and a label too long for the row cut before its time, as the source's
+/// row does (chunk-7efwbsvy.js, `axe`).
+#[test]
+fn subagent_progress_summary_is_filtered_and_cut_to_its_row() {
+    let long = "x".repeat(100);
+    for (label, drawn) in [
+        ("Reading \u{1b}[31mnotes.txt\u{7}", r"Reading notes\.txt +"),
+        ("\u{1b}[31m", "Say SUB_VIEW +"),
+        (long.as_str(), "x+… "),
+    ] {
+        let viewed = Viewed::new(0);
+        let clock = Stepped::new();
+        let mut boot = Boot::default();
+        let on = summaries(&clock, &[]);
+        let (mut shell, record, release, open) =
+            viewing_with(&mut boot, &viewed, None, on, Some(label));
+        release.send(viewed.reply(2)).unwrap();
+        shell.wait(|s| shows(s, "sub-one (2s)"));
+        clock.advance(Duration::from_secs(30));
+        shell.wait(|s| {
+            let task = &s.conversation.agent_tasks()[0];
+            s.conversation.agent_label(task) == label
+        });
+        let screen = shell.screen();
+        let row = regex::Regex::new(&format!(r"^❯ ● general-purpose  {drawn}\d+s$")).unwrap();
+        let found = screen.iter().find(|line| line.starts_with("❯ ●")).unwrap();
+        assert!(row.is_match(found.trim_end()), "{label:?}: {screen:#?}");
+        open.send(()).unwrap();
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    }
+}
+
+/// F12 R22, AC2: RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES keeps the description and sends nothing.
+#[test]
+fn subagent_progress_summaries_stay_off_with_the_disable_switch() {
+    let viewed = Viewed::new(0);
+    let clock = Stepped::new();
+    let mut boot = Boot::default();
+    let off = summaries(&clock, &["RYUZI_DISABLE_AGENT_PROGRESS_SUMMARIES"]);
+    let (mut shell, record, release, open) = viewing_with(&mut boot, &viewed, None, off, None);
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    clock.advance(Duration::from_secs(30));
+    // Long enough for a look on the moved clock to have sent its request.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(shows(&shell, "❯ ● general-purpose  Say SUB_VIEW "));
+    assert_eq!(record.provider.requests().len(), 3);
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    assert!(shows(&shell, "❯ ● general-purpose  Say SUB_VIEW "));
 }
 
 /// The calls of a group that returned are counted with the one that runs, and a Read before the

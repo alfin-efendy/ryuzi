@@ -168,7 +168,7 @@ fn send(
     {
         return Ok(reply);
     }
-    let Some(follow_up) = reply.follow_up() else {
+    let Some(follow_up) = interrupt.follow_up_of(&reply) else {
         return Ok(reply);
     };
     event(Event::FollowUp(follow_up));
@@ -229,7 +229,13 @@ fn exchange(
         return Err(TurnError::Interrupted);
     }
     let streaming = streaming == Streaming::On;
-    let body = build_body(request, follow_up, project, seed);
+    let mut body = build_body(request, follow_up, project, seed);
+    if let Some(bounds) = interrupt.bounds() {
+        let mut json: Value = serde_json::from_str(&body)
+            .map_err(|_| TurnError::Invalid("Invalid Antigravity request.".into()))?;
+        json["request"]["generationConfig"]["maxOutputTokens"] = json!(bounds.max_output);
+        body = json.to_string();
+    }
     let action = if streaming {
         identity::STREAM_PATH
     } else {
@@ -2127,6 +2133,43 @@ mod tests {
         assert_eq!(usage.cache_read_input_tokens, 4);
         assert_eq!(usage.output_tokens, 8);
         assert_eq!(usage.thinking_tokens, 3);
+    }
+
+    /// A short helper request's own limit takes the place of the Model's, and nothing follows its
+    /// reply up.
+    #[test]
+    fn a_bounded_request_keeps_to_its_bounds() {
+        use crate::application::retry::{Bounds, RequestTurn};
+        let empty = json!({"response":{"candidates":[
+            {"content":{"parts":[]},"finishReason":"STOP"}
+        ]}});
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            format!("data: {empty}\n\n"),
+        )]);
+        let turn = RequestTurn::child("s", "agent-summary").bounded(Bounds {
+            effort: "low",
+            max_output: 2108,
+            attempts: 2,
+        });
+        let reply = send(
+            &Call {
+                endpoint: &endpoint,
+                token: "synthetic",
+                project: "proj-1",
+                seed: "acct-1",
+                request: &request(vec![Message::User("hi".into())], Vec::new()),
+            },
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default().for_turn(Some(Arc::new(turn))),
+        )
+        .unwrap();
+        assert_eq!(reply.requests, 1);
+        let sent = &worker.join().unwrap()[0].body;
+        let config = &sent["request"]["generationConfig"];
+        assert_eq!(config["maxOutputTokens"], 2108);
     }
 
     #[test]

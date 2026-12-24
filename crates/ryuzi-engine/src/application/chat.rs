@@ -13,9 +13,9 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use super::retry::{Interrupt, RequestTurn, Retrying};
+use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
-use super::tools::{self, web_search::Search, ToolSpec};
+use super::tools::{self, agent::Writer, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned, SystemBlock};
 use crate::domain::image;
@@ -305,6 +305,11 @@ pub trait Provider: Send + Sync {
     }
     /// The name the shell shows.
     fn name(&self) -> &str;
+    /// Whether a request with `key` reaches a server known to serve the Provider's own Models: not
+    /// a gateway that may serve only the Models the user names.
+    fn serves_own_models(&self, _key: &Credential) -> bool {
+        true
+    }
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
     /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
@@ -954,6 +959,47 @@ impl Outgoing {
             &mut |_| {},
             event,
             &interrupt.for_turn(turn),
+        )
+    }
+
+    /// Sends a sub-agent's short helper `request` within `bounds`, after this Turn's client line
+    /// and identity line, to the Model ID `model` or, without one, the sub-agent's own, on the
+    /// Provider and account that answer the Turn. It reuses no prompt cache.
+    pub(crate) fn brief(
+        &self,
+        mut request: Request,
+        model: Option<&str>,
+        agent: &AgentTurn,
+        bounds: Bounds,
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let (provider, credential, responding) = self.responder().ok_or(TurnError::Cut)?;
+        let model = model.or(agent.model()).unwrap_or(responding);
+        model.clone_into(&mut request.model);
+        let lines = self.request.context.system.iter().take(2);
+        let lines: Vec<SystemBlock> = lines
+            .map(|line| SystemBlock {
+                cached: false,
+                ..line.clone()
+            })
+            .collect();
+        Arc::make_mut(&mut request.context)
+            .system
+            .splice(0..0, lines);
+        let parent = self
+            .turn
+            .as_ref()
+            .map_or("", |turn| turn.session_id.as_str());
+        let turn = RequestTurn::child(parent, "agent-summary").bounded(bounds);
+        dispatch(
+            provider,
+            credential,
+            &mut request,
+            &self.removed_images,
+            &mut |_| {},
+            event,
+            &interrupt.for_turn(Some(Arc::new(turn))),
         )
     }
 
@@ -2192,6 +2238,25 @@ impl Chat {
                 None => resolve(selected),
             }
         }
+    }
+
+    /// Who writes the progress summaries of the sub-agents launched on `outgoing` (ADR 0001,
+    /// amendment of 2026-12-24): the haiku family of their Provider, as a sub-agent's family
+    /// names a Model ([`Chat::subagent_resolver`]), or the sub-agent's own Model where that
+    /// Provider lists none. Where the Anthropic helper variables name another Model (ADR 0042),
+    /// or the requests go to a gateway that may not serve that family, the comparator takes no
+    /// short request and forks the conversation (chunk-48dbct1s.js, `fgn`).
+    pub fn label_writer(&self, outgoing: &Outgoing) -> Writer {
+        let main = outgoing.answered_by();
+        let gateway = (outgoing.responder())
+            .is_some_and(|(provider, key, _)| !provider.serves_own_models(key));
+        if gateway || main.provider == "anthropic" && self.anthropic_fetch_model.is_some() {
+            return Writer::Fork;
+        }
+        let offers = self.offers();
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        let member = offer.and_then(|offer| main.family_member("haiku", offer.models));
+        Writer::Short(member.map(|member| member.id))
     }
 
     /// Before restoring history, reuse a prompt's qualified Model only while its Provider
