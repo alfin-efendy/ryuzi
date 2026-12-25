@@ -970,6 +970,16 @@ fn settle_titles(shell: &mut Shell<'_>) {
     shell.wait(|shell| shell.conversation.deadline(Instant::now()).is_none());
 }
 
+/// Waits, without polling the shell, until `provider` has taken `count` requests. The Turn's end
+/// is not taken up meanwhile, so it cannot stop a title request on its way out.
+fn await_requests(provider: &Recording, count: usize) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while provider.requests().len() < count {
+        assert!(Instant::now() < until, "{:#?}", provider.requests());
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
 #[test]
 fn a_dropped_prompts_text_asks_for_no_title() {
     let scratch = Scratch::new("dropped-title");
@@ -977,14 +987,14 @@ fn a_dropped_prompts_text_asks_for_no_title() {
     let mut boot = Boot::default();
     let provider = refusing().shared();
     let mut shell = new_session(&mut boot, &store, provider.clone());
-    shell.prompt("Refused topic.");
-    // The request sent beside the Turn gave no title, so the text would wait.
+    shell.enter("Refused topic.");
+    // The Turn's request and the title request beside it.
+    await_requests(&provider, 2);
+    shell.wait(|shell| !shell.conversation.busy());
     settle_titles(&mut shell);
-    let before = provider.requests().len();
-    assert_eq!(before, 2);
     shell.prompt("hi");
     settle_titles(&mut shell);
-    let later: Vec<_> = provider.requests()[before..]
+    let later: Vec<_> = provider.requests()[2..]
         .iter()
         .map(|request| request.messages.clone())
         .collect();
@@ -1101,11 +1111,13 @@ fn a_dropped_prompt_that_a_hook_judged_asks_for_no_title() {
         .open_launch(Recorder::new(store.create("asked")), &Reopened::default());
     shell.prompt("Refused topic.");
     settle_titles(&mut shell);
-    let before = provider.requests().len();
-    assert_eq!(before, 2);
     shell.prompt("hi");
     settle_titles(&mut shell);
-    assert_eq!(provider.requests().len(), before + 1);
+    // The request beside the refused Turn may go out, unless the Turn's end stops it first.
+    let requests = provider.requests();
+    let refused = [user(&title_request("Refused topic."))];
+    let asked = requests.iter().filter(|r| r.messages == refused).count();
+    assert!(asked <= 1, "{requests:#?}");
 }
 
 /// A command asks for no title, so the Turn that drops it leaves the earlier prompt's text,
