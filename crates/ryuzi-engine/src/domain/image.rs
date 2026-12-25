@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 use base64::Engine as _;
 use regex::Regex;
 
-use super::action::{Content, Image, ToolResult};
+use super::action::{Content, Image, ResultBlock, ToolResult};
 use super::context::size_text;
 use super::session::Message;
 
@@ -567,6 +567,25 @@ fn replace(messages: &mut [Message], mut with: impl FnMut(&Image) -> Option<Stri
                         replaced = true;
                     }
                 }
+                Content::ToolResult(result) if !result.blocks.is_empty() => {
+                    for block in &mut result.blocks {
+                        if let ResultBlock::Image(image) = block {
+                            if let Some(text) = with(image) {
+                                *block = ResultBlock::Text(text);
+                                replaced = true;
+                            }
+                        }
+                    }
+                    // `image` is the first picture of the blocks, and none once it is replaced.
+                    if result.image.as_ref().is_some_and(|first| {
+                        !result
+                            .blocks
+                            .iter()
+                            .any(|block| matches!(block, ResultBlock::Image(image) if image == first))
+                    }) {
+                        result.image = None;
+                    }
+                }
                 Content::ToolResult(result) => {
                     if let Some(text) = result.image.as_ref().and_then(&mut with) {
                         into_text(result, text);
@@ -971,6 +990,46 @@ mod tests {
             panic!("the results")
         };
         assert!(matches!(&blocks[0], Content::ToolResult(r) if r.image.is_some()));
+    }
+
+    /// A tool server's result of two pictures with the second over the limit: only the second
+    /// is replaced, in its place among the blocks, and the first stays a picture. The result
+    /// still says its text and its first picture the way a result of one picture does.
+    #[test]
+    fn one_of_two_pictures_of_a_result_is_replaced_alone() {
+        let text = removed(REASON);
+        let (small, wide) = (image(&png(10, 10)), image(&png(3200, 100)));
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(small.clone()),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(wide),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(small.clone()),
+            ..ToolResult::ran("mcp", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let mut messages = vec![Message::UserBlocks(vec![Content::ToolResult(result)])];
+        let mut removed = Removed::default();
+        assert!(removed.over(&mut messages, 3000, REASON));
+        let Message::UserBlocks(blocks) = &messages[0] else {
+            panic!("the results")
+        };
+        let Content::ToolResult(result) = &blocks[0] else {
+            panic!("a result")
+        };
+        assert_eq!(
+            result.blocks,
+            [
+                ResultBlock::Image(small.clone()),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Text(text),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ]
+        );
+        assert_eq!(result.image, Some(small));
     }
 
     /// When no header says a side over the limit, the pictures of the latest message that

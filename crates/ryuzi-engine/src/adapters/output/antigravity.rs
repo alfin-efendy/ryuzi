@@ -903,7 +903,7 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
                                 response["id"] = json!(result.tool_use_id);
                             }
                             parts.push(json!({"functionResponse": response}));
-                            if let Some(image) = &result.image {
+                            for image in result.pictures() {
                                 parts.push(json!({
                                     "inlineData": {"mimeType": image.media_type, "data": image.data}
                                 }));
@@ -1862,6 +1862,58 @@ mod tests {
         }
     }
 
+    /// fixtures/protocols/mcp-image-result-blocks-print.json, case c: both pictures of a tool
+    /// server's result go to the Provider, in the server's order.
+    #[test]
+    fn a_result_of_two_pictures_sends_both_in_order() {
+        use crate::domain::action::{Image, ResultBlock};
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let call = ToolUse {
+            id: "call_2".into(),
+            name: "mcp__probe__two_shots".into(),
+            input: Default::default(),
+        };
+        let result = crate::domain::action::ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..crate::domain::action::ToolResult::ran(
+                "call_2",
+                "[Image: source: one.png]
+BETWEEN",
+                None,
+            )
+        };
+        let messages = vec![
+            Message::User("Go.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(result)]),
+        ];
+        let body: Value = serde_json::from_str(&build_body(
+            &request(messages, Vec::new()),
+            None,
+            "proj-1",
+            "acct-1",
+        ))
+        .unwrap();
+        let data: Vec<_> = body["request"]["contents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|turn| turn["parts"].as_array().unwrap())
+            .filter_map(|part| part["inlineData"]["data"].as_str())
+            .collect();
+        assert_eq!(data, ["AAA", "BBB"]);
+    }
+
     #[test]
     fn combo_envelope_carries_project_identity_and_tool_results() {
         let call = ToolUse {
@@ -1878,6 +1930,7 @@ mod tests {
                     content: "ryuzi".into(),
                     text_block: false,
                     image: None,
+                    blocks: Vec::new(),
                     outcome: crate::domain::action::Outcome::Ran(Some(true)),
                 },
             )]),

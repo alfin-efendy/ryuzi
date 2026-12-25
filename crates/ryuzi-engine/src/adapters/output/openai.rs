@@ -19,7 +19,7 @@ use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
 use crate::application::tools::{kept, ToolSpec};
-use crate::domain::action::{Content, ToolUse};
+use crate::domain::action::{Content, ResultBlock, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage,
@@ -574,7 +574,19 @@ fn chat_body(
                                 "tool_call_id": result.tool_use_id,
                                 "content": result.content
                             }));
-                            if let Some(image) = &result.image {
+                            let pictures: Vec<_> = if result.blocks.is_empty() {
+                                result.image.iter().collect()
+                            } else {
+                                result
+                                    .blocks
+                                    .iter()
+                                    .filter_map(|block| match block {
+                                        ResultBlock::Image(image) => Some(image),
+                                        ResultBlock::Text(_) => None,
+                                    })
+                                    .collect()
+                            };
+                            for image in pictures {
                                 user_parts.push(json!({
                                     "type": "text",
                                     "text": format!("Image from tool call {}", result.tool_use_id)
@@ -1054,6 +1066,64 @@ mod tests {
             USAGE.to_owned(),
             "data: [DONE]".to_owned(),
         ]
+    }
+
+    /// fixtures/protocols/mcp-image-result-blocks-print.json, case c: a tool server's result of
+    /// two pictures reaches the Provider with both, each in the user message that follows the
+    /// tool message, in the server's order.
+    #[test]
+    fn a_result_of_two_pictures_sends_both_in_order() {
+        use crate::domain::action::{Image, ToolResult};
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("call_1", "[Image: source: one.png]
+BETWEEN", None)
+        };
+        let call = ToolUse {
+            id: "call_1".into(),
+            name: "Read".into(),
+            input: Default::default(),
+        };
+        let request = Request {
+            model: "m".into(),
+            messages: vec![
+                Message::User("Go.".into()),
+                Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+                Message::UserBlocks(vec![Content::ToolResult(result)]),
+            ],
+            tools: Vec::new(),
+            context: std::sync::Arc::new(crate::domain::context::Context {
+                compacting: false,
+                compaction_attempts: 0,
+                system: Vec::new(),
+                reminders: Vec::new(),
+                environment: None,
+            }),
+        };
+        let body = chat_body(&request, None, Streaming::Off, None, None);
+        let urls: Vec<_> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["content"].as_array())
+            .flatten()
+            .filter_map(|part| part["image_url"]["url"].as_str())
+            .collect();
+        assert_eq!(
+            urls,
+            ["data:image/png;base64,AAA", "data:image/png;base64,BBB"]
+        );
     }
 
     fn wire(events: &[String]) -> String {
