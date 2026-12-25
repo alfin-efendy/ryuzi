@@ -1942,6 +1942,18 @@ fn mcp_image_result_text_beside_a_picture_is_masked_in_the_journal() {
     assert!(record.to_string().contains("env: <token> end"));
 }
 
+/// An error result that holds a picture and no text says why the reference says: "Unknown
+/// error", an error all the same (chunk-bh762e2f.js `sS`).
+#[test]
+fn mcp_image_result_error_without_a_text_says_unknown_error() {
+    let mut case = blocks_case("e");
+    case["peerResult"]["content"] = json!([case["peerResult"]["content"][1].clone()]);
+    let run = blocks_run_with(&case, false, true);
+    let sent = blocks_sent(&run, &case);
+    assert_eq!(sent["content"], "Unknown error", "{sent}");
+    assert_eq!(sent["is_error"], true, "{sent}");
+}
+
 #[test]
 fn mcp_image_result_wrong_mime_type_goes_as_the_bytes_say() {
     blocks_match("x-wrong-type");

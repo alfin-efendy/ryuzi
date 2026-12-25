@@ -541,6 +541,10 @@ impl<E: Effects> Actions<E> {
             reply
                 .content
                 .retain(|block| block["type"].as_str().is_none_or(|kind| kind != "image"));
+            if reply.content.is_empty() {
+                // The reference's words when no text is left (chunk-bh762e2f.js `sS`).
+                reply.content = vec![json!({"type":"text","text":"Unknown error"})];
+            }
             None
         } else {
             match self.mcp_image(&server, &reply.content) {
