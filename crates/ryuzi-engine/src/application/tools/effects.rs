@@ -455,6 +455,11 @@ pub trait Effects {
     fn hold_lock(&mut self, _path: &Path) -> bool {
         true
     }
+    /// Keeps other processes from changing the file at `path` for as long as what it gives is
+    /// held, once one that changes it now is done; `None` where that cannot be.
+    fn lock_change(&mut self, _path: &Path) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
     /// Does `work` on a thread of its own, one after another, and returns at once, so that no
     /// frame waits for a slow drive. The effects it is given hold the same lock file. Gives
     /// `work` back where there is no such thread.
@@ -978,6 +983,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn hold_lock(&mut self, path: &Path) -> bool {
         (**self).hold_lock(path)
+    }
+
+    fn lock_change(&mut self, path: &Path) -> Option<Box<dyn std::any::Any>> {
+        (**self).lock_change(path)
     }
 
     fn beside(&mut self, work: Work) -> Option<Work> {

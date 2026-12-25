@@ -6,6 +6,7 @@
 //! (ADR 0025, ADR 0079). A durable job is also kept in `.ryuzi/scheduled_tasks.json` (ADR 0005),
 //! from where a later Session's shell takes it on ([`Actions::look_for_jobs`],
 //! fixtures/background/cron-durable-120x40.json).
+use std::any::Any;
 use std::collections::hash_map::RandomState;
 use std::collections::HashSet;
 use std::hash::BuildHasher;
@@ -105,9 +106,8 @@ const FILE: [&str; 2] = [".ryuzi", "scheduled_tasks.json"];
 /// sub-agents, each on a thread of its own, change it one after another.
 static FILE_CHANGE: Mutex<()> = Mutex::new(());
 
-fn file_change() -> MutexGuard<'static, ()> {
-    FILE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner)
-}
+/// A change of the durable file: other shells wait for its end, and then this process's threads.
+type FileChange = (Option<Box<dyn Any>>, MutexGuard<'static, ()>);
 
 /// A job: what it runs, when, since when, and whether it is kept on disk too.
 #[derive(Debug, Clone, PartialEq)]
@@ -471,6 +471,20 @@ impl<E: Effects> Actions<E> {
         Some(FILE.iter().fold(root, |path, part| path.join(part)))
     }
 
+    /// Held from the read of the durable file to its replacement, so that no change of another
+    /// shell or of this process is lost. Only a new job makes the folder of a file that is not
+    /// there (`new`), and what stands in the place of the lock and is no file is not touched.
+    fn file_change(&mut self, new: bool) -> FileChange {
+        let own = FILE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = self.tasks_file().filter(|file| {
+            let lock = file.with_extension("json.lock");
+            (new || self.effects.exists(file))
+                && !linked(&self.effects, file)
+                && self.effects.missing_or_regular_file(&lock)
+        });
+        (file.and_then(|file| self.effects.lock_change(&file)), own)
+    }
+
     /// What the durable file holds; `None` when it cannot be read as a list of tasks.
     fn saved(&mut self) -> Option<Saved> {
         match self.tasks_file() {
@@ -642,7 +656,7 @@ impl<E: Effects> Actions<E> {
     /// Takes the missed jobs `ids`, which the Model was told of, out of the durable file. Where
     /// it cannot be written they stay for a later Session.
     pub fn forget_scheduled(&mut self, ids: &[String]) {
-        let _change = file_change();
+        let _change = self.file_change(false);
         if let Some(mut saved) = self.saved() {
             saved
                 .tasks
@@ -823,7 +837,7 @@ impl<E: Effects> Actions<E> {
 
     /// Adds `job` to the durable file, or says why it could not.
     fn persist(&mut self, job: &Job) -> Result<(), String> {
-        let _change = file_change();
+        let _change = self.file_change(true);
         let mut saved = self.saved().ok_or(UNREADABLE)?;
         let mut task = Map::new();
         task.insert("id".into(), json!(job.id));
@@ -861,7 +875,7 @@ impl<E: Effects> Actions<E> {
         let store = self.judged().cron.clone();
         let session_only = store.jobs().iter().any(|job| job.id == id && !job.durable);
         if !session_only {
-            let _change = file_change();
+            let _change = self.file_change(false);
             let mut saved = self.saved().ok_or(UNREADABLE)?;
             let before = saved.tasks.len();
             saved.tasks.retain(|task| task["id"] != id);
@@ -979,7 +993,7 @@ impl<E: Effects> Actions<E> {
         let last = |job: &Job| !job.recurring || aged(job).is_some();
         if due.durable {
             let id = due.id.clone();
-            let _change = file_change();
+            let _change = self.file_change(false);
             let file = self.tasks_file();
             let holds_lock = file.is_some_and(|file| hold_lock(&mut self.effects, &file));
             let Some(mut saved) = self.saved() else {
@@ -2216,6 +2230,24 @@ mod tests {
             }
         }
 
+        /// The test `name` of this module as another shell on `root`, in a process of its own,
+        /// once it wrote the file `ran` there.
+        fn other_shell(name: &str, root: &Path) -> Killed {
+            let child = Command::new(std::env::current_exe().unwrap())
+                .args([name, "--ignored", "--test-threads=1"])
+                .env(HOLD, root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut child = Killed(child);
+            while !root.join("ran").exists() {
+                assert_eq!(child.0.try_wait().unwrap(), None, "the other shell ended");
+                std::thread::yield_now();
+            }
+            child
+        }
+
         /// The other shell of the test below, in a process of its own: it runs the job at its
         /// first match, then waits to be killed.
         #[test]
@@ -2230,25 +2262,67 @@ mod tests {
             let _ = std::io::stdin().read_line(&mut String::new());
         }
 
+        /// Saves `count` durable jobs, one after another.
+        fn save_jobs(root: &Path, count: usize) {
+            let mut shell = shell(root);
+            for n in 0..count {
+                let input = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+                let (made, _) = shell.run_cron(&create(n, input), Grant::Workspace);
+                assert_eq!(made.outcome, Outcome::Ran(None), "{}", made.content);
+            }
+        }
+
+        /// The other shell of the test below: it saves its jobs once its input ends.
+        #[test]
+        #[ignore = "started by jobs_that_two_processes_save_at_once_are_all_kept"]
+        fn a_shell_that_saves_jobs() {
+            let Some(root) = std::env::var_os(HOLD).map(PathBuf::from) else {
+                return;
+            };
+            std::fs::write(root.join("ran"), "").unwrap();
+            let _ = std::io::stdin().read_line(&mut String::new());
+            save_jobs(&root, 20);
+        }
+
+        /// Two shells that change the file at the same moment lose nothing of each other's: each
+        /// waits for the other's change (the reference's do not, chunk-y73b3xje.js `NAd`).
+        #[test]
+        fn jobs_that_two_processes_save_at_once_are_all_kept() {
+            let scratch = Scratch::new("scheduled-two-writers");
+            let mut other = other_shell("a_shell_that_saves_jobs", &scratch.0);
+            drop(other.0.stdin.take());
+            save_jobs(&scratch.0, 20);
+            assert!(other.0.wait().unwrap().success());
+            let folder = scratch.0.join(FILE[0]);
+            let kept = read_tasks(std::fs::read(folder.join(FILE[1])).ok()).unwrap();
+            assert_eq!(kept.tasks.len(), 40);
+            assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+        }
+
+        /// A folder in the place of the lock of a change, which a repository may carry, is not
+        /// waited for, and a job whose folder was taken away as it came due leaves none.
+        #[test]
+        fn a_change_neither_waits_for_a_folder_nor_makes_one() {
+            let scratch = Scratch::new("scheduled-change");
+            let folder = save(&scratch.0).parent().unwrap().to_path_buf();
+            std::fs::create_dir(folder.join("scheduled_tasks.json.lock")).unwrap();
+            let begun = Instant::now();
+            save_jobs(&scratch.0, 1);
+            assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+            let mut shell = shell(&scratch.0);
+            assert_eq!(runs(&mut [&mut shell], 0, 1), [NONE]);
+            std::fs::remove_dir_all(&folder).unwrap();
+            assert_eq!(shell.take_due(START + MINUTE, |_| true), None);
+            assert!(!folder.exists());
+        }
+
         /// cron-durable-120x40.json, two-kill: a shell that is killed leaves its lock, which
         /// another takes over, and with it the job from its next match on.
         #[test]
         fn a_killed_shells_job_goes_on_in_another() {
             let scratch = Scratch::new("scheduled-killed");
             let lock = save(&scratch.0);
-            let name = "a_shell_that_is_killed";
-            let child = Command::new(std::env::current_exe().unwrap())
-                .args([name, "--ignored", "--test-threads=1"])
-                .env(HOLD, &scratch.0)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            let mut child = Killed(child);
-            while !scratch.0.join("ran").exists() {
-                assert_eq!(child.0.try_wait().unwrap(), None, "the other shell ended");
-                std::thread::yield_now();
-            }
+            let mut child = other_shell("a_shell_that_is_killed", &scratch.0);
             let mut second = shell(&scratch.0);
             assert_eq!(runs(&mut [&mut second], 2, 4), [NONE]);
             child.0.kill().unwrap();

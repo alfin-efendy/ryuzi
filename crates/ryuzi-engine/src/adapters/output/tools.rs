@@ -1081,6 +1081,12 @@ impl Effects for Local {
         held.is_some()
     }
 
+    fn lock_change(&mut self, path: &Path) -> Option<Box<dyn std::any::Any>> {
+        fs::create_dir_all(path.parent()?).ok()?;
+        let lock = super::profile::Lock::take(path, |lock| fs::File::create_new(lock));
+        Some(Box::new(lock.ok()?))
+    }
+
     fn beside(&mut self, work: Work) -> Option<Work> {
         if self.beside.is_none() {
             let (send, works) = mpsc::channel::<Work>();
