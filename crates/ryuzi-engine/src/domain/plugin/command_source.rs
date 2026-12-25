@@ -262,9 +262,9 @@ impl Offer {
         json!([KIND, self.key, self.command, MODE, self.revision]).to_string()
     }
 
-    /// The members of the result line's `shownCommand`. `sha256` is the hash of `text`, and
-    /// `matched` whether `--accept-command` named it.
-    pub fn record(&self, sha256: &str, matched: Option<bool>) -> Value {
+    /// The members of the result line's `shownCommand`. `sha256` is the hash of `text`, `matched`
+    /// whether `--accept-command` named it, and `changed` whether an install accepted another.
+    pub fn record(&self, sha256: &str, matched: Option<bool>, changed: bool) -> Value {
         let mut record = json!({
             "kind": KIND,
             "pluginId": self.key,
@@ -274,6 +274,9 @@ impl Offer {
         });
         if let Some(matched) = matched {
             record["acceptCommandMatched"] = matched.into();
+        }
+        if changed {
+            record["previousAcceptance"] = "changed".into();
         }
         record["sha256"] = sha256.into();
         record

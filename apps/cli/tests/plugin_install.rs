@@ -284,6 +284,16 @@ fn the_copy_of_a_plugin_holds_nothing_from_outside() {
 }
 
 #[test]
+fn an_acceptance_the_workspace_could_hold_does_not_count() {
+    assert_edges("command-again-in-workspace", 2);
+}
+
+#[test]
+fn json_says_that_an_accepted_command_changed() {
+    assert_edges("command-changed", 1);
+}
+
+#[test]
 fn a_session_does_not_accept_a_command_for_a_person() {
     assert_edges("session-", 5);
 }

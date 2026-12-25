@@ -426,7 +426,7 @@ impl Form {
             in_session: std::env::var_os("RYUZI").is_some_and(|session| !session.is_empty()),
         };
         let (consent, words) = asker.consent(&sha256, &mut ask);
-        let shown = || Some(offer.record(&sha256, self.names(&sha256)));
+        let shown = || Some(offer.record(&sha256, self.names(&sha256), changed));
         match consent {
             Consent::Given => Some(Reviewed {
                 accepted: Some(offer.command),

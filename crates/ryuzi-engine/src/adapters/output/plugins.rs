@@ -771,6 +771,28 @@ fn commands_of(records: &[Value]) -> impl Iterator<Item = &str> {
         .filter_map(|record| record.get("sourceCommand")?.as_str())
 }
 
+/// Those of `records`, which the plugins folder `folder` holds, whose acceptance of a command
+/// counts for work in `workspace`: none when a project or another computer can have brought them
+/// (fixtures/extensions/plugin-install-edges-print.json, command-again-in-workspace*).
+fn trusted<'a>(records: &'a [Value], folder: &Path, workspace: &Path) -> &'a [Value] {
+    let named = workspace.join(folder);
+    let place = match command_source::local(&named) {
+        Ok(Some(place)) if !command_source::is_network(&named.to_string_lossy()) => place,
+        _ => return &[],
+    };
+    let local = |path: &Path| command_source::local(path).ok().flatten();
+    let profile = profile::data_dir().and_then(|profile| local(&profile));
+    if profile.is_some_and(|profile| within(&place, &profile)) {
+        return records;
+    }
+    let apart = |folder: &Path, work: &Path| !within(folder, work) && !within(work, folder);
+    let work = local(workspace).unwrap_or_else(|| workspace.to_path_buf());
+    match apart(&place, &work) && apart(&named, workspace) {
+        true => records,
+        false => &[],
+    }
+}
+
 /// What a person is told or asked before the install of a plugin whose entry names a command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Review {
@@ -808,10 +830,12 @@ pub fn review(workspace: &Path, operand: &str, scope: Scope) -> Review {
     };
     let key = found.key();
     let records = records_of(&installed, &key);
-    let other = commands_of(records).next().is_some();
-    let accepted = commands_of(records).any(|command| command == source.command);
+    let trusted = trusted(records, &folder, workspace);
+    let accepted = commands_of(trusted).any(|command| command == source.command);
+    let changed = !accepted && commands_of(trusted).next().is_some();
     let project = workspace.display().to_string();
     if records.iter().any(|record| is_of(record, scope, &project)) {
+        let other = commands_of(records).next().is_some();
         return match accepted {
             true => Review::Nothing,
             false => Review::Installed { key, other },
@@ -831,7 +855,7 @@ pub fn review(workspace: &Path, operand: &str, scope: Scope) -> Review {
     Review::Ask {
         sha256: digest::sha256_hex(offer.text().as_bytes()),
         offer,
-        changed: other,
+        changed,
     }
 }
 
@@ -947,6 +971,7 @@ pub fn install(workspace: &Path, asked: &Install, stop: &Interrupt) -> Result<In
             if source.link {
                 return Err(Refusal::Command(link_refused()));
             }
+            let records = trusted(records, &folder, workspace);
             let mut accepted = commands_of(records).chain(asked.accepted);
             if !accepted.any(|command| command == source.command) {
                 let state = match (asked.accepted, records) {

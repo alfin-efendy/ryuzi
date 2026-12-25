@@ -138,14 +138,14 @@ fn is_absolute(path: &str) -> bool {
 }
 
 /// Whether `path` starts with two slashes, as the address of another computer does.
-fn is_network(path: &str) -> bool {
+pub(super) fn is_network(path: &str) -> bool {
     let mut chars = path.chars();
     let slash = |c: Option<char>| c == Some('/') || cfg!(windows) && c == Some('\\');
     slash(chars.next()) && slash(chars.next())
 }
 
 /// `path` with every link in it followed, or `None` when that is on another computer.
-fn local(path: &Path) -> io::Result<Option<PathBuf>> {
+pub(super) fn local(path: &Path) -> io::Result<Option<PathBuf>> {
     let real = fs::canonicalize(path)?;
     let shown = real.to_string_lossy().into_owned();
     Ok(match shown.strip_prefix(r"\\?\") {
