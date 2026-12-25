@@ -363,6 +363,12 @@ fn an_add_fetches_what_is_gone_from_the_disk() {
     }
 }
 
+/// A refresh takes the other address when the first fails, and keeps a copy only when there is one.
+#[test]
+fn update_takes_the_other_address_and_keeps_only_what_is_there() {
+    assert_cases(EDGES, 6, |name| name.starts_with("update"));
+}
+
 /// A server may send the download on to its own origin or to an https address of the web, and to
 /// nothing else; the user and password of the address go with the first request only.
 #[test]

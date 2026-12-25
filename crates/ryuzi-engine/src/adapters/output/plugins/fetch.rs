@@ -222,7 +222,8 @@ impl<'a> Fetch<'a> {
     }
 
     /// Fetches `source`, a GitHub, git or web address. `known` is the name of the marketplace that
-    /// it refreshes; with `probe` a git remote is asked first whether it has anything newer.
+    /// it refreshes; with `probe`, which needs a copy, a git remote is asked first whether it has
+    /// anything newer.
     pub(super) fn fetch(
         &mut self,
         source: &Value,
@@ -283,9 +284,11 @@ impl<'a> Fetch<'a> {
             Err(Attempt::Failed(failed)) => failed,
             other => return other.map_err(Refusal::from),
         };
-        self.says(format!(
-            "{first} clone failed, retrying with {second}: {other}"
-        ));
+        if known.is_none() {
+            self.says(format!(
+                "{first} clone failed, retrying with {second}: {other}"
+            ));
+        }
         let again = match self.attempt(source, other, &name, probe) {
             Err(Attempt::Failed(failed)) => failed,
             other => return other.map_err(Refusal::from),

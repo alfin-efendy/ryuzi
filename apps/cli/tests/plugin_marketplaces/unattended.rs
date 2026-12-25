@@ -100,7 +100,8 @@ fn a_stopped_add_leaves_nothing_behind() {
     }
 }
 
-/// A print run that ends while its automatic update fetches ends that too.
+/// A print run that ends while its automatic update fetches ends that too, and the copy that was
+/// there stays.
 #[test]
 fn a_run_that_ends_stops_its_automatic_update() {
     let fixture = json!({"contributions": {"trees": {}}});
@@ -121,15 +122,17 @@ fn a_run_that_ends_stops_its_automatic_update() {
         "autoUpdate": true,
     }});
     let known = run.path("profile/plugins/known_marketplaces.json");
-    fs::create_dir_all(known.parent().unwrap()).unwrap();
+    let markets = run.path("profile/plugins/marketplaces");
+    fs::create_dir_all(markets.join("far")).unwrap();
+    fs::write(markets.join("far/note.txt"), "a copy").unwrap();
     fs::write(&known, record.to_string()).unwrap();
     let argv = ["-p", "hi"].map(str::to_owned);
     let said = run.print_until(&argv, "Done.", |child| run.until_asked(child));
     assert_eq!(said, ("Done.\n".into(), String::new(), 0));
     run.assert_nobody_waits();
     assert_eq!(fs::read_to_string(&known).unwrap(), record.to_string());
-    let markets = run.path("profile/plugins/marketplaces");
-    assert_eq!(fs::read_dir(markets).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&markets).unwrap().count(), 1);
+    assert!(markets.join("far/note.txt").is_file());
 }
 
 /// Adds the repository of the recorded case `http-login`, whose server wants a sign-in, for a

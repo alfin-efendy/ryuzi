@@ -480,8 +480,10 @@ pub fn update_all(stop: &Interrupt) -> Result<Option<AllUpdated>, Refusal> {
 }
 
 /// Refreshes the marketplace `name`, whose record is `entry`: a fetched one is fetched again
-/// (unless `probe` finds nothing newer), and a folder or a file is read. The copy that is there
-/// stays until the new one is complete; a new checkout takes its place even when it is no
+/// (unless `probe` finds nothing newer), and a folder or a file is read. With no copy there is
+/// nothing to ask about or to keep
+/// (fixtures/extensions/plugin-marketplace-edges-print.json, update-folder-gone*). A copy that is
+/// there stays until the new one is complete; a new checkout takes its place even when it is no
 /// marketplace any more.
 fn refresh(
     folder: &Path,
@@ -514,11 +516,12 @@ fn refresh(
         fs::create_dir_all(&markets).map_err(refusal)?;
         let place = markets.join(name);
         let mut fetch = Fetch::new(&markets, stop);
+        let there = fs::symlink_metadata(&place).is_ok();
         // The comparator names the clone of a refresh of all as that of an add.
-        let fetched = fetch.fetch(&source, probe.then_some(name), probe)?;
+        let fetched = fetch.fetch(&source, probe.then_some(name), probe && there)?;
         if let Fetched::New(fresh) = fetched {
             let clone = checked_out(&source).next();
-            if clone.is_some() {
+            if clone.is_some() && there {
                 fetch
                     .progress
                     .push("Replacing the existing marketplace clone…".into());

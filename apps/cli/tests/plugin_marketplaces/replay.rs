@@ -78,6 +78,8 @@ pub struct Run<'a> {
     trees: &'a Value,
     case: &'a Value,
     web: Option<Web>,
+    /// How many commits each bare repository was given.
+    commits: Mutex<BTreeMap<String, u64>>,
 }
 
 /// What a case came to: the streams and exit status of each launch, the files and folders left,
@@ -100,6 +102,7 @@ impl<'a> Run<'a> {
             trees: &fixture["contributions"]["trees"],
             case,
             web: case.get("web").map(Web::start),
+            commits: Mutex::default(),
         };
         let home = run.dirs.harness();
         let base = home.to_string_lossy().replace('\\', "/");
@@ -177,9 +180,15 @@ impl<'a> Run<'a> {
     }
 
     /// Adds a commit of `tree` to `branch` of the bare repository `rel`, made when it is not there.
+    /// Two repositories that are given the same trees have the same commits, as the two sides of a
+    /// host do.
     fn commit(&self, rel: &str, tree: &Value, branch: &str, tag: Option<&str>) {
-        static COMMITS: AtomicUsize = AtomicUsize::new(0);
-        let when = 1_767_225_600 + COMMITS.fetch_add(1, Ordering::Relaxed);
+        let when = {
+            let mut commits = self.commits.lock().unwrap();
+            let given = commits.entry(rel.to_owned()).or_default();
+            *given += 1;
+            1_767_225_600 + *given
+        };
         let repository = self.path(rel);
         let git = |args: &[&str], input: &str| {
             let mut git = Command::new(git_folder().join("git.exe"));
