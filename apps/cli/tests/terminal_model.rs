@@ -729,9 +729,8 @@ fn a_click_on_a_more_row_pages_a_long_model_list() {
     let report = |button: i64, at: i64, column: i64, end: char| {
         format!("\x1b[<{button};{};{}{end}", column + 1, at + 1)
     };
-    let click = |name: &str, at: i64| {
-        report(0, at, column(name), 'M') + &report(0, at, column(name), 'm')
-    };
+    let click =
+        |name: &str, at: i64| report(0, at, column(name), 'M') + &report(0, at, column(name), 'm');
 
     let probe = Probe::new();
     let ws = probe.dir("ws");
