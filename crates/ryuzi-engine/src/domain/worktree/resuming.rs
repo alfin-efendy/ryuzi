@@ -214,12 +214,18 @@ impl Out {
     }
 }
 
+const UPDATE: &str = "# Environment update\n - Primary working directory: ";
+
+/// Whether `message` is an environment update.
+pub fn is_update(message: &Message) -> bool {
+    matches!(message, Message::System(text) if text.starts_with(UPDATE))
+}
+
 /// The environment update for a Session that is opened again in `now`, in the worktree
 /// `entered` if it is in one: where the history last put the Model in another worktree, it is
 /// told of the move (print-gone, print-fork, print-changed-far, print-changed-plain). The first
 /// message names `now` in any case.
 pub fn update(history: &[Message], now: &Path, entered: Option<&Session>) -> Option<String> {
-    const UPDATE: &str = "# Environment update\n - Primary working directory: ";
     let told = history.iter().rev().find_map(|message| match message {
         Message::System(text) => text.strip_prefix(UPDATE),
         _ => None,
