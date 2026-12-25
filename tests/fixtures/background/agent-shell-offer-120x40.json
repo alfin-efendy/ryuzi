@@ -3988,6 +3988,309 @@
         ],
         "environmentIsItsLaunchers": true
       }
+    },
+    {
+      "case": "worktree-failed",
+      "note": "The sub-agent writes made.txt, then each further request of it is refused: folder and branch stay, and the notice of its failure names both.",
+      "runs": 4,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 10,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 11,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 12,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 13,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 14,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_write",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>failed</status>\n<summary>Agent \"Side task\" failed: Agent terminated early due to an API error: API Error: 400 the last request is refused (error type unknown, HTTP 400, request id req_mock_000013, model sent to the API: claude-opus-5-5)</summary>\n<note>{196 characters}</note>\n<worktree><worktreePath>{ws}\\.claude\\worktrees\\agent-{agentId}</worktreePath><worktreeBranch>worktree-agent-{agentId}</worktreeBranch></worktree>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main",
+          "worktree {wsSlash}/.claude/worktrees/agent-{agentId}",
+          "HEAD {head}",
+          "branch refs/heads/worktree-agent-{agentId}"
+        ],
+        "branches": [
+          "main",
+          "worktree-agent-{agentId}"
+        ],
+        "worktreeFolders": {
+          "agent-{agentId}": [
+            ".git",
+            "README.md",
+            "made.txt"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}2s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" failed: Agent terminated early due to an API error: API Error: 400 the last request is refused",
+            "22": "  (error type unknown, HTTP 400, request id req_mock_000013, model sent to the API: claude-opus-5-5)",
+            "24": "● MAIN_AFTER",
+            "26": "✻ {verb} for 11s · done {clock}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad63}failed · 9s · ↓ 17 tokens"
+          }
+        }
+      ]
     }
   ],
   "identity": {

@@ -709,7 +709,8 @@ fn a_checkout_in_use_stays() {
                 false => Ok(reply(std::mem::take(&mut calls))),
             }
         });
-        assert!(end.is_some());
+        let end = end.expect("its end");
+        assert!(end.notice.contains(&folder.display().to_string()));
         let (nested, stop) = held.lock().unwrap().take().unwrap();
         let (_, _, requests) = reads(nested, &stop);
         assert_eq!(answered(&requests[1].messages), "1\tprobe\n2\t");

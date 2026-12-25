@@ -1925,11 +1925,13 @@ pub(super) fn launch_record(
 
 /// What the end of background sub-agent `id` tells the model ([`bash::notice`]): [`NOTICE`], then
 /// the comparator's <task-notification> with its status, completed or failed, its summary, which
-/// names the `description` of the call `call` that launched it, the [`NOTE`], and for a completed
+/// names the `description` of the call `call` that launched it, the [`NOTE`], for a completed
 /// sub-agent its final message, when it has one, and its usage
 /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent,
-/// notificationPrompt). The summary and the final message are written with entities
-/// ([`monitor::escape`]; chunk-60gqakxs.js, `gno`). With it, the summary as it reads.
+/// notificationPrompt), and the worktree `kept` for it, however it ended
+/// (subagent-worktree-print.json, bg-write; agent-shell-offer-120x40.json, worktree-failed). The
+/// summary and the final message are written with entities ([`monitor::escape`];
+/// chunk-60gqakxs.js, `gno`). With it, the summary as it reads.
 fn notice(
     id: &str,
     call: &str,
@@ -1941,6 +1943,13 @@ fn notice(
 ) -> (String, String) {
     let note = if resumable { NOTE } else { NOTE_ENDED };
     let note = format!("<note>{note}</note>");
+    let worktree = kept.map(|(path, branch)| {
+        format!(
+            "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
+            monitor::escape(&path.display().to_string()),
+            monitor::escape(branch)
+        )
+    });
     let (status, summary, after) = match end {
         Ok(report) => {
             let result = (!report.text.is_empty())
@@ -1950,30 +1959,19 @@ fn notice(
                  <duration_ms>{}</duration_ms></usage>",
                 report.tokens, report.tool_uses, report.duration_ms
             );
-            // The worktree kept for the sub-agent (subagent-worktree-print.json, bg-write).
-            let worktree = kept.map(|(path, branch)| {
-                format!(
-                    "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
-                    monitor::escape(&path.display().to_string()),
-                    monitor::escape(branch)
-                )
-            });
-            let after: Vec<String> = [Some(note), result, Some(usage), worktree]
-                .into_iter()
-                .flatten()
-                .collect();
             (
                 "completed",
                 format!("Agent \"{description}\" finished"),
-                after,
+                [Some(note), result, Some(usage), worktree],
             )
         }
         Err(reason) => (
             "failed",
             format!("Agent \"{description}\" failed: {reason}"),
-            vec![note],
+            [Some(note), None, None, worktree],
         ),
     };
+    let after: Vec<String> = after.into_iter().flatten().collect();
     let shown = monitor::escape(&summary);
     let notice = bash::notice(NOTICE, id, call, file, status, &shown, &after);
     (notice, summary)
