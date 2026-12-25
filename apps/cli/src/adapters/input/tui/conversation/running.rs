@@ -403,6 +403,14 @@ impl Running {
         }
     }
 
+    /// The call whose rows the running Turn shows.
+    pub(super) fn shown_call(&self) -> Option<&Call> {
+        let mut pending = self.pending.iter().rev();
+        (self.call.as_ref())
+            .or_else(|| pending.find(|call| !grouped::is_task(&call.tool)))
+            .filter(|call| call.shows_running())
+    }
+
     pub(super) fn close_log(&self) -> Vec<Message> {
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
         log.closed = true;
@@ -508,6 +516,15 @@ impl Running {
                 format!("  \u{23bf} \u{a0}{description} \u{b7} stopped"),
             ]));
             self.call = None;
+            return;
+        }
+        if let Some(entry) = call.own_entry(report, content, failed) {
+            transcript.push(entry);
+            self.call = None;
+            // The words added to its Yes follow its rows as a prompt row, as under a search.
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::prompt(line, Vec::new()));
+            }
             return;
         }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
@@ -725,8 +742,7 @@ impl Running {
             _ => {}
         }
         match report {
-            // A background Session's worktree call shows as any other. A Workflow call left its
-            // rows above.
+            // A worktree call and a Workflow call left their rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);
@@ -939,6 +955,8 @@ pub(super) struct Call {
     scheduling: Option<String>,
     /// A Workflow call's row, compact and as the detailed transcript shows it.
     workflow: Option<(String, String)>,
+    /// The row of a call that is named and joins no group ([`own_calls`]).
+    pub(super) own: Option<String>,
     pub(super) pattern: Option<String>,
     pub(super) phase: Phase,
     started: Instant,
@@ -969,6 +987,9 @@ pub(super) struct Call {
 impl Call {
     /// The call's tool and what it acts on, as the screen-reader mode names them.
     pub(super) fn reader_name(&self) -> String {
+        if let Some(title) = &self.own {
+            return super::super::reader::own_title(title);
+        }
         let target = [
             &self.command,
             &self.file,
@@ -1043,6 +1064,7 @@ pub(super) enum Phase {
 
 impl Call {
     pub(super) fn streaming(tool: String, started: Instant, mcp: &McpTools) -> Self {
+        let own = own_calls::title(&tool, &serde_json::Map::new());
         Self {
             server: mcp.get(&tool).map(|tool| tool.server.clone()),
             result: None,
@@ -1064,6 +1086,7 @@ impl Call {
             timeout: None,
             scheduling: None,
             workflow: None,
+            own,
             pattern: None,
             phase: Phase::Streaming,
             started,
@@ -1099,6 +1122,7 @@ impl Call {
         if call.name == tools::workflow::SPEC.name {
             self.workflow = Some(super::workflows::titles(call));
         }
+        self.own = own_calls::title(&call.name, &call.input);
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
         self.description = call.text("description").map(str::to_owned);
@@ -1200,6 +1224,10 @@ impl Call {
             let mut rows = vec![format!("● {}", self.agent_title())];
             rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
             return rows.into();
+        }
+        // Its mark stays (fixtures/terminal/own-tool-rows-120x40.json, titles).
+        if let Some(title) = &self.own {
+            return view::call_rows("● ", title, width);
         }
         let blink = super::bullet(shown, still);
         // Its row alone, while it is reviewed and until it is answered
@@ -1374,6 +1402,16 @@ impl Call {
                     | "SendMessage"
                     | "ScheduleWakeup"
             )
+    }
+
+    /// How the focus view's summary takes this call while it runs.
+    pub(super) fn live(&self) -> view::LiveCall {
+        match self.tool.as_str() {
+            _ if self.server.is_some() || self.phase == Phase::Declined => view::LiveCall::Apart,
+            "Agent" | "NotebookEdit" | "Workflow" => view::LiveCall::Apart,
+            "Bash" | "Read" | "Grep" | "Glob" | "Write" | "Edit" => view::LiveCall::Joins,
+            _ => view::LiveCall::Other,
+        }
     }
 
     /// The errors of Task calls answered while this call is drawn go under its rows.
@@ -1843,14 +1881,14 @@ impl Call {
     }
 }
 
-fn tool_error(content: &str) -> String {
+pub(super) fn tool_error(content: &str) -> String {
     format!(
         "Error: {}",
         permission_rows::result_text(unwrapped(content))
     )
 }
 
-fn unwrapped(content: &str) -> &str {
+pub(super) fn unwrapped(content: &str) -> &str {
     content
         .strip_prefix("<tool_use_error>")
         .and_then(|s| s.strip_suffix("</tool_use_error>"))

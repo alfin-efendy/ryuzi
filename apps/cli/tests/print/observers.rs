@@ -30,6 +30,10 @@ const INHERITED: &str = "You watch the worker";
 /// The first words of a digest's first line and of its closing words.
 const HEAD: &str = "[The tags of this digest carry nonce=";
 const TAIL: &str = "That was a digest of the agent you watch";
+/// What only the main conversation's requests after its Agent call hold. A report or a background
+/// sub-agent's end that comes before the first of them is made rides it and starts no Turn of its
+/// own, so a case that replays such a Turn holds what brings it until that request is out.
+const AFTER_AGENT_CALL: &[&str] = &["\"tool_result\"", "toolu_ag"];
 
 fn recording() -> Value {
     serde_json::from_str(include_str!(
@@ -639,6 +643,7 @@ fn an_observer_gets_a_digest_after_each_of_its_workers_turns() {
             "one-bg",
             vec![
                 AFTER_FIRST_DELIVERY,
+                hold("BODY_WORKER", 1, AFTER_AGENT_CALL, 1),
                 hold("main", 2, &[DIRECT, "OBS_ONE"], 1),
             ],
         ),
@@ -922,10 +927,7 @@ fn a_report_reaches_the_recorded_recipient() {
     );
 
     let name = "report-late";
-    let replayed = replay(
-        name,
-        &[hold("OBS_WATCHER", 0, &["\"tool_result\"", "toolu_ag"], 1)],
-    );
+    let replayed = replay(name, &[hold("OBS_WATCHER", 0, AFTER_AGENT_CALL, 1)]);
     replayed.check_digests(name);
     let key = observer(&replayed, "observer OBS_WATCHER of worker");
     check_results(&replayed, name, &key, &["toolu_ob_report"]);
@@ -1044,6 +1046,7 @@ fn a_report_after_the_turn_starts_a_turn_of_its_own() {
     let replayed = replay(
         name,
         &[
+            hold("of the worker", 0, AFTER_AGENT_CALL, 1),
             hold("main", 1, &[INHERITED, "Report queued"], 1),
             hold("main", 1, &[DIRECT], 1),
             hold("main", 2, &[DIRECT, "OBS_LEAD"], 1),

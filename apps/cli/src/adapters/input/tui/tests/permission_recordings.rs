@@ -40,8 +40,14 @@ impl Effects for Offline {
         Ok(Vec::new())
     }
 
-    fn read(&mut self, _: &Path) -> io::Result<Vec<u8>> {
-        unreachable!()
+    /// The shell looks for durable jobs at launch. Nothing else is read here.
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        assert!(
+            path.ends_with(".ryuzi/scheduled_tasks.json"),
+            "unexpected read of {}",
+            path.display()
+        );
+        Err(io::ErrorKind::NotFound.into())
     }
     fn open_read(&mut self, _: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
         unreachable!()

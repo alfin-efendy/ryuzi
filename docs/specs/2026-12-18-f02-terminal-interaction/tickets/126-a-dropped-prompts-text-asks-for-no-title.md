@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/126
 type: bug
 title: "The text of a dropped prompt asks for no title"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R32]
 areas: [session-titles/dropped-prompt]

@@ -58,8 +58,9 @@ fn main() -> ExitCode {
             carried,
             reply,
         }) => {
+            // It names a job, or this is no background Session (cli::background).
+            let job = env::var(adapters::output::daemon::JOB_VARIABLE).unwrap_or_default();
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
-            let job = domain::background::short_id(&session_id).to_owned();
             let words: Vec<&str> = carried.iter().map(String::as_str).collect();
             let view = cli::view_options::taken(&words);
             let shell = cli::background::shell(session_id, resume, fork_of, options, &carried);

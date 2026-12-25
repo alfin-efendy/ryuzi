@@ -210,6 +210,7 @@ impl<E: Effects> Actions<E> {
             prompt: prompt.to_owned(),
             created_at: cron::now(),
             recurring: false,
+            max_age: None,
             durable: false,
             last_fired_at: None,
             next: Some(at as f64),

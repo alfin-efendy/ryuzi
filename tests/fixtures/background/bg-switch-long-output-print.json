@@ -1,0 +1,562 @@
+{
+  "case": "bg-switch-long-output-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "recording": {
+    "caseFile": "stock/fix-moved-output/driver/moved_long.py",
+    "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/fix-moved-output -File driver/moved_long.py -Case <case>",
+    "smokePin": "22c67de30d21ccd5",
+    "runsPerCase": 1,
+    "date": "2026-12-25"
+  },
+  "conditions": [
+    "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-haiku-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. {ws}\\.claude\\settings.local.json allows Bash, TaskStop and Read."
+  ],
+  "summary": "A foreground Bash command that printed 100,000 characters. Moved to the background at its timeout (long-lines), its result and its record's stdout keep the same end of the output so far: a line that says earlier output was omitted and names the task's output file, then the whole lines among the last 2000 characters. The output file keeps everything. No persisted-output tag, no preview and no saved copy. Ended at its timeout because its first word is sleep (long-stop), its result is an error cut to the output limit and in its middle, and its record is that text after 'Error: '. Ended by itself (long-end), its result is the persisted-output preview, and its record's stdout stops at the 30000 character output limit and names the saved file and its size.",
+  "coverage": "Recorded: print mode, stream-json, long-lines twice with the same result, the others once. The output is ASCII. Not recorded: output of other characters (the source cuts the last 2000 bytes, no character split; chunk-apeq4vjx.js Ixr, chunk-7667f2b3.js Wnt, chunk-2zd4kac9.js lIa), a last line longer than that (the source keeps its end), the shell.",
+  "normalizations": [
+    "{home}, {ws}, {profile} and {temp} stand for the run's folders (the records used the drive-letter spelling with backslashes), {hex16} for the workspace key folder, {sessionId}, {taskId}, {agentId} and {runId} for the run's identifiers.",
+    "Volatile record members (uuid, session_id, written_at, timestamp) are left out; times, durations and costs are as recorded and are not compared.",
+    "Prose the reference sends the Model (tool descriptions, result guidance, notification preambles) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079)."
+  ],
+  "cases": [
+    {
+      "name": "long-lines",
+      "argv": [
+        "-p",
+        "Run the long command.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_long_1",
+            "name": "Bash",
+            "input": {
+              "command": "printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}; sleep 12; echo LONG_END",
+              "description": "LONG_FG",
+              "timeout": 3000
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 13.56,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "requestTimesMs": [
+          0,
+          3625,
+          12754
+        ],
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_long_1",
+            "is_error": false,
+            "content": {
+              "characters": 2552,
+              "see": "expect.moveResult"
+            }
+          }
+        ],
+        "stdout": {
+          "recordCount": 13,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/background_tasks_changed",
+            "system/task_started",
+            "user",
+            "assistant",
+            "result/success",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "LONG_FG",
+                    "start_time": 1798187370326
+                  }
+                ]
+              }
+            },
+            {
+              "index": 4,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_long_1",
+                "description": "LONG_FG",
+                "is_backgrounded": true,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed",
+                  "end_time": 1798187379451
+                }
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_long_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"LONG_FG\" completed (exit code 0)",
+                "duration_ms": 12133
+              }
+            },
+            {
+              "index": 10,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 5,
+              "tool_use_id": "tu_long_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": {
+                  "see": "expect.moveResult.outputBefore"
+                },
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "backgroundTaskId": "{taskId}",
+                "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "timedOutAfterMs": 3000
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_long_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 1,
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              }
+            }
+          ]
+        },
+        "notificationTurn": {
+          "request": 3,
+          "role": "user",
+          "characters": 938,
+          "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_long_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"LONG_FG\" completed (exit code 0)</summary>\n</task-notification>",
+          "preambleCharacters": 512,
+          "prose": "the preamble before <task-notification> is the reference's own wording, not copied",
+          "wrappedInSystemReminder": true
+        },
+        "moveResult": {
+          "outputBefore": "[… earlier output omitted; full output: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output]\nLINE_3922_abcdefghijklmn\nLINE_3923_abcdefghijklmn\nLINE_3924_abcdefghijklmn\nLINE_3925_abcdefghijklmn\nLINE_3926_abcdefghijklmn\nLINE_3927_abcdefghijklmn\nLINE_3928_abcdefghijklmn\nLINE_3929_abcdefghijklmn\nLINE_3930_abcdefghijklmn\nLINE_3931_abcdefghijklmn\nLINE_3932_abcdefghijklmn\nLINE_3933_abcdefghijklmn\nLINE_3934_abcdefghijklmn\nLINE_3935_abcdefghijklmn\nLINE_3936_abcdefghijklmn\nLINE_3937_abcdefghijklmn\nLINE_3938_abcdefghijklmn\nLINE_3939_abcdefghijklmn\nLINE_3940_abcdefghijklmn\nLINE_3941_abcdefghijklmn\nLINE_3942_abcdefghijklmn\nLINE_3943_abcdefghijklmn\nLINE_3944_abcdefghijklmn\nLINE_3945_abcdefghijklmn\nLINE_3946_abcdefghijklmn\nLINE_3947_abcdefghijklmn\nLINE_3948_abcdefghijklmn\nLINE_3949_abcdefghijklmn\nLINE_3950_abcdefghijklmn\nLINE_3951_abcdefghijklmn\nLINE_3952_abcdefghijklmn\nLINE_3953_abcdefghijklmn\nLINE_3954_abcdefghijklmn\nLINE_3955_abcdefghijklmn\nLINE_3956_abcdefghijklmn\nLINE_3957_abcdefghijklmn\nLINE_3958_abcdefghijklmn\nLINE_3959_abcdefghijklmn\nLINE_3960_abcdefghijklmn\nLINE_3961_abcdefghijklmn\nLINE_3962_abcdefghijklmn\nLINE_3963_abcdefghijklmn\nLINE_3964_abcdefghijklmn\nLINE_3965_abcdefghijklmn\nLINE_3966_abcdefghijklmn\nLINE_3967_abcdefghijklmn\nLINE_3968_abcdefghijklmn\nLINE_3969_abcdefghijklmn\nLINE_3970_abcdefghijklmn\nLINE_3971_abcdefghijklmn\nLINE_3972_abcdefghijklmn\nLINE_3973_abcdefghijklmn\nLINE_3974_abcdefghijklmn\nLINE_3975_abcdefghijklmn\nLINE_3976_abcdefghijklmn\nLINE_3977_abcdefghijklmn\nLINE_3978_abcdefghijklmn\nLINE_3979_abcdefghijklmn\nLINE_3980_abcdefghijklmn\nLINE_3981_abcdefghijklmn\nLINE_3982_abcdefghijklmn\nLINE_3983_abcdefghijklmn\nLINE_3984_abcdefghijklmn\nLINE_3985_abcdefghijklmn\nLINE_3986_abcdefghijklmn\nLINE_3987_abcdefghijklmn\nLINE_3988_abcdefghijklmn\nLINE_3989_abcdefghijklmn\nLINE_3990_abcdefghijklmn\nLINE_3991_abcdefghijklmn\nLINE_3992_abcdefghijklmn\nLINE_3993_abcdefghijklmn\nLINE_3994_abcdefghijklmn\nLINE_3995_abcdefghijklmn\nLINE_3996_abcdefghijklmn\nLINE_3997_abcdefghijklmn\nLINE_3998_abcdefghijklmn\nLINE_3999_abcdefghijklmn\nLINE_4000_abcdefghijklmn",
+          "separator": "\n",
+          "functional": "Command did not complete within its 3s timeout and was moved to the background (ID: {taskId}). Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output.",
+          "guidanceCharacters": 301,
+          "prose": "the guidance after the functional sentences is the reference's wording, not copied"
+        },
+        "outputFile": {
+          "characters": 100031,
+          "endsWith": "lmn\nLINE_4000_abcdefghijklmn\nLONG_END\n\n[exited with code 0]\n"
+        }
+      }
+    },
+    {
+      "name": "long-stop",
+      "argv": [
+        "-p",
+        "Run the long command.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_stop_1",
+            "name": "Bash",
+            "input": {
+              "command": "sleep 0; printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}; sleep 12; echo LONG_END",
+              "description": "LONG_FG",
+              "timeout": 3000
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 4.17,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 2,
+        "requestTimesMs": [
+          0,
+          3502
+        ],
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "type",
+              "content",
+              "is_error",
+              "tool_use_id"
+            ],
+            "tool_use_id": "tu_stop_1",
+            "is_error": true,
+            "content": "Exit code 143\nCommand timed out after 3s\nLINE_0001_abcdefghijklmn\nLINE_0002_abcdefghijklmn\nLINE_0003_abcdefghijklmn\nLINE_0004_abcdefghijklmn\nLINE_0005_abcdefghijklmn\nLINE_0006_abcdefghijklmn\nLINE_0007_abcdefghijklmn\nLINE_0008_abcdefghijklmn\nLINE_0009_abcdefghijklmn\nLINE_0010_abcdefghijklmn\nLINE_0011_abcdefghijklmn\nLINE_0012_abcdefghijklmn\nLINE_0013_abcdefghijklmn\nLINE_0014_abcdefghijklmn\nLINE_0015_abcdefghijklmn\nLINE_0016_abcdefghijklmn\nLINE_0017_abcdefghijklmn\nLINE_0018_abcdefghijklmn\nLINE_0019_abcdefghijklmn\nLINE_0020_abcdefghijklmn\nLINE_0021_abcdefghijklmn\nLINE_0022_abcdefghijklmn\nLINE_0023_abcdefghijklmn\nLINE_0024_abcdefghijklmn\nLINE_0025_abcdefghijklmn\nLINE_0026_abcdefghijklmn\nLINE_0027_abcdefghijklmn\nLINE_0028_abcdefghijklmn\nLINE_0029_abcdefghijklmn\nLINE_0030_abcdefghijklmn\nLINE_0031_abcdefghijklmn\nLINE_0032_abcdefghijklmn\nLINE_0033_abcdefghijklmn\nLINE_0034_abcdefghijklmn\nLINE_0035_abcdefghijklmn\nLINE_0036_abcdefghijklmn\nLINE_0037_abcdefghijklmn\nLINE_0038_abcdefghijklmn\nLINE_0039_abcdefghijklmn\nLINE_0040_abcdefghijklmn\nLINE_0041_abcdefghijklmn\nLINE_0042_abcdefghijklmn\nLINE_0043_abcdefghijklmn\nLINE_0044_abcdefghijklmn\nLINE_0045_abcdefghijklmn\nLINE_0046_abcdefghijklmn\nLINE_0047_abcdefghijklmn\nLINE_0048_abcdefghijklmn\nLINE_0049_abcdefghijklmn\nLINE_0050_abcdefghijklmn\nLINE_0051_abcdefghijklmn\nLINE_0052_abcdefghijklmn\nLINE_0053_abcdefghijklmn\nLINE_0054_abcdefghijklmn\nLINE_0055_abcdefghijklmn\nLINE_0056_abcdefghijklmn\nLINE_0057_abcdefghijklmn\nLINE_0058_abcdefghijklmn\nLINE_0059_abcdefghijklmn\nLINE_0060_abcdefghijklmn\nLINE_0061_abcdefghijklmn\nLINE_0062_abcdefghijklmn\nLINE_0063_abcdefghijklmn\nLINE_0064_abcdefghijklmn\nLINE_0065_abcdefghijklmn\nLINE_0066_abcdefghijklmn\nLINE_0067_abcdefghijklmn\nLINE_0068_abcdefghijklmn\nLINE_0069_abcdefghijklmn\nLINE_0070_abcdefghijklmn\nLINE_0071_abcdefghijklmn\nLINE_0072_abcdefghijklmn\nLINE_0073_abcdefghijklmn\nLINE_0074_abcdefghijklmn\nLINE_0075_abcdefghijklmn\nLINE_0076_abcdefghijklmn\nLINE_0077_abcdefghijklmn\nLINE_0078_abcdefghijklmn\nLINE_0079_abcdefghijklmn\nLINE_0080_abcdefghijklmn\nLINE_0081_abcdefghijklmn\nLINE_0082_abcdefghijklmn\nLINE_0083_abcdefghijklmn\nLINE_0084_abcdefghijklmn\nLINE_0085_abcdefghijklmn\nLINE_0086_abcdefghijklmn\nLINE_0087_abcdefghijklmn\nLINE_0088_abcdefghijklmn\nLINE_0089_abcdefghijklmn\nLINE_0090_abcdefghijklmn\nLINE_0091_abcdefghijklmn\nLINE_0092_abcdefghijklmn\nLINE_0093_abcdefghijklmn\nLINE_0094_abcdefghijklmn\nLINE_0095_abcdefghijklmn\nLINE_0096_abcdefghijklmn\nLINE_0097_abcdefghijklmn\nLINE_0098_abcdefghijklmn\nLINE_0099_abcdefghijklmn\nLINE_0100_abcdefghijklmn\nLINE_0101_abcdefghijklmn\nLINE_0102_abcdefghijklmn\nLINE_0103_abcdefghijklmn\nLINE_0104_abcdefghijklmn\nLINE_0105_abcdefghijklmn\nLINE_0106_abcdefghijklmn\nLINE_0107_abcdefghijklmn\nLINE_0108_abcdefghijklmn\nLINE_0109_abcdefghijklmn\nLINE_0110_abcdefghijklmn\nLINE_0111_abcdefghijklmn\nLINE_0112_abcdefghijklmn\nLINE_0113_abcdefghijklmn\nLINE_0114_abcdefghijklmn\nLINE_0115_abcdefghijklmn\nLINE_0116_abcdefghijklmn\nLINE_0117_abcdefghijklmn\nLINE_0118_abcdefghijklmn\nLINE_0119_abcdefghijklmn\nLINE_0120_abcdefghijklmn\nLINE_0121_abcdefghijklmn\nLINE_0122_abcdefghijklmn\nLINE_0123_abcdefghijklmn\nLINE_0124_abcdefghijklmn\nLINE_0125_abcdefghijklmn\nLINE_0126_abcdefghijklmn\nLINE_0127_abcdefghijklmn\nLINE_0128_abcdefghijklmn\nLINE_0129_abcdefghijklmn\nLINE_0130_abcdefghijklmn\nLINE_0131_abcdefghijklmn\nLINE_0132_abcdefghijklmn\nLINE_0133_abcdefghijklmn\nLINE_0134_abcdefghijklmn\nLINE_0135_abcdefghijklmn\nLINE_0136_abcdefghijklmn\nLINE_0137_abcdefghijklmn\nLINE_0138_abcdefghijklmn\nLINE_0139_abcdefghijklmn\nLINE_0140_abcdefghijklmn\nLINE_0141_abcdefghijklmn\nLINE_0142_abcdefghijklmn\nLINE_0143_abcdefghijklmn\nLINE_0144_abcdefghijklmn\nLINE_0145_abcdefghijklmn\nLINE_0146_abcdefghijklmn\nLINE_0147_abcdefghijklmn\nLINE_0148_abcdefghijklmn\nLINE_0149_abcdefghijklmn\nLINE_0150_abcdefghijklmn\nLINE_0151_abcdefghijklmn\nLINE_0152_abcdefghijklmn\nLINE_0153_abcdefghijklmn\nLINE_0154_abcdefghijklmn\nLINE_0155_abcdefghijklmn\nLINE_0156_abcdefghijklmn\nLINE_0157_abcdefghijklmn\nLINE_0158_abcdefghijklmn\nLINE_0159_abcdefghijklmn\nLINE_0160_abcdefghijklmn\nLINE_0161_abcdefghijklmn\nLINE_0162_abcdefghijklmn\nLINE_0163_abcdefghijklmn\nLINE_0164_abcdefghijklmn\nLINE_0165_abcdefghijklmn\nLINE_0166_abcdefghijklmn\nLINE_0167_abcdefghijklmn\nLINE_0168_abcdefghijklmn\nLINE_0169_abcdefghijklmn\nLINE_0170_abcdefghijklmn\nLINE_0171_abcdefghijklmn\nLINE_0172_abcdefghijklmn\nLINE_0173_abcdefghijklmn\nLINE_0174_abcdefghijklmn\nLINE_0175_abcdefghijklmn\nLINE_0176_abcdefghijklmn\nLINE_0177_abcdefghijklmn\nLINE_0178_abcdefghijklmn\nLINE_0179_abcdefghijklmn\nLINE_0180_abcdefghijklmn\nLINE_0181_abcdefghijklmn\nLINE_0182_abcdefghijklmn\nLINE_0183_abcdefghijklmn\nLINE_0184_abcdefghijklmn\nLINE_0185_abcdefghijklmn\nLINE_0186_abcdefghijklmn\nLINE_0187_abcdefghijklmn\nLINE_0188_abcdefghijklmn\nLINE_0189_abcdefghijklmn\nLINE_0190_abcdefghijklmn\nLINE_0191_abcdefghijklmn\nLINE_0192_abcdefghijklmn\nLINE_0193_abcdefghijklmn\nLINE_0194_abcdefghijklmn\nLINE_0195_abcdefghijklmn\nLINE_0196_abcdefghijklmn\nLINE_0197_abcdefghijklmn\nLINE_0198_abcdefghijklmn\nLINE_0199\n\n... [20040 characters truncated] ...\n\n\nLINE_1001_abcdefghijklmn\nLINE_1002_abcdefghijklmn\nLINE_1003_abcdefghijklmn\nLINE_1004_abcdefghijklmn\nLINE_1005_abcdefghijklmn\nLINE_1006_abcdefghijklmn\nLINE_1007_abcdefghijklmn\nLINE_1008_abcdefghijklmn\nLINE_1009_abcdefghijklmn\nLINE_1010_abcdefghijklmn\nLINE_1011_abcdefghijklmn\nLINE_1012_abcdefghijklmn\nLINE_1013_abcdefghijklmn\nLINE_1014_abcdefghijklmn\nLINE_1015_abcdefghijklmn\nLINE_1016_abcdefghijklmn\nLINE_1017_abcdefghijklmn\nLINE_1018_abcdefghijklmn\nLINE_1019_abcdefghijklmn\nLINE_1020_abcdefghijklmn\nLINE_1021_abcdefghijklmn\nLINE_1022_abcdefghijklmn\nLINE_1023_abcdefghijklmn\nLINE_1024_abcdefghijklmn\nLINE_1025_abcdefghijklmn\nLINE_1026_abcdefghijklmn\nLINE_1027_abcdefghijklmn\nLINE_1028_abcdefghijklmn\nLINE_1029_abcdefghijklmn\nLINE_1030_abcdefghijklmn\nLINE_1031_abcdefghijklmn\nLINE_1032_abcdefghijklmn\nLINE_1033_abcdefghijklmn\nLINE_1034_abcdefghijklmn\nLINE_1035_abcdefghijklmn\nLINE_1036_abcdefghijklmn\nLINE_1037_abcdefghijklmn\nLINE_1038_abcdefghijklmn\nLINE_1039_abcdefghijklmn\nLINE_1040_abcdefghijklmn\nLINE_1041_abcdefghijklmn\nLINE_1042_abcdefghijklmn\nLINE_1043_abcdefghijklmn\nLINE_1044_abcdefghijklmn\nLINE_1045_abcdefghijklmn\nLINE_1046_abcdefghijklmn\nLINE_1047_abcdefghijklmn\nLINE_1048_abcdefghijklmn\nLINE_1049_abcdefghijklmn\nLINE_1050_abcdefghijklmn\nLINE_1051_abcdefghijklmn\nLINE_1052_abcdefghijklmn\nLINE_1053_abcdefghijklmn\nLINE_1054_abcdefghijklmn\nLINE_1055_abcdefghijklmn\nLINE_1056_abcdefghijklmn\nLINE_1057_abcdefghijklmn\nLINE_1058_abcdefghijklmn\nLINE_1059_abcdefghijklmn\nLINE_1060_abcdefghijklmn\nLINE_1061_abcdefghijklmn\nLINE_1062_abcdefghijklmn\nLINE_1063_abcdefghijklmn\nLINE_1064_abcdefghijklmn\nLINE_1065_abcdefghijklmn\nLINE_1066_abcdefghijklmn\nLINE_1067_abcdefghijklmn\nLINE_1068_abcdefghijklmn\nLINE_1069_abcdefghijklmn\nLINE_1070_abcdefghijklmn\nLINE_1071_abcdefghijklmn\nLINE_1072_abcdefghijklmn\nLINE_1073_abcdefghijklmn\nLINE_1074_abcdefghijklmn\nLINE_1075_abcdefghijklmn\nLINE_1076_abcdefghijklmn\nLINE_1077_abcdefghijklmn\nLINE_1078_abcdefghijklmn\nLINE_1079_abcdefghijklmn\nLINE_1080_abcdefghijklmn\nLINE_1081_abcdefghijklmn\nLINE_1082_abcdefghijklmn\nLINE_1083_abcdefghijklmn\nLINE_1084_abcdefghijklmn\nLINE_1085_abcdefghijklmn\nLINE_1086_abcdefghijklmn\nLINE_1087_abcdefghijklmn\nLINE_1088_abcdefghijklmn\nLINE_1089_abcdefghijklmn\nLINE_1090_abcdefghijklmn\nLINE_1091_abcdefghijklmn\nLINE_1092_abcdefghijklmn\nLINE_1093_abcdefghijklmn\nLINE_1094_abcdefghijklmn\nLINE_1095_abcdefghijklmn\nLINE_1096_abcdefghijklmn\nLINE_1097_abcdefghijklmn\nLINE_1098_abcdefghijklmn\nLINE_1099_abcdefghijklmn\nLINE_1100_abcdefghijklmn\nLINE_1101_abcdefghijklmn\nLINE_1102_abcdefghijklmn\nLINE_1103_abcdefghijklmn\nLINE_1104_abcdefghijklmn\nLINE_1105_abcdefghijklmn\nLINE_1106_abcdefghijklmn\nLINE_1107_abcdefghijklmn\nLINE_1108_abcdefghijklmn\nLINE_1109_abcdefghijklmn\nLINE_1110_abcdefghijklmn\nLINE_1111_abcdefghijklmn\nLINE_1112_abcdefghijklmn\nLINE_1113_abcdefghijklmn\nLINE_1114_abcdefghijklmn\nLINE_1115_abcdefghijklmn\nLINE_1116_abcdefghijklmn\nLINE_1117_abcdefghijklmn\nLINE_1118_abcdefghijklmn\nLINE_1119_abcdefghijklmn\nLINE_1120_abcdefghijklmn\nLINE_1121_abcdefghijklmn\nLINE_1122_abcdefghijklmn\nLINE_1123_abcdefghijklmn\nLINE_1124_abcdefghijklmn\nLINE_1125_abcdefghijklmn\nLINE_1126_abcdefghijklmn\nLINE_1127_abcdefghijklmn\nLINE_1128_abcdefghijklmn\nLINE_1129_abcdefghijklmn\nLINE_1130_abcdefghijklmn\nLINE_1131_abcdefghijklmn\nLINE_1132_abcdefghijklmn\nLINE_1133_abcdefghijklmn\nLINE_1134_abcdefghijklmn\nLINE_1135_abcdefghijklmn\nLINE_1136_abcdefghijklmn\nLINE_1137_abcdefghijklmn\nLINE_1138_abcdefghijklmn\nLINE_1139_abcdefghijklmn\nLINE_1140_abcdefghijklmn\nLINE_1141_abcdefghijklmn\nLINE_1142_abcdefghijklmn\nLINE_1143_abcdefghijklmn\nLINE_1144_abcdefghijklmn\nLINE_1145_abcdefghijklmn\nLINE_1146_abcdefghijklmn\nLINE_1147_abcdefghijklmn\nLINE_1148_abcdefghijklmn\nLINE_1149_abcdefghijklmn\nLINE_1150_abcdefghijklmn\nLINE_1151_abcdefghijklmn\nLINE_1152_abcdefghijklmn\nLINE_1153_abcdefghijklmn\nLINE_1154_abcdefghijklmn\nLINE_1155_abcdefghijklmn\nLINE_1156_abcdefghijklmn\nLINE_1157_abcdefghijklmn\nLINE_1158_abcdefghijklmn\nLINE_1159_abcdefghijklmn\nLINE_1160_abcdefghijklmn\nLINE_1161_abcdefghijklmn\nLINE_1162_abcdefghijklmn\nLINE_1163_abcdefghijklmn\nLINE_1164_abcdefghijklmn\nLINE_1165_abcdefghijklmn\nLINE_1166_abcdefghijklmn\nLINE_1167_abcdefghijklmn\nLINE_1168_abcdefghijklmn\nLINE_1169_abcdefghijklmn\nLINE_1170_abcdefghijklmn\nLINE_1171_abcdefghijklmn\nLINE_1172_abcdefghijklmn\nLINE_1173_abcdefghijklmn\nLINE_1174_abcdefghijklmn\nLINE_1175_abcdefghijklmn\nLINE_1176_abcdefghijklmn\nLINE_1177_abcdefghijklmn\nLINE_1178_abcdefghijklmn\nLINE_1179_abcdefghijklmn\nLINE_1180_abcdefghijklmn\nLINE_1181_abcdefghijklmn\nLINE_1182_abcdefghijklmn\nLINE_1183_abcdefghijklmn\nLINE_1184_abcdefghijklmn\nLINE_1185_abcdefghijklmn\nLINE_1186_abcdefghijklmn\nLINE_1187_abcdefghijklmn\nLINE_1188_abcdefghijklmn\nLINE_1189_abcdefghijklmn\nLINE_1190_abcdefghijklmn\nLINE_1191_abcdefghijklmn\nLINE_1192_abcdefghijklmn\nLINE_1193_abcdefghijklmn\nLINE_1194_abcdefghijklmn\nLINE_1195_abcdefghijklmn\nLINE_1196_abcdefghijklmn\nLINE_1197_abcdefghijklmn\nLINE_1198_abcdefghijklmn\nLINE_1199_abcdefghijklmn\nLINE_1200_abcdefghijklmn"
+          }
+        ],
+        "stdout": {
+          "recordCount": 7,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/task_started",
+            "system/task_notification",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_stop_1",
+                "description": "LONG_FG",
+                "is_backgrounded": false,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 4,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_stop_1",
+                "status": "failed",
+                "output_file": "",
+                "summary": "LONG_FG",
+                "duration_ms": 3009
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 5,
+              "tool_use_id": "tu_stop_1",
+              "is_error": true,
+              "tool_use_result": {
+                "prefix": "Error: ",
+                "see": "expect.toolResults[0].content"
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_stop_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "long-end",
+      "argv": [
+        "-p",
+        "Run the long command.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_end_1",
+            "name": "Bash",
+            "input": {
+              "command": "printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}",
+              "description": "LONG_FG"
+            }
+          }
+        },
+        {
+          "text": "Done."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 1.23,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 2,
+        "requestTimesMs": [
+          0,
+          602
+        ],
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_end_1",
+            "is_error": false,
+            "content": "<persisted-output>\nOutput too large (97.7KB). Full output saved to: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{taskId}.txt\n\nPreview (first 2KB):\nLINE_0001_abcdefghijklmn\nLINE_0002_abcdefghijklmn\nLINE_0003_abcdefghijklmn\nLINE_0004_abcdefghijklmn\nLINE_0005_abcdefghijklmn\nLINE_0006_abcdefghijklmn\nLINE_0007_abcdefghijklmn\nLINE_0008_abcdefghijklmn\nLINE_0009_abcdefghijklmn\nLINE_0010_abcdefghijklmn\nLINE_0011_abcdefghijklmn\nLINE_0012_abcdefghijklmn\nLINE_0013_abcdefghijklmn\nLINE_0014_abcdefghijklmn\nLINE_0015_abcdefghijklmn\nLINE_0016_abcdefghijklmn\nLINE_0017_abcdefghijklmn\nLINE_0018_abcdefghijklmn\nLINE_0019_abcdefghijklmn\nLINE_0020_abcdefghijklmn\nLINE_0021_abcdefghijklmn\nLINE_0022_abcdefghijklmn\nLINE_0023_abcdefghijklmn\nLINE_0024_abcdefghijklmn\nLINE_0025_abcdefghijklmn\nLINE_0026_abcdefghijklmn\nLINE_0027_abcdefghijklmn\nLINE_0028_abcdefghijklmn\nLINE_0029_abcdefghijklmn\nLINE_0030_abcdefghijklmn\nLINE_0031_abcdefghijklmn\nLINE_0032_abcdefghijklmn\nLINE_0033_abcdefghijklmn\nLINE_0034_abcdefghijklmn\nLINE_0035_abcdefghijklmn\nLINE_0036_abcdefghijklmn\nLINE_0037_abcdefghijklmn\nLINE_0038_abcdefghijklmn\nLINE_0039_abcdefghijklmn\nLINE_0040_abcdefghijklmn\nLINE_0041_abcdefghijklmn\nLINE_0042_abcdefghijklmn\nLINE_0043_abcdefghijklmn\nLINE_0044_abcdefghijklmn\nLINE_0045_abcdefghijklmn\nLINE_0046_abcdefghijklmn\nLINE_0047_abcdefghijklmn\nLINE_0048_abcdefghijklmn\nLINE_0049_abcdefghijklmn\nLINE_0050_abcdefghijklmn\nLINE_0051_abcdefghijklmn\nLINE_0052_abcdefghijklmn\nLINE_0053_abcdefghijklmn\nLINE_0054_abcdefghijklmn\nLINE_0055_abcdefghijklmn\nLINE_0056_abcdefghijklmn\nLINE_0057_abcdefghijklmn\nLINE_0058_abcdefghijklmn\nLINE_0059_abcdefghijklmn\nLINE_0060_abcdefghijklmn\nLINE_0061_abcdefghijklmn\nLINE_0062_abcdefghijklmn\nLINE_0063_abcdefghijklmn\nLINE_0064_abcdefghijklmn\nLINE_0065_abcdefghijklmn\nLINE_0066_abcdefghijklmn\nLINE_0067_abcdefghijklmn\nLINE_0068_abcdefghijklmn\nLINE_0069_abcdefghijklmn\nLINE_0070_abcdefghijklmn\nLINE_0071_abcdefghijklmn\nLINE_0072_abcdefghijklmn\nLINE_0073_abcdefghijklmn\nLINE_0074_abcdefghijklmn\nLINE_0075_abcdefghijklmn\nLINE_0076_abcdefghijklmn\nLINE_0077_abcdefghijklmn\nLINE_0078_abcdefghijklmn\nLINE_0079_abcdefghijklmn\nLINE_0080_abcdefghijklmn\n...\n</persisted-output>"
+          }
+        ],
+        "stdout": {
+          "recordCount": 5,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [],
+          "userRecords": [
+            {
+              "index": 3,
+              "tool_use_id": "tu_end_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": {
+                  "characters": 29999,
+                  "lines": 1200,
+                  "first": "LINE_0001_abcdefghijklmn",
+                  "last": "LINE_1200_abcdefghijklmn"
+                },
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "persistedOutputPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{taskId}.txt",
+                "persistedOutputSize": 100000
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_end_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -14,6 +14,7 @@ fn job(prompt: &str, next: f64) -> Job {
         prompt: prompt.into(),
         created_at: 0,
         recurring: false,
+        max_age: None,
         durable: false,
         last_fired_at: None,
         next: Some(next),
@@ -28,6 +29,267 @@ fn rows_with<'a>(shell: &'a Shell<'_>, text: &str) -> Vec<&'a Entry> {
     let rows = shell.transcript.iter();
     rows.filter(|entry| matches!(entry, Entry::Row(row) if row.contains(text)))
         .collect()
+}
+
+const HOUR: i64 = 3_600_000;
+
+/// A one-shot job of `cron` that an earlier Session of this Workspace saved at `made`.
+fn saved(id: &str, cron: &str, prompt: &str, made: i64) -> serde_json::Value {
+    serde_json::json!({"id": id, "cron": cron, "prompt": prompt, "createdAt": made,
+        "createdBySessionId": "11111111-2222-4333-8444-555555555555", "createdByPid": 1,
+        "createdInProject": r"D:\p\ws", "createdUnderSignIn": "none"})
+}
+
+fn tasks_file() -> PathBuf {
+    PathBuf::from(r"D:\p\ws\.ryuzi\scheduled_tasks.json")
+}
+
+/// A shell opened on a Workspace whose durable file holds `tasks`.
+fn shell_with_tasks<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    tasks: serde_json::Value,
+) -> (Shell<'a>, ToolRecord) {
+    let bytes = serde_json::json!({ "tasks": tasks }).to_string();
+    tool_shell_with(
+        boot,
+        anthropic().turns(turns).shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![(tasks_file(), bytes.into_bytes())],
+        true,
+    )
+}
+
+/// The IDs of the jobs the durable file still holds.
+fn kept(record: &ToolRecord) -> Vec<String> {
+    let bytes = file(&record.files, &tasks_file()).unwrap();
+    let file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let tasks = file["tasks"].as_array().unwrap().iter();
+    tasks
+        .map(|task| task["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// cron-durable-120x40.json, missed: a one-shot job whose time passed while no shell was open is
+/// put to the Model, which asks the user, and does not run. No row shows the note; the job leaves
+/// the file and the others stay.
+#[test]
+fn a_missed_one_shot_job_is_asked_about_and_does_not_run() {
+    let mut boot = Boot::default();
+    let now = process::now_ms() as i64;
+    let pinned = |at| crate::domain::cron::pinning(at, &|_| 0);
+    let made = now - 2 * HOUR;
+    let tasks = serde_json::json!([
+        saved("00000001", &pinned(now - HOUR), PROMPT, made),
+        saved("00000002", &pinned(now + HOUR), "Say it later.", made),
+    ]);
+    let turns = vec![text("Shall I still say it?")];
+    let (mut shell, record) = shell_with_tasks(&mut boot, turns, tasks);
+    shell.wait(|shell| record.provider.requests().len() == 1 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let Some(Message::User(note)) = requests[0].messages.last() else {
+        panic!("{:?}", requests[0].messages)
+    };
+    assert!(crate::domain::cron::is_missed_note(note), "{note}");
+    assert!(note.contains(PROMPT) && !note.contains("Say it later."));
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("● Shall I still say it?"), "{screen}");
+    for hidden in ["Running scheduled task", "missed", PROMPT] {
+        assert!(!screen.contains(hidden), "{screen}");
+    }
+    assert_eq!(kept(&record), ["00000002"]);
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// Missed jobs that the Model cannot be told of stay in the durable file for a later Session, and
+/// no row speaks of them.
+#[test]
+fn missed_jobs_that_cannot_be_told_stay_in_the_file() {
+    let mut boot = Boot::default();
+    let now = process::now_ms() as i64;
+    let cron = crate::domain::cron::pinning(now - HOUR, &|_| 0);
+    let tasks = serde_json::json!([saved("00000001", &cron, PROMPT, now - 2 * HOUR)]);
+    let (mut shell, record) = shell_with_tasks(&mut boot, vec![], tasks);
+    shell.enter("/logout");
+    let shown = shell.transcript.len();
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.busy());
+    assert!(record.provider.requests().is_empty());
+    assert_eq!(shell.transcript.len(), shown, "{:?}", shell.transcript);
+    assert_eq!(kept(&record), ["00000001"]);
+}
+
+/// A reopened Session shows no more of a note on missed jobs than the live one did.
+#[test]
+fn a_reopened_session_hides_the_note_on_missed_jobs() {
+    let missed = crate::domain::cron::Missed {
+        cron: "7 9 * * *".into(),
+        prompt: PROMPT.into(),
+        created_at: 0,
+    };
+    let note = crate::domain::cron::missed_note(&[missed], &|_| 0);
+    let records = [
+        Record::Message(user(&note)),
+        Record::Message(Message::Assistant("Shall I still say it?".into())),
+    ];
+    let entries = super::conversation::preview(&records);
+    assert_eq!(entries, [Entry::reply("Shall I still say it?".to_owned())]);
+}
+
+/// cron-durable-120x40.json, last-run: the last run of a recurring job past its longest age shows
+/// the same row and sends the prompt, and beside it the note that the job ended, which no row
+/// shows. A `/loop` prompt keeps its expansion.
+#[test]
+fn the_last_run_of_a_recurring_job_says_that_it_ends() {
+    let note = crate::domain::cron::last_run_note("00000001", "* * * * *", 720 * HOUR);
+    for (prompt, sent) in [
+        (PROMPT, note.clone()),
+        (
+            "/loop check the build",
+            format!("## Input\n\ncheck the build\n\n{note}"),
+        ),
+    ] {
+        let mut boot = Boot::default();
+        let now = process::now_ms() as i64;
+        let mut job = saved("00000001", "* * * * *", prompt, now - 721 * HOUR);
+        job["recurring"] = true.into();
+        job["maxAgeMs"] = (720 * HOUR).into();
+        job["lastFiredAt"] = (now - HOUR).into();
+        let turns = vec![text("Said for the last time.")];
+        let (mut shell, record) =
+            shell_with_tasks(&mut boot, turns, serde_json::json!([job.clone()]));
+        let catalog = crate::domain::command::Catalog::new(Vec::new(), Vec::new(), false);
+        shell.conversation.refresh_skills(catalog);
+        shell.wait(|shell| record.provider.requests().len() == 1 && !shell.conversation.busy());
+        assert_eq!(rows_with(&shell, "∷ Running scheduled task (").len(), 1);
+        let requests = record.provider.requests();
+        assert!(
+            matches!(requests[0].messages.last(),
+                Some(Message::ExpandedPrompt { line, metadata, body })
+                    if line == prompt
+                        && (prompt != PROMPT || *metadata == format!("{prompt}\n"))
+                        && body.ends_with(&sent)),
+            "{:?}",
+            requests[0].messages
+        );
+        let screen = shell.screen().join("\n");
+        assert!(!screen.contains("last time:"), "{screen}");
+        assert!(kept(&record).is_empty());
+    }
+}
+
+/// A drive that does not answer holds no frame: the durable file is looked at beside the shell,
+/// which takes what the user types meanwhile. Its job runs once it answers, and leaves the draft.
+#[test]
+fn no_frame_waits_for_the_durable_file() {
+    let scratch = Scratch::new("scheduled-slow-drive");
+    let folder = scratch.0.join(".ryuzi");
+    std::fs::create_dir(&folder).unwrap();
+    let job = serde_json::json!({"id": "00000001", "cron": "* * * * *", "prompt": PROMPT,
+        "createdAt": process::now_ms() as i64 - HOUR, "recurring": true});
+    let tasks = serde_json::json!({ "tasks": [job] }).to_string();
+    std::fs::write(folder.join("scheduled_tasks.json"), tasks).unwrap();
+    let (answer, held) = std::sync::mpsc::channel();
+    let (mut local, _) = tools::Local::for_task_test(&scratch.0);
+    local.hold_beside = Some(held);
+    let effects: Box<dyn Effects + Send> = Box::new(local);
+    let places = Places {
+        working: vec![scratch.0.clone()],
+        home: None,
+    };
+    let actions = Actions::new(Policy::default(), places, effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    let provider = anthropic().turns(vec![text("It ran.")]).shared();
+    let conversation = talk(chat(std::slice::from_ref(&provider)))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.login_recording("anthropic");
+    for c in "Draft".chars() {
+        shell.key(Key::Char(c));
+        shell.tick(Instant::now());
+    }
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft");
+    assert!(provider.requests().is_empty() && !shell.conversation.busy());
+    answer.send(()).unwrap();
+    shell.wait(|shell| provider.requests().len() == 1 && !shell.conversation.busy());
+    assert_eq!(
+        rows_with(&shell, "∷ Running scheduled task (").len(),
+        1,
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft");
+    let lock = folder.join("scheduled_tasks.lock");
+    assert!(lock.exists());
+    drop(shell);
+    assert!(!lock.exists());
+}
+
+/// The note on missed jobs and a job of an earlier Session wait for an open dialog, and leave
+/// what the user typed as it is.
+#[test]
+fn durable_jobs_wait_for_a_dialog_and_leave_the_draft() {
+    let mut boot = Boot::default();
+    let now = process::now_ms() as i64;
+    let cron = crate::domain::cron::pinning(now - HOUR, &|_| 0);
+    let mut late = saved("00000002", "* * * * *", "Say it again.", now - HOUR);
+    late["recurring"] = true.into();
+    let missed = saved("00000001", &cron, PROMPT, now - 2 * HOUR);
+    let turns = vec![text("Shall I still say it?"), text("Again.")];
+    let (mut shell, record) = shell_with_tasks(&mut boot, turns, serde_json::json!([missed, late]));
+    for c in "Draft".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Meta('p'));
+    let dialog = shell.screen();
+    assert!(shell.conversation.panel(WIDTH).is_some(), "{dialog:?}");
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert_eq!(shell.screen(), dialog);
+    assert!(record.provider.requests().is_empty());
+    shell.key(Key::Esc);
+    shell.wait(|shell| record.provider.requests().len() == 2 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[0].messages.last(), Some(Message::User(note))
+            if crate::domain::cron::is_missed_note(note)),
+        "{:?}",
+        requests[0].messages
+    );
+    assert_eq!(rows_with(&shell, "Running scheduled task (").len(), 1);
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft");
+}
+
+/// A shell on a Workspace with jobs in the durable file looks at it as it opens, before its first
+/// Turn, and each second from then on, also while it has none to run itself: another shell's end
+/// leaves it the jobs.
+#[test]
+fn the_shell_looks_each_second_while_the_file_holds_jobs() {
+    let mut elsewhere = saved("00000001", "* * * * *", PROMPT, 0);
+    elsewhere["createdInProject"] = r"D:\p\other".into();
+    for (tasks, looks) in [
+        (serde_json::json!([elsewhere]), true),
+        (serde_json::json!([]), false),
+    ] {
+        let mut boot = Boot::default();
+        let (shell, record) = shell_with_tasks(&mut boot, vec![], tasks);
+        let now = Instant::now();
+        let next = shell.conversation.deadline(now);
+        let soon = next.is_some_and(|at| at <= now + Duration::from_secs(1));
+        assert_eq!(soon, looks, "{next:?}");
+        assert!(record.provider.requests().is_empty());
+    }
 }
 
 const TICK: &str = "check the build";

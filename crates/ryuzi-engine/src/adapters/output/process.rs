@@ -75,6 +75,18 @@ pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
+/// Whether the process `pid` still runs, the one that started at `then` ([`started`]). A process
+/// whose start cannot be read counts as that one.
+pub fn runs(pid: u32, then: Option<u64>) -> bool {
+    if gone(pid) {
+        return false;
+    }
+    match (started(pid), then) {
+        (Some(now), Some(then)) => now == then,
+        _ => true,
+    }
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {
     SystemTime::now()
