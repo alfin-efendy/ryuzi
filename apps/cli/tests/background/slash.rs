@@ -89,13 +89,49 @@ fn slash(label: &str, line: &str) -> [Step; 2] {
     ]
 }
 
+/// Waits until the shell shows that its Turn runs. The shell shows it before it sends the Turn's
+/// request, which [`handed_over_once_asked`] waits for after this step.
+fn running() -> Step {
+    checkpoint(wait_for("running", "esc to interrupt"))
+}
+
+/// [`handed_over`], the steps after [`running`] written only once the mock has the shell's request.
+fn handed_over_once_asked(
+    bench: &Bench,
+    args: &[&str],
+    steps: Vec<Step>,
+    mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    handed_over_at(bench, args, steps, |label| match label {
+        "running" => wait_for_value(Duration::from_secs(60), "the shell's request", || {
+            (main_requests_of(bench) == 1).then_some(())
+        }),
+        "check" => check(),
+        _ => {}
+    })
+}
+
 /// Runs the shell with `args` through `steps`, which end it, then `check` while the pseudo
 /// console, and with it a service the shell started, still lives.
 fn handed_over(
     bench: &Bench,
     args: &[&str],
-    mut steps: Vec<Step>,
+    steps: Vec<Step>,
     mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    handed_over_at(bench, args, steps, |label| {
+        if label == "check" {
+            check();
+        }
+    })
+}
+
+/// [`handed_over`], which gives `at` the label of each step taken, the last one `check`.
+fn handed_over_at(
+    bench: &Bench,
+    args: &[&str],
+    mut steps: Vec<Step>,
+    mut at: impl FnMut(&str),
 ) -> (Capture, Owned) {
     steps.push(wait_exit("gone"));
     steps.push(checkpoint(sleep("check", 10)));
@@ -111,11 +147,13 @@ fn handed_over(
         &steps,
         &bench.extra(),
         |record| {
-            if record["label"].str() == "check" {
-                owned.record();
-                check();
-                owned.record();
+            let label = record["label"].str();
+            if label != "check" {
+                return at(label);
             }
+            owned.record();
+            at(label);
+            owned.record();
         },
     );
     (capture, owned)
@@ -385,11 +423,11 @@ fn background_while_a_turn_runs_asks_again_in_the_background() {
         ready(),
         text("hello-type", "Say hello."),
         keys("hello-enter", &["Enter"]),
-        wait_for("running", "esc to interrupt"),
+        running(),
     ];
     steps.extend(slash("bg", "/background"));
     let mut seen = None;
-    let (capture, owned) = handed_over(&bench, &[], steps, || {
+    let (capture, owned) = handed_over_once_asked(&bench, &[], steps, || {
         let session = wait_for_value(Duration::from_secs(60), "the background request", || {
             (main_requests(&bench.mock).len() == 2).then_some(())?;
             let entries = listed(&bench, &["agents", "--json", "--all"]);
@@ -987,10 +1025,10 @@ fn a_handed_over_turn_keeps_its_hooks() {
         ready(),
         text("hello-type", "Say hello."),
         keys("hello-enter", &["Enter"]),
-        wait_for("running", "esc to interrupt"),
+        running(),
     ];
     steps.extend(slash("bg", "/background"));
-    let (capture, owned) = handed_over(&bench, &[], steps, || {
+    let (capture, owned) = handed_over_once_asked(&bench, &[], steps, || {
         let entry = idle_or_working(&bench);
         let session = entry["sessionId"].as_str().unwrap().to_owned();
         wait_for_value(Duration::from_secs(60), "the background reply", || {
