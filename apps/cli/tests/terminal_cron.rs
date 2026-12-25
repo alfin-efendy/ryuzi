@@ -4,7 +4,8 @@
 //! comes while the shell is idle runs its prompt as a Turn, shown as a row with its time, and the
 //! list is then empty; a recurring job runs at two matches and stays listed. The test compares the
 //! screen after the fire minute, not the second the job fires at. Beside it the replay of
-//! cron-durable-120x40.json: a job that an earlier Session saved runs in a new shell.
+//! cron-durable-120x40.json: a job that an earlier Session saved runs in a new shell, and one
+//! that came with a repository once its folder is trusted.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -14,16 +15,17 @@
 mod common;
 
 use std::fs;
+use std::process::Command;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, row, sleep, text, wait_for, wait_for_within, Probe, Step, PRODUCT,
-    VERSION,
+    exit_by_ctrl_c_twice, forward, keys, observe_text, row, sleep, text, tree, wait_exit, wait_for,
+    wait_for_within, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use ryuzi_engine::domain::cron;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const SIZE: (usize, usize) = (120, 40);
 const MODEL: &str = "claude-opus-5-5";
@@ -84,7 +86,7 @@ struct Shell {
 
 impl Shell {
     /// The workspace trusted, manual mode as recorded (`disableAutoMode`), and the mock
-    /// answering the Model from `queue`.
+    /// answering the Model from `queue`, `{ws}` in it the workspace.
     fn new(queue: &[String]) -> Shell {
         let probe = Probe::new();
         let ws = probe.dir("ws");
@@ -94,7 +96,7 @@ impl Shell {
         let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
         for (index, script) in queue.iter().enumerate() {
             let path = root.join(format!("queue-{}.sse", index + 1));
-            fs::write(&path, script).unwrap();
+            fs::write(&path, script.replace("{ws}", &forward(&ws))).unwrap();
             args.extend(["--queue-events".to_owned(), path.display().to_string()]);
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -103,9 +105,28 @@ impl Shell {
     }
 
     fn run(&self, steps: &[Step]) -> common::shell::Capture {
+        self.run_with(&[], steps)
+    }
+
+    fn run_with(&self, args: &[&str], steps: &[Step]) -> common::shell::Capture {
         let extra = [("ANTHROPIC_BASE_URL", self.mock.base_url())];
-        self.probe
-            .launch_with(&["--model", MODEL], &self.ws, SIZE, steps, &extra)
+        let args = [&["--model", MODEL], args].concat();
+        self.probe.launch_with(&args, &self.ws, SIZE, steps, &extra)
+    }
+
+    /// Makes the workspace a git repository whose one commit holds all that is in it.
+    fn commit(&self) {
+        let who = ["user.name=Probe", "user.email=probe@example.invalid"];
+        let commit = ["-c", who[0], "-c", who[1], "commit", "-q", "-m", "Add it"];
+        for args in [&["init", "-q", "-b", "main"][..], &["add", "-A"], &commit] {
+            let mut git = Command::new("git");
+            git.args(args).current_dir(&self.ws);
+            for home in ["HOME", "USERPROFILE"] {
+                git.env(home, &self.probe.home);
+            }
+            let status = git.env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap();
+            assert!(status.success(), "git {args:?}");
+        }
     }
 }
 
@@ -114,13 +135,23 @@ fn save_jobs(shell: &Shell, case: &Json) {
     let seed = case["seed"][".claude/scheduled_tasks.json"].to_text();
     let mut seed: Value = serde_json::from_str(&seed).unwrap();
     let now = process::now_ms() as i64;
+    let (hour, minute) = (now - 3_600_000, now / 60_000 * 60_000);
+    let project = shell.ws.display().to_string();
     for task in seed["tasks"].as_array_mut().unwrap() {
-        assert_eq!(task["createdAt"], "{seed - 3600 s}");
-        task["createdAt"] = (now - 3_600_000).into();
-        assert_eq!(task["lastFiredAt"], "{the whole minute before the seed}");
-        task["lastFiredAt"] = (now / 60_000 * 60_000).into();
-        assert_eq!(task["createdInProject"], "{ws}");
-        task["createdInProject"] = shell.ws.display().to_string().into();
+        for (member, masked, value) in [
+            ("createdAt", "{seed - 3600 s}", json!(hour)),
+            (
+                "lastFiredAt",
+                "{the whole minute before the seed}",
+                json!(minute),
+            ),
+            ("createdInProject", "{ws}", json!(project)),
+        ] {
+            if let Some(member) = task.get_mut(member) {
+                assert_eq!(*member, masked);
+                *member = value;
+            }
+        }
     }
     let folder = shell.ws.join(".ryuzi");
     fs::create_dir_all(&folder).unwrap();
@@ -340,7 +371,7 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     );
     assert_rows(screen, &expected, "list");
     // Two fired Turns sent the prompt as the user's text.
-    assert_eq!(fired(&model_requests(shell.mock)), 2);
+    assert_eq!(fired(&model_requests(shell.mock), TICK), 2);
 }
 
 /// The run times and the next runs `screen` shows, read back from the rows themselves: each must
@@ -363,14 +394,17 @@ fn times(screen: &Json) -> (Vec<String>, Vec<String>) {
     (fires.collect(), clocks.collect())
 }
 
-/// How many requests end with the prompt of the every-minute job as a text of the user's, which
-/// stands after the reminders in a Session's first message.
-fn fired(requests: &[Value]) -> usize {
+/// The prompt of the recorded every-minute jobs.
+const TICK: &str = "Say the tick word.";
+
+/// How many requests end with a job's `prompt` as a text of the user's, which stands after the
+/// reminders in a Session's first message.
+fn fired(requests: &[Value], prompt: &str) -> usize {
     let ends = requests.iter().filter(|body| {
         let mut messages = body["messages"].as_array().unwrap().iter().rev();
         let last = messages.find(|message| message["role"] == "user").unwrap();
         let mut texts = last["content"].as_array().into_iter().flatten();
-        texts.any(|block| block["text"] == "Say the tick word.")
+        texts.any(|block| block["text"] == prompt)
     });
     ends.count()
 }
@@ -406,7 +440,7 @@ fn a_recurring_job_of_an_earlier_session_runs_in_a_new_shell() {
     assert!(left["tasks"][0]["lastFiredAt"].as_i64().unwrap() % 60_000 != 0);
     assert!(!folder.join("scheduled_tasks.lock").exists());
     let requests = model_requests(shell.mock);
-    assert_eq!(fired(&requests), 2);
+    assert_eq!(fired(&requests, TICK), 2);
     let listed = requests.last().unwrap()["messages"].as_array().unwrap();
     let text = listed.last().unwrap()["content"][0]["content"].as_str();
     let start = "00000101 \u{2014} Every minute (recurring), next run ";
@@ -433,5 +467,53 @@ fn a_durable_job_runs_in_the_shell_after_the_one_that_made_it() {
     let screen = capture.screen("tick1");
     let expected = rows(&case, "tick1", ("", ""), "", &[], &times(screen).0);
     assert_rows(screen, &expected, "tick1");
-    assert_eq!(fired(&model_requests(shell.mock)), 1);
+    assert_eq!(fired(&model_requests(shell.mock), TICK), 1);
+}
+
+/// cron-durable-120x40.json, repo-untrusted: a job that came with a git repository, as a person
+/// wrote it, does not run before the user trusts the folder. While the trust dialog is open, and
+/// after a No, nothing was asked of the Model, written or locked; after a Yes the job runs at
+/// once, in the mode the shell started in.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_repositorys_job_runs_only_once_its_folder_is_trusted() {
+    let case = durable("repo-untrusted");
+    let shell = Shell::new(&queue(&case, ""));
+    shell.probe.seed_profile(&[]);
+    save_jobs(&shell, &case);
+    shell.commit();
+    let folder = shell.ws.join(".ryuzi");
+    let saved = || fs::read(folder.join("scheduled_tasks.json")).unwrap();
+    let before = saved();
+    let edits = ["--permission-mode", "acceptEdits"];
+    let declined = shell.run_with(
+        &edits,
+        &[
+            wait_for("trust", "Accessing workspace:"),
+            observe_text("runs", "Running scheduled task", 2_000),
+            keys("no", &["Enter"]),
+            wait_exit("exit"),
+        ],
+    );
+    assert!(!declined.waited("runs"));
+    assert_eq!(tree(&folder), ["scheduled_tasks.json"]);
+    assert_eq!(saved(), before);
+    assert!(!shell.ws.join("made.txt").exists());
+    let mut steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        keys("down", &["Down"]),
+        wait_for("yes", "❯ Yes, I trust this folder"),
+        keys("accept", &["Enter"]),
+        wait_for("start", "REPO-JOB-REPLY"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run_with(&edits, &steps);
+    let screen = capture.screen("start");
+    let expected = rows(&case, "start", ("", ""), "", &[], &times(screen).0);
+    assert_rows(screen, &expected, "start");
+    assert_eq!(fs::read(shell.ws.join("made.txt")).unwrap(), b"made\n");
+    // The second launch's Turn alone: one request for the prompt, one with the Write's result.
+    let requests = model_requests(shell.mock);
+    let ran = fired(&requests, "Say the repository word.");
+    assert_eq!((requests.len(), ran), (2, 1));
 }
