@@ -39,7 +39,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::orchestration::Switches;
 use crate::domain::permission::Mode;
 use crate::domain::session::{ContextAnchor, Entrypoint, Message};
-use crate::domain::turn::{self, Event as Part, Reply, TurnError, Usage};
+use crate::domain::turn::{self, Event as Part, Reply, TurnError, Unfinished, Usage};
 
 /// The Session's journal, shared between the client's thread and the thread a Turn runs on.
 pub type SharedRecorder = Arc<Mutex<Recorder>>;
@@ -143,6 +143,9 @@ pub enum Event {
     /// The Turn ended with text before its structured output, and goes on with this reminder as
     /// the user's message.
     Reminded(String),
+    /// A reply of the Model with this ID stopped before it was finished, and the Turn goes on
+    /// with the note about it as the user's message.
+    GoingOn(Unfinished, String),
     /// What a hook reported as it ran, as print mode writes it in stream-json.
     Hook(HookProgress),
     /// The helper Model's summary of the batch of calls with these IDs, told after the reply
@@ -350,6 +353,8 @@ pub enum Ending {
     /// A StructuredOutput call was accepted, or the calls failed until the retries ran out
     /// ([`Spent::structured`]).
     StructuredOutput,
+    /// The last reply stopped before it was finished and the Turn could not go on from it.
+    Unfinished(Unfinished),
 }
 
 /// What a Turn spent besides the usage of its replies, and how it ended: the usage of its
@@ -1371,6 +1376,7 @@ fn run<E: Effects>(
                                         model: outgoing.model().id,
                                         text: String::new(),
                                         stop_reason: None,
+                                        refused: false,
                                         usage: Usage::default(),
                                         timeline: turn::Timeline {
                                             sent: now,
@@ -1549,7 +1555,7 @@ fn run<E: Effects>(
                             )
                             .inspect(|reply| {
                                 let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
-                                if !log.closed && reply.stop_reason.as_deref() == Some("tool_use") {
+                                if !log.closed && goes_on(reply) {
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             });
@@ -1578,7 +1584,7 @@ fn run<E: Effects>(
                             }
                             // Keep the usage and timing of the tool rounds only while a limit can
                             // stop the Turn.
-                            if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
+                            if bounded && goes_on(&reply) {
                                 let mut partial = partial.borrow_mut();
                                 *partial = Some(match partial.take() {
                                     Some(previous) => {
@@ -1740,6 +1746,7 @@ fn run<E: Effects>(
                         Step::Ended(ended) => Event::Ended(ended.clone()),
                         Step::Delegated(task) => Event::Delegated(task.clone()),
                         Step::Progress(progress) => Event::Progress(progress.clone()),
+                        Step::GoingOn(why, model) => Event::GoingOn(why, model.to_owned()),
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
@@ -1822,6 +1829,7 @@ fn run<E: Effects>(
                                 denials,
                                 stopped: false,
                                 plan_rejected: false,
+                                unfinished: None,
                             })
                     }
                 },
@@ -1837,6 +1845,7 @@ fn run<E: Effects>(
             actions.observed_turn_ends(match (&spent.ending, &turn) {
                 _ if stop.is_cancelled() || stop.stopped() => "aborted_streaming",
                 (Ending::MaxTurns(_), _) => "max_turns",
+                (Ending::Unfinished(_), _) => "model_error",
                 (_, Ok(Some(turn))) if turn.stopped => "aborted_streaming",
                 (_, Ok(_)) => "completed",
                 (_, Err(_)) => "model_error",
@@ -1869,6 +1878,12 @@ fn run<E: Effects>(
 /// What a limit that the Turn reached keeps: the reply so far, the messages and denials the
 /// Turn added, and the end.
 type Reached = (Reply, Vec<Message>, Vec<ToolUse>, Ending);
+
+/// Whether a Turn can send another request after `reply`: its calls' results, or the note about
+/// a reply that stopped before it was finished.
+fn goes_on(reply: &Reply) -> bool {
+    reply.stop_reason.as_deref() == Some("tool_use") || reply.unfinished().is_some()
+}
 
 /// The Session's running total and the Turn's budget, behind their lock for one charge.
 fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {
@@ -2032,6 +2047,14 @@ fn tool_rounds<E: Effects>(
         let tool_round = turn.reply.requests > 1;
         if let Some(previous) = total.take() {
             turn.reply = previous.followed_by(turn.reply);
+        }
+        // As after a failed request, no reminder and no Stop hook follows.
+        if let Some(why) = turn.unfinished {
+            messages.extend(turn.messages);
+            turn.messages = messages.split_off(prompted);
+            denials.append(&mut turn.denials);
+            turn.denials = denials;
+            return Ok((turn, Some(Ending::Unfinished(why))));
         }
         // A Turn that ends with text before its structured output is reminded once to give it,
         // and goes on (fixtures/print/json-schema-structured-output.json, facts.textReply).

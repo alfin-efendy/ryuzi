@@ -72,6 +72,7 @@ fn reply(calls: Vec<Content>) -> Reply {
         text: text.clone(),
         requests: 1,
         stop_reason: Some(if done { "end_turn" } else { "tool_use" }.into()),
+        refused: false,
         usage: Default::default(),
         timeline: Timeline {
             sent: now,

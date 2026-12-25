@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::domain::turn::{Answer, Connection, TurnError};
+use crate::domain::turn::{Answer, Connection, TurnError, Unfinished};
 
 /// The comparator's message for a connection that ended after the response started
 /// (fixtures/print/connection-reset-after-response-start.json), or was closed or reset before it
@@ -92,6 +92,62 @@ pub fn reason_in(error: &TurnError, compact: bool) -> Cow<'_, str> {
         }
         TurnError::Interrupted => Cow::Borrowed("Interrupted"),
     }
+}
+
+/// The comparator's message for a Turn of `model` that ended with an unfinished reply once its
+/// tries were spent (fixtures/print/unfinished-reply.json, main-refusal-thinking-4 and
+/// main-tooluse-thinking-4). A refusal's ends before the comparator's help link and the IDs of
+/// the request and the message.
+pub fn unfinished(why: Unfinished, model: &str) -> String {
+    match why {
+        Unfinished::Refused => {
+            let model = model_name(model);
+            format!(
+                "API Error: {model}'s safeguards flagged this message \
+                 (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal \
+                 conversations. Ryuzi can't respond to this message with {model}.\n\nTry \
+                 rephrasing the request in a new session or change your model."
+            )
+        }
+        Unfinished::NoCall => {
+            "The model's tool call could not be parsed (retry also failed).".to_owned()
+        }
+    }
+}
+
+/// What the user is told as a Turn of `model` goes on from an unfinished reply: the comparator's
+/// notice for a refused one, and Ryuzi's own words for one without its call, which the
+/// comparator tells only the Model.
+pub fn going_on(why: Unfinished, model: &str) -> String {
+    match why {
+        Unfinished::Refused => format!(
+            "{}'s safeguards stopped the response above · continuing once with that noted",
+            model_name(model)
+        ),
+        Unfinished::NoCall => {
+            "The response above held no valid tool call · asking for the call again".to_owned()
+        }
+    }
+}
+
+/// The name of the Claude Model `id` as the comparator's messages write it, `Opus 5.5` for
+/// claude-opus-5-5, without a dated ID's date; any other ID as it is.
+fn model_name(id: &str) -> String {
+    let named = || {
+        let (family, version) = id.strip_prefix("claude-")?.split_once('-')?;
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !family.bytes().all(|b| b.is_ascii_lowercase()) || !version.split('-').all(digits) {
+            return None;
+        }
+        let version: Vec<_> = version.split('-').filter(|part| part.len() < 8).collect();
+        let (first, rest) = family.split_at_checked(1)?;
+        Some(format!(
+            "{}{rest} {}",
+            first.to_ascii_uppercase(),
+            version.join(".")
+        ))
+    };
+    named().unwrap_or_else(|| id.to_owned())
 }
 
 /// The comparator's message for an error status: a 401's own, a 429 as a rejected request with
@@ -230,6 +286,20 @@ mod tests {
             reason(&stopped(None)),
             "API Error: The stream stopped before the reply was complete."
         );
+    }
+
+    #[test]
+    fn a_claude_model_is_named_by_its_family_and_version() {
+        for (id, name) in [
+            ("claude-opus-5-5", "Opus 5.5"),
+            ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+            ("claude-fable-5", "Fable 5"),
+            ("claude-opus-5-5[1m]", "claude-opus-5-5[1m]"),
+            ("claude-3-5-sonnet-20241022", "claude-3-5-sonnet-20241022"),
+            ("big-pickle", "big-pickle"),
+        ] {
+            assert_eq!(model_name(id), name);
+        }
     }
 
     #[test]

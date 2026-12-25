@@ -4192,6 +4192,7 @@ mod tests {
             model: model.into(),
             text,
             stop_reason: Some(stop.into()),
+            refused: false,
             usage: Usage {
                 input_tokens: 12,
                 output_tokens: 5,
@@ -4516,6 +4517,7 @@ mod tests {
                     Step::Delegated(_) => "delegated".to_owned(),
                     Step::Progress(_) => "progress".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
+                    Step::GoingOn(..) => unreachable!("each reply is finished"),
                 })
             },
             &Cancel::default(),

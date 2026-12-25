@@ -1019,6 +1019,7 @@ impl<'a> Stream<'a> {
             content: self.content,
             text: self.text,
             stop_reason: self.stop_reason,
+            refused: false,
             usage: self.usage,
             timeline: Timeline {
                 sent: self.sent,

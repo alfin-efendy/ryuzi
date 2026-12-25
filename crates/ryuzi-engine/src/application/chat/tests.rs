@@ -3922,6 +3922,7 @@ fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
                 model: request.model.clone(),
                 text: "ok".into(),
                 stop_reason: Some("end_turn".into()),
+                refused: false,
                 usage: crate::domain::turn::Usage::default(),
                 timeline: crate::domain::turn::Timeline {
                     sent: now,

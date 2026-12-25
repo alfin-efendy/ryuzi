@@ -541,6 +541,7 @@ impl Provider for Loopback {
             model: request.model.clone(),
             text,
             stop_reason: Some(if tool_use { "tool_use" } else { "end_turn" }.into()),
+            refused: false,
             usage,
             timeline: Timeline {
                 sent,

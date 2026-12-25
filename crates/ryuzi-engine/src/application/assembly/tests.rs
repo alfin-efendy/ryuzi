@@ -206,6 +206,7 @@ fn reply(content: Vec<Content>, stop: &str) -> Reply {
         model: "m".into(),
         text: String::new(),
         stop_reason: Some(stop.into()),
+        refused: false,
         usage: Usage::default(),
         timeline: Timeline {
             sent: now,

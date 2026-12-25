@@ -575,6 +575,7 @@ impl Stream {
         Ok(Reply {
             model: model.to_owned(),
             text: self.text,
+            refused: self.stop_reason.as_deref() == Some("refusal"),
             stop_reason: self.stop_reason,
             usage: self.usage,
             timeline: Timeline {

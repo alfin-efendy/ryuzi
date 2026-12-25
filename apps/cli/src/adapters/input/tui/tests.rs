@@ -99,6 +99,7 @@ mod slash_recordings;
 mod status;
 mod subagent_recordings;
 mod table_wraps;
+mod unfinished_reply;
 mod vim_turn_keys;
 mod window_activation;
 mod workflow_rows;

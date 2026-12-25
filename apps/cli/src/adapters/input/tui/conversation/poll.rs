@@ -489,7 +489,7 @@ impl Conversation {
         let report = running.report.take();
         self.running = None;
         let done = ended.as_ref().ok().and_then(Option::as_ref);
-        if let Some(turn) = done.filter(|_| !stopped) {
+        if let Some(turn) = done.filter(|turn| !stopped && turn.unfinished.is_none()) {
             self.report_turn(report, turn);
         }
         if let Some(prompt) = woken {
@@ -599,6 +599,24 @@ impl Conversation {
                     }
                 }
                 self.chat.finish_with(messages);
+            }
+            // What the Turn did stays, and its row says why it failed.
+            Ok(Some(tools::Turn {
+                unfinished: Some(why),
+                messages,
+                reply: last,
+                ..
+            })) => {
+                self.chat.finish_with(messages);
+                let text = failure::unfinished(why, &last.model);
+                self.record(|journal| {
+                    journal.append(Record::TurnError {
+                        text: text.clone(),
+                        status: None,
+                        kind: None,
+                    })
+                });
+                show_error(transcript, None, text);
             }
             // Text-only turns can also carry a plan reminder or an exit.
             Ok(Some(turn))

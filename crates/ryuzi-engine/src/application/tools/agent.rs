@@ -28,7 +28,7 @@ use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::{parsed_entry, Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
-use crate::domain::turn::{failure, reminder, Usage};
+use crate::domain::turn::{failure, reminder, Unfinished, Usage};
 use crate::domain::worktree;
 
 mod denied;
@@ -497,6 +497,12 @@ const NOTE_ENDED: &str = "The user has not seen what it wrote.";
 /// the comparator's words, the whole text of the call's error result, of the task's error and of
 /// the notification's summary (fixtures/background/failed-subagent-request.json).
 pub const TERMINATED: &str = "Agent terminated early due to an API error: ";
+/// What follows the reason of a sub-agent whose replies the Provider's safety check stopped, for
+/// the conversation that called it: Ryuzi's own words for the comparator's advice (ADR 0025,
+/// fixtures/print/unfinished-reply.json, sub-refusal-thinking-4).
+const LEFT_TO_USER: &str = "\n\nThe Provider's safety check ended this agent. Tell the user what \
+                            the message above says. Do not take over the agent's task yourself: \
+                            the same check applies to this conversation.";
 
 /// The calls counted by their run_in_background member (true, false, left out), the sub-agents
 /// launched in the background, and how the sub-agents that ended did.
@@ -2996,6 +3002,20 @@ fn drive<E: Effects>(
             record,
             before,
         );
+        // Replies that stopped before they were finished end the sub-agent as a failed request
+        // does, not as one with nothing to say.
+        let result = result.and_then(|turn| {
+            let Some(why) = turn.unfinished else {
+                return Ok(turn);
+            };
+            terminated = true;
+            let reason = failure::unfinished(why, &turn.reply.model);
+            let advice = match why {
+                Unfinished::Refused => LEFT_TO_USER,
+                Unfinished::NoCall => "",
+            };
+            Err(TurnError::Failed(format!("{TERMINATED}{reason}{advice}")))
+        });
         // A teammate tells the lead how its Turn ended and waits for mail: its next Turn has
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
         // Turn alone, whose calls and results stay (chunk-azkw7jhh.js, `dt`).

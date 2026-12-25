@@ -19,6 +19,15 @@ const NO_VISIBLE_OUTPUT: &str = "[Your previous response had no visible output. 
 const OUTPUT_LIMIT: &str = "Output token limit hit. Resume directly — no apology, no recap of \
                             what you were doing. Pick up mid-thought if that is where the cut \
                             happened. Break remaining work into smaller pieces.";
+/// What follows a reply the Provider's safety check stopped: a short functional message to the
+/// Model, kept as the comparator sends it (ADR 0025, fixtures/print/unfinished-reply.json).
+const REFUSED: &str = "Your response above was stopped by a safety classifier — this is not a \
+                       tool or API error. The rest of it was withheld, and tool calls in it that \
+                       had not finished did not run. Do not produce that content again, even \
+                       reworded.";
+/// What follows a reply that stopped for a tool call and holds none.
+const NO_CALL: &str = "The previous response failed to produce a valid tool call. Please retry \
+                       the tool call now.";
 
 /// Catalog limits of the account and Model that served a request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -164,6 +173,9 @@ pub struct Reply {
     /// The reply's text blocks, in order.
     pub text: String,
     pub stop_reason: Option<String>,
+    /// Whether the Provider's safety check stopped the reply before it was finished, which the
+    /// Model's own words declining a request are not.
+    pub refused: bool,
     pub usage: Usage,
     pub timeline: Timeline,
     /// How many requests the reply took: two after a follow-up.
@@ -199,6 +211,16 @@ impl Reply {
         }
     }
 
+    /// Why the Turn cannot end with this reply, if it stopped before it was finished.
+    pub fn unfinished(&self) -> Option<Unfinished> {
+        let whole_call = |block: &Content| matches!(block, Content::ToolUse(_));
+        match self.stop_reason.as_deref() {
+            _ if self.refused => Some(Unfinished::Refused),
+            Some("tool_use") if !self.content.iter().any(whole_call) => Some(Unfinished::NoCall),
+            _ => None,
+        }
+    }
+
     /// This reply followed by `next`, its follow-up's reply: the Turn's reply is the follow-up's,
     /// with the usage of both requests, timed from the first request.
     pub fn followed_by(self, next: Reply) -> Reply {
@@ -215,6 +237,50 @@ impl Reply {
             },
             requests: self.requests + next.requests,
             ..next
+        }
+    }
+}
+
+/// Why a reply stopped before it was finished (fixtures/print/unfinished-reply.json). The Turn
+/// goes on from such a reply with a note, and fails once its tries are spent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfinished {
+    /// The Provider's safety check stopped it.
+    Refused,
+    /// It stopped for a tool call and holds no whole one.
+    NoCall,
+}
+
+impl Unfinished {
+    /// How many such replies a Turn goes on from: of refused ones in all, of ones without their
+    /// call in a row.
+    pub fn tries(self) -> usize {
+        match self {
+            Unfinished::Refused => 1,
+            Unfinished::NoCall => 2,
+        }
+    }
+
+    /// What the next request tells the Model about the reply.
+    pub fn note(self) -> &'static str {
+        match self {
+            Unfinished::Refused => REFUSED,
+            Unfinished::NoCall => NO_CALL,
+        }
+    }
+
+    /// The blocks of the reply that the next request keeps, of `content`: a refused reply's text
+    /// and whole calls, without its thinking; nothing of one without its call.
+    pub fn kept(self, content: Vec<Content>) -> Vec<Content> {
+        let keeps = |block: &Content| match block {
+            Content::Thinking { .. } => false,
+            // The Provider refuses a request with a blank text block.
+            Content::Text(text) => !is_blank(text),
+            _ => true,
+        };
+        match self {
+            Unfinished::Refused => content.into_iter().filter(keeps).collect(),
+            Unfinished::NoCall => Vec::new(),
         }
     }
 }
@@ -479,6 +545,7 @@ mod tests {
             model: "m".into(),
             text: text.into(),
             stop_reason: stop_reason.map(str::to_owned),
+            refused: false,
             usage: Usage {
                 input_tokens: 12,
                 output_tokens: 5,
@@ -611,6 +678,28 @@ mod tests {
         assert_eq!(reply("", None).follow_up(), None);
         let followed = reply("", Some("end_turn")).followed_by(reply("", Some("end_turn")));
         assert_eq!(followed.follow_up(), None);
+    }
+
+    /// Another Provider's stop reason of the same name ends the Turn as before: only the reply's
+    /// own mark says that a safety check stopped it.
+    #[test]
+    fn a_reply_is_unfinished_when_refused_or_without_its_call() {
+        let refused = Reply {
+            refused: true,
+            ..reply("Half", Some("refusal"))
+        };
+        assert_eq!(refused.unfinished(), Some(Unfinished::Refused));
+        assert_eq!(reply("No.", Some("refusal")).unfinished(), None);
+        let without_call = reply("Now the report.", Some("tool_use"));
+        assert_eq!(without_call.unfinished(), Some(Unfinished::NoCall));
+        for stop in [
+            Some("end_turn"),
+            Some("max_tokens"),
+            Some("pause_turn"),
+            None,
+        ] {
+            assert_eq!(reply("Hi.", stop).unfinished(), None);
+        }
     }
 
     #[test]

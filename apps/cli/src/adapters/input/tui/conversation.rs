@@ -913,6 +913,7 @@ impl Event {
             | driver::Event::StopCapped(text)
             | driver::Event::Reminded(text)
             | driver::Event::PicturesRemoved(text) => Event::Notice(text),
+            driver::Event::GoingOn(why, model) => Event::Notice(failure::going_on(why, &model)),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(

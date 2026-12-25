@@ -582,6 +582,7 @@ impl<'a> Stream<'a> {
             model: self.requested_model.to_owned(),
             text,
             stop_reason: Some(stop.to_owned()),
+            refused: false,
             usage: self.usage,
             timeline: Timeline {
                 sent: self.sent,
