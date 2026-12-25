@@ -1,7 +1,9 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
 use super::mcp_result::{too_long, Limits};
-use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
+use super::{
+    Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse, Worker,
+};
 use crate::application::chat::ResultCounter;
 use crate::domain::action::{Image, ResultBlock};
 use crate::domain::image::{undecoded, Format};
@@ -424,7 +426,6 @@ impl<E: Effects> Actions<E> {
         &mut self,
         call: &ToolUse,
         (server, tool, stdio): (&str, &str, bool),
-        model: &str,
         content: &mut Vec<Value>,
         pictured: Option<Vec<ResultBlock>>,
         cancel: &Cancel,
@@ -441,9 +442,18 @@ impl<E: Effects> Actions<E> {
                 .collect(),
         };
         if let Some(counter) = &counter {
-            let over = |blocks: &[ResultBlock]| {
-                limits.exceeded(blocks, || counter.count(model, blocks, &cancel.interrupt))
+            // Esc ends the wait for a count as it ends a web tool's request; before and after it
+            // the call is an ordinary tool's. Once the Turn stops, nothing more is asked and the
+            // estimate decides, so that the result of the call that ran is kept.
+            let count = |blocks: &[ResultBlock]| {
+                if cancel.is_cancelled() || !cancel.start(Worker::Web) {
+                    return None;
+                }
+                let tokens = counter.count(blocks, &cancel.interrupt);
+                cancel.start(Worker::Tools);
+                tokens
             };
+            let over = |blocks: &[ResultBlock]| limits.exceeded(blocks, || count(blocks));
             if over(&blocks) {
                 let saved = (limits.saves && !apart)
                     .then(|| self.save_over_limit(server, tool, &blocks))
@@ -597,7 +607,6 @@ impl<E: Effects> Actions<E> {
     fn call_mcp(
         &mut self,
         call: &ToolUse,
-        model: &str,
         cancel: &Cancel,
         (delay, tasks): (Option<Duration>, Tasks),
     ) -> Result<Called, String> {
@@ -662,7 +671,7 @@ impl<E: Effects> Actions<E> {
             match self.mcp_image(&server, &reply.content) {
                 Ok(pictured) => {
                     let from = (server.as_str(), tool.as_str(), stdio);
-                    self.fit_mcp(call, from, model, &mut reply.content, pictured, cancel)?
+                    self.fit_mcp(call, from, &mut reply.content, pictured, cancel)?
                 }
                 Err(message) if message.starts_with("MCP server ") => {
                     reply = CallResult {
@@ -688,7 +697,7 @@ impl<E: Effects> Actions<E> {
         cancel: &Cancel,
     ) -> (ToolResult, Report) {
         let plan = self.mcp_plan();
-        let reply = match self.call_mcp(call, model, cancel, plan) {
+        let reply = match self.call_mcp(call, cancel, plan) {
             // The move's result is the call's, a text block of its own
             // (fixtures/background/bg-mcp-task-print.json, userRecords[0]).
             Ok(Called::Moved(text)) => {

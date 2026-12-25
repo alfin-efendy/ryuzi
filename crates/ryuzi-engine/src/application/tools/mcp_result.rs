@@ -110,7 +110,11 @@ impl Limits {
                             kept.push(ResultBlock::Image(image));
                         }
                         None => {
-                            place.get_or_insert(kept.len());
+                            // The line in its place has a length of its own, taken off once.
+                            if place.is_none() {
+                                place = Some(kept.len());
+                                room = room.saturating_sub(left_out_line(1).len());
+                            }
                             left_out += 1;
                         }
                     }
@@ -119,11 +123,8 @@ impl Limits {
         }
         left_out += pictures(blocks.as_slice());
         if left_out > 0 {
-            let line = match left_out {
-                1 => "[Image left out: it did not fit in the tool output limit]".to_owned(),
-                n => format!("[{n} images left out: they did not fit in the tool output limit]"),
-            };
-            kept.insert(place.unwrap_or(kept.len()), ResultBlock::Text(line));
+            let line = ResultBlock::Text(left_out_line(left_out));
+            kept.insert(place.unwrap_or(kept.len()), line);
         }
         kept.push(ResultBlock::Text(format!(
             "\n\n[OUTPUT TRUNCATED - exceeded {} token limit]\n\nOnly the start of the result is \
@@ -204,6 +205,14 @@ pub(super) fn too_long(blocks: &[ResultBlock], counted: bool, stdio: bool) -> bo
         _ => return false,
     };
     pictures(blocks) == 0 && texts(blocks).map(utf16_len).sum::<usize>() > most
+}
+
+/// The line in the place of `count` pictures that did not fit.
+fn left_out_line(count: usize) -> String {
+    match count {
+        1 => "[Image left out: it did not fit in the tool output limit]".to_owned(),
+        n => format!("[{n} images left out: they did not fit in the tool output limit]"),
+    }
 }
 
 fn texts(blocks: &[ResultBlock]) -> impl Iterator<Item = &str> {

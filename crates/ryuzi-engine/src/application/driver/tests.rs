@@ -2140,6 +2140,9 @@ impl Provider for Counting {
         event: &mut dyn FnMut(Part),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
         let reply = self
             .inner
             .stream(request, credential, delta, event, interrupt)?;
@@ -2150,46 +2153,61 @@ impl Provider for Counting {
     }
 }
 
-/// How large a result may be, with the saving of a larger one off.
-fn uncut_unsaved(name: &str) -> Option<String> {
+/// The variables with the saving of a larger result off.
+fn saving_off(name: &str) -> Option<String> {
     (name == "ENABLE_MCP_LARGE_OUTPUT_FILES").then(|| "false".into())
 }
 
-/// Esc in the shell, and the interrupt of print mode, end the Turn while a result's tokens are
-/// counted: the first count, and the second one, which a result that is cut asks for. Nothing is
-/// asked after it.
+/// Esc in the shell, a Turn the shell replaces and the interrupt of print mode end the Turn while
+/// a result's tokens are counted: the first count, and the second one, which a result that is cut
+/// asks for. Nothing is asked after it.
 #[test]
 fn an_interrupt_ends_the_turn_while_a_result_is_counted() {
     // The first count waits, or it says 30,000 tokens and the second waits.
     for (answers, counts) in [(&[][..], 1), (&[30_000][..], 2)] {
-        for shell in [true, false] {
+        for way in ["escape", "replace", "print"] {
             let (counting, asked) = Counting::new(answers);
             let mut chat = signed_in_to(counting.clone());
-            let actions = long_result(90_000, shell)
-                .with_result_limits(tools::mcp_result::Limits::read(uncut_unsaved));
+            // Over the limit by its estimate too, so that a second count would be asked for.
+            let actions = long_result(150_000, way != "print")
+                .with_result_limits(tools::mcp_result::Limits::read(saving_off));
             let mut turn = turn(&mut chat, "read", None, &Kept::default());
             turn.actions = Some(Arc::new(Mutex::new(actions)));
+            let interrupt = Interrupt::default();
+            turn.input.interrupt = (way == "print").then(|| interrupt.clone());
             let mut handle = Handle::new(environment());
             let submitted = handle.submit(turn);
             for _ in 0..counts {
                 asked.recv_timeout(WAIT).expect("a count");
             }
-            // As conversation/key_handling.rs handles Esc.
-            if !shell || !submitted.cancel.escape(false, false) {
-                handle.interrupt();
+            match way {
+                // As conversation/key_handling.rs handles the key.
+                "escape" => assert!(submitted.cancel.escape(false, false)),
+                "replace" => {
+                    handle.interrupt();
+                }
+                _ => interrupt.set(),
             }
             let (_, ended) = until_end(&submitted.events, &mut |_| None);
-            let case = format!("count {counts}, shell {shell}");
+            let case = format!("count {counts}, {way}");
             assert_eq!(*counting.interrupted.lock().unwrap(), [true], "{case}");
             assert!(asked.try_recv().is_err(), "{case}: asked again");
             assert_eq!(counting.inner.requests().len(), 1, "{case}");
-            assert!(
-                match ended {
-                    Ok(turn) => turn.is_some_and(|turn| turn.stopped),
-                    Err(error) => matches!(error, TurnError::Interrupted),
-                },
-                "{case}: the Turn went on"
-            );
+            match (way, ended) {
+                // The call ran, so its result is kept, as after any tool.
+                ("escape", Ok(Some(turn))) => {
+                    assert!(turn.stopped, "{case}");
+                    let ran = turn.messages.iter().any(|message| {
+                        matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|b| {
+                            matches!(b, Content::ToolResult(r) if r.outcome == Outcome::Ran(None))
+                        }))
+                    });
+                    assert!(ran, "{case}: {:?}", turn.messages.len());
+                }
+                ("replace", Err(TurnError::Failed(why))) => assert_eq!(why, "Turn replaced"),
+                ("print", Err(TurnError::Interrupted)) => {}
+                (_, ended) => panic!("{case}: {:?}", ended.map(|turn| turn.is_some())),
+            }
         }
     }
 }
@@ -2228,7 +2246,11 @@ fn a_result_is_counted_on_the_fallback_model_that_answered() {
 
 /// The Model each token count named.
 fn counted_models(provider: &Recording) -> Vec<String> {
-    provider.counts().into_iter().map(|(model, _)| model).collect()
+    provider
+        .counts()
+        .into_iter()
+        .map(|(model, _)| model)
+        .collect()
 }
 
 /// A result over the token limit that no file can hold is cut, so that the Model still gets its
@@ -2248,13 +2270,16 @@ fn a_result_no_file_can_hold_is_cut() {
     let submitted = handle.submit(turn);
     until_end(&submitted.events, &mut |_| None).1.unwrap();
     let requests = provider.requests();
-    let results = requests[1].messages.iter().filter_map(|message| match message {
-        Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
-            Content::ToolResult(result) => Some(result),
+    let results = requests[1]
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+                Content::ToolResult(result) => Some(result),
+                _ => None,
+            }),
             _ => None,
-        }),
-        _ => None,
-    });
+        });
     let results: Vec<_> = results.collect();
     let [result] = results[..] else {
         panic!("{} results", results.len())

@@ -51,7 +51,7 @@ const OWN_HOST: &str = "api.anthropic.com";
 /// The SDK's message for a request whose response head did not come in time
 /// (chunk-apeq4vjx.js, `ion`).
 const TIMED_OUT: &str = "Request timed out";
-/// A token count waits as long as the SDK lets any request wait.
+/// A token count that is given no limit waits as long as the SDK lets any request wait.
 const COUNT_TIMEOUT: Duration = if cfg!(test) {
     Duration::from_secs(1)
 } else {
@@ -860,7 +860,7 @@ impl Provider for Anthropic {
         tools: &[ToolSpec],
         key: &Credential,
         stop: &Interrupt,
-        _limit: Option<Duration>,
+        limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
         if !self.counts_tokens(key) {
             return Ok(None);
@@ -891,7 +891,7 @@ impl Provider for Anthropic {
                 path,
                 &headers,
                 body.as_bytes(),
-                COUNT_TIMEOUT,
+                limit.unwrap_or(COUNT_TIMEOUT),
                 Some(stop),
             )
         };
