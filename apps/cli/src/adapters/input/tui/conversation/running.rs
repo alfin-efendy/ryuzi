@@ -403,6 +403,36 @@ impl Running {
         }
     }
 
+    /// A compaction between the Turn's rounds left `summary` and what `reply` starts. The
+    /// fullscreen renderer keeps every row of the Turn; the classic one's screen starts at its
+    /// `banner` and the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
+    /// rounds launches). The `points` counted from the history it replaced: the journal restores
+    /// them.
+    pub(super) fn compacted(
+        &mut self,
+        banner: Option<Entry>,
+        summary: String,
+        reply: Option<Message>,
+        transcript: &mut Vec<Entry>,
+        points: &mut Vec<Point>,
+    ) {
+        if let Some(banner) = banner {
+            self.collapse_call(transcript);
+            let end = transcript.len();
+            super::super::rewind::replace_compacted(
+                transcript,
+                points,
+                banner,
+                summary,
+                reply.as_ref(),
+                end,
+            );
+        }
+        for point in points {
+            point.history = None;
+        }
+    }
+
     /// The call whose rows the running Turn shows.
     pub(super) fn shown_call(&self) -> Option<&Call> {
         let mut pending = self.pending.iter().rev();

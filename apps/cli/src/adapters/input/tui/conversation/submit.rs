@@ -799,6 +799,14 @@ impl Conversation {
                 );
                 continue;
             }
+            if let Event::Compacted(summary, reply) = event {
+                let banner = self.classic.then(|| {
+                    super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None)
+                });
+                self.reprint |= banner.is_some();
+                running.compacted(banner, summary, reply, transcript, &mut self.points);
+                continue;
+            }
             running.tool_event(
                 event,
                 Instant::now(),

@@ -149,23 +149,13 @@ impl Conversation {
                 }
             };
             match event {
-                // The fullscreen renderer keeps every row of the Turn; the classic one starts at
-                // the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
-                // rounds launches).
-                Event::Compacted(summary, reply) if self.classic => {
-                    running.collapse_call(transcript);
-                    let end = transcript.len();
-                    super::super::rewind::replace_compacted(
-                        transcript,
-                        &mut self.points,
-                        super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None),
-                        summary,
-                        reply.as_ref(),
-                        end,
-                    );
-                    self.reprint = true;
+                Event::Compacted(summary, reply) => {
+                    let banner = self.classic.then(|| {
+                        super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None)
+                    });
+                    self.reprint |= banner.is_some();
+                    running.compacted(banner, summary, reply, transcript, &mut self.points);
                 }
-                Event::Compacted(..) => {}
                 Event::Delta(Delta::BlockStart { thinking: true }) => {
                     running.thinking = Some(Thinking {
                         text: String::new(),
