@@ -465,6 +465,7 @@ pub(super) fn session<P: Profile>(
             }
         }
     };
+    plugins::seeds::register(&workspace);
     let loaded = plugins::load(&workspace, &launch.plugin_dirs, true);
     let skills = launch.slash_commands.then(|| {
         Skills::start(

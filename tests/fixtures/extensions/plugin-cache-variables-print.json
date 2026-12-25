@@ -19,7 +19,7 @@
  ],
  "contributions": {
   "trees": {
-   "tree-2": {
+   "tree-1": {
     ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
     "README.md": "market 1.0.0\n",
     "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
@@ -411,7 +411,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-2"
+      "tree-1"
      ],
      "branch": "main",
      "tag": "v1"
@@ -1010,7 +1010,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-2"
+      "tree-1"
      ],
      "branch": "main",
      "tag": "v1"
@@ -4201,7 +4201,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-2"
+      "tree-1"
      ],
      "branch": "main",
      "tag": "v1"

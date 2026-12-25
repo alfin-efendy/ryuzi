@@ -461,7 +461,8 @@ impl<'a> Fetch<'a> {
 
     fn unfinished(&self, url: &str, why: Unfinished) -> Attempt {
         match why {
-            Unfinished::Stopped => Attempt::Stopped,
+            // Nothing of git's is cut off.
+            Unfinished::Stopped | Unfinished::Overflowed => Attempt::Stopped,
             Unfinished::TimedOut(said) => {
                 Attempt::Failed(address::clone_timed_out(url, &said, self.limit))
             }
@@ -727,10 +728,25 @@ impl From<Attempt> for Refusal {
     }
 }
 
+/// The commit of the repository that `folder` is in, its own or one above it.
+pub(super) fn repository_commit(folder: &Path) -> Option<String> {
+    let there = |dir: &&Path| dir.join(".git").exists();
+    folder.ancestors().find(there).and_then(head_commit)
+}
+
 /// The commit the checkout in `dir` is at.
 pub(super) fn head_commit(dir: &Path) -> Option<String> {
-    let git = dir.join(".git");
-    let read = |name: &str| fs::read_to_string(git.join(name)).ok();
+    let mut git = dir.join(".git");
+    // A worktree's names the folder that has its HEAD, which names the one that has the branches.
+    if let Ok(text) = fs::read_to_string(&git) {
+        git = dir.join(text.strip_prefix("gitdir:")?.trim());
+    }
+    let common = fs::read_to_string(git.join("commondir")).unwrap_or_default();
+    let read = |name: &str| {
+        fs::read_to_string(git.join(name))
+            .or_else(|_| fs::read_to_string(git.join(common.trim()).join(name)))
+            .ok()
+    };
     let head = read("HEAD")?;
     let commit = match head.trim().strip_prefix("ref: ") {
         None => head.trim().to_owned(),

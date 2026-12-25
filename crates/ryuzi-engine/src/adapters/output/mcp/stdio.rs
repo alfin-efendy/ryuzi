@@ -198,8 +198,9 @@ impl StdioConfig {
         };
         // A hook can create this directory. The server receives the path only.
         let data = profile::data_dir()
+            .map(|profile| plugins::plugins_dir(&profile))
             .ok_or_else(|| Error::Failed("No plugin data directory".into()))?
-            .join("plugins/data")
+            .join("data")
             .join(format!("{}-inline", plugin.name));
         let root = profile::project_key(&plugin.root);
         let data = profile::project_key(&data);

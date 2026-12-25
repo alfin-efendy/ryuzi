@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use super::{
     inside, install_path, installed_plugins, known_marketplaces, manifest_path, no_profile,
-    plugins_dir, read, read_json, refusal, skills_folder, write_json, Market, Refusal,
+    plugins_dir, read, read_json, refusal, skills_folder, write_json, Market, Place, Refusal,
 };
 use crate::adapters::output::{process, profile, settings};
 use crate::domain::plugin::name::{self, Operand};
@@ -68,10 +68,12 @@ impl Installs {
             .filter(|key| named.contains(key) && seen.insert(*key))
             .filter_map(|key| {
                 let (plugin, market) = key.rsplit_once('@')?;
-                // A plugin is read from its marketplace; without one, from its install's copy.
-                let root = match Market::known(&known, market) {
-                    Some(market) => market.plugin_root(plugin)?,
-                    None => install_path(table?.get(key)?)?,
+                // As a session reads it: from the user's marketplace, else from its install's copy.
+                let place = Market::known(&known, market).map(|market| market.place(plugin));
+                let root = match place {
+                    Some(Place::InPlace(root)) => root,
+                    Some(Place::Gone) => return None,
+                    Some(Place::Copy) | None => install_path(key, table?.get(key)?, workspace)?,
                 };
                 let source = Source::Market(market.to_owned());
                 read(&root, source, key.to_owned(), false).ok()?;

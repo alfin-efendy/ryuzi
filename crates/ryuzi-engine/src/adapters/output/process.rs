@@ -208,6 +208,20 @@ pub use windows::{
     local_time, started, usage,
 };
 
+/// Whether a question waits at the terminal.
+static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Runs `ask`, a question at the terminal: until it is answered, Ctrl+C ends the process with exit
+/// status 130 and does not wait for what `end_through` set
+/// (fixtures/extensions/plugin-install-question-120x40.json, case `t-ctrl-c`).
+pub fn asking<T>(ask: impl FnOnce() -> T) -> T {
+    use std::sync::atomic::Ordering;
+    ASKING.store(true, Ordering::Relaxed);
+    let answer = ask();
+    ASKING.store(false, Ordering::Relaxed);
+    answer
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::c_void;
@@ -291,6 +305,7 @@ mod windows {
             }
             CTRL_BREAK_EVENT => {
                 crate::adapters::output::tools::end_background();
+                crate::adapters::output::plugins::end_session();
                 std::process::exit(0)
             }
             _ => 0,
@@ -322,6 +337,13 @@ mod windows {
             let Some(interrupt) = INTERRUPTED.get().filter(|interrupt| !interrupt.is_set()) else {
                 return 0;
             };
+            if super::ASKING.load(std::sync::atomic::Ordering::Relaxed) {
+                // The question ends with the process.
+                match kind {
+                    CTRL_C_EVENT => std::process::exit(130),
+                    _ => return 0,
+                }
+            }
             interrupt.set();
             if !matches!(kind, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
                 // The process ends when this returns.
@@ -474,6 +496,9 @@ pub fn end_through(interrupt: crate::application::retry::Interrupt) {
     std::thread::spawn(move || {
         while !asked.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if ASKING.load(Ordering::Relaxed) {
+            std::process::exit(130);
         }
         interrupt.set();
     });
