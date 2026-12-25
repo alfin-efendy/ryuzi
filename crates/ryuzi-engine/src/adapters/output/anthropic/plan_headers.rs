@@ -154,7 +154,7 @@ pub(super) fn pointed(sent: &str, answer: &Answer) -> Pointed {
         let block: usize = number(2)?;
         let block = &sent["messages"][message]["content"][block];
         let block = match number(3) {
-            Some(nested) => &block["content"][nested as usize],
+            Some(nested) => &block["content"][nested],
             // A result's path without a place in its content names the picture it holds.
             None if block["type"] == "tool_result" => {
                 let blocks = block["content"].as_array()?;
