@@ -1687,10 +1687,11 @@ mod tests {
         }
     }
 
-    /// `vln` (chunk-z9jryxrj.js): a sent '/' line is kept out of the history when its text or a
-    /// pasted text of it holds a secret. An ordinary prompt is recorded as typed.
+    /// `vln` (chunk-z9jryxrj.js): a '/' or '!' line whose text holds a secret, and any prompt or
+    /// cleared draft with a pasted text that holds one, are kept out of the history. The typed
+    /// text of an ordinary prompt is recorded.
     #[test]
-    fn a_sent_slash_line_that_holds_a_secret_stays_out_of_the_history() {
+    fn a_line_that_holds_a_secret_stays_out_of_the_history() {
         let start = Instant::now();
         let key = ["sk-ant-", "PROBE0FAKE0TOKEN0000"].concat();
         let line = format!("/api/users fails with {key}");
@@ -1707,6 +1708,37 @@ mod tests {
         composer.handle(Input::Paste(pasted), start, WIDTH, ROWS);
         let effects = press(&mut composer, Key::Enter, start);
         assert!(matches!(&effects[..], [Effect::Submit(_)]), "{effects:?}");
+
+        // A command's paste, an ordinary prompt's paste, a shell line, and cleared drafts.
+        let pasted = format!("one\r2\r3\r{key}");
+        typed(&mut composer, "/nosuch ", start);
+        composer.handle(Input::Paste(pasted.clone()), start, WIDTH, ROWS);
+        let effects = press(&mut composer, Key::Enter, start);
+        assert!(
+            effects.iter().all(|e| matches!(e, Effect::Transcript(_))),
+            "{effects:?}"
+        );
+        typed(&mut composer, "why does this fail: ", start);
+        composer.handle(Input::Paste(pasted.clone()), start, WIDTH, ROWS);
+        let effects = press(&mut composer, Key::Enter, start);
+        assert!(matches!(&effects[..], [Effect::Submit(_)]), "{effects:?}");
+        let command = format!("echo {key}");
+        typed(&mut composer, &format!("!{command}"), start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::Shell(command.clone())]
+        );
+        typed(&mut composer, "a draft: ", start);
+        composer.handle(Input::Paste(pasted), start, WIDTH, ROWS);
+        assert!(press(&mut composer, Key::Esc, start).is_empty());
+        assert!(press(&mut composer, Key::Esc, start).is_empty());
+        assert!(composer.draft().is_empty());
+        typed(&mut composer, &format!("!{command}"), start);
+        assert!(press(&mut composer, Key::Esc, start).is_empty());
+        assert!(press(&mut composer, Key::Esc, start).is_empty());
+        assert!(composer.draft().is_empty());
+        press(&mut composer, Key::Esc, start);
+        assert!(composer.history.is_empty(), "{:?}", composer.history);
 
         let ordinary = format!("the key is {key}");
         typed(&mut composer, &ordinary, start);

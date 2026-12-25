@@ -13,6 +13,18 @@ const AGENTS_REMOVED: &[&str] = &[
     "  • ~/.ryuzi/agents/     (all projects)",
 ];
 
+/// Whether the history leaves `line` out, as `add` and `keepClearedDraft` ask `vln`
+/// (chunk-n6c43ec6.js, chunk-z9jryxrj.js): a pasted text of it holds a secret, or it is a '/' or
+/// '!' line whose text does. The typed text of an ordinary prompt is kept.
+pub(super) fn kept_out(line: &Draft) -> bool {
+    line.pastes().any(|(_, text)| secret::holds(text))
+        || line
+            .text()
+            .trim()
+            .strip_prefix(['/', '!'])
+            .is_some_and(secret::holds)
+}
+
 impl Composer {
     /// A Chat command shortcut runs the catalog entry without submitting the user's draft.
     pub(in super::super) fn bound_command(&mut self, name: &str) -> Vec<Effect> {
@@ -28,8 +40,8 @@ impl Composer {
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
     /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
-    /// keep its line in the history as typed, without its trailing spaces, unless the text after
-    /// '/' holds secret-like text (fixtures/discovery/history-line-as-typed-120x40.json,
+    /// keep its line in the history as typed, without its trailing spaces, unless it holds
+    /// secret-like text ([`kept_out`]; fixtures/discovery/history-line-as-typed-120x40.json,
     /// slash-args-row-120x40.json). The shell queues prompts while a Turn runs.
     pub(super) fn enter(&mut self, now: Instant) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
@@ -56,30 +68,20 @@ impl Composer {
                 Effect::Shell(command),
             ];
         }
-        let command_line = text.strip_prefix('/');
-        let Some(line) = command_line.filter(|line| !self.sent_as_prompt(line)) else {
+        let Some(line) = text
+            .strip_prefix('/')
+            .filter(|line| !self.sent_as_prompt(line))
+        else {
             if text.is_empty() {
                 return Vec::new();
             }
             // A leading line break survives in the request, but not in the
             // transcript (keys-before-question-120x40.json, text).
             let prompt = self.draft.snapshot(!typed.starts_with('\n'), true);
-            // A '/' line that is sent stays out of the history when it or a paste of it holds a
-            // secret, as `add` asks `vln` (chunk-n6c43ec6.js, chunk-z9jryxrj.js).
-            let secret = command_line.is_some_and(|line| {
-                secret::holds(line) || prompt.pastes().any(|(_, text)| secret::holds(text))
-            });
             self.draft.clear();
-            let history = (!secret).then(|| Effect::History(prompt.clone()));
-            return history
-                .into_iter()
-                .chain([Effect::Submit(prompt)])
-                .collect();
+            return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };
-        let history: Vec<Effect> = match secret::holds(line) {
-            true => Vec::new(),
-            false => vec![Effect::History(self.draft.snapshot(false, true))],
-        };
+        let history = vec![Effect::History(self.draft.snapshot(false, true))];
         if line.is_empty() {
             self.draft.clear();
             let form = Effect::Transcript(Entry::Row(COMMAND_FORM.into()));
