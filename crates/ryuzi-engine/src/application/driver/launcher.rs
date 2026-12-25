@@ -452,6 +452,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     };
                     if let Some(replied) = replied {
                         usage = std::mem::take(&mut usage) + replied.clone();
+                        if let Some(call) = &awaited {
+                            call.spent(replied);
+                        }
                     }
                     if let (Some(call), Ok(reply)) = (waiting, &reply) {
                         call.reply(&reply.text, &reply.content);
@@ -489,7 +492,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             // A call that waited for it to its end takes that up in its own Turn.
             if let Some(call) = awaited {
                 let end = end.as_ref().filter(|_| !cancel.is_cancelled());
-                if call.done(end, &usage) {
+                if call.done(end) {
                     return;
                 }
             }

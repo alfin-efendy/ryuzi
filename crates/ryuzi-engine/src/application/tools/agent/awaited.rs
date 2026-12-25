@@ -16,6 +16,7 @@ use super::super::{
 use super::progress::Steady;
 use super::{launch, Child, Pace, Progress};
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::journal::INTERRUPTED;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{Event as Part, Usage};
 
@@ -56,8 +57,10 @@ enum Told {
     Reply(String, Vec<Content>),
     Progress(Progress),
     Answered(Box<(ToolUse, ToolResult, Report)>, Meta),
-    /// It ended, with no notification when it was stopped, having used this in all.
-    Ended(Option<Box<Notification>>, Usage),
+    /// A request of it, or of what runs within its calls, used this.
+    Spent(Usage),
+    /// It ended, with no notification when it was stopped.
+    Ended(Option<Box<Notification>>),
 }
 
 /// Who takes up the sub-agent's end.
@@ -67,6 +70,8 @@ enum State {
     Waiting,
     /// Its call, which this answers: nothing when the sub-agent was stopped.
     Ended(Option<ToolResult>),
+    /// Its call, which the person's stop of the sub-agent alone answers.
+    Stopped,
     /// The main conversation: it goes on in the background.
     Moved,
 }
@@ -102,7 +107,22 @@ impl Awaited {
 
     /// Whether the sub-agent ended within its call, which tells its end.
     pub fn ended_within(&self) -> bool {
-        matches!(*self.state(), State::Ended(_))
+        matches!(*self.state(), State::Ended(_) | State::Stopped)
+    }
+
+    /// The person stops the sub-agent, and not the Turn whose call waits for it. Whether that
+    /// call tells of it: not once the sub-agent went on in the background.
+    pub fn stop_by_person(&self) -> bool {
+        let mut state = self.state();
+        if let State::Waiting = *state {
+            *state = State::Stopped;
+        }
+        !matches!(*state, State::Moved)
+    }
+
+    /// Whether the person stopped the sub-agent alone while its call waited for it.
+    pub fn stopped_by_person(&self) -> bool {
+        matches!(*self.state(), State::Stopped)
     }
 
     /// Tells the call `told` while the end is its own. Whether it was told.
@@ -120,6 +140,12 @@ impl Awaited {
     /// Tells the call a reply of the sub-agent: its text and its blocks.
     pub(in crate::application) fn reply(&self, text: &str, content: &[Content]) {
         self.tell(Told::Reply(text.to_owned(), content.to_vec()));
+    }
+
+    /// Tells the call what a request used. The Turn counts it once the sub-agent ended within
+    /// the call, however it ended.
+    pub(in crate::application) fn spent(&self, used: &Usage) {
+        self.tell(Told::Spent(used.clone()));
     }
 
     /// Tells the call a tool use the sub-agent asks for. Whether it was told.
@@ -144,11 +170,11 @@ impl Awaited {
     }
 
     /// The sub-agent's thread is done with it: tells the call, if it takes the end up, the
-    /// notification `end` and what the sub-agent `used`. Whether it does.
-    pub(in crate::application) fn done(&self, end: Option<&Notification>, used: &Usage) -> bool {
+    /// notification `end`. Whether it does.
+    pub(in crate::application) fn done(&self, end: Option<&Notification>) -> bool {
         // A run that did not come to its end was stopped.
         self.end(None) && {
-            self.tell(Told::Ended(end.cloned().map(Box::new), used.clone()));
+            self.tell(Told::Ended(end.cloned().map(Box::new)));
             true
         }
     }
@@ -164,14 +190,47 @@ impl Awaited {
     }
 }
 
-/// What the end of a sub-agent told the call that waited for it: its notification, unless it was
-/// stopped, and what it used in all.
-type Ended = (Option<Box<Notification>>, Usage);
+/// What a sub-agent that ended within its call told that call: its notification, unless it was
+/// stopped, what it used, and the calls it was denied.
+#[derive(Default)]
+struct Within {
+    end: Option<Box<Notification>>,
+    used: Usage,
+    denied: Vec<ToolUse>,
+}
+
+impl Within {
+    /// Takes up what was `told`, telling `observe` what the sub-agent does. Whether it ended.
+    fn take_up(&mut self, told: Told, observe: &mut dyn FnMut(Step<'_>, Meta)) -> bool {
+        match told {
+            Told::Part(part) => observe(Step::AgentPart(&part), Meta::Ordinary),
+            Told::Reply(text, content) => {
+                observe(Step::AgentReply(&text, &content), Meta::Ordinary);
+            }
+            Told::Progress(progress) => observe(Step::Progress(&progress), Meta::Ordinary),
+            Told::Answered(answered, meta) => {
+                let (tool, result, report) = &*answered;
+                if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
+                    self.denied.push(tool.clone());
+                }
+                observe(Step::AgentAnswered(tool, result, report), meta);
+            }
+            Told::Spent(used) => self.used = std::mem::take(&mut self.used) + used,
+            Told::Ended(end) => {
+                self.end = end;
+                return true;
+            }
+        }
+        false
+    }
+}
 
 /// Runs `child`, which the Agent call `call` started in the foreground, on a thread of its own,
 /// and waits for its end, or, when it moves, until the delay has passed by `pace`, after which it
-/// goes on in the background. The listings have it as `listed`. What answers the call, nothing when the Turn or
-/// the sub-agent was stopped, or why it could not be launched.
+/// goes on in the background. The listings have it as `listed`. What answers the call, nothing
+/// when the Turn was stopped, or why it could not be launched. The person's stop of the sub-agent
+/// alone answers the call, and the Turn goes on
+/// (fixtures/background/agent-switch-rows-120x40.json, row-x and view-esc).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run<E: Effects>(
     actions: &mut Actions<E>,
@@ -206,20 +265,21 @@ pub(super) fn run<E: Effects>(
             None
         }
     };
-    let Some((end, used)) = waited else {
+    let Some(within) = waited else {
         actions.agents.stats.launched += 1;
         actions.agents.listed.push(listed);
         return Ok(Some(ToolResult::ran(&call.id, launched, None)));
     };
-    observe(Step::AgentSpent(&used), Meta::Ordinary);
-    let result = match &mut *awaited.state() {
-        State::Ended(result) => result.take(),
-        _ => None,
+    observe(Step::AgentSpent(&within.used), Meta::Ordinary);
+    let (result, alone) = match &mut *awaited.state() {
+        State::Ended(result) => (result.take(), false),
+        state => (None, matches!(state, State::Stopped)),
     };
-    let ended = end.map(|end| end.ended);
+    let ended = within.end.map(|end| end.ended);
     let (Some(ended), Some(result)) = (ended, result) else {
         actions.agents.stop(&id);
-        return Ok(None);
+        denials.extend(within.denied);
+        return Ok(alone.then(|| ToolResult::ran(&call.id, INTERRUPTED, Some(true))));
     };
     let status = tell_end(&ended, print, observe);
     actions.agents.finish(&id, status);
@@ -245,7 +305,8 @@ fn wait(
     since: Option<(&dyn Pace, Instant)>,
     (cancel, run): (&Cancel, &Cancel),
     observe: &mut dyn FnMut(Step<'_>, Meta),
-) -> Option<Ended> {
+) -> Option<Within> {
+    let mut within = Within::default();
     let mut late = false;
     loop {
         // Once it moved, what was told before still counts as the call's.
@@ -254,16 +315,11 @@ fn wait(
             false => told.recv_timeout(STEP),
         };
         match next {
-            Ok(Told::Part(part)) => observe(Step::AgentPart(&part), Meta::Ordinary),
-            Ok(Told::Reply(text, content)) => {
-                observe(Step::AgentReply(&text, &content), Meta::Ordinary);
+            Ok(told) => {
+                if within.take_up(told, observe) {
+                    return Some(within);
+                }
             }
-            Ok(Told::Progress(progress)) => observe(Step::Progress(&progress), Meta::Ordinary),
-            Ok(Told::Answered(answered, meta)) => {
-                let (tool, result, report) = &*answered;
-                observe(Step::AgentAnswered(tool, result, report), meta);
-            }
-            Ok(Told::Ended(end, used)) => return Some((end, used)),
             Err(_) if late => return None,
             Err(_) => {}
         }
@@ -274,7 +330,11 @@ fn wait(
             // Its thread winds down by itself, and tells nobody.
             run.stop();
             if awaited.end(None) {
-                return Some((None, Usage::default()));
+                // What it used and was denied until now is the Turn's all the same.
+                while let Ok(told) = told.try_recv() {
+                    within.take_up(told, observe);
+                }
+                return Some(within);
             }
         }
         let passed = |(pace, since): (&dyn Pace, Instant)| {
@@ -297,5 +357,60 @@ fn tell_end(ended: &Background, print: bool, observe: &mut dyn FnMut(Step<'_>, M
     match end {
         Some(Ok(_)) => Status::Completed,
         _ => Status::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn awaited() -> (Awaited, Receiver<Told>) {
+        let (tell, told) = mpsc::channel();
+        (Awaited(Arc::new(Mutex::new(State::Waiting)), tell), told)
+    }
+
+    fn used(input_tokens: u64) -> Usage {
+        Usage {
+            input_tokens,
+            ..Usage::default()
+        }
+    }
+
+    /// A Turn that is stopped while its call waits counts what the sub-agent used and was denied
+    /// until then, as when the sub-agent ran within the Turn, and stops it.
+    #[test]
+    fn a_stopped_turn_counts_what_its_sub_agent_used_and_was_denied() {
+        let (awaited, told) = awaited();
+        let (cancel, run) = (Cancel::default(), Cancel::default());
+        awaited.spent(&used(12));
+        let denied = ToolUse {
+            id: "denied".into(),
+            name: "Bash".into(),
+            input: serde_json::Map::new(),
+        };
+        let result = ToolResult::not_run(&denied.id, "No.");
+        awaited.answered(&denied, &result, &Report::Denied, Meta::Ordinary);
+        awaited.spent(&used(5));
+        cancel.cancel();
+        let within = wait(&told, &awaited, None, (&cancel, &run), &mut |_, _| {}).unwrap();
+        assert_eq!(within.used, used(17));
+        assert_eq!(within.denied, [denied]);
+        assert!(within.end.is_none() && run.is_cancelled() && !awaited.stopped_by_person());
+    }
+
+    /// The person's stop and the move come in one order: the first of them holds, so that the
+    /// stop is told by the call or by a notification, and never by both or neither.
+    #[test]
+    fn the_stop_and_the_move_of_a_sub_agent_hold_in_the_order_they_came() {
+        let (first, _told) = awaited();
+        assert!(first.stop_by_person());
+        assert!(!first.move_on() && first.ended_within() && !first.moved());
+        let (second, _told) = awaited();
+        assert!(second.move_on());
+        assert!(!second.stop_by_person() && !second.end(None) && second.moved());
+        // One that ended before is told by its report.
+        let (third, _told) = awaited();
+        assert!(third.end(Some(ToolResult::ran("call", "Report.", None))));
+        assert!(third.stop_by_person() && !third.stopped_by_person() && !third.move_on());
     }
 }

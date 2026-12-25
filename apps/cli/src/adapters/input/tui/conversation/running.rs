@@ -549,11 +549,14 @@ impl Running {
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
                 let shown = web_permission_text(content, false);
-                // A teammate that wanted a pane shows as the error it is
-                // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
-                Some(match tools::team::pane_refused(content) {
-                    true => format!("Error: {shown}"),
-                    false => shown.into_owned(),
+                Some(match content {
+                    // The person stopped the sub-agent alone (fixtures/background/
+                    // agent-switch-rows-120x40.json, row-x).
+                    INTERRUPTED => INTERRUPTION.to_owned(),
+                    // A teammate that wanted a pane shows as the error it is
+                    // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
+                    _ if tools::team::pane_refused(content) => format!("Error: {shown}"),
+                    _ => shown.into_owned(),
                 })
             } else {
                 // One that went on in the background replied before, too.

@@ -1,20 +1,28 @@
 //! The background switches and the shell's sub-agents (F12 R34): with
 //! RYUZI_DISABLE_BACKGROUND_TASKS every sub-agent runs within its call, and with
 //! RYUZI_AUTO_BACKGROUND_TASKS one in the foreground goes on in the background after the delay.
-//! The recorded cases are those of fixtures/background/agent-switches-120x40.json.
+//! The recorded cases are those of fixtures/background/agent-switches-120x40.json and, for the
+//! keys on the sub-agent's row and in its view, agent-switch-rows-120x40.json.
 
 use super::shell_offer::{answer, assert_row, offered, rows};
 use super::*;
 
 /// The recorded case `name`.
 fn case(name: &str) -> Value {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../../../../tests/fixtures/background/agent-switches-120x40.json"
-    ))
-    .unwrap();
-    let launches = fixture["launches"].as_array().unwrap();
-    let case = launches.iter().find(|launch| launch["case"] == name);
-    case.unwrap_or_else(|| panic!("no case {name}")).clone()
+    let fixtures = [
+        include_str!(
+            "../../../../../../../../tests/fixtures/background/agent-switches-120x40.json"
+        ),
+        include_str!(
+            "../../../../../../../../tests/fixtures/background/agent-switch-rows-120x40.json"
+        ),
+    ];
+    let mut launches = fixtures.into_iter().flat_map(|fixture| {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
+        fixture["launches"].as_array().unwrap().clone()
+    });
+    let case = launches.find(|launch| launch["case"] == name);
+    case.unwrap_or_else(|| panic!("no case {name}"))
 }
 
 /// The switches the recorded case sets, by the names Ryuzi gives them.
@@ -422,9 +430,10 @@ fn a_message_resumes_a_sub_agent_that_ended_within_its_call() {
     let case = case("auto-base");
     let mut turns = vec![queued(called(&case)), text("CHILD_REPORT")];
     turns.extend([text("CALL_DONE"), vec![], text("SENT")]);
-    turns.extend([text("REPORT_TWO"), text("TOLD")]);
+    turns.extend([vec![], text("TOLD")]);
     let mut provider = anthropic().turns(turns);
     let send = provider.hold_prompt("Go on.");
+    let resumed = provider.hold_prompt(ROW_MESSAGE);
     let mut boot = Boot::default();
     let (mut shell, record) = background_shell_from(&mut boot, provider, within());
     shell.prompt("Delegate it.");
@@ -432,10 +441,12 @@ fn a_message_resumes_a_sub_agent_that_ended_within_its_call() {
     let (result, _) = answer(&record.provider.requests(), id);
     let agent = regex::Regex::new(r"agentId: (\w+)").unwrap();
     let agent = agent.captures(&result).unwrap()[1].to_owned();
-    let message = serde_json::json!({"to": agent, "message": "MORE: look again."});
+    let message = serde_json::json!({"to": agent, "message": "MARKER_ROW: read it again."});
     send.send(vec![tool_call("toolu_send", "SendMessage", message)])
         .unwrap();
     shell.enter("Go on.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    resumed.send(text("REPORT_TWO")).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
     let requests = record.provider.requests();
     let Some(Message::User(notice)) = requests[6].messages.last() else {
@@ -470,4 +481,170 @@ fn a_nested_sub_agent_runs_within_its_call_with_the_disable_switch() {
     assert!(!error && result.contains("  BELOW_REPORT
 "), "{result}");
     assert_eq!(requests.len(), 5);
+}
+
+/// The shell shows the recorded rows `at` of the snapshot `label` where the recording has them,
+/// but for the product's name.
+fn assert_rows_at(shell: &Shell<'_>, case: &Value, label: &str, at: &[usize]) {
+    let steps = case["steps"].as_array().unwrap();
+    let step = steps.iter().find(|step| step["label"] == label).unwrap();
+    let screen = shell.screen();
+    for at in at {
+        let recorded = step["rows"][at.to_string()].as_str().unwrap_or_default();
+        let recorded = recorded.replace("should Claude", "should Ryuzi");
+        assert_eq!(screen[*at].trim_end(), recorded.trim_end(), "{label} {at}");
+    }
+}
+
+/// The shell of `case` once the sub-agent whose call waits for it was started and `keys` pressed.
+fn pressed<'a>(
+    boot: &'a mut Boot,
+    case: &Value,
+    keys: &[Key],
+) -> (Shell<'a>, ToolRecord, Sender<Vec<Content>>) {
+    let mut turns = vec![text("HELLO_DONE"), queued(called(case)), vec![]];
+    turns.extend([text("CALL_DONE"), text("MAIN_AFTER"), text("MORE")]);
+    let mut provider = anthropic().turns(turns);
+    let release = provider.hold_prompt(called(case)["input"]["prompt"].as_str().unwrap());
+    let setup = Setup {
+        switches: switches(case),
+        ..Setup::default()
+    };
+    let (mut shell, record) = background_shell_from(boot, provider, setup);
+    shell.prompt("Say hello.");
+    shell.enter("Delegate it.");
+    shell.wait(|_| record.provider.requests().len() == 3);
+    shell.wait(|s| !starting(&s.screen(), "  ◯ ").is_empty());
+    for key in keys {
+        shell.key(*key);
+    }
+    (shell, record, release)
+}
+
+/// The person's stop of a sub-agent whose call waits for it, with `x` on its row or with the
+/// second Escape in its view, answers that call as interrupted, and the Turn goes on: nothing
+/// tells of the stop later, no stopped row stays, and the view closes.
+#[test]
+fn a_waiting_sub_agent_stopped_alone_answers_its_call_and_the_turn_goes_on() {
+    let row = [Key::Down, Key::Down];
+    let view = [Key::Down, Key::Down, Key::Enter, Key::Esc];
+    for (name, keys, before, stop, after) in [
+        ("row-x", &row[..], "down-2", Key::Char('x'), "x"),
+        ("view-esc", &view[..], "view", Key::Esc, "esc-2"),
+    ] {
+        let case = case(name);
+        let mut boot = Boot::default();
+        let (mut shell, record, _release) = pressed(&mut boot, &case, keys);
+        match name {
+            "row-x" => assert_rows_at(&shell, &case, before, &[12, 15, 36, 38]),
+            _ => assert_rows_at(&shell, &case, before, &[7]),
+        }
+        shell.key(stop);
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+        let id = called(&case)["id"].as_str().unwrap();
+        let (result, error) = answer(&record.provider.requests(), id);
+        let recorded = &case["results"][0];
+        assert_eq!(result, recorded["content"].as_str().unwrap(), "{name}");
+        assert_eq!(error, recorded["isError"], "{name}");
+        for _ in 0..5 {
+            shell.tick(Instant::now());
+        }
+        assert!(!shell.conversation.busy(), "{name}: a notification");
+        assert_rows_at(&shell, &case, after, &[12, 14, 15, 16, 17, 37, 39]);
+        assert_eq!(shell.conversation.agent_count(), 0, "{name}");
+        assert!(shell.conversation.agent_view().is_none(), "{name}");
+        assert!(shell.conversation.agent_tasks().is_empty(), "{name}");
+        assert_eq!(shell.conversation.kept_agent_views(), 0, "{name}");
+        shell.prompt("Say more.");
+        assert_eq!(record.provider.requests().len(), 5, "{name}");
+        assert!(told_stops(&record).iter().all(|told| *told == 0), "{name}");
+    }
+}
+
+/// A sub-agent that ends within its call takes its row, the pointer on it and its open view with
+/// it.
+#[test]
+fn a_waiting_sub_agent_that_ended_leaves_no_view_and_no_pointer() {
+    let row = [Key::Down, Key::Down];
+    let view = [Key::Down, Key::Down, Key::Enter];
+    for (name, keys) in [("row-end", &row[..]), ("view-end", &view[..])] {
+        let case = case(name);
+        let mut boot = Boot::default();
+        let (mut shell, record, release) = pressed(&mut boot, &case, keys);
+        assert_eq!(
+            shell.conversation.agent_view().is_some(),
+            name == "view-end"
+        );
+        release.send(text("CHILD_REPORT")).unwrap();
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+        shell.tick(Instant::now());
+        assert_rows_at(&shell, &case, "ended", &[12, 14, 16, 17, 18, 37, 39]);
+        // A sub-agent that made no call shows none.
+        let done = "  ⎿ \u{a0}Done (";
+        let done = [&rows(&case, "ended"), &shell.screen()].map(|rows| {
+            let [row] = starting(rows, done)[..] else {
+                panic!("{name}: {rows:#?}");
+            };
+            row.contains("tool use")
+        });
+        assert_eq!(done, [false, false], "{name}");
+        assert_eq!(shell.conversation.kept_agent_views(), 0, "{name}");
+        // Neither a view nor a pointer takes the next key.
+        shell.key(Key::Char('y'));
+        assert_eq!(shell.composer.draft().text(), "y", "{name}");
+    }
+}
+
+/// The metadata beside the journal of a sub-agent that ran within its call are the recorded ones,
+/// whether it ended, the person stopped it alone or the Turn's stop took it along.
+#[test]
+fn the_metadata_of_a_waiting_sub_agent_are_a_foreground_ones() {
+    let row = [Key::Down, Key::Down, Key::Char('x')];
+    for (name, keys) in [("row-end", &[][..]), ("row-x", &row), ("esc", &[Key::Esc])] {
+        let case = case(name);
+        let scratch = Scratch::new(&format!("agent-switch-{name}"));
+        let mut boot = Boot::default();
+        let mut turns = vec![queued(called(&case)), vec![]];
+        turns.extend([text("CALL_DONE"), text("MORE")]);
+        let mut provider = anthropic().turns(turns);
+        let release = provider.hold_prompt(called(&case)["input"]["prompt"].as_str().unwrap());
+        let setup = Setup {
+            switches: switches(&case),
+            ..Setup::default()
+        };
+        let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
+        let writer = Writer::create(
+            scratch.0.join("session.jsonl"),
+            Path::new(r"D:\p\ws"),
+            Entrypoint::Shell,
+        );
+        let recorder = Recorder::new(Box::new(writer));
+        (shell.conversation).open_journal(recorder, &Reopened::default());
+        shell.enter("Delegate it.");
+        shell.wait(|_| record.provider.requests().len() == 2);
+        shell.wait(|s| !starting(&s.screen(), "  ◯ ").is_empty());
+        for key in keys {
+            shell.key(*key);
+        }
+        if keys.is_empty() {
+            release.send(text("CHILD_REPORT")).unwrap();
+        }
+        let folder = scratch.0.join("session/subagents");
+        let metadata = || -> Option<Value> {
+            let mut files = std::fs::read_dir(&folder).ok()?.map(|file| file.unwrap());
+            let file = files.find(|file| file.path().extension().is_some_and(|e| e == "json"))?;
+            serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()
+        };
+        shell.wait(|s| {
+            !s.conversation.busy() && metadata().is_some_and(|meta| meta["finished"] != false)
+        });
+        let (mut written, mut recorded) = (metadata().unwrap(), case["agentMetadata"].clone());
+        // The Model the test's Provider lists.
+        for meta in [&mut written, &mut recorded] {
+            for member in ["model", "pickedEffortModel"] {
+                assert!(meta[member].take().is_string(), "{name}: {member}");
+            }
+        }
+        assert_eq!(written, recorded, "{name}");
+    }
 }
