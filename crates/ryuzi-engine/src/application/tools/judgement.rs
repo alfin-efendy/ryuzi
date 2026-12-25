@@ -1032,7 +1032,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Replace grants in place so the policy editor and tool inventory see the
-    /// same launch settings as the next Turn.
+    /// same launch settings as the next Turn. `places` begin in the folder of the launch, so
+    /// the Session is in a worktree only when the launch made it with `-w`.
     pub fn restore_permissions(
         &mut self,
         policy: Policy,
@@ -1040,7 +1041,10 @@ impl<E: Effects> Actions<E> {
         service: web_search::Service,
     ) {
         self.proposed = None;
+        self.moved = None;
         let mut judged = self.judged();
+        let entered = judged.worktree.take();
+        judged.worktree = entered.filter(|entered| entered.launched_from.is_some());
         judged.policy = policy;
         judged.places = places;
         judged.web_search = service;

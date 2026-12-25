@@ -606,6 +606,32 @@ fn a_worktree_that_is_not_the_shells_own_stays_unasked() {
     assert!(exit(&mut shell).unwrap().worktree.is_none());
 }
 
+/// resume-away: a Session picked with /resume works in the folder of the launch, and the
+/// worktree the one before it entered stays as it is: /exit asks nothing about it and removes
+/// nothing, not even a clean one.
+#[test]
+fn a_picked_session_leaves_the_worktree_of_the_one_before_it() {
+    for see in [clean, dirty] {
+        let mut boot = Boot::default();
+        let mut shell = working(&mut boot, Vec::new());
+        shell.see_worktree = see;
+        assert_eq!(status_folder(&mut shell), TREE);
+        let scratch = Scratch::new("resume-away");
+        let picked = Opened {
+            id: "picked".into(),
+            recorder: cleared_journal(&scratch),
+            reopened: Reopened::default(),
+        };
+        let source = Resume::Picker("/resume".into());
+        assert!(shell
+            .resume_selected(source, Some(picked), |_, _| panic!("no question"))
+            .unwrap());
+        assert_eq!(status_folder(&mut shell), WORKSPACE);
+        let ending = exit(&mut shell).expect("no question about the worktree");
+        assert_eq!(ending.worktree, None);
+    }
+}
+
 /// classic-dirty-keep: the classic renderer prints the command before it asks, under its rule.
 #[test]
 fn the_classic_renderer_shows_the_command_above_the_question() {

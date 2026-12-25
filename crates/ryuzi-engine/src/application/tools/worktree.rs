@@ -693,6 +693,32 @@ mod tests {
         assert!(actions.worktree().is_none());
     }
 
+    /// resume-away: a Session picked with /resume works in the folder of the launch. The worktree
+    /// the one before it entered is not its own, and no request of it names that move. With -w
+    /// the folder of the launch is the worktree, which stays the shell's.
+    #[test]
+    fn a_picked_session_keeps_the_worktree_of_the_launch_alone() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let entered = entered_worktree(&mut actions);
+        actions.moved = Some(worktree::moved_in(&entered.path, &entered.original, true));
+        actions.restore_permissions(Policy::default(), places(), Default::default());
+        assert_eq!(actions.cwd(), entered.original);
+        assert_eq!(actions.worktree(), None);
+        assert_eq!(actions.take_moved(), None);
+
+        let launched = worktree::Session {
+            made_from: None,
+            launched_from: entered.made_from.clone(),
+            ..entered
+        };
+        actions.started_in_worktree(launched.clone());
+        let mut there = places();
+        there.working[0] = launched.path.clone();
+        actions.restore_permissions(Policy::default(), there, Default::default());
+        assert_eq!(actions.worktree(), Some(launched));
+    }
+
     /// worktree-shell-120x40.json, deferredTools and tools: the shell offers both, as print mode
     /// does.
     #[test]

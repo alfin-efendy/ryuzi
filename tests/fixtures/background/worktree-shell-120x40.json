@@ -49,7 +49,7 @@
       "paths": "The worktree folder .claude\\worktrees\\<name>, the command name claude and the lock reason carry the comparator's name; Ryuzi's spellings are those of ADR 0087."
     }
   },
-  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands and /status; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change, no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
+  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands and /status; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change, no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. /resume leaves the worktree as it is. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
   "deferredTools": [
     "CronCreate",
     "CronDelete",
@@ -5414,6 +5414,187 @@
         "status": {}
       }
     },
+    "resume-away": {
+      "note": "/resume of another Session from a worktree: `!pwd` and /status show the launch folder, /exit asks nothing, and the worktree stays, clean as it is, with its lock.",
+      "prepare": "and an earlier launch with the prompt `First.`, `/rename first-session` and Ctrl+C twice, which `queue` and providerRequests count too",
+      "queue": [
+        {"text": "FIRST-DONE"},
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {"text": "ENTERED-DONE"},
+        {"text": "SHELL-DONE"},
+        {"text": "SPARE-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+      "runs": 1,
+      "runPathCells": 72,
+      "providerRequests": 5,
+      "steps": [
+        {
+          "label": "enter",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {verb} for {time} · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "resume",
+          "input": [{"text": "/resume first-session"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First.",
+            "8": "● FIRST-DONE",
+            "10": "✻ {verb} for {time} · done {clock}",
+            "12": "❯ /rename first-session",
+            "13": "  ⎿  Session renamed to: first-session",
+            "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────── first-session ─",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "pwd",
+          "input": [{"text": "!pwd"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First.",
+            "8": "● FIRST-DONE",
+            "10": "✻ {verb} for {time} · done {clock}",
+            "12": "❯ /rename first-session",
+            "13": "  ⎿  Session renamed to: first-session",
+            "15": "! pwd",
+            "16": "  ⎿  {runPosix}/ws",
+            "18": "● SHELL-DONE",
+            "20": "✻ {verb} for {time} · done {clock}",
+            "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────── first-session ─",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "status",
+          "input": [{"text": "/status"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": "✻ {verb} for {time} · done {clock}",
+            "2": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "3": "  Settings  Status   Config   Usage   Stats",
+            "5": "  Version:                    2.1.337",
+            "6": "  Session name:               first-session",
+            "7": "  Session ID:                 {sessionId}",
+            "8": "  Session kind:               interactive",
+            "9": "  Peer address:               uds:\\\\.\\pipe\\LOCAL\\cc-msg-2aae46b6d652a8426d9cd7fe21cb8717",
+            "10": "  cwd:                        {run}\\ws",
+            "11": "  Auth token:                 none",
+            "12": "  API key:                    ANTHROPIC_API_KEY",
+            "13": "  Anthropic base URL:         http://127.0.0.1:54626",
+            "14": "  Proxy:                      http://127.0.0.1:9",
+            "16": "  Model:                      claude-opus-5-5",
+            "17": "  Setting sources:            User settings",
+            "18": "  Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL",
+            "19": "  Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL",
+            "20": "  Auto mode server:           Disabled",
+            "21": "  Features:                   some aren't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set, such as",
+            "22": "                              /advisor, /artifact-diagramming, /design, /design-login, /design-sync, /import,",
+            "23": "                              /skill-doctor: https://code.claude.com/docs/en/env-vars",
+            "25": "  System diagnostics",
+            "26": "  ⚠ Native installation exists but {run}\\.local\\bin",
+            "27": "    is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add",
+            "28": "    the path above. Then restart your terminal.",
+            "29": "  ⚠ Running native installation but config install method is 'not set'",
+            "30": "    Run `claude install` to update configuration",
+            "31": "  ⚠ claude command at {run}\\.local\\bin\\claude.exe",
+            "32": "    missing or broken ({run}\\.local\\bin does not",
+            "33": "    exist)",
+            "34": "    Run claude install to repair the installation.",
+            "36": "  ←/→ to switch · Esc to close"
+          }
+        },
+        {
+          "label": "status-closed",
+          "input": [{"keys": ["Escape"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First.",
+            "8": "● FIRST-DONE",
+            "10": "✻ {verb} for {time} · done {clock}",
+            "12": "❯ /rename first-session",
+            "13": "  ⎿  Session renamed to: first-session",
+            "15": "! pwd",
+            "16": "  ⎿  {runPosix}/ws",
+            "18": "● SHELL-DONE",
+            "20": "✻ {verb} for {time} · done {clock}",
+            "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────── first-session ─",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "question",
+          "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --worktree \"c12wt\" --resume {sessionId}"
+          },
+          "cursor": [3, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        }
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": [
+          "worktree {runSlash}/ws",
+          "HEAD {commit1}",
+          "branch refs/heads/main",
+          "",
+          "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+          "HEAD {commit1}",
+          "branch refs/heads/worktree-c12wt",
+          "locked claude session c12wt (pid {pid})",
+          ""
+        ],
+        "branches": ["main first", "worktree-c12wt first"],
+        "folders": {"c12wt": [".git", "README.md"]},
+        "status": {"c12wt": []}
+      }
+    },
     "background-dirty": {
       "note": "A background shell runs as well: only the worktree question appears; Keep stops the shell.",
       "queue": [
@@ -5545,5 +5726,5 @@
     }
   },
   "static": "Not recorded, from the source: the branch in the result row is bold and the path and Returned to line are dim (NO_COLOR hides both); the words of a worktree whose changes cannot be counted or whose folder is gone.",
-  "coverage": "One run per case, two of tools, dirty-escape and busy-clean, which agreed. Not covered: tmux choices, WorktreeCreate and WorktreeRemove hooks, a repository without git, and resuming in the worktree."
+  "coverage": "One run per case, two of tools, dirty-escape and busy-clean, which agreed. Not covered: tmux choices, WorktreeCreate and WorktreeRemove hooks, a repository without git, and a launch that resumes a Session in its worktree."
 }
