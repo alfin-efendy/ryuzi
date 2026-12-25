@@ -958,7 +958,7 @@ fn resize_with_a_draft_under_cmd() {
             keys("ctrl-j", &["Ctrl+J"]),
         ];
         // The second line is typed a word at a time, each word waited for: written in one piece
-        // after Ctrl+J, the program did not read it in most runs on a busy machine. The second
+        // after Ctrl+J, a busy machine showed it seconds late in most runs. The second
         // row of the draft holds the words in `fit`, the third the word after them.
         let fit = before[1].matches("wrap-me").count();
         steps.push(quick(text("second-0", "second line ")));
