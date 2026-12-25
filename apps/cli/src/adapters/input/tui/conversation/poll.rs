@@ -268,7 +268,8 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
-                Event::TakePrompts(reply) if input_pending => {
+                // A Session being left sends no further request here.
+                Event::TakePrompts(reply) if input_pending || self.leaving => {
                     running.handoff = Some(reply);
                     return true;
                 }

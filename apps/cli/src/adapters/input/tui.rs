@@ -103,6 +103,9 @@ struct Ending {
     spare_row: bool,
     /// Lines written where the shell's screen began, in place of `message`.
     block: Option<String>,
+    /// The short id of the Session the shell left for the agent view, which this process shows
+    /// next.
+    agents: Option<String>,
     worktree: Option<(crate::domain::worktree::Session, worktree_exit::Parting)>,
 }
 
@@ -112,6 +115,7 @@ fn quit(code: u8) -> Ending {
         message: Vec::new(),
         spare_row: false,
         block: None,
+        agents: None,
         worktree: None,
     }
 }

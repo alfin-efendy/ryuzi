@@ -579,9 +579,13 @@ pub enum Failure {
     Refused(String),
 }
 
-/// A launch the service acknowledged: the process id of the Session's worker.
+/// A launch the service acknowledged: the process id of the Session's worker, and the connection
+/// it was acknowledged on, open until this is dropped. The Session of a shell that becomes the
+/// agent view ([`background::Source::Left`]) starts only then.
 pub struct Accepted {
     pub worker: u32,
+    #[cfg(windows)]
+    _held: pipe::Connection,
 }
 
 /// The two keys of a profile's service: the nonce of its pipe names and the key every control

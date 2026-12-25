@@ -32,13 +32,19 @@ use super::{
 };
 use crate::adapters::input::cli::view_options::ViewOptions;
 use crate::adapters::output::{catalog, daemon, history, settings};
-use crate::domain::background::{shown as plain, started_in, Launch, Source};
+use crate::domain::background::{self, shown as plain, started_in, Launch, Source};
 use crate::domain::permission::{self, Mode};
+use crate::domain::removal::Consent;
 
 /// The composer's placeholder.
 const PLACEHOLDER: &str = "describe a task for a new session";
 /// What the empty view says below its sections, with Ryuzi's name (ADR 0003).
 const INTRODUCTION: &str = "A different way to work with Ryuzi: hand off a bigger task than you would chat through, and Ryuzi organizes it in the sections above so you know when it needs you.";
+/// What the view says above its sections while it stands in for the shell a person left, before
+/// what becomes of that shell's Session as the view exits (agent-view-actions-120x40.json, `idle`).
+const MOVED: &str = "Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and";
+/// The name of that Session while nothing names it (`empty`).
+const CURRENT: &str = "current session";
 /// How often the list is read again, so that ages and states move on.
 const REFRESH: Duration = Duration::from_secs(1);
 
@@ -72,14 +78,26 @@ impl Section {
     }
 }
 
-/// One listed Session: its job's short id, its name, its section, whether a Turn runs, whether a
-/// permission question waits for an answer, whether it was started in the view's Workspace, its
-/// job's detail, when its job was made, once it ended, when, and what its section sorts by, the
-/// latest first.
+/// What tells a Session from the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Known {
+    /// Its name, or the prompt it was started with.
+    Named,
+    /// Neither.
+    Unnamed,
+    /// Neither, and it waits for its first prompt ([`background::unstarted`]).
+    Unstarted,
+}
+
+/// One listed Session: its job's short id, its name, what it is known by, its section, whether a
+/// Turn runs, whether a permission question waits for an answer, whether it was started in the
+/// view's Workspace, its job's detail, when its job was made, once it ended, when, and what its
+/// section sorts by, the latest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
     short: String,
     name: String,
+    known: Known,
     section: Section,
     busy: bool,
     asks: bool,
@@ -134,6 +152,17 @@ impl Row {
         } else {
             (None, job["updatedAt"].as_u64())
         };
+        let given = |key: &str| job[key].as_str().is_some_and(|text| !text.is_empty());
+        let known = match () {
+            _ if background::unstarted(job) => Known::Unstarted,
+            _ if ["name", "displayIntent", "intent"].into_iter().any(given) => Known::Named,
+            _ => Known::Unnamed,
+        };
+        // One that waits for its first prompt shows its folder (agent-view-actions-120x40.json,
+        // `shell-empty`).
+        let folder = (section == Section::NeedsInput && known == Known::Unstarted)
+            .then(|| Path::new(job["cwd"].as_str()?).file_name()?.to_str())
+            .flatten();
         let name = if let Some(name) = job["name"].as_str().filter(|s| !s.is_empty()) {
             plain(name)
         } else {
@@ -152,11 +181,12 @@ impl Row {
         Row {
             short: entry["id"].as_str().unwrap_or_default().to_owned(),
             name,
+            known,
             section,
             busy,
             asks: entry["waitingFor"] == "permission prompt",
             here: false,
-            detail: plain(job["detail"].as_str().unwrap_or_default()),
+            detail: plain(folder.or(job["detail"].as_str()).unwrap_or_default()),
             created,
             ended,
             order: order.unwrap_or(created),
@@ -258,6 +288,10 @@ struct AgentView {
     /// The Session opened last, or the one an attached Client came from with `/background`:
     /// Enter on its row returns.
     from: Option<String>,
+    /// The Session of the shell that became this view, which Escape returns to.
+    origin: Option<String>,
+    /// Whether that Session was opened from here, and so runs on after the view.
+    stays: bool,
     draft: Draft,
     cleared: Option<String>,
     notice: Notice,
@@ -278,6 +312,8 @@ impl AgentView {
             collapsed: BTreeSet::new(),
             opening: None,
             from: None,
+            origin: None,
+            stays: false,
             draft: Draft::default(),
             cleared: None,
             notice: Notice::None,
@@ -397,14 +433,29 @@ impl AgentView {
                     self.collapsed.insert(section);
                 }
                 self.settle();
+                Entered::Nothing
             }
-            Some(Selected::Job(short)) if self.rows.iter().any(|row| row.short == short) => {
-                self.opening = Some(short.clone());
-                return Entered::Open(short);
-            }
-            _ => {}
+            Some(Selected::Job(short)) => self.open(short),
+            None => Entered::Nothing,
         }
-        Entered::Nothing
+    }
+
+    /// Opens the Session `short`, once the list holds it.
+    fn open(&mut self, short: String) -> Entered {
+        if !self.rows.iter().any(|row| row.short == short) {
+            return Entered::Nothing;
+        }
+        self.opening = Some(short.clone());
+        Entered::Open(short)
+    }
+
+    /// Takes Escape without a draft: back to the Session of the shell that became this view,
+    /// while it is there. None leaves the view.
+    fn escape(&mut self) -> Option<Entered> {
+        let origin = self.origin.clone()?;
+        self.notice = Notice::None;
+        self.listed().iter().find(|row| row.short == origin)?;
+        Some(self.open(origin))
     }
 
     /// Whether `input` is for the view. While a Session opens, Escape and Ctrl+C give that up, an
@@ -447,6 +498,7 @@ impl AgentView {
     /// Takes the view back from the Session `short`, opened from here, with what it says of it.
     fn returned(&mut self, short: &str, notice: Notice) {
         self.opening = None;
+        self.stays |= self.origin.as_deref() == Some(short);
         self.from = Some(short.to_owned());
         self.selected = Some(Selected::Job(short.to_owned()));
         self.notice = notice;
@@ -471,13 +523,39 @@ impl AgentView {
         }
     }
 
+    /// The Session of the shell that became this view, when it ends with it: one that still waits
+    /// for its first prompt and was not opened since (agent-view-actions-120x40.json,
+    /// `shell-ends`).
+    fn ends(&self) -> Option<&str> {
+        let origin = self.origin.as_deref().filter(|_| !self.stays)?;
+        let mut rows = self.rows.iter();
+        rows.any(|row| row.short == origin && row.known == Known::Unstarted)
+            .then_some(origin)
+    }
+
+    /// What the row above the sections says of the Session of the shell that became this view.
+    fn moved(&self) -> String {
+        let fate = match self.ends() {
+            Some(_) => "ends it",
+            None => "it keeps running",
+        };
+        format!("{MOVED} {fate}")
+    }
+
+    /// The name `row` shows.
+    fn name<'a>(&self, row: &'a Row) -> &'a str {
+        match self.origin.as_ref() == Some(&row.short) && row.known != Known::Named {
+            true => CURRENT,
+            false => &row.name,
+        }
+    }
+
     /// The Sessions that keep running after the view exits, those a filter leaves out included
     /// (agents-filters-120x40.json, `agents-cwd` `exit-1`).
     fn running(&self) -> usize {
-        let listed = self.listed();
-        listed
-            .iter()
-            .filter(|row| row.section != Section::Completed)
+        let ends = self.ends();
+        (self.listed().iter())
+            .filter(|row| row.section != Section::Completed && ends != Some(&row.short))
             .count()
             + self.elsewhere
     }
@@ -576,6 +654,19 @@ impl AgentView {
     }
 }
 
+/// The console title: the Sessions that wait for their person before the view's name
+/// (chunk-d49htyb6.js `sp`).
+fn title(view: &AgentView) -> String {
+    let rows = view.listed();
+    let waiting = (rows.iter())
+        .filter(|row| row.section == Section::NeedsInput)
+        .count();
+    match waiting {
+        0 => format!("{COMMAND} agents"),
+        _ => format!("{waiting} awaiting input · {COMMAND} agents"),
+    }
+}
+
 /// The view's screen of `width` by `height` cells at `now` (milliseconds since the epoch for the
 /// ages, an instant for the notices), one string per row without trailing spaces.
 fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) -> Vec<String> {
@@ -591,8 +682,17 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         format!("{} New sessions: {}", LOGO[1], view.new_sessions),
     );
     put(3, format!("{} {}", LOGO[2], view.counts()));
-    // The body runs from row 5 to the blank row above the composer's first rule.
+    // The body runs from row 5, or below the row on the shell's Session, to the blank row above
+    // the composer's first rule.
     let end = height.saturating_sub(5);
+    let mut top = 5;
+    if view.origin.is_some() {
+        put(
+            top,
+            format!("  {}", view::cut(&view.moved(), width.saturating_sub(4))),
+        );
+        top += 2;
+    }
     let listed = view.listed();
     // The sections with their descriptions and the introduction, while there is little to list.
     let guide = view.draft.is_empty() && (listed.is_empty() || view.alone());
@@ -601,7 +701,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         true => "❯ ",
         false => "  ",
     };
-    let names = (listed.iter()).map(|row| wrap::cells(&row.name)).max();
+    let names = (listed.iter()).map(|row| wrap::cells(view.name(row))).max();
     let names = names.unwrap_or_default().max(12).min(40.max(width / 3));
     let frame = spinner_frame(
         at.saturating_duration_since(view.opened),
@@ -637,23 +737,24 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
             }
             let opening = (view.opening.as_ref() == Some(&row.short)).then(|| row.opening());
             let row = opening.as_ref().unwrap_or(row);
-            body.push(entry(row, mark(selected), names, width, now, frame));
+            let name = view.name(row);
+            body.push(entry(row, name, mark(selected), names, width, now, frame));
         }
     }
     if guide {
         let introduction = wrap::words(INTRODUCTION, width.saturating_sub(4));
         let first = end.saturating_sub(introduction.len());
-        if first >= 5 + body.len() {
+        if first >= top + body.len() {
             for (offset, line) in introduction.into_iter().enumerate() {
                 put(first + offset, format!("  {line}"));
             }
         }
     }
     // A list longer than the screen moves up as far as the selected row needs.
-    let room = end.saturating_sub(5);
+    let room = end.saturating_sub(top);
     let above = (marked + 1).saturating_sub(room);
     for (offset, line) in body.into_iter().skip(above).enumerate().take(room) {
-        put(5 + offset, line);
+        put(top + offset, line);
     }
     let rule = "─".repeat(width);
     put(height.saturating_sub(4), rule.clone());
@@ -670,10 +771,18 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     rows
 }
 
-/// A Session's row: the selection mark, its glyph, its name padded to `names` cells and its
+/// A Session's row: the selection mark, its glyph, its `name` padded to `names` cells and its
 /// detail, with its age at the right edge of `width` (agents-filters-120x40.json); a detail too
 /// long for the row is cut with an ellipsis (agent-view-open-120x40.json, `given-up`).
-fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: char) -> String {
+fn entry(
+    row: &Row,
+    name: &str,
+    mark: &str,
+    names: usize,
+    width: usize,
+    now: u64,
+    frame: char,
+) -> String {
     let age = row.age(now);
     let names = names.min(width.saturating_sub(6 + age.len()));
     if names == 0 {
@@ -686,7 +795,7 @@ fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: cha
             .take(width)
             .collect();
     }
-    let name = view::cut(&row.name, names);
+    let name = view::cut(name, names);
     let padding = " ".repeat(names.saturating_sub(wrap::cells(&name)));
     let left = format!("{mark}{} {name}{padding}  ", row.glyph(frame));
     let room = width.saturating_sub(wrap::cells(&left) + age.len());
@@ -726,18 +835,30 @@ fn named(options: &ViewOptions) -> Vec<String> {
 /// `agents` on a terminal: the view of the profile's Sessions under `cwd`, dispatching with
 /// `options`, until two Ctrl+C or an Escape with an empty composer end it with status 0.
 pub fn open(cwd: Option<String>, options: ViewOptions) -> ExitCode {
-    shown(cwd, None, options)
+    show(cwd, None, false, options)
 }
 
 /// The view an attached Client of the Session `short` goes to with `/background`, that Session
 /// selected (fixtures/background/slash-background-120x40.json, `idle`). The Client is the view's
 /// from then on (agent-view-open-120x40.json, `attached`).
 pub fn from_session(short: &str) -> ExitCode {
-    shown(None, Some(short), ViewOptions::default())
+    show(None, Some(short), false, ViewOptions::default())
 }
 
-/// Shows the view and attaches this Client to each Session it opens, until the view ends.
-fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> ExitCode {
+/// The view a shell becomes when its person leaves it with Left, its Session `short` selected
+/// (agent-view-actions-120x40.json, `idle`).
+pub(super) fn from_shell(short: &str) -> ExitCode {
+    show(None, Some(short), true, ViewOptions::default())
+}
+
+/// Shows the view and attaches this Client to each Session it opens, until the view ends. The
+/// Session `from` was open before it, in this process's shell with `shell`.
+fn show(
+    cwd: Option<String>,
+    from: Option<&str>,
+    shell: bool,
+    mut options: ViewOptions,
+) -> ExitCode {
     let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
         return cli::unsupported();
     };
@@ -764,6 +885,7 @@ fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> E
         view.reduced_motion = settings::reduced_motion(&workspace);
         if let Some(short) = from {
             view.returned(short, Notice::None);
+            view.origin = shell.then(|| short.to_owned());
         }
         let dispatches = mpsc::channel();
         loop {
@@ -777,6 +899,12 @@ fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> E
             );
             console.close(&[], false)?;
             let Some(short) = ran? else {
+                if let Some(short) = view.ends() {
+                    let job = daemon::job(&profile, short);
+                    if job.is_some_and(|job| background::unstarted(&job)) {
+                        daemon::remove(&profile, short, &Consent::default());
+                    }
+                }
                 return Ok(0);
             };
             // The console's reader leaves its input to the Client of the Session.
@@ -917,7 +1045,7 @@ fn run(
     (sender, answers): &(mpsc::Sender<Answer>, mpsc::Receiver<Answer>),
 ) -> io::Result<Option<String>> {
     console.enter_alternate()?;
-    terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
+    let mut titled = String::new();
     let mut terminal = Terminal::new(backend())?;
     let mut refreshed: Option<Instant> = None;
     loop {
@@ -956,6 +1084,11 @@ fn run(
             refreshed = Some(now);
         }
         let at_ms = process::now_ms();
+        let named = title(view);
+        if named != titled {
+            terminal::write(&terminal::title(&named))?;
+            titled = named;
+        }
         terminal.draw(|frame| {
             let area = frame.area();
             let rows = screen(view, area.width.into(), area.height.into(), at_ms, now);
@@ -975,7 +1108,11 @@ fn run(
                 Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(None),
                 _ => view.notice = Notice::Exit(now),
             },
-            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(None),
+            Input::Key(Key::Esc) if view.draft.is_empty() => match view.escape() {
+                Some(Entered::Open(short)) => wake(profile, short, sender, console.waker()),
+                Some(_) => {}
+                None => return Ok(None),
+            },
             Input::Key(Key::Esc) => match view.notice {
                 Notice::Clear(since) if now < since + EXIT_WINDOW => {
                     view.cleared = Some(view.draft.text());
@@ -1055,6 +1192,7 @@ fn dispatch(
     let row = Row {
         short: launch.short().to_owned(),
         name: prompt_name(&plain(&prompt)),
+        known: Known::Named,
         section: Section::Working,
         busy: true,
         asks: false,
@@ -1076,7 +1214,7 @@ fn dispatch(
 }
 
 /// Starts the profile's service when none runs and hands it `launch`; why not, in Ryuzi's words.
-pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String> {
+pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<daemon::Accepted, String> {
     if !crate::workspace_trusted() {
         return Err(format!(
             "Workspace not trusted. Run `{COMMAND}` in {} once and accept the trust prompt, then retry.",
@@ -1085,7 +1223,7 @@ pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String>
     }
     let profile = daemon::Profile::current().ok_or("no profile folder")?;
     cli::background::start_service(&profile, workspace, || {})
-        .and_then(|()| daemon::dispatch(&profile, launch).map(drop))
+        .and_then(|()| daemon::dispatch(&profile, launch))
         .map_err(cli::background::failed)
 }
 
@@ -1246,6 +1384,7 @@ mod tests {
                     "new-row" => view.pending.push(Row {
                         short: "0c12c12c".into(),
                         name: "ok".into(),
+                        known: Known::Named,
                         section: Section::Working,
                         busy: false,
                         asks: false,
@@ -1280,6 +1419,7 @@ mod tests {
             let row = Row {
                 short: "0c12c12c".into(),
                 name: prompt.into(),
+                known: Known::Named,
                 section: Section::Working,
                 busy: false,
                 asks: false,
@@ -1319,6 +1459,7 @@ mod tests {
         Row {
             short: short.into(),
             name: name.into(),
+            known: Known::Named,
             section,
             busy: detail == "starting…",
             asks: section == Section::NeedsInput,
@@ -1895,6 +2036,7 @@ mod tests {
         let short = Row {
             short: "0c12c12c".into(),
             name: "ok".into(),
+            known: Known::Named,
             section: Section::Working,
             busy: false,
             asks: false,
@@ -1907,6 +2049,7 @@ mod tests {
         let second = Row {
             short: "1d23d23d".into(),
             name: "BG_FILTER_ACTIVE".into(),
+            known: Known::Named,
             section: Section::Working,
             busy: true,
             asks: false,

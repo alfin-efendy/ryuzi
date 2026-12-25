@@ -1153,3 +1153,107 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
     taken(&screen, &request);
     bench.owned.end();
 }
+
+/// Runs the shell with `args` through `steps`, leaves it for the agent view with Left, runs
+/// `check` while the view shows, and ends the view.
+fn left_for_the_view(
+    bench: &Bench,
+    args: &[&str],
+    mut steps: Vec<Step>,
+    more: Vec<Step>,
+    mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    steps.push(shell::quick(keys("left-key", &["Left"])));
+    steps.extend(more);
+    steps.push(checkpoint(wait_for("view", "enter to return")));
+    steps.extend(shell::exit_by_ctrl_c_twice());
+    let mut owned = Owned {
+        profile: bench.term.profile.clone(),
+        recorded: Vec::new(),
+        readers: Vec::new(),
+    };
+    let capture = bench.term.launch_observed(
+        args,
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &bench.extra(),
+        |record| {
+            if record["label"].str() == "view" {
+                owned.record();
+                check();
+                owned.record();
+            }
+        },
+    );
+    assert_eq!(capture.exit_code(), 0);
+    (capture, owned)
+}
+
+/// agent-view-actions-120x40.json, `shell-busy`: Left while a Turn runs opens the view at once, and
+/// the background Session asks again for the unanswered prompt.
+#[test]
+fn left_while_a_turn_runs_asks_again_in_the_background() {
+    let bench = scripted(&["HELD-DONE", "SECOND-DONE"], &["--manual-ticks"]);
+    let steps = vec![
+        ready(),
+        text("hello-type", "Say hello."),
+        keys("hello-enter", &["Enter"]),
+        wait_for("running", "esc to interrupt"),
+    ];
+    let mut seen = None;
+    let (_, owned) = left_for_the_view(&bench, &[], steps, vec![], || {
+        let session = wait_for_value(Duration::from_secs(60), "the background request", || {
+            (main_requests(&bench.mock).len() == 2).then_some(())?;
+            let entries = listed(&bench, &["agents", "--json", "--all"]);
+            let entry = (entries.into_iter()).find(|entry| entry["kind"] == "background")?;
+            Some(entry["sessionId"].as_str()?.to_owned())
+        });
+        seen = Some(wait_for_value(
+            Duration::from_secs(60),
+            "the background reply",
+            || {
+                bench.mock.tick(6);
+                let (_, text) = bench.journal(&session)?;
+                text.contains("SECOND-DONE").then_some(text)
+            },
+        ));
+    });
+    let fork = seen.expect("the check ran");
+    assert!(!fork.contains("HELD-DONE"), "{fork}");
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(conversation(&requests[1]), [said("user", "Say hello.")]);
+    owned.end();
+}
+
+/// agent-view-actions-120x40.json, `shell-tool`: Left while a call runs says that it waits; once
+/// the call has ended the view opens, and the background Session goes on with its result. The shell
+/// sends no request after it.
+#[test]
+fn left_while_a_call_runs_takes_its_result_to_the_view() {
+    let bench = calling("ping -n 5 127.0.0.1", &["AFTER-TOOL"], &[]);
+    let steps = vec![
+        ready(),
+        text("run-type", "Run it."),
+        keys("run-enter", &["Enter"]),
+        wait_for("running", "ping -n 5"),
+    ];
+    let waits = "∷ Backgrounding after the current tool finishes…";
+    let more = vec![shell::quick(wait_for("waits", waits))];
+    let mut seen = None;
+    let args = ["--allowedTools", "Bash"];
+    let (capture, owned) = left_for_the_view(&bench, &args, steps, more, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        seen = Some(journal_with(&bench, &session, "AFTER-TOOL"));
+    });
+    assert!(has_row(capture.screen("waits"), waits));
+    let fork = seen.expect("the check ran");
+    assert_eq!(fork.matches("\"tool_result\"").count(), 1, "{fork}");
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(conversation(&requests[1]), [said("user", "Run it.")]);
+    assert_eq!(tool_blocks(&requests[1]), ["tool_use", "tool_result"]);
+    owned.end();
+}

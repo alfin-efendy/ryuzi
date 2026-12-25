@@ -70,13 +70,24 @@ pub fn running(profile: &Profile) -> bool {
 
 /// Sends `message` with the control key on the profile's control pipe and returns the answer,
 /// read within `wait`.
-fn request(keys: &Keys, holder: &Holder, mut message: Value, wait: Duration) -> io::Result<Value> {
+fn request(keys: &Keys, holder: &Holder, message: Value, wait: Duration) -> io::Result<Value> {
+    ask(keys, holder, message, wait).map(|(answer, _)| answer)
+}
+
+/// [`request`], with the connection it was answered on, still open.
+fn ask(
+    keys: &Keys,
+    holder: &Holder,
+    mut message: Value,
+    wait: Duration,
+) -> io::Result<(Value, Connection)> {
     let mut connection = Connection::connect(&keys.pipe("control"), Instant::now() + LINE_WAIT)?;
     connection.verify(holder)?;
     message["auth"] = keys.control.clone().into();
     connection.send(&message)?;
     let line = connection.receive(Instant::now() + wait)?;
-    serde_json::from_str(&line).map_err(io::Error::other)
+    let answer = serde_json::from_str(&line).map_err(io::Error::other)?;
+    Ok((answer, connection))
 }
 
 /// Starts the profile's service of `origin` for a Client in `workspace` and waits until a service
@@ -150,8 +161,8 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
         .ok_or_else(|| Failure::Unreachable(io::Error::other("no service lock")))?;
     let keys = Keys::load(profile).map_err(Failure::Unreachable)?;
     let message = json!({"proto": 1, "op": "dispatch", "d": launch.to_json()});
-    let answer = match request(&keys, &holder, message, ACKNOWLEDGEMENT_WAIT) {
-        Ok(answer) => answer,
+    let (answer, connection) = match ask(&keys, &holder, message, ACKNOWLEDGEMENT_WAIT) {
+        Ok(answered) => answered,
         Err(error) if error.kind() == io::ErrorKind::TimedOut => {
             return Err(Failure::NoAcknowledgement)
         }
@@ -162,10 +173,15 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
     if fault("slow-client") {
         thread::sleep(Duration::from_secs(2));
     }
-    accepted(launch, &answer)
+    let worker = accepted(launch, &answer)?;
+    Ok(Accepted {
+        worker,
+        _held: connection,
+    })
 }
 
-fn accepted(launch: &Launch, answer: &Value) -> Result<Accepted, Failure> {
+/// The process id of the worker of `launch`, when `answer` acknowledges it.
+fn accepted(launch: &Launch, answer: &Value) -> Result<u32, Failure> {
     let worker = answer["pid"]
         .as_u64()
         .and_then(|pid| u32::try_from(pid).ok());
@@ -177,7 +193,7 @@ fn accepted(launch: &Launch, answer: &Value) -> Result<Accepted, Failure> {
                 && answer["short"] == launch.short()
                 && answer["sessionId"] == launch.session_id =>
         {
-            Ok(Accepted { worker })
+            Ok(worker)
         }
         _ => Err(Failure::Refused(
             answer["error"]
@@ -857,6 +873,11 @@ impl Service {
                     LINE_WAIT.as_millis() as u32,
                 )
             };
+        }
+        // A shell that becomes the agent view does not exit: it closes the pipe once its Turn
+        // writes no more to the conversation the Session takes.
+        if launch.source == background::Source::Left {
+            let _ = connection.receive(Instant::now() + LINE_WAIT);
         }
         drop(connection);
         #[cfg(feature = "testing")]
@@ -2071,7 +2092,7 @@ fn requested_launch(request: &Value) -> Result<Launch, String> {
     // A shell that hands its Session over sends its own launch options, and the agent view its
     // own, marked as the view's.
     let views = launch.source == background::Source::View && launch.dispatched();
-    if launch.source != background::Source::Slash && !views {
+    if !launch.source.hands_over() && !views {
         background::session_options(&launch.options)?;
     }
     trusted(&launch)?;

@@ -71,6 +71,7 @@ mod help;
 mod help_recordings;
 mod highlighting;
 mod hooks;
+mod leaving;
 mod lifecycle_hooks;
 mod mcp_move;
 mod mcp_recordings;

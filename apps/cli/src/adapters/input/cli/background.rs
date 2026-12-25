@@ -251,13 +251,12 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
             Some(*prompt)
         }
         // A shell's launch options, read as that shell read them.
-        _ if conversation => {
+        _ => {
             shell_options(words).filter(|_| handed_words(words))?;
             carried = words.iter().map(|word| (*word).to_owned()).collect();
             options = Default::default();
             marked
         }
-        _ => return None,
     };
     Some(Invocation::Hosted {
         session_id: id.to_owned(),
@@ -1491,7 +1490,11 @@ mod tests {
         assert_eq!(taken(&fork), Some((prompt, false, model.clone(), 1)));
         let mut woken = vec!["--resume", id];
         woken.extend(options);
-        assert_eq!(taken(&woken), Some((None, false, model, 1)));
+        assert_eq!(taken(&woken), Some((None, false, model.clone(), 1)));
+        // One its shell left before any prompt has no conversation to take
+        // (agent-view-actions-120x40.json, `shell-empty`).
+        let unstarted = [&["--session-id", id][..], &options].concat();
+        assert_eq!(taken(&unstarted), Some((None, false, model, 1)));
         // Words no shell could have been launched with are not taken, nor a worktree: a resumed
         // Session works where its worker starts it.
         for refused in [&["--nonsense"][..], &["-w", "c12wt"]] {

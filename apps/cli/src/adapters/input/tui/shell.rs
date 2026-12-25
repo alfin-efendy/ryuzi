@@ -13,7 +13,7 @@ use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
-use super::conversation::{self, Conversation, PromptFrame};
+use super::conversation::{self, Conversation, HandedOff, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::grouped;
 use super::joined::Joined;
@@ -288,6 +288,10 @@ pub(super) struct Shown {
     opened: Vec<usize>,
     hover: Hover,
 }
+
+/// Why a Session with a draft stays in its shell (chunk-7efwbsvy.js `unsent-text`).
+const UNSENT: &str =
+    "you have unsent text in the input. Send it or clear it first (double-tap esc clears).";
 
 impl Shell<'_> {
     fn toggle_focus(&mut self, line: String) {
@@ -616,6 +620,14 @@ impl Shell<'_> {
                         skills.check(invocation, true);
                     }
                 }
+                return Vec::new();
+            }
+            // Left before any text leaves the Session for the agent view; in a draft it moves the
+            // cursor (fixtures/background/agent-view-actions-120x40.json, `empty` and `idle`).
+            Input::Key(Key::Left)
+                if self.composer.draft().is_empty() && self.conversation.opens_agents() =>
+            {
+                self.leave_for_agents();
                 return Vec::new();
             }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
@@ -1526,6 +1538,32 @@ impl Shell<'_> {
             &self.workspace,
             &mut self.transcript,
         );
+    }
+
+    /// Leaves the Session for the agent view. Queued commands and a draft, begun while a tool
+    /// call was waited for, would not go with the Session a shell hands over, so they keep the
+    /// shell here (chunk-7efwbsvy.js `queued-commands` and `unsent-text`).
+    pub(super) fn leave_for_agents(&mut self) {
+        let waiting = self.queue.len();
+        let kept = match waiting {
+            _ if self.conversation.hosted => None,
+            0 if self.composer.draft().is_empty() => None,
+            0 => Some(UNSENT.to_owned()),
+            1 => Some("1 queued command would be lost. Run or clear it first.".to_owned()),
+            _ => Some(format!(
+                "{waiting} queued commands would be lost. Run or clear them first."
+            )),
+        };
+        if let Some(why) = kept {
+            self.conversation.leaving = false;
+            let kept = Entry::Notice(format!("Cannot open agents — {why}"));
+            if self.transcript.last() != Some(&kept) {
+                self.transcript.push(kept);
+            }
+            return;
+        }
+        self.conversation
+            .leave_for_agents(&self.session, &self.workspace, &mut self.transcript);
     }
 
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
@@ -2841,10 +2879,18 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
-            // The service holds the handed-over Session: the shell ends under its block.
-            if let Some(block) = self.conversation.handed_off(&mut self.transcript) {
+            if self.conversation.leaves_now() {
+                self.leave_for_agents();
+            }
+            // The service holds the handed-over Session: the shell ends.
+            if let Some(handed) = self.conversation.handed_off(&mut self.transcript) {
+                let (block, agents) = match handed {
+                    HandedOff::Block(block) => (Some(block), None),
+                    HandedOff::View(short) => (None, Some(short)),
+                };
                 return Ok(Ending {
-                    block: Some(block),
+                    block,
+                    agents,
                     ..quit(0)
                 });
             }

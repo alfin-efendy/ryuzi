@@ -117,6 +117,7 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use hand_over::HandedOff;
 pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
@@ -214,6 +215,8 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// Whether the Session is being left for the agent view, once its running tool call ends.
+    pub(super) leaving: bool,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
@@ -2002,6 +2005,7 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            leaving: false,
             job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
@@ -2605,6 +2609,12 @@ impl Conversation {
     /// Takes the way to the agent view out of the footer.
     pub(super) fn turn_off_agent_view(&mut self) {
         self.agents.view_off = true;
+    }
+
+    /// Whether Left before any text leaves the Session for the agent view: not with that view
+    /// switched off or below a panel.
+    pub(super) fn opens_agents(&self) -> bool {
+        !self.agents.view_off && !self.modal()
     }
 
     /// Draws the frame in `theme`.
