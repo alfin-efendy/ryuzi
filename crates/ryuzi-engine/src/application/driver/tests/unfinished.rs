@@ -68,30 +68,22 @@ fn steered(
     (seen, result.unwrap().expect("a Turn with Actions"), spent)
 }
 
-/// The batch before a reply that is gone on from is still the last one, and is not summarized
-/// again with the next request. The batch after it is, also when its call has the same ID.
-#[test]
-fn a_batch_is_summarized_once() {
+/// A chat whose main Model gives the replies `turns`, stopped as `ends` says, and whose helper
+/// Model takes its replies from them too.
+fn summarizing(
+    turns: Vec<Vec<Content>>,
+    ends: &[Option<Unfinished>],
+) -> (Arc<Recording>, Chat, Options) {
     let inner = Recording::new(
         "anthropic",
         "Anthropic",
         &["main-model", "helper-model"],
         Some("main-model"),
     );
-    let says = |words| vec![text(words)];
-    let inner = inner.turns(vec![
-        vec![glob()],
-        says("Listed files"),
-        says("Now the report."),
-        says("Again."),
-        vec![glob()],
-        says("Listed files again"),
-        says("Done."),
-    ]);
-    let inner = inner.shared();
+    let inner = inner.turns(turns).shared();
     let provider = Steered {
         inner: inner.clone(),
-        ends: Mutex::new([None, Some(Unfinished::NoCall), Some(Unfinished::NoCall)].into()),
+        ends: Mutex::new(ends.iter().copied().collect()),
     };
     let store = Memory::default().with("anthropic", Credential::api_key("synthetic"));
     let mut chat = Chat::new(
@@ -100,17 +92,99 @@ fn a_batch_is_summarized_once() {
     )
     .with_anthropic_fetch_model(Some("helper-model".into()));
     chat.login("anthropic").unwrap();
-    let mut handle = Handle::new(environment());
     let options = Options {
         tool_use_summaries: true,
         ..Options::default()
     };
+    (inner, chat, options)
+}
+
+/// How many summaries `seen` tells of.
+fn summaries(seen: &[String]) -> usize {
+    let told = |event: &&String| event.starts_with("ToolUseSummary");
+    seen.iter().filter(told).count()
+}
+
+/// The batch before a reply that is gone on from is still the last one, and is not summarized
+/// again with the next request. The batch after it is, also when its call has the same ID.
+#[test]
+fn a_batch_is_summarized_once() {
+    let says = |words| vec![text(words)];
+    let turns = vec![
+        vec![glob()],
+        says("Listed files"),
+        says("Now the report."),
+        says("Again."),
+        vec![glob()],
+        says("Listed files again"),
+        says("Done."),
+    ];
+    let ends = [None, Some(Unfinished::NoCall), Some(Unfinished::NoCall)];
+    let (inner, mut chat, options) = summarizing(turns, &ends);
+    let mut handle = Handle::new(environment());
     let actions = print_actions(&Ran::default());
     let (seen, result, _, _) = limited(&mut handle, &mut chat, "report", actions, options);
     assert_eq!(result.unwrap().unwrap().reply.text, "Done.");
-    let told = |event: &&String| event.starts_with("ToolUseSummary");
-    assert_eq!(seen.iter().filter(told).count(), 2, "{seen:?}");
+    assert_eq!(summaries(&seen), 2, "{seen:?}");
     assert_eq!(inner.requests().len(), 7);
+}
+
+/// A Stop hook that blocks once.
+#[derive(Default)]
+struct BlocksOnce {
+    blocked: bool,
+}
+
+impl PromptHooks for BlocksOnce {
+    fn run(
+        &mut self,
+        input: &Input<'_>,
+        _: &Interrupt,
+        _: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        let mut responses = Responses::default();
+        if matches!(input.hook, Hook::Stop { .. }) && !std::mem::replace(&mut self.blocked, true) {
+            responses.blocks.push("Look again.".into());
+        }
+        Ok(responses)
+    }
+}
+
+/// So is the batch after a Stop hook's block, whose call has the ID and the place of the one
+/// before the block.
+#[test]
+fn a_batch_after_a_stop_hooks_block_is_summarized() {
+    let says = |words| vec![text(words)];
+    let turns = vec![
+        vec![glob()],
+        says("Listed files"),
+        says("One."),
+        vec![glob()],
+        says("Listed files again"),
+        says("Two."),
+    ];
+    let (inner, mut chat, options) = summarizing(turns, &[]);
+    let hooks = SessionHooks::new(
+        BlocksOnce::default(),
+        PathBuf::from(r"D:\p\profile"),
+        PathBuf::from(r"D:\p\ws"),
+        "session-one",
+    )
+    .turn(PathBuf::from("t.jsonl"), "prompt-1".into(), None);
+    let actions = print_actions(&Ran::default());
+    let mut turn = turn(
+        &mut chat,
+        "report",
+        Some((actions, Some(hooks))),
+        &Kept::default(),
+    );
+    turn.input.options = options;
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    assert_eq!(result.unwrap().unwrap().reply.text, "Two.");
+    assert_eq!(summaries(&seen), 2, "{seen:?}");
+    assert_eq!(inner.requests().len(), 6);
 }
 
 /// A budget that a refused reply reaches keeps the reply as the next request would have: without

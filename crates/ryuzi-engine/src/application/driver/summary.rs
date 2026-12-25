@@ -9,7 +9,7 @@ use crate::domain::session::Message;
 /// prompt that asks the helper Model to summarize it.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Batch {
-    /// Where its reply stands among the Turn's messages: a Provider can give the calls of two
+    /// Where its reply stands among the messages added: a Provider can give the calls of two
     /// replies the same IDs.
     pub at: usize,
     pub ids: Vec<String>,

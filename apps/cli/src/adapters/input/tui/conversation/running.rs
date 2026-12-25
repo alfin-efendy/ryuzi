@@ -400,6 +400,11 @@ impl Running {
                 // The rest of a call it cut does not come.
                 self.call.take_if(|call| call.phase == Phase::Streaming);
                 self.collapse_call(transcript);
+                // Nor does the end of a thinking block.
+                if let Some(thinking) = &mut self.thinking {
+                    let took = now.saturating_duration_since(self.started);
+                    thinking.stopped.get_or_insert(took);
+                }
                 // A withdrawn reply stays on the screen alone ([`Unfinished::kept`]), and so does
                 // the text a refusal cut before its block ended.
                 let kept = match why {

@@ -16,8 +16,12 @@ enum End {
     RefusedInCall,
     /// Refused while a text was streaming, which the reply then does not hold.
     RefusedInText,
+    /// Refused while its thinking was streaming.
+    RefusedInThinking,
     /// Withdrawn: it stopped for a tool call and holds none.
     NoCall,
+    /// Withdrawn while its thinking was streaming.
+    NoCallInThinking,
     /// Its text arrives, but not its end until the gate opens or the Turn is interrupted.
     Held,
 }
@@ -55,7 +59,12 @@ impl Provider for Steered {
         let mut reply = self.provider.stream(request, key, delta, event, stop)?;
         match end {
             End::Finished => {}
-            End::NoCall => reply.stop_reason = Some("tool_use".into()),
+            End::NoCall | End::NoCallInThinking => {
+                if end == End::NoCallInThinking {
+                    thinks(delta);
+                }
+                reply.stop_reason = Some("tool_use".into());
+            }
             End::Held => {
                 while !self.open.load(Ordering::SeqCst) {
                     if stop.is_set() {
@@ -64,10 +73,11 @@ impl Provider for Steered {
                     thread::sleep(Duration::from_millis(2));
                 }
             }
-            End::Refused | End::RefusedInCall | End::RefusedInText => {
+            End::Refused | End::RefusedInCall | End::RefusedInText | End::RefusedInThinking => {
                 match end {
                     End::RefusedInCall => delta(Delta::ToolStart("Bash".into())),
                     End::RefusedInText => delta(Delta::Text("Open half".into())),
+                    End::RefusedInThinking => thinks(delta),
                     _ => {}
                 }
                 reply.refused = true;
@@ -76,6 +86,12 @@ impl Provider for Steered {
         }
         Ok(reply)
     }
+}
+
+/// Streams a thinking block that does not end.
+fn thinks(delta: &mut dyn FnMut(Delta)) {
+    delta(Delta::BlockStart { thinking: true });
+    delta(Delta::Thinking("Withheld.".into()));
 }
 
 /// A shell whose Provider's replies end as told, with what a test reads and steers of it.
@@ -268,6 +284,56 @@ fn the_notice_stands_below_the_calls_before_it() {
         assert!(at("Alpha.") < at("Ran 1 shell command"), "{screen}");
         assert!(at("Ran 1 shell command") < at("response above"), "{screen}");
         assert!(at("response above") < at("The report."), "{screen}");
+    }
+}
+
+/// A reply that stopped in the middle of its thinking leaves the rows of the next one in their
+/// order: the end of that one's text is not taken for the end of the thinking.
+#[test]
+fn a_cut_thinking_block_leaves_the_next_reply_in_order() {
+    for end in [End::RefusedInThinking, End::NoCallInThinking] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let call = bash_call("t1", "echo a", "Print a marker");
+        let turns = vec![
+            vec![],
+            vec![Content::Text("Alpha.".into()), call],
+            text("The report."),
+        ];
+        let mut steering = steered(&mut boot, &journal, &[end], turns);
+        steering.shell.prompt("Report.");
+        let screen = drawn(&steering.shell);
+        let at = |text: &str| {
+            screen
+                .find(text)
+                .unwrap_or_else(|| panic!("{text}: {screen}"))
+        };
+        assert!(at("response above") < at("Alpha."), "{screen}");
+        assert!(at("Alpha.") < at("Ran 1 shell command"), "{screen}");
+        assert!(at("Ran 1 shell command") < at("The report."), "{screen}");
+    }
+}
+
+/// Nor does such a block take the text of the replies after it out of the history at Esc.
+#[test]
+fn an_interruption_keeps_the_text_after_a_cut_thinking_block() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let turns = vec![vec![], text("Whole."), text("Gamma")];
+    let ends = [End::NoCallInThinking, End::Refused, End::Held];
+    let mut steering = steered(&mut boot, &journal, &ends, turns);
+    steering.shell.enter("Report.");
+    steering.sees("continuing once");
+    // The third reply arrives; with its text taken for a thinking block's, the screen has no Gamma.
+    let provider = steering.provider.clone();
+    steering.shell.wait(|_| provider.requests().len() == 3);
+    for _ in 0..20 {
+        steering.shell.tick(Instant::now());
+        thread::sleep(Duration::from_millis(5));
+    }
+    let history = steering.interrupted(&journal);
+    for text in ["Whole.", "Gamma"] {
+        assert_eq!(history.matches(text).count(), 1, "{history}");
     }
 }
 

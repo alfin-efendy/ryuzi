@@ -937,16 +937,11 @@ impl<'a> Stream<'a> {
                     "the Provider returned a tool call without a unique ID and name".to_owned(),
                 ));
             }
-            let input = if call.arguments.trim().is_empty() {
-                Default::default()
-            } else {
-                match serde_json::from_str(&call.arguments) {
-                    Ok(input) => input,
-                    Err(_) if filtered => continue,
-                    Err(error) => {
-                        return Err(failed(format!("unreadable tool arguments: {error}")));
-                    }
-                }
+            let input = match serde_json::from_str(&call.arguments) {
+                Ok(input) => input,
+                Err(_) if filtered => continue,
+                Err(_) if call.arguments.trim().is_empty() => Default::default(),
+                Err(error) => return Err(failed(format!("unreadable tool arguments: {error}"))),
             };
             completed.push(kept(
                 &ToolUse {
@@ -1208,8 +1203,9 @@ mod tests {
         }
     }
 
-    /// A call the filter cut has half of its input and is left out, as on the other Providers. A
-    /// call before it and the text stay. For any other finish reason such a call is an error.
+    /// A call the filter cut has half of its input, or none, and is left out, as on the other
+    /// Providers. A call before it and the text stay. For any other finish reason half an input is
+    /// an error, and none is that of a call without arguments.
     #[test]
     fn a_call_that_the_filter_cut_is_left_out() {
         let call = |index: u8, id: &str, arguments: &str| {
@@ -1218,23 +1214,27 @@ mod tests {
                 json!([{"index": index, "id": id, "type": "function", "function": function}]);
             chunk(&format!(r#""tool_calls":{call}"#), "null")
         };
-        let cut = |finish: &str| {
+        let cut = |arguments: &str, finish: &str| {
             let events = [
                 chunk(r#""content":"Half""#, "null"),
                 call(0, "whole", r#"{"file_path":"a.txt"}"#),
-                call(1, "cut", r#"{"file_pa"#),
+                call(1, "cut", arguments),
                 chunk("", &format!("\"{finish}\"")),
             ];
             read(wire(&events), &mut |_| {})
         };
-        let reply = cut("content_filter").unwrap();
-        assert!(reply.refused);
-        let [Content::Text(text), Content::ToolUse(kept)] = reply.content.as_slice() else {
-            panic!("{:?}", reply.content);
-        };
-        assert_eq!((text.as_str(), kept.id.as_str()), ("Half", "whole"));
-        let error = format!("{:?}", cut("tool_calls").unwrap_err());
+        let half = r#"{"file_pa"#;
+        for arguments in [half, ""] {
+            let reply = cut(arguments, "content_filter").unwrap();
+            assert!(reply.refused);
+            let [Content::Text(text), Content::ToolUse(kept)] = reply.content.as_slice() else {
+                panic!("{:?}", reply.content);
+            };
+            assert_eq!((text.as_str(), kept.id.as_str()), ("Half", "whole"));
+        }
+        let error = format!("{:?}", cut(half, "tool_calls").unwrap_err());
         assert!(error.contains("unreadable tool arguments"), "{error}");
+        assert_eq!(cut("", "tool_calls").unwrap().content.len(), 3);
     }
 
     /// A stream that ends before its finish reason drops the Turn with the usage so far and the

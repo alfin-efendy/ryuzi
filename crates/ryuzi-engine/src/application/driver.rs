@@ -1525,34 +1525,33 @@ fn run<E: Effects>(
                             // The comparator asks for the batch's summary right after the
                             // batch, before the next request, and a failed or empty answer
                             // tells nothing (chunk-7pst6nva.js, emitToolUseSummaries).
-                            let summary = options
+                            let batch = options
                                 .tool_use_summaries
                                 .then(|| summary::last_batch(added))
-                                .flatten()
-                                .filter(|batch| {
-                                    let batch = Some((batch.at, batch.ids.clone()));
-                                    batch != std::mem::replace(&mut summarized, batch.clone())
+                                .flatten();
+                            // The first request after a Stop hook's block has no batch yet.
+                            let place = batch.as_ref().map(|batch| (batch.at, batch.ids.clone()));
+                            let told = std::mem::replace(&mut summarized, place);
+                            let summary = batch.filter(|_| summarized != told).and_then(|batch| {
+                                let helper =
+                                    outgoing.helper_for("tool-use-summary", &batch.prompt)?;
+                                let reply = helper.send(&ended).ok()?;
+                                let _ = spending().charge(
+                                    helper.recipient(),
+                                    &reply.model,
+                                    &reply.usage,
+                                );
+                                let summary = reply.text.trim();
+                                (!summary.is_empty()).then(|| Event::ToolUseSummary {
+                                    summary: summary.to_owned(),
+                                    ids: batch.ids,
+                                    model: ModelRef {
+                                        provider: helper.recipient().to_owned(),
+                                        id: reply.model,
+                                    },
+                                    usage: Box::new(reply.usage),
                                 })
-                                .and_then(|batch| {
-                                    let helper =
-                                        outgoing.helper_for("tool-use-summary", &batch.prompt)?;
-                                    let reply = helper.send(&ended).ok()?;
-                                    let _ = spending().charge(
-                                        helper.recipient(),
-                                        &reply.model,
-                                        &reply.usage,
-                                    );
-                                    let summary = reply.text.trim();
-                                    (!summary.is_empty()).then(|| Event::ToolUseSummary {
-                                        summary: summary.to_owned(),
-                                        ids: batch.ids,
-                                        model: ModelRef {
-                                            provider: helper.recipient().to_owned(),
-                                            id: reply.model,
-                                        },
-                                        usage: Box::new(reply.usage),
-                                    })
-                                });
+                            });
                             sent_main = true;
                             let reply = conversation(
                                 &mut outgoing,
