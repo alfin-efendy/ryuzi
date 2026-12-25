@@ -1307,7 +1307,7 @@ fn run<E: Effects>(
                 || actions.starts_workflow_agents()
                 || actions.starts_teammates();
             let sub_hooks = hooks.as_ref().map(TurnHooks::for_sub_agents);
-            let unknown = Arc::new(AtomicBool::new(false));
+            let over = Arc::new(AtomicBool::new(false));
             let launching = |outgoing: &Outgoing| {
                 if starts {
                     *lock(&session.launching) =
@@ -1317,7 +1317,7 @@ fn run<E: Effects>(
                             budget: options.budget.map(|limit| launcher::Budget {
                                 limit,
                                 turn: ended.clone(),
-                                unknown: unknown.clone(),
+                                over: over.clone(),
                             }),
                         });
                 }
@@ -1408,7 +1408,7 @@ fn run<E: Effects>(
                                 spent.isolated = std::mem::take(&mut spent.isolated) + used;
                                 let limit = options.budget;
                                 let limit = limit.filter(|limit| {
-                                    spending().total >= *limit || unknown.load(Ordering::SeqCst)
+                                    spending().total >= *limit || over.load(Ordering::SeqCst)
                                 });
                                 helper_error = helper_error.take().or(limit.map(exceeded));
                             }

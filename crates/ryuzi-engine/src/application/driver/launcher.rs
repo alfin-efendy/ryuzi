@@ -253,8 +253,9 @@ pub(super) struct Budget {
     pub(super) limit: Usd,
     /// What stops the Turn.
     pub(super) turn: Interrupt,
-    /// Whether a sub-agent used something at a cost nobody knows, so that it cannot hold.
-    pub(super) unknown: Arc<AtomicBool>,
+    /// Whether a sub-agent reached it, or used something at a cost nobody knows, so that it
+    /// cannot hold: nothing more is asked for.
+    pub(super) over: Arc<AtomicBool>,
 }
 
 /// How a sub-agent's end reaches the main conversation's Actions: under their lock, once no Turn
@@ -418,6 +419,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         let waiting = awaited.as_ref().is_some_and(|call| !call.moved());
                         budget.as_ref().filter(|_| waiting)
                     };
+                    if let Some(budget) = budget().filter(|b| b.over.load(Ordering::SeqCst)) {
+                        return Err(TurnError::Invalid(super::exceeded(budget.limit)));
+                    }
                     let watch = summarizing
                         .as_ref()
                         .zip(own)
@@ -523,8 +527,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             spending.limit = within.map(|budget| budget.limit);
                             charged =
                                 spending.charge(outgoing.answering(), &reply.model, &reply.usage);
-                            if let (Err(_), Some(budget)) = (&charged, within) {
-                                budget.unknown.store(true, Ordering::SeqCst);
+                            if let (Err(_) | Ok(Some(_)), Some(budget)) = (&charged, within) {
+                                budget.over.store(true, Ordering::SeqCst);
                             }
                             Some(&reply.usage)
                         }

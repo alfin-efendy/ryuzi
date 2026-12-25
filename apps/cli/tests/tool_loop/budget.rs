@@ -55,6 +55,23 @@ fn print_budget_charges_a_foreground_sub_agents_reply() {
     }
 }
 
+/// A sub-agent within a foreground one reaches the budget: neither goes on, nor does the Turn.
+#[test]
+fn print_budget_ends_with_a_nested_sub_agent_that_reaches_it() {
+    for setup in within_and_beside() {
+        let below = agent_call().replace("toolu_agent", "toolu_below");
+        let run = ToolRun::new(
+            &["-p", "Run the sub-agent.", "--max-budget-usd", "0.0004"],
+            &setup,
+            |_| vec![agent_call(), below.clone()],
+        );
+        assert_eq!(run.bodies().len(), 3, "{:?}: {}", setup.env, run.stderr());
+        assert_eq!(run.code(), Some(1));
+        assert_eq!(run.stdout(), "Error: Exceeded USD budget (0.0004)");
+        assert_eq!(run.stderr(), "");
+    }
+}
+
 /// A foreground sub-agent on a Model without a price: its reply's cost is not known, so the
 /// budget cannot hold any more, and the Turn ends as when it is reached.
 #[test]
