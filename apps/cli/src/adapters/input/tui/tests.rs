@@ -5555,6 +5555,12 @@ fn auto_compact_counts_the_last_shell_reply_and_the_pending_prompt() {
 /// failure notification is skipped for an automatic compaction (chunk-apeq4vjx.js, Dyo).
 #[test]
 fn a_failed_automatic_compaction_shows_no_notice() {
+    for renderer in [Renderer::Fullscreen, Renderer::Classic] {
+        failed_automatic_compaction(renderer);
+    }
+}
+
+fn failed_automatic_compaction(renderer: Renderer) {
     let scratch = Scratch::new("auto-compact-failed");
     let project = scratch.0.join(".ryuzi");
     std::fs::create_dir_all(&project).unwrap();
@@ -5582,6 +5588,7 @@ fn a_failed_automatic_compaction_shows_no_notice() {
         Vec::new(),
         false,
     );
+    shell.composer.set_renderer(renderer);
     for prompt in [
         "First.",
         "Second.",
@@ -5608,6 +5615,23 @@ fn a_failed_automatic_compaction_shows_no_notice() {
         "{:?}",
         shell.transcript
     );
+    // Every Turn stays and no banner is drawn (auto-compact-screen-120x40.json, the failed
+    // launches).
+    let mut lines = Vec::new();
+    for entry in &shell.transcript {
+        match entry {
+            Entry::Submitted { line, .. } => lines.push(line.as_str()),
+            Entry::Compacted { .. } | Entry::Summary(_) => panic!("{:?}", shell.transcript),
+            _ => {}
+        }
+    }
+    let sent = [
+        "First.",
+        "Second.",
+        "Third.",
+        "This prompt crosses the window.",
+    ];
+    assert_eq!(lines, sent);
 }
 
 #[test]

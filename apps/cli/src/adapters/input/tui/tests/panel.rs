@@ -1390,7 +1390,7 @@ fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
         let mut history = vec![user("First"), Message::AssistantBlocks(text("One"))];
         history.truncate(if earlier { 2 } else { 1 });
         history.extend([Message::AssistantBlocks(last), answer()]);
-        rewind::kept_from(&entries, &history)
+        rewind::kept_from(&entries, journal::shown_reply(&history))
     };
     assert_eq!(start(vec![call()], true), 4);
     assert_eq!(start([text("I look."), vec![call()]].concat(), true), 3);
@@ -1399,7 +1399,54 @@ fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
     // A reply of thinking alone draws no entry, so no older one stands for it.
     let silent = [user("First"), Message::AssistantBlocks(text("One"))];
     let silent = [&silent[..], &[Message::AssistantBlocks(vec![])]].concat();
-    assert_eq!(rewind::kept_from(&entries, &silent), entries.len());
+    let start = rewind::kept_from(&entries, journal::shown_reply(&silent));
+    assert_eq!(start, entries.len());
+}
+
+/// auto-compact-screen-120x40.json, classic-rounds: of the reads that several rounds share, the
+/// ones of the Model's last message stay.
+#[test]
+fn classic_compaction_keeps_the_reads_of_the_last_round() {
+    let read = |path: &str| grouped::Folded {
+        kind: grouped::Kind::Read,
+        path: Some(path.into()),
+        failed: false,
+        detail: None,
+    };
+    let call = |id: &str| read_call(id, "notes.txt");
+    for (last, kept) in [
+        (vec![call("c")], vec![read("c.txt")]),
+        (
+            vec![call("b"), call("c")],
+            vec![read("b.txt"), read("c.txt")],
+        ),
+    ] {
+        let mut entries = vec![
+            Entry::prompt("Read them.".into(), Vec::new()),
+            Entry::Group(vec![read("a.txt"), read("b.txt"), read("c.txt")]),
+            Entry::Row("after".into()),
+        ];
+        let banner = Entry::Compacted {
+            path: None,
+            command: None,
+        };
+        let end = entries.len();
+        rewind::replace_compacted(
+            &mut entries,
+            &mut Vec::new(),
+            banner.clone(),
+            "Short.".into(),
+            Some(&Message::AssistantBlocks(last)),
+            end,
+        );
+        let want = [
+            banner,
+            Entry::Summary("Short.".into()),
+            Entry::Group(kept),
+            Entry::Row("after".into()),
+        ];
+        assert_eq!(entries, want);
+    }
 }
 
 /// The later Turns are cut from the history by the journal. When it cannot be read, or keeps

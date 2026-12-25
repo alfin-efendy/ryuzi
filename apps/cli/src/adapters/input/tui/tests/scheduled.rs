@@ -1136,6 +1136,98 @@ fn a_due_job_compacts_a_full_conversation_first() {
         .any(|entry| matches!(entry, Entry::Submitted { line, .. } if line == fired)));
 }
 
+/// In the classic renderer the compaction leaves the job's row, once, below what is kept: the last
+/// reply, or nothing after a Turn that failed. /rewind then offers the job's prompt alone, and
+/// restoring it leaves the screen that starts at the compaction.
+#[test]
+fn a_due_job_keeps_its_row_under_a_classic_compaction() {
+    for fails in [false, true] {
+        let scratch = Scratch::new("scheduled-compact-classic");
+        let project = scratch.0.join(".ryuzi");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(
+            project.join("settings.json"),
+            r#"{"autoCompactWindow":100000}"#,
+        )
+        .unwrap();
+        let mut boot = Boot::default();
+        let mut provider = anthropic().turns(
+            ["One.", "Two.", "<summary>Short.</summary>", "Fired."]
+                .map(text)
+                .into(),
+        );
+        provider.fail_prompt("Fails.", answered(400, "REFUSED"));
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            Policy::default(),
+            None,
+            Places {
+                working: vec![scratch.0.clone()],
+                home: None,
+            },
+            vec![],
+            true,
+        );
+        let path = scratch.0.join("session.jsonl");
+        let writer = Writer::create(path, &scratch.0, Entrypoint::Shell);
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        shell.composer.set_renderer(Renderer::Classic);
+        shell.prompt("First.");
+        shell.prompt("Second.");
+        if fails {
+            shell.prompt("Fails.");
+        }
+        let fired = "x".repeat(400_000);
+        plant(&record, job(&fired, 0.0));
+        shell.tick(Instant::now());
+        shell.wait(|shell| !shell.conversation.busy());
+        let requests = record.provider.requests();
+        assert!(requests.iter().any(|r| r.context.compacting), "{fails}");
+
+        let replies = |shell: &Shell<'_>| -> Vec<String> {
+            let replies = shell.transcript.iter().filter_map(|entry| match entry {
+                Entry::Reply { text, .. } => Some(text.clone()),
+                _ => None,
+            });
+            replies.collect()
+        };
+        let starts = |shell: &Shell<'_>| {
+            matches!(
+                &shell.transcript[..2],
+                [Entry::Compacted { command: None, .. }, Entry::Summary(_)]
+            )
+        };
+        let kept: &[&str] = if fails {
+            &["Fired."]
+        } else {
+            &["Two.", "Fired."]
+        };
+        assert_eq!(replies(&shell), kept, "{fails}");
+        assert!(starts(&shell), "{fails}");
+        assert_eq!(
+            rows_with(&shell, "Running scheduled task").len(),
+            1,
+            "{fails}"
+        );
+
+        shell.enter("/rewind");
+        assert!(!shell.screen().iter().any(|row| row.contains("Second.")));
+        for key in [Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(replies(&shell), &kept[..kept.len() - 1], "{fails}");
+        assert!(starts(&shell), "{fails}");
+        assert_eq!(
+            rows_with(&shell, "Running scheduled task").len(),
+            0,
+            "{fails}"
+        );
+    }
+}
+
 /// Esc during the compaction that goes before a job's prompt ends that run: the interruption is
 /// shown, nothing comes back to the composer, since the user typed nothing, and the prompt is not
 /// sent later.
