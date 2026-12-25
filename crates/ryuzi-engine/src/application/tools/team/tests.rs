@@ -249,44 +249,15 @@ fn a_teammates_prompt_is_its_mail_or_a_typed_line() {
     let first = message(LEAD, "Worker Alpha", "report ready.");
     assert_eq!(received(&task), Some(vec![first]));
     let (team, _) = team();
-    team.send(
-        Sender::Lead,
-        "alpha",
-        Some("More work"),
-        "look
-
-again",
-    );
-    team.send(
-        Sender::SubAgent("a1", None),
-        "alpha",
-        None,
-        "BARE
-line",
-    );
+    team.send(Sender::Lead, "alpha", Some("More work"), "look\n\nagain");
+    team.send(Sender::SubAgent("a1", None), "alpha", None, "BARE\nline");
     team.turn_ended(ID, Ok("ALPHA-ONE"));
     let Next::Prompt(mail) = team.next(ID) else {
         panic!("the mail");
     };
-    let more = message(
-        LEAD,
-        "More work",
-        "look
-
-again",
-    );
-    assert_eq!(
-        received(&mail),
-        Some(vec![
-            more,
-            message(
-                "a1",
-                "BARE",
-                "BARE
-line"
-            )
-        ])
-    );
+    let more = message(LEAD, "More work", "look\n\nagain");
+    let bare = message("a1", "BARE", "BARE\nline");
+    assert_eq!(received(&mail), Some(vec![more, bare]));
     team.type_to(ID, "USER_NOTE".into());
     assert_eq!(team.next(ID), Next::Prompt("USER_NOTE".into()));
     assert_eq!(received("USER_NOTE"), None);
