@@ -1365,13 +1365,23 @@ impl Effects for Local {
         self.save_result(folder, file, output.as_bytes())
     }
 
-    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+    fn save_mcp_picture(
+        &mut self,
+        folder: &Path,
+        server: &str,
+        extension: &str,
+        data: &[u8],
+    ) -> io::Result<PathBuf> {
         let server = server.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let file = folder.join(format!("mcp-{server}-blob-{now}-{}.png", random_id("", 6)));
+        // Two pictures of one millisecond keep two names by the random suffix.
+        let file = folder.join(format!(
+            "mcp-{server}-blob-{now}-{}.{extension}",
+            random_id("", 6)
+        ));
         self.save_result(folder, file, data)
     }
 

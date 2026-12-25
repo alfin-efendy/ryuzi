@@ -1703,6 +1703,206 @@ fn mcp_image_result_print() {
     assert!(recorded["content"].as_str().unwrap().ends_with(source));
 }
 
+const BLOCKS: &str =
+    include_str!("../../../../tests/fixtures/protocols/mcp-image-result-blocks-print.json");
+
+/// The case `name` of fixtures/protocols/mcp-image-result-blocks-print.json.
+fn blocks_case(name: &str) -> Value {
+    let f: Value = serde_json::from_str(BLOCKS).unwrap();
+    f["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+        .clone()
+}
+
+/// Runs the peer of a case of the fixture: it answers the case's tool with the recorded blocks.
+fn blocks_run(case: &Value) -> ToolRun {
+    let tool = case["tool"].as_str().unwrap();
+    let fixture = list_changed_fixture();
+    let peer = &fixture["peer"];
+    let mut tools = probe_tools(false);
+    tools.push(
+        json!({"name":tool,"description":"Return a result from the server.",
+        "inputSchema":{"type":"object","properties":{}}}),
+    );
+    let script = json!({
+        "server/discover":{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"}},
+        "initialize":{"jsonrpc":"2.0","result":{"protocolVersion":peer["protocolVersion"],
+            "capabilities":{"tools":{},"prompts":{},"resources":{}},
+            "serverInfo":peer["serverInfo"],"instructions":peer["instructions"]}},
+        "tools/list":{"jsonrpc":"2.0","result":{"tools":tools}},
+        "prompts/list":{"jsonrpc":"2.0","result":{"prompts":[]}},
+        "resources/list":{"jsonrpc":"2.0","result":{"resources":[]}},
+        "tools/call":{"jsonrpc":"2.0","result":case["peerResult"]}
+    });
+    let call = json!({"type":"tool_use","id":case["toolUseId"],
+        "name":format!("mcp__probe__{tool}"),"input":{}});
+    let mut replay = case.clone();
+    replay["argv"] = case["argv"].clone();
+    replay_stdio(&replay, "probe", &script, std::slice::from_ref(&call), "Done.")
+}
+
+/// What the Model got for the call of `case`: the tool result of the last request.
+fn blocks_sent(run: &ToolRun, case: &Value) -> Value {
+    let last = body(run, run.requests.len() - 1);
+    let results: Vec<_> = last["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["content"].as_array())
+        .flatten()
+        .filter(|b| b["type"] == "tool_result" && b["tool_use_id"] == case["toolUseId"])
+        .collect();
+    assert_eq!(results.len(), 1, "{last}");
+    results[0].clone()
+}
+
+/// The saved path a note names, and the note with the recorded placeholder in its place.
+fn saved_note(text: &str) -> Option<(PathBuf, String)> {
+    let (head, rest) = text
+        .strip_prefix("[Image: source: ")
+        .map(|rest| ("[Image: source: ", rest))
+        .or_else(|| {
+            text.strip_prefix("[Image source: ")
+                .map(|rest| ("[Image source: ", rest))
+        })?;
+    let path = rest.strip_suffix(']')?;
+    let name = Path::new(path).file_name()?.to_str()?;
+    let ext = Path::new(path).extension()?.to_str()?;
+    assert!(name.starts_with("mcp-probe-blob-"), "{name}");
+    let placeholder = format!(
+        r"{head}{{profile}}\projects\{{projectKey}}\{{sessionId}}\tool-results\mcp-probe-blob-{{timestamp}}-{{suffix}}.{ext}]"
+    );
+    Some((PathBuf::from(path), placeholder))
+}
+
+/// Case `name` of the fixture: the Model gets the recorded blocks in the recorded order, each
+/// note names a file under tool-results with the recorded extension, and each file holds the
+/// bytes the server sent.
+fn blocks_match(name: &str) {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let case = blocks_case(name);
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    assert!(!run.stdout().contains("Unsupported MCP content block type"));
+    let wanted = &case["expect"]["secondRequestToolResult"];
+    let mut got = sent["content"].clone();
+    let mut files = Vec::new();
+    for block in got.as_array_mut().into_iter().flatten() {
+        if let Some((path, placeholder)) = block["text"].as_str().and_then(saved_note) {
+            assert!(path.starts_with(run.dirs.dir("config").join("projects")));
+            assert_eq!(path.parent().unwrap().file_name().unwrap(), "tool-results");
+            files.push(path);
+            block["text"] = json!(placeholder);
+        }
+    }
+    assert_eq!(got, wanted["content"], "{name}: {sent}");
+    assert_eq!(sent.get("is_error"), wanted.get("is_error"), "{name}");
+    let saved = case["expect"]["savedFiles"].as_array().unwrap();
+    assert_eq!(files.len(), saved.len(), "{name}");
+    let pictures: Vec<_> = case["peerResult"]["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["type"] == "image")
+        .collect();
+    for ((path, saved), picture) in files.iter().zip(saved).zip(pictures) {
+        assert_eq!(path.extension().unwrap(), saved["extension"].as_str().unwrap());
+        assert_eq!(
+            fs::read(path).unwrap(),
+            STANDARD.decode(picture["data"].as_str().unwrap()).unwrap(),
+            "{name}"
+        );
+    }
+    assert_eq!(files.iter().collect::<std::collections::HashSet<_>>().len(), files.len());
+}
+
+#[test]
+fn mcp_image_result_a_picture_alone() {
+    blocks_match("a");
+}
+
+#[test]
+fn mcp_image_result_a_picture_then_a_text() {
+    blocks_match("b");
+}
+
+#[test]
+fn mcp_image_result_two_pictures_with_a_text_between() {
+    blocks_match("c");
+}
+
+#[test]
+fn mcp_image_result_a_text_then_each_format() {
+    for name in ["d-jpeg", "d-gif", "d-webp", "d-mixed"] {
+        blocks_match(name);
+    }
+}
+
+#[test]
+fn mcp_image_result_error_keeps_its_text_and_drops_its_picture() {    let case = blocks_case("e");
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    // The text alone as one string, an error: the picture is not sent (the tool was not loaded
+    // by a search first, so Ryuzi's own paragraph about that may follow the text).
+    assert_eq!(sent["is_error"], true, "{sent}");
+    let text = sent["content"].as_str().unwrap();
+    assert!(text.starts_with("TEXT_OF_THE_FAILURE"), "{text}");
+    assert!(!sent.to_string().contains("\"image\""), "{sent}");
+    // Nothing is saved for a picture the Model does not get.
+    assert!(!run
+        .dirs
+        .entries("config")
+        .iter()
+        .any(|p| p.contains("mcp-probe-blob-")));
+}
+
+#[test]
+fn mcp_image_result_wrong_mime_type_goes_as_the_bytes_say() {
+    blocks_match("x-wrong-type");
+}
+
+#[test]
+fn mcp_image_result_bytes_that_are_no_picture_keep_the_other_blocks() {
+    blocks_match("x-not-picture");
+}
+
+/// A picture whose data is not base64 fails the whole result, as the recording shows: the
+/// Model gets one error that names the server and the reason, and none of the blocks.
+#[test]
+fn mcp_image_result_data_that_is_not_base64_fails_the_result() {
+    let case = blocks_case("x-not-base64");
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    assert_eq!(sent["is_error"], true, "{sent}");
+    let text = sent["content"].as_str().unwrap();
+    assert!(text.contains("\"probe\""), "{text}");
+    assert!(text.contains("not valid base64"), "{text}");
+    assert!(!text.contains("TEXT_BEFORE_BAD_DATA") && !text.contains("TEXT_AFTER_BAD_DATA"));
+    assert!(!text.contains("Unsupported MCP content block type"));
+}
+
+/// A result that holds a picture and a block Ryuzi does not support is refused as before, with
+/// that block's type in the message.
+#[test]
+fn mcp_image_result_with_an_audio_block_is_refused() {
+    let mut case = blocks_case("b");
+    case["peerResult"]["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"audio","mimeType":"audio/wav","data":"AAAA"}));
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    assert_eq!(sent["is_error"], true, "{sent}");
+    assert_eq!(
+        sent["content"],
+        "<tool_use_error>Unsupported MCP content block type: audio</tool_use_error>"
+    );
+}
+
 /// A PNG of `width` by `height` pixels of one colour.
 fn solid_png(width: u32, height: u32) -> Vec<u8> {
     use flate2::{write::ZlibEncoder, Compression, Crc};

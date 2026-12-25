@@ -1,7 +1,8 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
 use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
-use crate::domain::action::Image;
+use crate::domain::action::{Image, ResultBlock};
+use crate::domain::image::{undecoded, Format};
 use crate::domain::permission::McpServer;
 #[cfg(not(any(test, feature = "testing")))]
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -230,8 +231,9 @@ fn definitions(
 
 /// What a call that may move to the background gave.
 enum Called {
-    /// The answer: the result, whether the server is a stdio one, and the image it saved.
-    Answered(CallResult, bool, Option<Image>),
+    /// The answer: the result, whether the server is a stdio one, and the blocks its pictures
+    /// made, when it held any.
+    Answered(CallResult, bool, Option<Vec<ResultBlock>>),
     /// The call moved to the background: the result's text ([`super::mcp_task::moved`]).
     Moved(String),
 }
@@ -279,60 +281,109 @@ impl<E: Effects> Actions<E> {
         )
     }
 
+    /// Converts each block of a tool server's result on its own, in the server's order: a text
+    /// stays, and a picture is saved as it came, then sent fitted to the limits and followed by
+    /// the text that names the saved file (chunk-bh762e2f.js `qa`, `$p`; ADR 0095). The
+    /// pictures come back as the blocks the Model gets. None when the result holds a block that
+    /// is neither: the result is then refused with that block's type, as before. A picture of
+    /// another format than the four, or whose data is not base64, fails the whole result with
+    /// the reason, which is the error's text.
     fn mcp_image(
         &mut self,
         server: &str,
         blocks: &mut Vec<Value>,
-    ) -> Result<Option<Image>, String> {
-        let [caption, image] = blocks.as_mut_slice() else {
-            return Ok(None);
-        };
-        if caption["type"] != "text"
-            || !caption["text"].is_string()
-            || image["type"] != "image"
-            || image["mimeType"] != "image/png"
-        {
+    ) -> Result<Option<Vec<ResultBlock>>, String> {
+        if !blocks.iter().any(|block| block["type"] == "image") {
             return Ok(None);
         }
-        let data = image["data"].as_str().ok_or("Missing MCP image data")?;
-        let bytes = STANDARD
-            .decode(data)
-            .map_err(|_| "Invalid MCP image data")?;
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err("Invalid MCP image data".into());
+        // A block that is neither a text nor a picture is refused, as it is without a picture,
+        // with its own type in the message.
+        if let Some(other) = blocks
+            .iter()
+            .find(|block| !matches!(block["type"].as_str(), Some("text" | "image")))
+        {
+            let kind = other["type"].as_str().unwrap_or("missing");
+            return Err(format!("Unsupported MCP content block type: {kind}"));
+        }
+        // Every picture is read before any is saved, so a result that fails saves nothing.
+        let mut pictures = Vec::new();
+        for block in blocks.iter() {
+            if block["type"] != "image" {
+                continue;
+            }
+            let bytes = block["data"]
+                .as_str()
+                .and_then(|data| STANDARD.decode(data).ok())
+                .ok_or_else(|| {
+                    format!(
+                        "MCP server {server:?} returned an image whose data is not valid base64"
+                    )
+                })?;
+            pictures.push(bytes);
         }
         let folder = self
             .own_results()
             .into_iter()
             .next()
             .ok_or("No MCP image folder")?;
-        let file = self
-            .effects
-            .save_mcp_png(&folder, server, &bytes)
-            .map_err(|_| "Could not save MCP image")?;
-        let source = file.display().to_string();
-        // The picture saved is the one that came; the one sent is fitted to the limits, and one
-        // that cannot be sent is told as text (chunk-bh762e2f.js `$p`; chunk-2x0z8mdn.js `qI`;
-        // ADR 0095).
-        let (saved, note) = match (self.effects.pictures())(&bytes) {
-            Err(reason) => {
-                *image = json!({"type":"text","text":format!("[Image could not be processed: {reason}]")});
-                blocks.push(json!({"type":"text","text":format!("[Image source: {source}]")}));
-                return Ok(None);
+        let mut pictures = pictures.into_iter();
+        let mut converted = Vec::new();
+        for block in blocks.iter() {
+            if block["type"] != "image" {
+                let text = block["text"].as_str().ok_or("Invalid MCP text block")?;
+                converted.push(ResultBlock::Text(text.to_owned()));
+                continue;
             }
-            Ok(Some(fitted)) => (fitted.image(), fitted.note(Some(&source))),
-            Ok(None) => (
-                Image {
-                    media_type: "image/png".into(),
-                    data: data.to_owned(),
-                },
-                None,
-            ),
-        };
-        let note = note.unwrap_or_else(|| format!("[Image: source: {source}]"));
-        *image = json!({"type":"image","source":{"type":"base64","media_type":saved.media_type,"data":saved.data}});
-        blocks.push(json!({"type":"text","text":note}));
-        Ok(Some(saved))
+            let bytes = pictures.next().expect("a picture read for each block");
+            // The bytes say the format: their own type and extension win over the declared one
+            // (chunk-bh762e2f.js `$p`).
+            let format = Format::of(&bytes);
+            let extension = match format {
+                Some(Format::Jpeg) => "jpg",
+                Some(Format::Gif) => "gif",
+                Some(Format::Webp) => "webp",
+                Some(Format::Png) | None => "png",
+            };
+            let file = self
+                .effects
+                .save_mcp_picture(&folder, server, extension, &bytes)
+                .map_err(|_| "Could not save MCP image")?;
+            let source = file.display().to_string();
+            // The picture saved is the one that came; the one sent is fitted to the limits, and
+            // one that cannot be sent is told as text (chunk-2x0z8mdn.js `qI`). Bytes of none of
+            // the four formats are no picture, whatever the codec makes of them.
+            let fit = match format {
+                Some(_) => (self.effects.pictures())(&bytes),
+                None => undecoded(&bytes, false).map(|()| None),
+            };
+            match fit {
+                Err(reason) => {
+                    converted.push(ResultBlock::Text(format!(
+                        "[Image could not be processed: {reason}]"
+                    )));
+                    converted.push(ResultBlock::Text(format!("[Image source: {source}]")));
+                }
+                Ok(fitted) => {
+                    let (sent, note) = match fitted {
+                        Some(fitted) => (fitted.image(), fitted.note(Some(&source))),
+                        None => (
+                            Image {
+                                media_type: format
+                                    .map_or("image/png", Format::media_type)
+                                    .to_owned(),
+                                data: STANDARD.encode(&bytes),
+                            },
+                            None,
+                        ),
+                    };
+                    converted.push(ResultBlock::Image(sent));
+                    converted.push(ResultBlock::Text(
+                        note.unwrap_or_else(|| format!("[Image: source: {source}]")),
+                    ));
+                }
+            }
+        }
+        Ok(Some(converted))
     }
 
     pub fn with_mcp(mut self, client: impl Mcp + 'static) -> Self {
@@ -471,10 +522,28 @@ impl<E: Effects> Actions<E> {
             }
             None => client.call_with_cancel(&server, &tool, call, cancel)?,
         };
-        let image = if stdio && !reply.is_error {
-            self.mcp_image(&server, &mut reply.content)?
-        } else {
+        // An error result is its text blocks alone: its pictures are not sent and not saved
+        // (chunk-bh762e2f.js `sS`). A picture that cannot be read fails the result as a plain
+        // error that names the server.
+        let image = if reply.is_error {
+            reply
+                .content
+                .retain(|block| block["type"].as_str().is_none_or(|kind| kind != "image"));
             None
+        } else {
+            match self.mcp_image(&server, &mut reply.content) {
+                Ok(blocks) => blocks,
+                Err(message) if message.starts_with("MCP server ") => {
+                    reply = CallResult {
+                        content: vec![json!({"type":"text","text":message})],
+                        is_error: true,
+                        plain_error: true,
+                        reconnected_server: reply.reconnected_server,
+                    };
+                    None
+                }
+                Err(message) => return Err(message),
+            }
         };
         Ok(Called::Answered(reply, stdio, image))
     }
@@ -521,18 +590,22 @@ impl<E: Effects> Actions<E> {
         {
             announcements.push(Message::System(announcement));
         }
-        let mut image = None;
+        let mut shown = Vec::new();
         let reply = reply.and_then(|(reply, stdio, saved)| {
-            let text = if saved.is_some() {
-                format!(
-                    "{}\n{}",
-                    reply.content[0]["text"].as_str().unwrap(),
-                    reply.content[2]["text"].as_str().unwrap()
-                )
-            } else {
-                text(&reply.content)?
+            let text = match &saved {
+                // The text blocks joined: a result of one picture and its caption has always
+                // said `caption\nsource` here.
+                Some(blocks) => blocks
+                    .iter()
+                    .filter_map(|block| match block {
+                        ResultBlock::Text(text) => Some(text.as_str()),
+                        ResultBlock::Image(_) => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                None => text(&reply.content)?,
             };
-            image = saved;
+            shown = saved.unwrap_or_default();
             Ok((text, reply, stdio))
         });
         // The stdio fault recording uses an explicit rule. Bypass mode keeps
@@ -599,9 +672,16 @@ impl<E: Effects> Actions<E> {
                 None,
             ),
         };
+        // The first picture sent stays in `image`, with the joined text in `content`, as a
+        // result of one picture has always had them; `blocks` says every block's place.
+        let image = shown.iter().find_map(|block| match block {
+            ResultBlock::Image(image) => Some(image.clone()),
+            ResultBlock::Text(_) => None,
+        });
         (
             ToolResult {
                 image,
+                blocks: shown,
                 ..ToolResult::ran(&call.id, text, error)
             },
             Report::Mcp {

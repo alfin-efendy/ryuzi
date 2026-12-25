@@ -36,6 +36,20 @@
    "name": "a",
    "what": "AC1 (a): a picture alone",
    "recordedCase": "a-shot",
+   "tool": "shot",
+   "toolUseId": "toolu_a_1",
+   "argv": [
+    "-p",
+    "Call shot.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__shot",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -92,6 +106,20 @@
    "name": "b",
    "what": "AC1 (b): a picture followed by a text",
    "recordedCase": "b-shot-text",
+   "tool": "shot_text",
+   "toolUseId": "toolu_b_1",
+   "argv": [
+    "-p",
+    "Call shot_text.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__shot_text",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -156,6 +184,20 @@
    "name": "c",
    "what": "AC1 (c): two pictures with a text between them",
    "recordedCase": "c-two-shots",
+   "tool": "two_shots",
+   "toolUseId": "toolu_c_1",
+   "argv": [
+    "-p",
+    "Call two_shots.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__two_shots",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -243,6 +285,20 @@
    "name": "d-jpeg",
    "what": "AC1 (d): a text followed by a JPEG",
    "recordedCase": "d-text-jpeg",
+   "tool": "text_jpeg",
+   "toolUseId": "toolu_dj_1",
+   "argv": [
+    "-p",
+    "Call text_jpeg.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__text_jpeg",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -307,6 +363,20 @@
    "name": "d-gif",
    "what": "AC1 (d): a text followed by a GIF",
    "recordedCase": "d-text-gif",
+   "tool": "text_gif",
+   "toolUseId": "toolu_dg_1",
+   "argv": [
+    "-p",
+    "Call text_gif.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__text_gif",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -371,6 +441,20 @@
    "name": "d-webp",
    "what": "AC1 (d): a text followed by a WebP",
    "recordedCase": "d-text-webp",
+   "tool": "text_webp",
+   "toolUseId": "toolu_dw_1",
+   "argv": [
+    "-p",
+    "Call text_webp.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__text_webp",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -435,6 +519,20 @@
    "name": "d-mixed",
    "what": "AC1 (d): one result with a JPEG, a GIF and a WebP, each after a text",
    "recordedCase": "d-mixed",
+   "tool": "jpeg_gif_webp",
+   "toolUseId": "toolu_dm_1",
+   "argv": [
+    "-p",
+    "Call jpeg_gif_webp.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__jpeg_gif_webp",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -561,6 +659,20 @@
    "name": "e",
    "what": "AC1 (e): an error result that holds a text and a picture",
    "recordedCase": "e-error-loaded",
+   "tool": "fail_shot",
+   "toolUseId": "toolu_el_1",
+   "argv": [
+    "-p",
+    "Call fail_shot.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__fail_shot",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -602,6 +714,20 @@
    "name": "e-unloaded",
    "what": "AC1 (e), the tool not loaded by ToolSearch before the call",
    "recordedCase": "e-error",
+   "tool": "fail_shot",
+   "toolUseId": "toolu_e_1",
+   "argv": [
+    "-p",
+    "Call fail_shot.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__fail_shot",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -643,6 +769,20 @@
    "name": "f",
    "what": "AC1 (f): case (b) from a Streamable HTTP server",
    "recordedCase": "f-http",
+   "tool": "shot_text",
+   "toolUseId": "toolu_f_1",
+   "argv": [
+    "-p",
+    "Call shot_text.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__shot_text",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "Streamable HTTP",
    "peerResult": {
     "content": [
@@ -707,6 +847,20 @@
    "name": "x-wrong-type",
    "what": "edge case 1: the mimeType does not match the bytes",
    "recordedCase": "x-wrong-type",
+   "tool": "wrong_type",
+   "toolUseId": "toolu_xt_1",
+   "argv": [
+    "-p",
+    "Call wrong_type.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__wrong_type",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -771,6 +925,20 @@
    "name": "x-not-base64",
    "what": "edge case 1: data that is not base64",
    "recordedCase": "x-not-base64-loaded",
+   "tool": "not_base64",
+   "toolUseId": "toolu_xl_1",
+   "argv": [
+    "-p",
+    "Call not_base64.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__not_base64",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -815,6 +983,20 @@
    "name": "x-not-base64-unloaded",
    "what": "edge case 1: data that is not base64, tool not loaded first",
    "recordedCase": "x-not-base64",
+   "tool": "not_base64",
+   "toolUseId": "toolu_xb_1",
+   "argv": [
+    "-p",
+    "Call not_base64.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__not_base64",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [
@@ -859,6 +1041,20 @@
    "name": "x-not-picture",
    "what": "an image block whose base64 decodes to bytes that are no picture",
    "recordedCase": "x-not-picture",
+   "tool": "not_picture",
+   "toolUseId": "toolu_xp_1",
+   "argv": [
+    "-p",
+    "Call not_picture.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__not_picture",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
    "transport": "stdio",
    "peerResult": {
     "content": [

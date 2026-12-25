@@ -420,7 +420,7 @@ fn tool_result(result: &ToolResult) -> Value {
     };
     let content = match image {
         // A tool server's result: every text and picture, in the server's order.
-        Some(_) if !blocks.is_empty() => Value::Array(
+        _ if !blocks.is_empty() => Value::Array(
             blocks
                 .iter()
                 .map(|block| match block {
