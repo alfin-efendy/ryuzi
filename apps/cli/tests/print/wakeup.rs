@@ -51,7 +51,9 @@ impl Run {
     /// [`Run::of`] with what the run wrote to stderr.
     fn launch(case: &Value, args: &[&str]) -> (Run, String) {
         let dirs = FreshDirs::new();
-        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        if case.get("trusted") != Some(&json!(false)) {
+            fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        }
         if let Some(settings) = case.get("localSettings") {
             let folder = dirs.workspace.join(".ryuzi");
             fs::create_dir_all(&folder).unwrap();
@@ -67,7 +69,18 @@ impl Run {
                     folder.join(file.strip_prefix(r"{ws}\.claude\").unwrap())
                 }
             };
-            fs::write(path, text.as_str().unwrap()).unwrap();
+            let text = text.as_str().unwrap();
+            if case["links"][file].is_null() {
+                fs::write(path, text).unwrap();
+                continue;
+            }
+            // The file is a link out of the workspace.
+            let outside = dirs.harness().join("notes.md");
+            fs::write(&outside, text).unwrap();
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_file(&outside, &path).unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&outside, &path).unwrap();
         }
         let mut mock_args = vec!["--target-model".to_owned(), MODEL.to_owned()];
         for (n, reply) in case["scriptedReplies"]
@@ -686,10 +699,11 @@ fn loop_without_a_task_runs_the_tasks_of_loop_md() {
     }
 }
 
-/// loop-lifetime-print.json, bare-profile, bare-both, bare-empty, bare-long, bare-interval and
-/// task-with-file: the Workspace's file comes before the profile's, a blank one counts as none, a
-/// long one is cut after a whole line and says so, an interval schedules the file's own sentinel,
-/// and a named task leaves the file aside.
+/// loop-lifetime-print.json, bare-profile, bare-both, bare-empty, bare-long, bare-interval,
+/// task-with-file, untrusted and link-out: the Workspace's file comes before the profile's, a blank
+/// one counts as none, a long one is cut after a whole line and says so, an interval schedules the
+/// file's own sentinel, and a named task leaves the file aside. A print run also takes the file of
+/// a Workspace that was never trusted, and one that links out of it.
 #[test]
 fn loop_takes_its_tasks_from_the_workspace_or_the_profile() {
     for name in [
@@ -699,6 +713,8 @@ fn loop_takes_its_tasks_from_the_workspace_or_the_profile() {
         "bare-long",
         "bare-interval",
         "task-with-file",
+        "untrusted",
+        "link-out",
     ] {
         let recorded = case("lifetime", name);
         let run = Run::stream(&recorded);
@@ -723,6 +739,7 @@ fn loop_takes_its_tasks_from_the_workspace_or_the_profile() {
         for task in [
             "WORKSPACE-TASK: tidy the notes.",
             "PROFILE-TASK: sort the photos.",
+            "LINKED-TASK: read the outside notes.",
         ] {
             let word = task.split_once(':').unwrap().0;
             assert_eq!(

@@ -5,7 +5,7 @@
  "platform": "Windows",
  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
- "recording": "driver/f12_85_lifetime.py of the stock harness, cases bare-profile, bare-both, bare-empty, bare-long, bare-interval, task-with-file, changing; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/tip-t-f12-85 -File driver/f12_85_lifetime.py -Case <case>",
+ "recording": "driver/f12_85_lifetime.py of the stock harness, cases bare-profile, bare-both, bare-empty, bare-long, bare-interval, task-with-file, changing; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/tip-t-f12-85 -File driver/f12_85_lifetime.py -Case <case>; driver/f12_85_review.py, in the same way, cases shrinking, untrusted, link-out",
  "conditions": [
   "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
   "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
@@ -17,14 +17,17 @@
   "long": "a file of more than 25000 characters is cut after its last whole line within them, and a warning after it says so.",
   "interval": "/loop with an interval alone schedules the literal <<loop.md>> with CronCreate and gives the tasks to run now.",
   "task": "/loop with a task sends the instruction of loop-print.json, dynamic; no word of the file goes with it.",
-  "tick": "a due <<loop.md-dynamic>> reads the file again. The first tick gives the tasks whole, though the /loop prompt held them (request 3); a tick of an unchanged file refers to the contents given earlier (request 5); a changed file is given whole (request 7); without a file the whole autonomous check is sent, still paced with <<loop.md-dynamic>> (request 9); the profile's file is given whole once it is there (request 11)."
+  "tick": "a due <<loop.md-dynamic>> reads the file again. The first tick gives the tasks whole, though the /loop prompt held them (request 3); a tick of an unchanged file refers to the contents given earlier (request 5); a changed file is given whole (request 7); without a file the whole autonomous check is sent, still paced with <<loop.md-dynamic>> (request 9); the profile's file is given whole once it is there (request 11).",
+  "shortened": "a file cut down to the part before its own '---' is a changed file: the next tick gives what is left whole (shrinking, request 5).",
+  "trust": "a print run in a folder that was never trusted takes the workspace's file all the same (untrusted).",
+  "link": "a workspace file that is a symbolic link out of the workspace is followed, and the path told is the link's (link-out)."
  },
  "normalizations": [
   "{home} is the run folder, {ws} its workspace, {profile} the configuration folder, {session} a Session id, {id} another random id.",
   "{time} masks a wake-up's local time 'HH:MM:SS' and {wait} the seconds to it; {fireTime} a time 'Mon D h:mmam'.",
   "newMessages holds what a request adds after the last reply, the environment message left out. A text block over 600 characters is an instruction of the comparator's own prose, given by its length, its first line and what it holds; system reminder blocks are marked and left out, a task notification is kept."
  ],
- "coverage": "Covered: the print cases above. Source only: a file that is a folder, a pipe or unreadable counts as none, and at most 75003 bytes of one are read (chunk-sv9r8vdb.js, the reader after its 's=25000,m=(s+1)*3'); the contents are given whole again after a compaction (chunk-sv9r8vdb.js, 'first fire post-compact' in chunk-05a8fhbe.js). A <<loop.md>> run of a Cron job is in loop-lifetime-120x40.json, md-shell.",
+ "coverage": "Covered: the print cases above; in untrusted the profile has no .claude.json. Source only: a file that is a folder, a pipe or unreadable counts as none, also a link to /proc, /sys or /dev/fd on Linux, and at most 75003 bytes of one are read (chunk-sv9r8vdb.js, the reader after its 's=25000,m=(s+1)*3'); the contents are given whole again after a compaction (chunk-sv9r8vdb.js, 'first fire post-compact' in chunk-05a8fhbe.js). A <<loop.md>> run of a Cron job is in loop-lifetime-120x40.json, md-shell.",
  "cases": [
   {
    "name": "bare-profile",
@@ -819,6 +822,367 @@
           "type": "tool_result",
           "tool_use_id": "toolu_c_stop",
           "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "shrinking",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_0",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-0"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_1",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-1"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "FIRST-TASK: tidy the notes.\n\n---\n\nSECOND-TASK: water the plants.\n"
+   },
+   "fileChanges": [
+    {
+     "afterRequest": 4,
+     "files": {
+      "{ws}\\.claude\\loop.md": "FIRST-TASK: tidy the notes.\n"
+     }
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 208.18,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 695,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3427,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "FIRST-TASK",
+            "SECOND-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "atMs": 754,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_0",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 3,
+      "atMs": 87990,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1548,
+          "headline": "# /loop tick — tasks from {ws}\\.claude\\loop.md",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "FIRST-TASK",
+            "SECOND-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 4,
+      "atMs": 88062,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_1",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 5,
+      "atMs": 208100,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1511,
+          "headline": "# /loop tick — tasks from {ws}\\.claude\\loop.md",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "FIRST-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 6,
+      "atMs": 208134,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_stop",
+          "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "untrusted",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "WORKSPACE-TASK: tidy the notes.\n"
+   },
+   "trusted": false,
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.78,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 709,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3394,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "WORKSPACE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "link-out",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "LINKED-TASK: read the outside notes.\n"
+   },
+   "links": {
+    "{ws}\\.claude\\loop.md": "{home}\\outside\\notes.md"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.84,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 743,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3396,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "LINKED-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
          }
         ]
        }
