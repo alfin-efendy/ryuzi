@@ -222,6 +222,24 @@ pub fn asking<T>(ask: impl FnOnce() -> T) -> T {
     answer
 }
 
+/// Throws away what was typed at the terminal until now and what is typed during `wait`.
+pub fn drop_typed_ahead(wait: std::time::Duration) {
+    std::thread::sleep(wait);
+    #[cfg(windows)]
+    // SAFETY: the process's own handle, which is not closed; one that is no console is refused.
+    unsafe {
+        use windows_sys::Win32::System::Console::{
+            FlushConsoleInputBuffer, GetStdHandle, STD_INPUT_HANDLE,
+        };
+        FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE));
+    }
+    #[cfg(unix)]
+    // SAFETY: takes plain values; a descriptor that is no terminal is refused.
+    unsafe {
+        libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH);
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::c_void;

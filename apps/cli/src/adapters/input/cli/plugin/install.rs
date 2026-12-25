@@ -1,10 +1,12 @@
 //! `plugin install`: its options, the question before a marketplace entry's command runs, and the
-//! words it prints (fixtures/extensions/plugin-install-options-print.json and
-//! plugin-install-question-120x40.json), with Ryuzi's names for the comparator's.
+//! words it prints (fixtures/extensions/plugin-install-options-print.json,
+//! plugin-install-edges-print.json, plugin-install-question-120x40.json and
+//! plugin-install-question-keys-120x40.json), with Ryuzi's names for the comparator's.
 
 use std::io::{self, BufRead, IsTerminal};
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -131,13 +133,36 @@ impl Asker<'_> {
     }
 }
 
-/// Asks at the terminal, where only `y` and `yes` are a yes.
-fn ask() -> bool {
+/// An answer this soon after the question was typed before a person can have read it.
+const TOO_QUICK: Duration = Duration::from_millis(250);
+/// How many of those are asked for again.
+const ASKED_AGAIN: usize = 5;
+
+/// Asks at the terminal, below `disclosure`, whether the command may run: only `y` and `yes` are a
+/// yes. What was typed ahead of the question is no answer to it, nor is what comes too quickly
+/// after it (fixtures/extensions/plugin-install-question-keys-120x40.json; how long that is, is a
+/// static reading of the reference).
+fn ask(disclosure: &str) -> bool {
     process::asking(|| {
-        let _ = answer("Run this command now? [y/N] ");
-        let mut line = String::new();
-        let _ = io::stdin().lock().read_line(&mut line);
-        matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
+        process::drop_typed_ahead(TOO_QUICK);
+        for again in 0..=ASKED_AGAIN {
+            if again > 0 {
+                let _ = answer(&format!(
+                    "{disclosure}That answer arrived too quickly after the question to count. \
+                     Please answer again.\n"
+                ));
+            }
+            let _ = answer("Run this command now? [y/N] ");
+            let asked = Instant::now();
+            let mut line = String::new();
+            if !matches!(io::stdin().lock().read_line(&mut line), Ok(1..)) {
+                break;
+            }
+            if asked.elapsed() >= TOO_QUICK {
+                return matches!(line.trim().to_lowercase().as_str(), "y" | "yes");
+            }
+        }
+        false
     })
 }
 
@@ -419,13 +444,14 @@ impl Form {
                 changed,
             } => (offer, sha256, changed),
         };
-        let _ = answer(&offer.disclosure(changed));
+        let disclosure = offer.disclosure(changed);
+        let _ = answer(&disclosure);
         let asker = Asker {
             form: self,
             terminal: io::stdin().is_terminal() && io::stdout().is_terminal(),
             in_session: std::env::var_os("RYUZI").is_some_and(|session| !session.is_empty()),
         };
-        let (consent, words) = asker.consent(&sha256, &mut ask);
+        let (consent, words) = asker.consent(&sha256, &mut || ask(&disclosure));
         let shown = || Some(offer.record(&sha256, self.names(&sha256), changed));
         match consent {
             Consent::Given => Some(Reviewed {
