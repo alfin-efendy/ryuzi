@@ -61,6 +61,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 24 The conversation compacts itself when the context fills | story | none | M | medium | review |
 | 1 | 28 /init writes an instruction file after analysing the codebase | story | none | M | low | review |
 | 1 | 32 Hold the deferred rows of context and memory | story | none | M | low | review |
+| 1 | 35 The classic renderer replaces the compacted Turns with the recorded lines | story | none | M | medium | review |
 | 2 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | 08 | S | low | review |
 | 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
 | 2 | 19 The prompt caching switches remove every cache marker | story | 18 | S | low | review |
@@ -77,7 +78,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 4 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | medium | review |
 | 5 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
 
-5 waves; at most 19 tickets to build at the same time.
+5 waves; at most 20 tickets to build at the same time.
 
 ## Coverage
 
@@ -117,7 +118,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | R32 | 22, 30 |
 | R33 | 29 |
 | R34 | 01 |
-| R35 | 01 |
+| R35 | 01, 35 |
 | R36 | 23 |
 | R37 | 24, 33, 34 |
 | R38 | 25 |
