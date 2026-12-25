@@ -91,6 +91,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 4 | 81 Resume a Session in the worktree it was in | story | 80 | S | high | review |
 | 4 | 82 Move any server's slow call and send the next one at once | story | 62 | M | high | review |
 | 4 | 83 Run /batch from the shell | story | 26 | S | medium | review |
+| 4 | 93 Show the names of agents and monitors as recorded | story | 05, 09, 12 | S | low | review |
 | 5 | 08 Agent views, expansion and sub-agent permission prompts in the shell | story | 07 | M | medium | review |
 | 5 | 10 Sessions on one machine exchange messages | story | 09, 71 | M | high | review |
 | 5 | 11 /subtask, /agents and /tasks in the shell | story | 03, 07 | M | low | review |
@@ -153,10 +154,10 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R12 | 04, 78 |
 | R13 | 36 |
 | R14 | 05, 76, 77 |
-| R15 | 05 |
+| R15 | 05, 93 |
 | R16 | 08 |
 | R17 | 37 |
-| R18 | 09 |
+| R18 | 09, 93 |
 | R19 | 09, 56, 57 |
 | R20 | 10, 71 |
 | R21 | 37 |
@@ -168,7 +169,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R27 | 36 |
 | R28 | 13 |
 | R29 | 36 |
-| R30 | 12 |
+| R30 | 12, 93 |
 | R31 | 36 |
 | R32 | 11 |
 | R33 | 13 |
