@@ -1021,6 +1021,22 @@ fn assert_counted(
             states.map(move |(n, state)| (format!("{at}-{n}"), recorded(state)))
         })
         .collect();
+    // When each event went out and each screen was taken, and the number there: whether a wrong
+    // one came late or was counted wrong.
+    let times = || -> Vec<_> {
+        let labels = states.iter().map(|(label, _)| label);
+        let time = |label: &String| {
+            let released = capture.snapshot_time(&format!("tick-{label}"));
+            let number = row(label).and_then(|row| number_apart(&row).0);
+            (
+                label.clone(),
+                released,
+                capture.snapshot_time(label),
+                number,
+            )
+        };
+        labels.map(time).collect()
+    };
     let mut compared = 0;
     for (at, (label, rows)) in states.iter().enumerate() {
         let Some(rows) = rows else { continue };
@@ -1035,7 +1051,8 @@ fn assert_counted(
             .collect();
         assert!(
             near.iter().any(|(_, near)| *near == words),
-            "{context}: {got:?}, recorded {rows:?}"
+            "{context}: {got:?}, recorded {rows:?}; {:?}",
+            times()
         );
         let next = states.get(at + 1).and_then(|(_, next)| next.as_deref());
         let stands = match (rows.as_slice(), next) {
@@ -1048,14 +1065,20 @@ fn assert_counted(
         let least = numbers.clone().min().filter(|_| before.is_some()).flatten();
         let between = number >= least && number <= numbers.max().flatten();
         let settled = before.is_some_and(|before| before.iter().all(|row| row.0 == rows[0].0));
-        let off = if settled { 0 } else { 3 };
+        // From 1,000 on a row shows hundreds, so the last steps can be a whole one of those.
+        let off = match rows[0].0 {
+            _ if settled => 0,
+            Some(1_000..) => 100,
+            _ => 3,
+        };
         let same = match (number, rows[0].0) {
             (Some(number), Some(recorded)) => number.abs_diff(recorded) <= off,
             (number, recorded) => number == recorded,
         };
         assert!(
             if stands { same } else { between },
-            "{context}: {got:?}, recorded {rows:?}"
+            "{context}: {got:?}, recorded {rows:?}; {:?}",
+            times()
         );
         compared += 1;
     }
