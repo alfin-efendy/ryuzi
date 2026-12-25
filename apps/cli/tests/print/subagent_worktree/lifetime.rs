@@ -9,7 +9,7 @@ use ryuzi_engine::domain::action::{Content, ToolUse};
 use ryuzi_engine::domain::permission::{Mode, Places};
 use ryuzi_engine::domain::session::{Entrypoint, Message};
 use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 fn local() -> Local {
     Local::new(|name| std::env::var(name).ok(), false)
@@ -357,6 +357,73 @@ fn failed_child(test: &str, limit: bool) {
             assert_eq!(fs::read_to_string(path.join("pending")).unwrap(), "work");
         }
     });
+}
+
+/// Runs the isolated sub-agent of a call, which waits for it unless `background`, in a repository
+/// whose origin takes git's request and never answers, and stops it then: it ends without the
+/// answer, for which the first fetch would wait ten minutes, asks for nothing and leaves no
+/// worktree and no branch.
+fn stopped_at_the_fetch(test: &str, background: bool) {
+    checkout(test, |root, parent| {
+        std::env::set_var("GIT_ALLOW_PROTOCOL", "file:http");
+        let git = |args: &[&str]| {
+            let run = std::process::Command::new("git").args(args).output();
+            String::from_utf8(run.unwrap().stdout).unwrap()
+        };
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}/repo.git", server.local_addr().unwrap());
+        git(&["remote", "add", "origin", &origin]);
+        let hold = |stop: Cancel| {
+            std::thread::spawn(move || {
+                let _held = server.accept();
+                stop.stop();
+                // A sub-agent that waits fails the test and does not hang it.
+                std::thread::sleep(Duration::from_secs(40));
+            });
+            Instant::now()
+        };
+        let mut calls = vec![agent("a", background)];
+        let asks = |request: TurnRequest<'_>| match request {
+            TurnRequest::Isolated(..) => panic!("a request of the stopped sub-agent"),
+            _ => Ok(reply(std::mem::take(&mut calls))),
+        };
+        let waited = if background {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            turn(parent, &Cancel::default(), asks).unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let since = hold(cancel.clone());
+            let end = worker.run_agent(
+                &cancel,
+                &mut |_, _, _| panic!("a request of the stopped sub-agent"),
+                &mut |_, _| Ok(()),
+                &mut |_, _| Answer::Yes,
+                &mut |_, _, _| None,
+            );
+            assert!(end.is_none(), "a stopped sub-agent has no notification");
+            since.elapsed()
+        } else {
+            let cancel = Cancel::default();
+            let since = hold(cancel.clone());
+            let ended = turn(parent, &cancel, asks);
+            assert!(ended.is_err() || ended.unwrap().stopped);
+            since.elapsed()
+        };
+        assert!(waited < Duration::from_secs(20), "it waited {waited:?}");
+        let made = fs::read_dir(root.join(".ryuzi/worktrees"));
+        assert!(made.is_err() || made.unwrap().next().is_none());
+        let branches = git(&["branch", "--format", "%(refname:short)"]);
+        assert_eq!(branches.trim(), "main");
+    });
+}
+
+#[test]
+fn a_stopped_sub_agent_waits_for_no_answer_of_origin() {
+    stopped_at_the_fetch("a_stopped_sub_agent_waits_for_no_answer_of_origin", true);
+}
+
+#[test]
+fn a_stopped_call_waits_for_no_answer_of_origin() {
+    stopped_at_the_fetch("a_stopped_call_waits_for_no_answer_of_origin", false);
 }
 
 #[test]

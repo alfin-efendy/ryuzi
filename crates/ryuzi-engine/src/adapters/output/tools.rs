@@ -1019,10 +1019,11 @@ impl Effects for Local {
         &mut self,
         working: &Path,
         name: &str,
+        cancel: &Cancel,
     ) -> Result<agent::Checkout, worktree::Unmade> {
         let settings = super::settings::worktree_settings(working);
-        let made =
-            super::git::worktree::make_for_agent(working, name, &settings, std::process::id())?;
+        let (pid, stopped) = (std::process::id(), || cancel.is_cancelled());
+        let made = super::git::worktree::make_for_agent(working, name, &settings, pid, &stopped)?;
         let directory = checkout_directory(&made.path);
         Ok(agent::Checkout {
             session: made.entered(working.to_path_buf()),

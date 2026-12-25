@@ -2382,7 +2382,7 @@ impl Template {
             let origin = origin.unwrap_or_default();
             let mut actions = Actions::new(Default::default(), places.clone(), effects());
             let checkout = (actions.effects)
-                .make_agent_worktree(&origin, name)
+                .make_agent_worktree(&origin, name, &Cancel::default())
                 .map_err(|unmade| match unmade {
                     worktree::Unmade::NotARepository => NO_WORKFLOW_REPOSITORY.to_owned(),
                     worktree::Unmade::Failed(detail) => detail,
@@ -2648,6 +2648,7 @@ pub struct Checkout {
 fn isolate<E: Effects>(
     actions: &mut Actions<E>,
     child: &mut Child,
+    cancel: &Cancel,
 ) -> Result<Option<Checkout>, String> {
     if !child.isolated {
         return Ok(None);
@@ -2655,7 +2656,7 @@ fn isolate<E: Effects>(
     let from = actions.cwd();
     let name = worktree::agent_name(&child.turn.id);
     let checkout = (actions.effects)
-        .make_agent_worktree(&from, &name)
+        .make_agent_worktree(&from, &name, cancel)
         .map_err(|unmade| match unmade {
             worktree::Unmade::NotARepository => NO_REPOSITORY.to_owned(),
             worktree::Unmade::Failed(detail) => detail,
@@ -3391,7 +3392,7 @@ pub(super) fn run_with_questions<E: Effects>(
     }
     let apart = resume::apart(child.isolated, &child.context, &child.judgement);
     let outer = actions.agents.worktree_root.clone();
-    let made = match isolate(actions, &mut child) {
+    let made = match isolate(actions, &mut child, cancel) {
         Ok(made) => made,
         Err(reason) => {
             names.remove(&listed.id);
@@ -3537,7 +3538,7 @@ fn run_launched<E: Effects>(
         }
         let continued = resumed.is_some_and(|resumed| resumed.continued);
         let mut run = None;
-        let (ended, kept) = match isolate(actions, &mut queued.child) {
+        let (ended, kept) = match isolate(actions, &mut queued.child, cancel) {
             Ok(made) => {
                 let tap = queued.child.tap.take();
                 let mut ended = drive(
@@ -3558,6 +3559,7 @@ fn run_launched<E: Effects>(
                 let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
                 (ended, kept.or(worktree))
             }
+            Err(_) if cancel.is_cancelled() => (Ok(Ended::Stopped), None),
             Err(reason) => {
                 actions.agents.stats.failed += 1;
                 let reason = format!("The sub-agent was not started: {reason}");

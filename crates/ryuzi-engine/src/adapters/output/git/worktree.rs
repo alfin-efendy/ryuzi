@@ -53,7 +53,15 @@ pub fn create(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, Refusal> {
-    add(working, name, settings, pid, false, worktree::lock_reason)
+    add(
+        working,
+        name,
+        settings,
+        pid,
+        false,
+        worktree::lock_reason,
+        &|| false,
+    )
 }
 
 /// EnterWorktree can later remove what it made. Require a fresh branch and folder.
@@ -63,17 +71,28 @@ pub fn make(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, worktree::Unmade> {
-    add(working, name, settings, pid, true, worktree::lock_reason).map_err(unmade)
+    add(
+        working,
+        name,
+        settings,
+        pid,
+        true,
+        worktree::lock_reason,
+        &|| false,
+    )
+    .map_err(unmade)
 }
 
 /// The worktree `name` of an Agent call with isolation "worktree": as EnterWorktree's, fresh,
 /// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock). The one
 /// an earlier attempt of a resumed workflow's call left kept is entered again ([`enter_kept`]).
+/// Once the sub-agent is `stopped`, no answer of origin is waited for, and none is made.
 pub fn make_for_agent(
     working: &Path,
     name: &str,
     settings: &Settings,
     pid: u32,
+    stopped: &dyn Fn() -> bool,
 ) -> Result<worktree::Made, worktree::Unmade> {
     if let Some(kept) = enter_kept(working, name, pid) {
         return Ok(kept);
@@ -85,6 +104,7 @@ pub fn make_for_agent(
         pid,
         true,
         worktree::agent_lock_reason,
+        stopped,
     )
     .map_err(unmade)
 }
@@ -156,6 +176,7 @@ fn add(
     pid: u32,
     fresh: bool,
     reason: fn(&str, u32) -> String,
+    stopped: &dyn Fn() -> bool,
 ) -> Result<worktree::Made, Refusal> {
     let root = files::repository_root(working).ok_or(Refusal::NotARepository)?;
     let name = match name {
@@ -175,7 +196,10 @@ fn add(
         .join(".ryuzi")
         .join("worktrees")
         .join(worktree::folder(&name));
-    let base = git.base(settings.base_ref_head)?;
+    let base = git.base(settings.base_ref_head, stopped)?;
+    if stopped() {
+        return Err(Refusal::Creating("it was stopped".into()));
+    }
     let failure = |error| Refusal::Creating(format!("Failed to create worktree: {error}"));
     if fresh {
         prepare_folder(&git.root, &path).map_err(failure)?;
@@ -615,8 +639,14 @@ impl Git {
     }
 
     /// Fetches `branch` of origin in the main checkout. Git and what it started are ended when it
-    /// has not finished after `limit`, and the fetch has failed then as one that said so.
-    fn fetch(&self, branch: &str, limit: Duration) -> Result<String, String> {
+    /// has not finished after `limit` or once `stopped`, and the fetch has failed then as one that
+    /// said so.
+    fn fetch(
+        &self,
+        branch: &str,
+        limit: Duration,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<String, String> {
         let mut command = self.fetch_command(branch);
         // A job on Windows, a process group elsewhere: ssh and the transport programs that git
         // starts end with it, and cannot go on asking a console that nobody sees.
@@ -643,7 +673,9 @@ impl Git {
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) if Instant::now() < deadline && !stopped() => {
+                    thread::sleep(Duration::from_millis(10))
+                }
                 Ok(None) => {
                     #[cfg(windows)]
                     job.end();
@@ -671,8 +703,8 @@ impl Git {
 
     /// The commit a new worktree starts at: the local HEAD with `baseRef: head`; otherwise
     /// origin's default branch, fetched unless FETCH_HEAD is less than a day old, or the local
-    /// HEAD when origin cannot be fetched or does not answer in time.
-    fn base(&self, head: bool) -> Result<String, Refusal> {
+    /// HEAD when origin cannot be fetched or does not answer in time or before `stopped`.
+    fn base(&self, head: bool, stopped: &dyn Fn() -> bool) -> Result<String, Refusal> {
         let resolve = |name: &str| {
             self.run(&self.root, &["rev-parse", "--verify", "--quiet", name])
                 .ok()
@@ -703,7 +735,7 @@ impl Git {
             })
             .unwrap_or_else(|| "main".to_owned());
         let remote = format!("refs/remotes/origin/{default}");
-        let fetch = |limit| self.fetch(&default, limit);
+        let fetch = |limit| self.fetch(&default, limit, stopped);
         match resolve(&remote) {
             Some(known) => {
                 if !self.fetched_lately() && fetch(REFRESH_LIMIT).is_ok() {
@@ -984,7 +1016,8 @@ mod tests {
         ] {
             git.run(&root, args).unwrap();
         }
-        let make = || make_for_agent(&root, "wf_1-1", &Settings::default(), std::process::id());
+        let (settings, pid) = (Settings::default(), std::process::id());
+        let make = || make_for_agent(&root, "wf_1-1", &settings, pid, &|| false);
         let made = make().expect("a fresh worktree");
         fs::write(made.path.join("kept.txt"), "kept").unwrap();
         // Still held by its first owner.
@@ -1067,8 +1100,9 @@ mod tests {
         }
         // Ignored, so that git removes the worktree also without `--force`.
         fs::write(root.join(".git").join("info").join("exclude"), "linked\n").unwrap();
-        let made = make_for_agent(&root, "linked", &Settings::default(), std::process::id())
-            .expect("a fresh worktree");
+        let (settings, pid) = (Settings::default(), std::process::id());
+        let made =
+            make_for_agent(&root, "linked", &settings, pid, &|| false).expect("a fresh worktree");
         let outside = scratch.0.join("outside");
         fs::create_dir_all(&outside).unwrap();
         let kept = outside.join("kept.txt");

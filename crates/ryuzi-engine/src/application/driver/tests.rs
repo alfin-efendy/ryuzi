@@ -78,6 +78,7 @@ impl Effects for Ran {
         &mut self,
         root: &Path,
         name: &str,
+        _: &Cancel,
     ) -> Result<tools::agent::Checkout, worktree::Unmade> {
         let made = worktree::Made {
             path: root.join(".ryuzi/worktrees").join(name),
