@@ -82,6 +82,7 @@ mod orchestration;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
+mod permissions_answers;
 mod pointer;
 mod powerup;
 mod project_mcp;

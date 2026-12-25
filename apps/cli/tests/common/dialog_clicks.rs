@@ -5,6 +5,9 @@
 //! Ryuzi's Model picker lists its own Models and no 'Default', so a recorded Model's row stands for
 //! the row of a Model in Ryuzi's list. Ryuzi's exit dialog has no 'Move to background and exit' and
 //! draws Exit one row lower.
+//!
+//! The questions of /permissions are replayed from
+//! fixtures/terminal/permissions-answer-clicks-120x40.json the same way.
 
 use std::fs;
 use std::path::Path;
@@ -19,6 +22,7 @@ use crate::common::shell::{
 use crate::mouse::{queued, report};
 
 const FIXTURE: &str = "terminal/dialog-option-clicks-120x40.json";
+const ANSWERS: &str = "terminal/permissions-answer-clicks-120x40.json";
 const MODEL: &str = "claude-opus-5-5";
 
 /// What to compare on the screens a launch kept.
@@ -60,8 +64,12 @@ fn unchanged(screen: &Json) -> Vec<String> {
 
 impl Run {
     fn new() -> Run {
+        Run::of(FIXTURE)
+    }
+
+    fn of(fixture: &str) -> Run {
         Run {
-            fixture: common::fixture(FIXTURE),
+            fixture: common::fixture(fixture),
             steps: vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))],
             checks: Vec::new(),
             still: "ready".into(),
@@ -870,4 +878,167 @@ pub fn offer() {
         );
         assert!(mock.finish().is_empty());
     }
+}
+
+/// The answer cases of /permissions: the questions that delete a rule, trust a directory and
+/// remove one, each declined by a click and then accepted by one.
+pub fn permissions_answers() {
+    let (probe, workspace) = prepared(r#"{"theme":"auto"}"#);
+    let mock = MockProvider::start(&probe.dir("mock"), "unused");
+    let folders = ["extraA", "extraB", "extraC"].map(|name| probe.dir(name).display().to_string());
+    let quoted = |text: &String| common::json::quote(text);
+    let local = workspace.join(".ryuzi/settings.local.json");
+    fs::create_dir_all(local.parent().unwrap()).unwrap();
+    let settings = format!(
+        r#"{{"permissions":{{"allow":["Bash(echo local-allow)","Bash(echo second)"],"additionalDirectories":[{},{}]}}}}"#,
+        quoted(&folders[0]),
+        quoted(&folders[1])
+    );
+    fs::write(&local, settings).unwrap();
+
+    let mut run = Run::of(ANSWERS);
+    let enter = |run: &mut Run, question: &str| {
+        let entered = run.label("enter");
+        run.steps.push(keys(&entered, &["Enter"]));
+        run.settled(question);
+    };
+    // The click of the case `name` closes the question and leaves the list with every one of
+    // `shown` and without `gone`.
+    let answered = |run: &mut Run, name: &str, question: &str, shown: &[&str], gone: &str| {
+        let shown: Vec<_> = shown.iter().map(|text| (*text).to_owned()).collect();
+        let at = run.cell(name).0;
+        run.click_at(name, at, |done| wait_gone(done, question), &shown);
+        let (done, name, gone) = (run.still.clone(), name.to_owned(), squash(gone));
+        run.checks.push(Box::new(move |capture| {
+            let screen = squash(&rows(capture.screen(&done)).join(""));
+            assert!(!screen.contains(&gone), "{name}: {gone:?} is still listed");
+        }));
+    };
+
+    let deletes = "stops applying this rule";
+    let (rule, second) = ("Bash(echo local-allow)", "Bash(echo second)");
+    run.open("/permissions", "to switch");
+    run.press("Down");
+    run.press("Down");
+    enter(&mut run, deletes);
+    let (yes, no) = (run.cell("d-yes-focused").0, run.cell("d-no-focused").0);
+    run.expect_at(yes, "Yes, delete");
+    run.expect_at(no, "No, cancel");
+    for name in [
+        "d-yes-c1",
+        "d-yes-c118",
+        "d-title",
+        "d-body",
+        "d-blank",
+        "d-footer",
+    ] {
+        run.nothing(name);
+    }
+    answered(&mut run, "d-no-focused", deletes, &[rule, second], deletes);
+    run.press("Down");
+    enter(&mut run, deletes);
+    answered(&mut run, "d-yes-c2", deletes, &[second], rule);
+    run.press("Esc");
+
+    let trusts = "Adding a new directory";
+    let added = &folders[2];
+    let path = |run: &mut Run| {
+        run.press("Enter");
+        let typed = run.label("path");
+        run.steps.push(text(&typed, added));
+    };
+    run.open("/permissions", "to switch");
+    for key in ["Right", "Right", "Right", "Down"] {
+        run.press(key);
+    }
+    path(&mut run);
+    // A click in the question's first moments trusts nothing.
+    let (entered, shown) = (run.label("enter"), run.label("shown"));
+    let (early, after) = (run.label("early"), run.label("after"));
+    assert!(run.case("t-at-50").get("before").is_none());
+    let report = run.report("t-at-50", run.cell("t-at-50").0);
+    run.steps.extend([
+        keys(&entered, &["Enter"]),
+        quick(wait_for(&shown, trusts)),
+        raw(&early, &report),
+        sleep(&after, 900),
+    ]);
+    run.still = after.clone();
+    run.checks.push(Box::new(move |capture| {
+        let screen = rows(capture.screen(&after));
+        assert!(screen.iter().any(|row| row.contains(trusts)), "{screen:#?}");
+    }));
+    let (no, yes) = (run.cell("t-no-focused").0, run.cell("t-yes-focused").0);
+    run.expect_at(no, "No, leave it out");
+    run.expect_at(yes, "Yes, add it");
+    for name in ["t-yes-c2", "t-yes-c117", "t-title", "t-blank"] {
+        run.nothing(name);
+    }
+    let list = "Add directory…";
+    answered(
+        &mut run,
+        "t-no-focused",
+        trusts,
+        &[list, &folders[0]],
+        added,
+    );
+    path(&mut run);
+    enter(&mut run, trusts);
+    // Its answers settle in 500 ms.
+    let settled = run.label("settled");
+    run.steps.push(sleep(&settled, 300));
+    answered(&mut run, "t-yes-unfocused", trusts, &[list, added], trusts);
+
+    let removes = "no longer have access";
+    run.press("Down");
+    enter(&mut run, removes);
+    let (yes, no) = (run.cell("r-yes-focused").0, run.cell("r-no-focused").0);
+    run.expect_at(yes, "Yes, remove");
+    run.expect_at(no, "No, cancel");
+    for name in ["r-yes-c1", "r-yes-c118", "r-title"] {
+        run.nothing(name);
+    }
+    answered(
+        &mut run,
+        "r-no-focused",
+        removes,
+        &[list, &folders[0]],
+        removes,
+    );
+    run.press("Down");
+    enter(&mut run, removes);
+    answered(
+        &mut run,
+        "r-yes-c117",
+        removes,
+        &[list, &folders[1], added],
+        &folders[0],
+    );
+    run.press("Esc");
+    let (done, changes) = (
+        run.still.clone(),
+        [
+            format!("Deleted allow rule {rule}"),
+            format!("Added directory {added} to workspace for this session"),
+            format!("Removed directory {} from workspace", folders[0]),
+        ]
+        .map(|change| squash(&change)),
+    );
+    run.checks.push(Box::new(move |capture| {
+        let screen = squash(&rows(capture.screen(&done)).join(""));
+        for change in &changes {
+            assert!(screen.contains(change), "no {change:?} in {screen}");
+        }
+    }));
+
+    let env = environment(&mock);
+    run.launch(&probe, &[], &workspace, &env, true);
+    let saved = Json::parse(&fs::read_to_string(&local).unwrap());
+    assert_eq!(saved["permissions"]["allow"].strings(), [second]);
+    // Trusting or removing a directory here is the Session's alone, as recorded.
+    assert_eq!(
+        saved["permissions"]["additionalDirectories"].strings(),
+        folders[..2]
+    );
+    assert!(mock.finish().is_empty());
 }
