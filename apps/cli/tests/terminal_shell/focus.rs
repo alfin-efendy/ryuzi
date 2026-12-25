@@ -1,5 +1,5 @@
 use super::*;
-use common::shell::{exit_by_ctrl_c_twice, wait_gone, Capture};
+use common::shell::{exit_by_ctrl_c_twice, post, wait_gone, Capture};
 use serde_json::json;
 use std::path::Path;
 
@@ -310,4 +310,164 @@ fn reads_keep_their_summary() {
 fn shell_commands_keep_their_summary() {
     let bash = |_: &Path| Json::parse(r#"{"command":"seq 1 12","description":"Print numbers"}"#);
     keeps_summary("bash", "Bash", bash, "Ran 1 shell command");
+}
+
+const OTHER: &str = "terminal/grouped-other-tools-120x40.json";
+
+/// The rows of `screen` from the prompt 'Step {tag}.' to its completion row: a running row's mark
+/// as '{blink}', the completion row as what it says is hidden, and the model label's row without
+/// its time.
+fn step_rows(screen: &[String], tag: &str, home: &str) -> Vec<String> {
+    let prompt = format!("❯ Step {tag}.");
+    let start = screen.iter().position(|row| *row == prompt);
+    let mut rows = Vec::new();
+    for row in &screen[start.unwrap_or_else(|| panic!("no {prompt}: {screen:#?}"))..] {
+        let spinner = row.starts_with(['·', '✢', '✳', '✶', '✻', '✽', '*']) && row.contains('…');
+        if row.starts_with('─') || row == "{spinner}" || spinner {
+            break;
+        }
+        if row.starts_with("✻ ") {
+            let hidden = row.split(" · ").find(|part| part.contains(" hidden "));
+            rows.push(format!("✻ {}", hidden.unwrap_or_default()));
+            break;
+        }
+        let bare = row.strip_prefix("{blink}").unwrap_or(row);
+        let bare = bare.trim_start_matches(['●', ' ']);
+        rows.push(if bare.starts_with("Calling ") {
+            format!("{{blink}}{bare}")
+        } else if row.ends_with(" claude-opus-5-5") {
+            "{label}".to_owned()
+        } else {
+            row.replace('\u{a0}', " ").replace(home, "<run>")
+        });
+    }
+    while rows.last().is_some_and(String::is_empty) {
+        rows.pop();
+    }
+    rows
+}
+
+/// grouped-other-tools-120x40.json, focus: the summary of each prompt's calls while they run
+/// and once they ended, what the completion row counts, and the calls in the detailed transcript.
+/// The shell offers no ExitWorktree, so a second failed TaskStop takes its place under i2: the
+/// adapter's replay (focus_calls.rs) has the recorded call and its detailed frame.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn calls_of_other_tools_are_summed_as_recorded() {
+    let fixture = common::fixture(OTHER);
+    let recorded = (fixture["variants"].array().iter())
+        .find(|variant| variant["variant"].str() == "focus")
+        .unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&recorded["settings"].to_text());
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        recorded["localSettings"].to_text(),
+    )
+    .unwrap();
+    let sample = fixture["workspaceFiles"]["sample.txt"].str();
+    fs::write(ws.join("sample.txt"), sample).unwrap();
+
+    let model = "claude-opus-5-5";
+    let root = probe.dir("mock");
+    let folder = ws.display().to_string().replace('\\', "\\\\");
+    let mut args = ["--target-model", model, "--manual-ticks"]
+        .map(str::to_owned)
+        .to_vec();
+    // The events of each prompt's calls, and its reply.
+    let mut prompts: Vec<(usize, &str)> = Vec::new();
+    let mut events = 0;
+    for (i, script) in fixture["scripts"]["focus"].array().iter().enumerate() {
+        let reply = match script.get("toolUse") {
+            Some(call) => {
+                events += 6;
+                let id = call["id"].str();
+                let input = call["input"].to_text().replace("{workspace}", &folder);
+                let (tool, input) = match call["name"].str() {
+                    "ExitWorktree" => ("TaskStop", r#"{"task_id":"nothing7"}"#.to_owned()),
+                    tool => (tool, input),
+                };
+                tool_use_script(&format!("msg_{id}"), id, tool, &input)
+            }
+            None => {
+                let done = script["text"]["text"].str();
+                prompts.push((std::mem::take(&mut events), done));
+                text_script(script["text"]["id"].str(), done)
+            }
+        };
+        let path = root.join(format!("queue-{i}.sse"));
+        fs::write(&path, reply).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    let tick = |n: usize| format!("{}/__mock/tick?n={n}", mock.base_url());
+    let tags = ["i1", "i2", "i3", "i4"];
+    // The rows that show while a reply is held. A Read shows the same row before the call
+    // between the two reads as after it, so its frame is left to the adapter's replay.
+    let running = [
+        Some("Calling 1 tool…"),
+        Some("Calling 2 tools…"),
+        None,
+        None,
+    ];
+
+    let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    for ((tag, running), (events, done)) in tags.iter().zip(running).zip(&prompts) {
+        steps.extend([
+            post(&format!("{tag}-calls"), &tick(*events)),
+            text(&format!("{tag}-type"), &format!("Step {tag}.")),
+            keys(&format!("{tag}-send"), &["Enter"]),
+        ]);
+        steps.extend(running.map(|row| wait_for(&format!("{tag}-active"), row)));
+        steps.extend([
+            post(&format!("{tag}-release"), &tick(6)),
+            wait_for(&format!("{tag}-done"), &format!("● {done}\n\n✻ ")),
+            keys(&format!("{tag}-open"), &["Ctrl+O"]),
+            wait_for(&format!("{tag}-detail"), "Showing detailed transcript"),
+            keys(&format!("{tag}-close"), &["Ctrl+O"]),
+            wait_gone(&format!("{tag}-closed"), "Showing detailed transcript"),
+        ]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", model.into()),
+            ("RYUZI_ENABLE_TODO_TOOLS", "true".into()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+
+    let run = ws.parent().unwrap().display().to_string();
+    for (tag, running) in tags.iter().zip(running) {
+        for kind in ["active", "done", "detail"] {
+            if kind == "active" && running.is_none() || (*tag, kind) == ("i2", "detail") {
+                continue;
+            }
+            let label = format!("{tag}-{kind}");
+            let snapshot = (recorded["snapshots"].array().iter())
+                .find(|snapshot| snapshot["labels"].strings()[0] == label)
+                .unwrap();
+            let mut frame = vec![String::new(); SIZE.1];
+            for (at, text) in fixture_rows(&snapshot["rows"], SIZE.0, "") {
+                frame[at] = text;
+            }
+            let want = step_rows(&frame, tag, "<run>");
+            let shown: Vec<String> = (0..SIZE.1).map(|at| row(cap.screen(&label), at)).collect();
+            let mut got = step_rows(&shown, tag, &run);
+            // The recorded rows end at row 33.
+            if kind == "detail" {
+                got.truncate(want.len());
+            }
+            assert_eq!(got, want, "{label}: {shown:#?}");
+        }
+    }
 }

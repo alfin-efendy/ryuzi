@@ -318,6 +318,11 @@ macro_rules! strings {
             | Entry::Row(text)
             | Entry::Wrapped(text)
             | Entry::Cut(text) => $each(text, Source::Output),
+            Entry::Compacted { path, command: _ } => {
+                if let Some(path) = path {
+                    $each(path, Source::Output);
+                }
+            }
             Entry::ToolError(rows) => {
                 for row in rows {
                     $each(row, Source::Error);
@@ -493,6 +498,27 @@ macro_rules! strings {
                 let source = source(result);
                 for row in result {
                     $each(row, source);
+                }
+            }
+            Entry::OwnCall {
+                title,
+                result,
+                detail,
+                margin: _,
+                failed,
+            } => {
+                $each(title, Source::Output);
+                let source = match *failed {
+                    true => Source::Error,
+                    false => Source::Output,
+                };
+                for row in result {
+                    $each(row, source);
+                }
+                if let Some(rows) = detail {
+                    for row in rows {
+                        $each(row, source);
+                    }
                 }
             }
             Entry::Reply { text, label } => {

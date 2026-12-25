@@ -3,7 +3,9 @@
 //! replay of fixtures/background/cron-fire-120x40.json (F12 R73). A one-shot job whose minute
 //! comes while the shell is idle runs its prompt as a Turn, shown as a row with its time, and the
 //! list is then empty; a recurring job runs at two matches and stays listed. The test compares the
-//! screen after the fire minute, not the second the job fires at.
+//! screen after the fire minute, not the second the job fires at. Beside it the replay of
+//! cron-durable-120x40.json: a job that an earlier Session saved runs in a new shell, and one
+//! that came with a repository once its folder is trusted.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -13,23 +15,33 @@
 mod common;
 
 use std::fs;
+use std::process::Command;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, row, sleep, text, wait_for, wait_for_within, Probe, Step, PRODUCT,
-    VERSION,
+    exit_by_ctrl_c_twice, forward, keys, observe_text, row, sleep, text, tree, wait_exit, wait_for,
+    wait_for_within, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use ryuzi_engine::domain::cron;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const SIZE: (usize, usize) = (120, 40);
 const MODEL: &str = "claude-opus-5-5";
 
-/// The recorded case `name`.
+/// The recorded case `name` of a job that its own Session runs.
 fn recorded(name: &str) -> Json {
-    let fixture = common::fixture("background/cron-fire-120x40.json");
+    case_of("background/cron-fire-120x40.json", name)
+}
+
+/// The recorded case `name` of durable jobs.
+fn durable(name: &str) -> Json {
+    case_of("background/cron-durable-120x40.json", name)
+}
+
+fn case_of(fixture: &str, name: &str) -> Json {
+    let fixture = common::fixture(fixture);
     let cases = fixture["cases"].array();
     cases
         .iter()
@@ -74,7 +86,7 @@ struct Shell {
 
 impl Shell {
     /// The workspace trusted, manual mode as recorded (`disableAutoMode`), and the mock
-    /// answering the Model from `queue`.
+    /// answering the Model from `queue`, `{ws}` in it the workspace.
     fn new(queue: &[String]) -> Shell {
         let probe = Probe::new();
         let ws = probe.dir("ws");
@@ -84,7 +96,7 @@ impl Shell {
         let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
         for (index, script) in queue.iter().enumerate() {
             let path = root.join(format!("queue-{}.sse", index + 1));
-            fs::write(&path, script).unwrap();
+            fs::write(&path, script.replace("{ws}", &forward(&ws))).unwrap();
             args.extend(["--queue-events".to_owned(), path.display().to_string()]);
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -93,30 +105,88 @@ impl Shell {
     }
 
     fn run(&self, steps: &[Step]) -> common::shell::Capture {
-        let extra = [("ANTHROPIC_BASE_URL", self.mock.base_url())];
-        self.probe
-            .launch_with(&["--model", MODEL], &self.ws, SIZE, steps, &extra)
+        self.run_with(&[], steps)
     }
+
+    fn run_with(&self, args: &[&str], steps: &[Step]) -> common::shell::Capture {
+        let extra = [("ANTHROPIC_BASE_URL", self.mock.base_url())];
+        let args = [&["--model", MODEL], args].concat();
+        self.probe.launch_with(&args, &self.ws, SIZE, steps, &extra)
+    }
+
+    /// Makes the workspace a git repository whose one commit holds all that is in it.
+    fn commit(&self) {
+        let who = ["user.name=Probe", "user.email=probe@example.invalid"];
+        let commit = ["-c", who[0], "-c", who[1], "commit", "-q", "-m", "Add it"];
+        for args in [&["init", "-q", "-b", "main"][..], &["add", "-A"], &commit] {
+            let mut git = Command::new("git");
+            git.args(args).current_dir(&self.ws);
+            for home in ["HOME", "USERPROFILE"] {
+                git.env(home, &self.probe.home);
+            }
+            let status = git.env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap();
+            assert!(status.success(), "git {args:?}");
+        }
+    }
+}
+
+/// Saves the jobs a case starts with in the workspace, as an earlier Session left them.
+fn save_jobs(shell: &Shell, case: &Json) {
+    let seed = case["seed"][".claude/scheduled_tasks.json"].to_text();
+    let mut seed: Value = serde_json::from_str(&seed).unwrap();
+    let now = process::now_ms() as i64;
+    let (hour, minute) = (now - 3_600_000, now / 60_000 * 60_000);
+    let project = shell.ws.display().to_string();
+    for task in seed["tasks"].as_array_mut().unwrap() {
+        for (member, masked, value) in [
+            ("createdAt", "{seed - 3600 s}", json!(hour)),
+            (
+                "lastFiredAt",
+                "{the whole minute before the seed}",
+                json!(minute),
+            ),
+            ("createdInProject", "{ws}", json!(project)),
+        ] {
+            if let Some(member) = task.get_mut(member) {
+                assert_eq!(*member, masked);
+                *member = value;
+            }
+        }
+    }
+    let folder = shell.ws.join(".ryuzi");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("scheduled_tasks.json"), seed.to_string()).unwrap();
+}
+
+/// Waits at most `timeout_ms` for a Turn's `reply`, and then for the end of that Turn, which can
+/// come a while after its reply: the snapshot `label` is of the idle shell.
+fn replied(label: &str, reply: &str, timeout_ms: u64) -> [Step; 2] {
+    [
+        wait_for_within(&format!("{label} reply"), reply, timeout_ms),
+        wait_gone(label, "Working…"),
+    ]
 }
 
 /// The steps up to the scheduling reply.
 fn schedule(reply: &str) -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         sleep("start-idle", 1000),
         text("type", "Schedule it."),
         keys("submit", &["Enter"]),
-        wait_for("schedule", reply),
-    ]
+    ];
+    steps.extend(replied("schedule", reply, 20_000));
+    steps
 }
 
 /// The steps that ask for the list and wait for `reply`.
 fn list(reply: &str) -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         text("type-list", "List the jobs."),
         keys("submit-list", &["Enter"]),
-        wait_for("list", reply),
-    ]
+    ];
+    steps.extend(replied("list", reply, 20_000));
+    steps
 }
 
 /// The recorded rows of step `label` between the prompt and the composer, with what a run
@@ -131,7 +201,12 @@ fn rows(
     clocks: &[String],
     fires: &[String],
 ) -> Vec<(usize, String)> {
-    let steps = case["observed"]["steps"].array();
+    // The step of the last launch, where a case has more than one.
+    let observed = &case["observed"];
+    let steps = match observed.get("launches") {
+        Some(launches) => launches.array().last().unwrap()["steps"].array(),
+        None => observed["steps"].array(),
+    };
     let step = steps
         .iter()
         .find(|step| step["label"].str() == label)
@@ -233,7 +308,7 @@ fn a_one_shot_job_runs_its_prompt_at_its_minute() {
     let shell = Shell::new(&queue(&case, &pinned));
     let wait = (at - process::now_ms() as i64).max(0) as u64 + 60_000;
     let mut steps = schedule("SCHEDULED-ONCE");
-    steps.push(wait_for_within("fired", "FIRE-WORD-REPLY", wait));
+    steps.extend(replied("fired", "FIRE-WORD-REPLY", wait));
     steps.extend(list("LISTED-AFTER-FIRE"));
     steps.extend(exit_by_ctrl_c_twice());
     // As the row of the creation shows it, which is before any midnight the wait crosses.
@@ -286,34 +361,15 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     let case = recorded("fire-recurring");
     let shell = Shell::new(&queue(&case, ""));
     let mut steps = schedule("SCHEDULED-EVERY");
-    steps.push(wait_for_within("tick1", "TICK-ONE-REPLY", 100_000));
-    steps.push(wait_for_within("tick2", "TICK-TWO-REPLY", 100_000));
+    steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
+    steps.extend(replied("tick2", "TICK-TWO-REPLY", 100_000));
     steps.extend(list("LISTED-AFTER-TICKS"));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = shell.run(&steps);
     let id = job_id(capture.screen("schedule"));
     let screen = capture.screen("list");
-    // The run times as the rows show them, read back from the rows themselves: each must be a
-    // clock or a date and clock of this run; their order and count are the recording's.
-    let shown = screen["rows"].strings();
-    let fires = shown
-        .iter()
-        .filter_map(|line| line.strip_prefix("∷ Running scheduled task ("))
-        .map(|rest| rest.trim_end().trim_end_matches(')').to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(fires.len(), 2, "{shown:#?}");
-    // A next run reads 'h:mm AM' or 'h:mm PM'.
-    let next = |line: &str| {
-        let rest = line.split_once("next run ").unwrap().1;
-        let end = rest.find(" AM").or_else(|| rest.find(" PM")).unwrap() + 3;
-        rest[..end].to_owned()
-    };
-    let clocks = shown
-        .iter()
-        .filter(|line| line.contains("next run "))
-        .map(|line| next(line))
-        .collect::<Vec<_>>();
-    assert_eq!(clocks.len(), 2, "{shown:#?}");
+    let (fires, clocks) = times(screen);
+    assert_eq!((fires.len(), clocks.len()), (2, 2), "{screen:?}");
     // The job runs at two matches, a minute apart.
     assert_ne!(fires[0], fires[1]);
     let expected = rows(
@@ -326,10 +382,145 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     );
     assert_rows(screen, &expected, "list");
     // Two fired Turns sent the prompt as the user's text.
-    let requests = model_requests(shell.mock);
-    let fired = requests.iter().filter(|body| {
-        let last = body["messages"].as_array().unwrap().last().unwrap();
-        last["content"][0]["text"] == "Say the tick word."
+    assert_eq!(fired(&model_requests(shell.mock), TICK), 2);
+}
+
+/// The run times and the next runs `screen` shows, read back from the rows themselves: each must
+/// be a clock or a date and clock of this run; their order and count are the recording's.
+fn times(screen: &Json) -> (Vec<String>, Vec<String>) {
+    let shown = screen["rows"].strings();
+    let fires = shown
+        .iter()
+        .filter_map(|line| line.strip_prefix("∷ Running scheduled task ("))
+        .map(|rest| rest.trim_end().trim_end_matches(')').to_owned());
+    // A next run reads 'h:mm AM' or 'h:mm PM'.
+    let next = |rest: &str| {
+        let end = rest.find(" AM").or_else(|| rest.find(" PM")).unwrap() + 3;
+        rest[..end].to_owned()
+    };
+    let clocks = shown
+        .iter()
+        .filter_map(|line| line.split_once("next run "))
+        .map(|(_, rest)| next(rest));
+    (fires.collect(), clocks.collect())
+}
+
+/// The prompt of the recorded every-minute jobs.
+const TICK: &str = "Say the tick word.";
+
+/// How many requests end with a job's `prompt` as a text of the user's, which stands after the
+/// reminders in a Session's first message.
+fn fired(requests: &[Value], prompt: &str) -> usize {
+    let ends = requests.iter().filter(|body| {
+        let mut messages = body["messages"].as_array().unwrap().iter().rev();
+        let last = messages.find(|message| message["role"] == "user").unwrap();
+        let mut texts = last["content"].as_array().into_iter().flatten();
+        texts.any(|block| block["text"] == prompt)
     });
-    assert_eq!(fired.count(), 2);
+    ends.count()
+}
+
+/// cron-durable-120x40.json, recurring: a new shell runs the job of every minute that an earlier
+/// Session saved at its next two matches, with the rows of a job of its own, and lists it with
+/// its next run. It holds the workspace's lock meanwhile and gives it up when it exits.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_recurring_job_of_an_earlier_session_runs_in_a_new_shell() {
+    let case = durable("recurring");
+    let shell = Shell::new(&queue(&case, ""));
+    save_jobs(&shell, &case);
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
+    steps.extend(replied("tick2", "TICK-TWO-REPLY", 100_000));
+    steps.extend(list("LISTED-JOBS"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run(&steps);
+    let screen = capture.screen("list");
+    let (fires, clocks) = times(screen);
+    assert_eq!((fires.len(), clocks.len()), (2, 1), "{screen:?}");
+    assert_ne!(fires[0], fires[1]);
+    for label in ["tick2", "list"] {
+        let expected = rows(&case, label, ("", ""), "", &clocks, &fires);
+        assert_rows(capture.screen(label), &expected, label);
+    }
+    let folder = shell.ws.join(".ryuzi");
+    let left: Value =
+        serde_json::from_slice(&fs::read(folder.join("scheduled_tasks.json")).unwrap()).unwrap();
+    assert!(left["tasks"][0]["lastFiredAt"].as_i64().unwrap() % 60_000 != 0);
+    assert!(!folder.join("scheduled_tasks.lock").exists());
+    let requests = model_requests(shell.mock);
+    assert_eq!(fired(&requests, TICK), 2);
+    let listed = requests.last().unwrap()["messages"].as_array().unwrap();
+    let text = listed.last().unwrap()["content"][0]["content"].as_str();
+    let start = "00000101 \u{2014} Every minute (recurring), next run ";
+    assert!(text.unwrap().starts_with(start), "{text:?}");
+}
+
+/// cron-durable-120x40.json, demo: a durable job that one shell's Model makes runs in the next
+/// shell opened on the workspace, once the first one ended.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_durable_job_runs_in_the_shell_after_the_one_that_made_it() {
+    let case = durable("demo");
+    let shell = Shell::new(&queue(&case, ""));
+    let mut steps = schedule("SAVED-JOB");
+    steps.extend(exit_by_ctrl_c_twice());
+    let made = shell.run(&steps);
+    assert!(times(made.screen("schedule")).0.is_empty());
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run(&steps);
+    let screen = capture.screen("tick1");
+    let expected = rows(&case, "tick1", ("", ""), "", &[], &times(screen).0);
+    assert_rows(screen, &expected, "tick1");
+    assert_eq!(fired(&model_requests(shell.mock), TICK), 1);
+}
+
+/// cron-durable-120x40.json, repo-untrusted: a job that came with a git repository, as a person
+/// wrote it, does not run before the user trusts the folder. While the trust dialog is open, and
+/// after a No, nothing was asked of the Model, written or locked; after a Yes the job runs at
+/// once, in the mode the shell started in.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_repositorys_job_runs_only_once_its_folder_is_trusted() {
+    let case = durable("repo-untrusted");
+    let shell = Shell::new(&queue(&case, ""));
+    shell.probe.seed_profile(&[]);
+    save_jobs(&shell, &case);
+    shell.commit();
+    let folder = shell.ws.join(".ryuzi");
+    let saved = || fs::read(folder.join("scheduled_tasks.json")).unwrap();
+    let before = saved();
+    let edits = ["--permission-mode", "acceptEdits"];
+    let declined = shell.run_with(
+        &edits,
+        &[
+            wait_for("trust", "Accessing workspace:"),
+            observe_text("runs", "Running scheduled task", 2_000),
+            keys("no", &["Enter"]),
+            wait_exit("exit"),
+        ],
+    );
+    assert!(!declined.waited("runs"));
+    assert_eq!(tree(&folder), ["scheduled_tasks.json"]);
+    assert_eq!(saved(), before);
+    assert!(!shell.ws.join("made.txt").exists());
+    let mut steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        keys("down", &["Down"]),
+        wait_for("yes", "❯ Yes, I trust this folder"),
+        keys("accept", &["Enter"]),
+    ];
+    steps.extend(replied("start", "REPO-JOB-REPLY", 20_000));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run_with(&edits, &steps);
+    let screen = capture.screen("start");
+    let expected = rows(&case, "start", ("", ""), "", &[], &times(screen).0);
+    assert_rows(screen, &expected, "start");
+    assert_eq!(fs::read(shell.ws.join("made.txt")).unwrap(), b"made\n");
+    // The second launch's Turn alone: one request for the prompt, one with the Write's result.
+    let requests = model_requests(shell.mock);
+    let ran = fired(&requests, "Say the repository word.");
+    assert_eq!((requests.len(), ran), (2, 1));
 }

@@ -448,6 +448,7 @@ impl Pairing {
             description: description.clone(),
             started: self.started,
             kind: self.kind.clone(),
+            name: None,
             built_in: blueprint.built_in,
             prompt: String::new(),
             context: blueprint.context.clone(),

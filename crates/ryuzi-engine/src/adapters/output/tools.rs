@@ -21,7 +21,7 @@ use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, S
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
-    agent, bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
+    agent, bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task, Work,
 };
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
@@ -79,6 +79,13 @@ pub struct Local {
     /// The Session whose background the running [`Effects::bash_moving`] command moves to at
     /// its timeout.
     move_at_timeout: Option<String>,
+    /// The lock file taken with [`Effects::hold_lock`], here or by the work beside.
+    held: Arc<Mutex<Option<super::journal::Held>>>,
+    /// The thread that does the work given to [`Effects::beside`], from the first one on.
+    beside: Option<(Sender<Work>, JoinHandle<()>)>,
+    /// What that thread waits for before the first work, as on a drive that does not answer.
+    #[cfg(any(test, feature = "testing"))]
+    pub hold_beside: Option<Receiver<()>>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -178,6 +185,10 @@ impl Local {
             output: background::Owner::default(),
             transient: None,
             move_at_timeout: None,
+            held: Arc::default(),
+            beside: None,
+            #[cfg(any(test, feature = "testing"))]
+            hold_beside: None,
         }
     }
 
@@ -344,6 +355,12 @@ impl Drop for Local {
             if !finished_by(&worker, until) {
                 close(&sink);
             }
+        }
+        // The lock file is given up with the work beside, unless a drive that does not answer
+        // keeps that.
+        if let Some((send, thread)) = self.beside.take() {
+            drop(send);
+            finished_by(&thread, until);
         }
         self.output.remove(None);
     }
@@ -1050,6 +1067,52 @@ impl Effects for Local {
 
     fn process_started(&self) -> Option<u64> {
         super::process::started(std::process::id())
+    }
+
+    fn process_runs(&self, pid: u32, started: Option<u64>) -> bool {
+        super::process::runs(pid, started)
+    }
+
+    fn hold_lock(&mut self, path: &Path) -> bool {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if !held.as_ref().is_some_and(|held| held.holds(path)) {
+            *held = None;
+            *held = super::journal::Held::take(path);
+        }
+        held.is_some()
+    }
+
+    fn lock_change(&mut self, path: &Path) -> Option<Box<dyn std::any::Any>> {
+        fs::create_dir_all(path.parent()?).ok()?;
+        let lock = super::profile::Lock::take(path, |lock| match fs::symlink_metadata(lock) {
+            // A link or a folder in the lock's place never goes, so it is not waited for.
+            Ok(there) if !there.is_file() => Err(io::ErrorKind::InvalidInput.into()),
+            _ => fs::File::create_new(lock),
+        });
+        Some(Box::new(lock.ok()?))
+    }
+
+    fn beside(&mut self, work: Work) -> Option<Work> {
+        if self.beside.is_none() {
+            let (send, works) = mpsc::channel::<Work>();
+            let held = self.held.clone();
+            #[cfg(any(test, feature = "testing"))]
+            let hold = self.hold_beside.take();
+            let thread = thread::Builder::new().spawn(move || {
+                #[cfg(any(test, feature = "testing"))]
+                hold.map(|hold| hold.recv());
+                let mut effects = Local::new(|_| None, false);
+                effects.held = held;
+                for work in works {
+                    work(&mut effects);
+                }
+            });
+            self.beside = thread.ok().map(|thread| (send, thread));
+        }
+        match &self.beside {
+            Some((send, _)) => send.send(work).err().map(|unsent| unsent.0),
+            None => Some(work),
+        }
     }
 
     fn web_search(
@@ -1875,6 +1938,33 @@ mod interrupt {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    /// Work beside the Session holds nothing up and is done in its order. A lock file it takes is
+    /// this process's for both, and goes with the effects.
+    #[test]
+    fn work_beside_the_session_is_not_waited_for_and_shares_its_lock() {
+        let scratch = Scratch::new("work-beside");
+        let lock = scratch.0.join("any.lock");
+        let (answer, held) = mpsc::channel();
+        let mut local = Local::new(|_| None, false);
+        local.hold_beside = Some(held);
+        let (send, done) = mpsc::channel();
+        for n in 0..2 {
+            let (send, lock) = (send.clone(), lock.clone());
+            let work: Work = Box::new(move |effects| {
+                send.send((n, effects.hold_lock(&lock))).unwrap();
+            });
+            assert!(local.beside(work).is_none());
+        }
+        assert!(!lock.exists());
+        answer.send(()).unwrap();
+        let wait = Duration::from_secs(10);
+        assert_eq!(done.recv_timeout(wait), Ok((0, true)));
+        assert_eq!(done.recv_timeout(wait), Ok((1, true)));
+        assert!(local.hold_lock(&lock) && lock.exists());
+        drop(local);
+        assert!(!lock.exists());
+    }
 
     /// Hold a copy of the child's output writer outside its job until the foreground
     /// call answers. The watchdog releases it even if the call never answers in time.

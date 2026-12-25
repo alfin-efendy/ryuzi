@@ -197,14 +197,16 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 /// only. So does a Session the agent view dispatched, whose words are the view's options
 /// (view_options::taken). The words of an option's value can read like the marks, so these are
 /// read where they stand: `--` before the last word, and `--reply-on-resume` as the last. `job` is
-/// the Session's short id.
+/// the Session's short id; a Session that went on to another conversation resumes that one.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
     let (resume, id, rest) = match args {
         ["--resume", id, rest @ ..] => (true, *id, rest),
         ["--session-id", id, rest @ ..] => (false, *id, rest),
         _ => return None,
     };
-    if job != Some(background::short_id(id)) || !crate::application::session::is_uuid(id) {
+    let job = job.filter(|job| background::is_short(job))?;
+    let own = job == background::short_id(id);
+    if !(own || resume) || !crate::application::session::is_uuid(id) {
         return None;
     }
     let (fork_of, rest) = match rest {
@@ -959,12 +961,7 @@ pub fn attach(words: &[String]) -> ExitCode {
     loop {
         match daemon::attach(&profile, &short, super::super::tui::takes_colours()) {
             daemon::Attached::Detached => return ExitCode::SUCCESS,
-            // The view returns to the Session with Enter, or ends the Client.
-            daemon::Attached::Left => match super::super::tui::agent_view_from(&short) {
-                Ok(true) => {}
-                Ok(false) => return ExitCode::SUCCESS,
-                Err(code) => return code,
-            },
+            daemon::Attached::Left => return super::super::tui::agent_view_from(&short),
             daemon::Attached::Replaced(notice) => {
                 report(notice);
                 return ExitCode::SUCCESS;
@@ -1096,6 +1093,13 @@ fn serving(profile: &daemon::Profile) -> Result<(), daemon::Failure> {
     }
     let workspace = env::current_dir().map_err(daemon::Failure::Start)?;
     daemon::start(profile, &workspace, "transient")
+}
+
+/// Has the service run the Session `short`, which the agent view opens: one that no worker holds
+/// is woken, one the service gave up too (agent-view-open-120x40.json, `crashed`). Why it cannot,
+/// as the view says it.
+pub fn ready(profile: &daemon::Profile, short: &str) -> Result<(), String> {
+    wake(profile, short).map_err(|reason| format!("Couldn't wake {short} — {reason}"))
 }
 
 /// Wakes the stopped Session `short`, asking again while the service is starting or shutting
@@ -1685,7 +1689,9 @@ mod tests {
                 if options.mode == Some(crate::domain::permission::Mode::Default)
         ));
         assert!(hosted(&["--resume", id, "-w", "c12wt"], Some("0c12c12c")).is_none());
-        assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
+        // After /clear or /resume the job's Session is in another conversation.
+        assert!(hosted(&["--resume", id], Some("deadbeef")).is_some());
+        assert!(hosted(&["--resume", id], Some("no job")).is_none());
         assert!(hosted(&["--resume", id], None).is_none());
         assert!(hosted(&["--resume", "0c12c12c"], Some("0c12c12c")).is_none());
         assert!(hosted(&["--resume", id, "Say hello."], Some("0c12c12c")).is_none());

@@ -75,6 +75,18 @@ pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
+/// Whether the process `pid` still runs, the one that started at `then` ([`started`]). A process
+/// whose start cannot be read counts as that one.
+pub fn runs(pid: u32, then: Option<u64>) -> bool {
+    if gone(pid) {
+        return false;
+    }
+    match (started(pid), then) {
+        (Some(now), Some(then)) => now == then,
+        _ => true,
+    }
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -192,8 +204,8 @@ pub struct Usage {
 
 #[cfg(windows)]
 pub use windows::{
-    end_on_ctrl_c, gone, host_name, interrupt_on_console_events, local_file_stamp, local_time,
-    started, usage,
+    end_on_ctrl_c, end_through, gone, host_name, interrupt_on_console_events, local_file_stamp,
+    local_time, started, usage,
 };
 
 #[cfg(windows)]
@@ -299,6 +311,31 @@ mod windows {
         unsafe {
             SetConsoleCtrlHandler(None, 0);
             SetConsoleCtrlHandler(Some(end), 1);
+        }
+    }
+
+    /// Lets what ends a console program (Ctrl+C, Ctrl+Break, a closed window) set `interrupt`
+    /// instead, so that the command can leave nothing half done before it ends itself. A second one
+    /// ends the process as it would without this.
+    pub fn end_through(interrupt: Interrupt) {
+        unsafe extern "system" fn stop(kind: u32) -> i32 {
+            let Some(interrupt) = INTERRUPTED.get().filter(|interrupt| !interrupt.is_set()) else {
+                return 0;
+            };
+            interrupt.set();
+            if !matches!(kind, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
+                // The process ends when this returns.
+                std::thread::sleep(std::time::Duration::from_secs(4));
+            }
+            1
+        }
+        if INTERRUPTED.set(interrupt).is_ok() {
+            // SAFETY: the handler is a plain function that lives as long as the process. The first
+            // call turns Ctrl+C on, which a process can inherit turned off.
+            unsafe {
+                SetConsoleCtrlHandler(None, 0);
+                SetConsoleCtrlHandler(Some(stop), 1);
+            }
         }
     }
 
@@ -421,6 +458,26 @@ pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interr
 /// Elsewhere the signal ends the process.
 #[cfg(not(windows))]
 pub fn end_on_ctrl_c() {}
+
+/// Lets the signals that end a program set `interrupt` instead, so that the command can leave
+/// nothing half done before it ends itself. A second one ends the process.
+#[cfg(unix)]
+pub fn end_through(interrupt: crate::application::retry::Interrupt) {
+    use signal_hook::{consts, flag};
+    use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
+    let asked = Arc::new(AtomicBool::new(false));
+    for signal in [consts::SIGINT, consts::SIGTERM, consts::SIGHUP] {
+        // In this order: the first signal finds the flag down and puts it up.
+        let _ = flag::register_conditional_shutdown(signal, 130, Arc::clone(&asked));
+        let _ = flag::register(signal, Arc::clone(&asked));
+    }
+    std::thread::spawn(move || {
+        while !asked.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        interrupt.set();
+    });
+}
 
 #[cfg(not(windows))]
 pub fn gone(pid: u32) -> bool {

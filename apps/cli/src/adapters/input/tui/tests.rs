@@ -65,6 +65,7 @@ mod effort_notice;
 mod effort_panel;
 mod enter_plan;
 mod escape;
+mod focus_calls;
 mod help;
 mod help_recordings;
 mod highlighting;
@@ -80,9 +81,11 @@ mod model_pages;
 mod model_picker;
 mod option_clicks;
 mod orchestration;
+mod own_rows;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
+mod permissions_answers;
 mod pointer;
 mod powerup;
 mod project_mcp;
@@ -4919,6 +4922,10 @@ impl Effects for MemoryEffects {
 
     fn exists(&self, path: &Path) -> bool {
         self.is_dir(path) || file(&self.files, path).is_some()
+    }
+
+    fn missing_or_regular_file(&self, path: &Path) -> bool {
+        !self.is_dir(path)
     }
 
     /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`; and the folder of a
@@ -15742,6 +15749,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
     };
     let entries = [
         view::Entry::Summary(p()),
+        view::Entry::Compacted {
+            path: Some(p()),
+            command: Some(0),
+        },
         view::Entry::ToolError(v()),
         view::Entry::Folded(Box::new(view::Entry::Notice(p()))),
         view::Entry::Refusal(p()),

@@ -241,14 +241,18 @@ fn update(
 /// by a launch that stopped while it held it.
 const LOCK_STALE: Duration = Duration::from_secs(10);
 
-/// The lock every write of a global state file holds: the file `<its name>.lock` beside it, which
-/// only one launch at a time can create. Removed when dropped.
-struct Lock(PathBuf);
+/// The lock every write of a global state file, and of a Workspace's scheduled jobs, holds: the
+/// file `<its name>.lock` beside it, which only one launch at a time can create. Removed when
+/// dropped.
+pub(super) struct Lock(PathBuf);
 
 impl Lock {
     /// Takes the lock of the file at `path`, waiting while another launch holds it. A lock older
     /// than `LOCK_STALE` is removed first.
-    fn take(path: &Path, mut create: impl FnMut(&Path) -> io::Result<File>) -> io::Result<Lock> {
+    pub(super) fn take(
+        path: &Path,
+        mut create: impl FnMut(&Path) -> io::Result<File>,
+    ) -> io::Result<Lock> {
         let mut name = path.file_name().unwrap_or_default().to_os_string();
         name.push(".lock");
         let lock = path.with_file_name(name);

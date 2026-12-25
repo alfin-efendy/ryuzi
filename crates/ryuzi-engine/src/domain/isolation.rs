@@ -11,8 +11,9 @@ use super::permission::same_path;
 /// What holds a background Session's writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Isolation {
-    /// The Session's job, which names the worktree the Session made.
-    pub job: String,
+    /// The short id of the Session's job, which names the worktree the Session made, and the id
+    /// of the Session it was launched for.
+    pub job: (String, String),
     /// Whether the shared checkout is closed to writes until the Session works in a worktree:
     /// the `worktree.bgIsolation` setting, unless a shell handed the Session over.
     pub required: bool,

@@ -58,9 +58,20 @@ impl Said {
         }
     }
 
-    /// The count of the running sub-agent's footer row.
+    /// The count of the sub-agent's footer row.
     pub(super) fn count(&self) -> Option<String> {
         row_count(self.tokens, self.called)
+    }
+
+    /// What [`count`](Self::count) writes: the tokens of the last reply, and whether one asked
+    /// for a call.
+    pub(super) fn counted(&self) -> (u64, bool) {
+        (self.tokens, self.called)
+    }
+
+    /// Starts the count where an earlier run of the sub-agent left it.
+    pub(super) fn go_on_from(&mut self, (tokens, called): (u64, bool)) {
+        (self.tokens, self.called) = (tokens, called);
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
@@ -255,10 +266,9 @@ impl Conversation {
     #[cfg(test)]
     pub(in super::super) fn age_viewed_agent(&mut self, by: Duration) {
         let id = self.viewed_agent().unwrap().to_owned();
-        let task = self
-            .agents
-            .active
-            .iter_mut()
+        let agents = &mut self.agents;
+        let task = (agents.active.iter_mut())
+            .chain(&mut agents.finished)
             .find(|task| task.task.id == id);
         task.unwrap().shell.started -= by;
     }
