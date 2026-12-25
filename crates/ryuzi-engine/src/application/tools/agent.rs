@@ -2637,7 +2637,7 @@ fn isolation<E: Effects>(
     let print = actions.judged().entrypoint == Entrypoint::Print;
     match (repository, isolation) {
         (true, _) if print && forked => Err(
-            "This build cannot create a worktree yet. Call Agent again without isolation.".into(),
+            "A fork gets no worktree of its own in this run. Call Agent again without isolation, or give a listed agent type.".into(),
         ),
         (true, _) => Ok(true),
         (false, "worktree") => Err(NO_REPOSITORY.to_owned()),
