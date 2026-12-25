@@ -466,6 +466,7 @@ pub fn run_with_hooks<E: Effects>(
             // A call that ended before its check was read leaves no mark for the next one.
             actions.dangerous_removal = false;
             actions.safety_check = false;
+            actions.agreed = None;
             // The hooks come before the decision: it is made on the rules as they are once the
             // hooks have ended, which the user may have changed while one ran. A mode changed
             // meanwhile is told by the revision read before them.
@@ -679,10 +680,10 @@ pub fn run_with_hooks<E: Effects>(
                             }
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
-                        Answer::Yes => Grant::Rule(Source::Session),
+                        Answer::Yes => actions.agreed_to(&question.ask),
                         Answer::YesWith(words) => {
                             said.push(Content::Text(words));
-                            Grant::Rule(Source::Session)
+                            actions.agreed_to(&question.ask)
                         }
                         Answer::Granted(grant, added) => {
                             directories.extend(added);

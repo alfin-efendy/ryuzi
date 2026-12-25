@@ -15,7 +15,7 @@ use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::{OpenCode, OpenCodeGo};
-use adapters::output::plugins::{marketplaces, Installed};
+use adapters::output::plugins::marketplaces;
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
@@ -38,6 +38,12 @@ use domain::workspace::TrustRoot;
 use ryuzi_engine::{application, domain, identity};
 
 fn main() -> ExitCode {
+    let status = launch();
+    plugins::end_session();
+    status
+}
+
+fn launch() -> ExitCode {
     process::enter_cli();
     let args: Vec<_> = env::args_os().skip(1).collect();
     let invocation = match cli::parse(&args) {
@@ -395,6 +401,7 @@ fn main() -> ExitCode {
             let project_env = project_values.clone().in_print_mode(trusted).env;
             // The plugins are read without running anything; an untrusted Workspace's own
             // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
+            plugins::seeds::register(&workspace);
             let plugins = plugins::load(&workspace, &options.plugin_dirs, trusted);
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
@@ -740,37 +747,8 @@ fn main() -> ExitCode {
         Ok(Invocation::PluginRemoval(removal)) => {
             removal.run(&env::current_dir().unwrap_or_default(), figures())
         }
-        Ok(Invocation::PluginInstall { plugin, scope }) => {
-            let workspace = env::current_dir().unwrap_or_default();
-            let figures = figures();
-            match plugins::install(&workspace, &plugin, scope) {
-                Ok(Installed::New { key, ignored }) => {
-                    let mut text = cli::plugin::installed(&plugin, &key, scope, figures.tick);
-                    if let Some((file, why)) = ignored {
-                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
-                    }
-                    cli::answer(&text)
-                }
-                Ok(Installed::Again {
-                    key,
-                    root,
-                    recorded,
-                    available,
-                }) => cli::answer(&cli::plugin::already_installed(
-                    &plugin,
-                    &key,
-                    scope,
-                    &root,
-                    (recorded.as_deref(), available.as_deref()),
-                    figures.tick,
-                )),
-                Err(refusal) => {
-                    let (progress, reason) =
-                        cli::plugin::install_refused(&plugin, &refusal, figures.cross);
-                    let _ = cli::answer(&progress);
-                    cli::refuse(&reason, 1)
-                }
-            }
+        Ok(Invocation::PluginInstall(form)) => {
+            form.run(&env::current_dir().unwrap_or_default(), figures())
         }
         Ok(Invocation::Install) => cli::refuse(
             "ryuzi: this build has no installer. Fetch the executable by hand and put it where you run it from.",

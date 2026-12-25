@@ -11,7 +11,7 @@ pub mod cron;
 mod effects;
 use effects::Worker;
 pub use effects::{
-    Answer, Attachments, Cancel, Change, Check, Effects, Inquiry, Offer, Question, Report,
+    Answer, Attachments, Cancel, Change, Check, Effects, Inquiry, Long, Offer, Question, Report,
     ShellCommand, ShellRun, Task, Work,
 };
 #[cfg(any(test, feature = "testing"))]
@@ -152,8 +152,8 @@ pub struct Actions<E: Effects> {
     /// The ends of background sub-agents that ended on their own threads, for these Actions to
     /// take up between their own steps ([`Actions::take_up_ends`]), in the order they came.
     arrivals: (Sender<Arrived>, Receiver<Arrived>),
-    /// The worktree EnterWorktree put the Session in, until ExitWorktree takes it out.
-    worktree: Option<crate::domain::worktree::Session>,
+    /// The question of the worktree call a person just answered with Yes ([`Actions::agreed_to`]).
+    agreed: Option<String>,
     /// The environment update the last worktree call's move of the working directory asks the
     /// next request to carry ([`Actions::take_moved`]).
     moved: Option<String>,
@@ -3529,6 +3529,9 @@ mod tests {
         release: Option<std::rc::Rc<std::cell::Cell<bool>>>,
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
+        /// Whether no command's output can be saved, and the files of long outputs that went.
+        unsaved: bool,
+        discarded: Vec<PathBuf>,
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
@@ -3542,7 +3545,13 @@ mod tests {
         /// Why a background job cannot be written.
         pub(super) unrecorded: Option<String>,
         /// What a check of the Session's worktree finds, when git can tell.
-        pub(super) tree_changes: Option<crate::domain::worktree::Changes>,
+        pub(super) tree_changes:
+            std::rc::Rc<std::cell::Cell<Option<crate::domain::worktree::Changes>>>,
+        /// The worktree `git worktree list` shows at any path asked for.
+        pub(super) found: Option<crate::domain::worktree::Found>,
+        /// Whether git removes a worktree, and those it removed with whether it was forced to.
+        pub(super) removes: bool,
+        pub(super) removed: Vec<(PathBuf, bool)>,
         /// Why git refuses to remove the Session's worktree, once.
         pub(super) removal_refused: Option<crate::domain::worktree::RemovalError>,
         /// The worktrees whose lock was released, and why releasing it fails.
@@ -3578,7 +3587,15 @@ mod tests {
             _path: &Path,
             _base: &str,
         ) -> Option<crate::domain::worktree::Changes> {
-            self.tree_changes
+            self.tree_changes.get()
+        }
+
+        fn find_worktree(
+            &self,
+            _working: &Path,
+            _path: &Path,
+        ) -> Option<crate::domain::worktree::Found> {
+            self.found.clone()
         }
 
         fn unlock_worktree(
@@ -3589,12 +3606,16 @@ mod tests {
             self.unlock_refused.clone().map_or(Ok(()), Err)
         }
 
-        /// Git refuses, for the reason in `removal_refused`.
+        /// Git refuses, for the reason in `removal_refused`, unless it `removes`.
         fn remove_worktree(
             &mut self,
-            _session: &crate::domain::worktree::Session,
-            _discard: bool,
+            session: &crate::domain::worktree::Session,
+            discard: bool,
         ) -> Result<(), crate::domain::worktree::RemovalError> {
+            if self.removes {
+                self.removed.push((session.path.clone(), discard));
+                return Ok(());
+            }
             Err(self.removal_refused.take().unwrap_or_else(|| {
                 crate::domain::worktree::RemovalError::Worktree(
                     "Worktrees are not available".to_owned(),
@@ -3603,9 +3624,21 @@ mod tests {
         }
 
         fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+            if self.unsaved {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
             let file = folder.join("output.txt");
             self.files.insert(file.clone(), output.into());
             Ok(file)
+        }
+
+        fn save_output_file(&mut self, folder: &Path, output: &Path) -> io::Result<PathBuf> {
+            let output = String::from_utf8(self.files[output].clone()).unwrap();
+            self.save_output(folder, &output)
+        }
+
+        fn discard_output(&mut self, file: &Path) {
+            self.discarded.push(file.to_owned());
         }
 
         fn save_mcp_png(
@@ -4207,7 +4240,7 @@ mod tests {
         reply_for("m", content, stop)
     }
 
-    fn reply_for(model: &str, content: Vec<Content>, stop: &str) -> Reply {
+    pub(super) fn reply_for(model: &str, content: Vec<Content>, stop: &str) -> Reply {
         let now = Instant::now();
         let text = content
             .iter()
@@ -6233,6 +6266,7 @@ mod tests {
     }
 
     mod client;
+    mod long_output;
 
     // MEASURED/outside-forms.md, print mode on 2026-12-15.
     #[cfg(windows)]

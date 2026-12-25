@@ -1,6 +1,6 @@
 {
   "case": "teammate-view-tools-120x40",
-  "evidenceId": "tip-row-recordings: driver/tr_cases.py, case teammate-view (run-2), pin 22c67de30d21ccd5",
+  "evidenceId": "tip-row-recordings: driver/tr_cases.py, case teammate-view (run-2); tip-t-agent-rows: driver/ar_cases.py, cases mate-turns, mate-escape and mate-view-x (run-1); driver/rvw_cases.py, cases mate-view-other-x, mate-work-other-x, mate-idle-x and mate-many (run-1), pin 22c67de30d21ccd5",
   "family": "F12",
   "status": "characterized",
   "platform": "Windows",
@@ -20,7 +20,7 @@
     "The mock (the routing mock of f12-57) keeps one queue for the main conversation and one for each sub-agent or teammate, chosen by a marker (CHILD_ALPHA, CHILD_BETA, MATE_ALPHA) in the request's first message. A status entry is answered with that HTTP status; heldMs is how long the reply waited.",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 and teammateMode in-process. The running Bash call is `ping` to 127.0.0.1 with its output discarded and then `echo mate-one`."
   ],
-  "summary": "A teammate's view lays out its calls as a sub-agent's view and the main transcript do: 'Running 1 shell command…' with the command and its time while it runs, 'Ran 1 shell command', then 'Read 1 file, ran 1 shell command'; Ctrl+O shows each call with its result, a running one as 'Running… (Ns)'.",
+  "summary": "A teammate's view lays out its calls as a sub-agent's view and the main transcript do: 'Running 1 shell command…' with the command and its time while it runs, 'Ran 1 shell command', then 'Read 1 file, ran 1 shell command'; Ctrl+O shows each call with its result, a running one as 'Running… (Ns)'. Each message to it and each line typed to it starts a Turn whose rows follow the earlier ones; its row and spinner count a Turn's time from that Turn's start and keep the tokens, and the row's arrow stays '↓' once it called. Escape first drops the list's pointer; the next one interrupts a running Turn, and the view of an idle teammate stays open. In the view x is a letter for the composer, but with the pointer on another teammate's row, whom it stops: an idle one's row goes at once. The view holds a teammate's last 50 messages.",
   "launches": [
     {
       "label": "teammate-view-run-2",
@@ -431,11 +431,2378 @@
         }
       ],
       "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "mate-turns-run-1",
+      "case": "mate-turns",
+      "note": "A teammate's view through a call, a message of the lead's and a typed line.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            },
+            "heldMs": 3000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-TWO"
+              }
+            ],
+            "usage": {
+              "input_tokens": 2000,
+              "output_tokens": 5
+            },
+            "heldMs": 9000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-THREE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 3000,
+              "output_tokens": 5
+            },
+            "heldMs": 7000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ts",
+                "name": "ToolSearch",
+                "input": {
+                  "query": "select:SendMessage"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sm",
+                "name": "SendMessage",
+                "input": {
+                  "to": "alpha",
+                  "summary": "More work",
+                  "message": "SECOND_TASK: look again."
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SENT-DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "second-turn",
+          "atMs": 18773,
+          "input": "Down, Down, Enter after SPAWNED; the first Turn has ended, and SendMessage started the second, whose reply is held",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "17": "› Message from @team-lead (ctrl+o to expand)",
+            "30": "· Simmering… (8s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● alpha  Worker Alpha{pad77}8s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "second-ended",
+          "atMs": 29014,
+          "input": "none; that reply came",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "17": "› Message from @team-lead (ctrl+o to expand)",
+            "19": "● ALPHA-TWO",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "third-ended",
+          "atMs": 41070,
+          "input": "USER_NOTE_90 and Enter in the view, whose reply came",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "17": "› Message from @team-lead (ctrl+o to expand)",
+            "19": "● ALPHA-TWO",
+            "21": "❯ USER_NOTE_90",
+            "23": "● ALPHA-THREE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "detail",
+          "atMs": 43159,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "7": "@ team-lead❯ Worker Alpha",
+            "8": "  MATE_ALPHA: report ready.",
+            "10": "● Read({ws}\\note.txt)",
+            "11": "  ⎿  Read 2 lines",
+            "13": "{pad95}{clock} claude-opus-5-5",
+            "14": "● ALPHA-ONE",
+            "17": "@ team-lead❯ More work",
+            "18": "  SECOND_TASK: look again.",
+            "20": "{pad95}{clock} claude-opus-5-5",
+            "21": "● ALPHA-TWO",
+            "23": "❯ USER_NOTE_90",
+            "25": "{pad95}{clock} claude-opus-5-5",
+            "26": "● ALPHA-THREE",
+            "38": "{rule120}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "detail-close",
+          "atMs": 44748,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "17": "› Message from @team-lead (ctrl+o to expand)",
+            "19": "● ALPHA-TWO",
+            "21": "❯ USER_NOTE_90",
+            "23": "● ALPHA-THREE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "mate-escape-run-1",
+      "case": "mate-escape",
+      "note": "Escape three times in the view of a teammate at work.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            },
+            "heldMs": 40000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-TWO"
+              }
+            ],
+            "usage": {
+              "input_tokens": 2000,
+              "output_tokens": 5
+            },
+            "heldMs": 3000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "running",
+          "atMs": 28515,
+          "input": "Down, Down, Enter after SPAWNED; the reply after the Read is held",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "30": "✢ Befuddling… (23s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● alpha  Worker Alpha{pad76}23s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 37524,
+          "input": "Escape",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "30": "✻ Befuddling… (32s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad76}32s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape-2",
+          "atMs": 41166,
+          "input": "Escape",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "escape-3",
+          "atMs": 43563,
+          "input": "Escape",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "down",
+          "atMs": 44966,
+          "input": "Down",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select · enter to view",
+            "38": "❯ ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "up",
+          "atMs": 46386,
+          "input": "Up",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "back",
+          "atMs": 48177,
+          "input": "Enter",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "mate-view-x-run-1",
+      "case": "mate-view-x",
+      "note": "x with a working teammate's view open is a letter for the composer.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            },
+            "heldMs": 40000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-TWO"
+              }
+            ],
+            "usage": {
+              "input_tokens": 2000,
+              "output_tokens": 5
+            },
+            "heldMs": 3000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "running",
+          "atMs": 28361,
+          "input": "Down, Down, Enter after SPAWNED; the reply after the Read is held",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "30": "✽ Transmogrifying… (22s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● alpha  Worker Alpha{pad76}22s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "typed",
+          "atMs": 33374,
+          "input": "x",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "30": "· Transmogrifying… (27s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ x",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad76}27s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 43759,
+          "input": "Escape",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ x",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "mate-view-other-x-run-1",
+      "case": "mate-view-other-x",
+      "note": "x with an idle teammate's view open and the pointer on another idle one's row: the raw output draws that row as stopped for 0.06 s, then none.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-TWO"
+              }
+            ],
+            "usage": {
+              "input_tokens": 2000,
+              "output_tokens": 5
+            },
+            "heldMs": 3000
+          }
+        ],
+        "MATE_BETA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_b1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "BETA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "BETA-TWO"
+              }
+            ],
+            "usage": {
+              "input_tokens": 2000,
+              "output_tokens": 5
+            },
+            "heldMs": 3000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              },
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_b",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Beta",
+                  "prompt": "MATE_BETA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "beta"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "view",
+          "atMs": 32337,
+          "input": "Down, Down, Enter after both teammates' first Turns",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "32": "{rule111} @alpha ─",
+            "33": "❯ Message @alpha…",
+            "34": "{rule120}",
+            "35": "  ↑/↓ to select · ctrl+x ctrl+k to stop all agents",
+            "37": "  ◯ main",
+            "38": "❯ ● alpha  Worker Alpha{pad91}idle",
+            "39": "  ◯ beta   Worker Beta{pad92}idle"
+          }
+        },
+        {
+          "label": "beta",
+          "atMs": 34118,
+          "input": "Down",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "32": "{rule111} @alpha ─",
+            "33": "❯ Message @alpha…",
+            "34": "{rule120}",
+            "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+            "37": "  ◯ main",
+            "38": "  ● alpha  Worker Alpha{pad91}idle",
+            "39": "❯ ◯ beta   Worker Beta{pad92}idle"
+          }
+        },
+        {
+          "label": "beta-x",
+          "atMs": 36609,
+          "input": "x",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select · enter to view",
+            "38": "❯ ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "again-x",
+          "atMs": 42177,
+          "input": "x",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "  Read 1 file",
+            "14": "● ALPHA-ONE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ x",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on",
+            "38": "  ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "mate-work-other-x-run-1",
+      "case": "mate-work-other-x",
+      "note": "The same with the pointer on the row of a teammate at work.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "MATE_BETA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_b1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "BETA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              },
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_b",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Beta",
+                  "prompt": "MATE_BETA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "beta"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "view",
+          "atMs": 23574,
+          "input": "Down, Down, Enter after alpha's first Turn; beta's reply after its Read is held",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "● ALPHA-ONE",
+            "32": "{rule111} @alpha ─",
+            "33": "❯ Message @alpha…",
+            "34": "{rule120}",
+            "35": "  ↑/↓ to select · ctrl+x ctrl+k to stop all agents",
+            "37": "  ◯ main",
+            "38": "❯ ● alpha  Worker Alpha{pad91}idle",
+            "39": "  ◯ beta   Worker Beta{pad77}15s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta",
+          "atMs": 25296,
+          "input": "Down",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "● ALPHA-ONE",
+            "32": "{rule111} @alpha ─",
+            "33": "❯ Message @alpha…",
+            "34": "{rule120}",
+            "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+            "37": "  ◯ main",
+            "38": "  ● alpha  Worker Alpha{pad91}idle",
+            "39": "❯ ◯ beta   Worker Beta{pad77}17s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x",
+          "atMs": 26676,
+          "input": "x",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "● ALPHA-ONE",
+            "32": "{rule111} @alpha ─",
+            "33": "❯ Message @alpha…",
+            "34": "{rule120}",
+            "35": "  enter to view · x to clear",
+            "37": "  ◯ main",
+            "38": "  ● alpha  Worker Alpha{pad91}idle",
+            "39": "❯ ◯ beta   Worker Beta{pad67}stopped · 18s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x-2s",
+          "atMs": 28728,
+          "input": "none; 1.5 s more",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "● ALPHA-ONE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select · enter to view",
+            "38": "❯ ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "beta-x-5s",
+          "atMs": 32133,
+          "input": "none; 3 s more",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "10": "› Message from @team-lead (ctrl+o to expand)",
+            "12": "● ALPHA-ONE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select · enter to view",
+            "38": "❯ ◯ main",
+            "39": "  ● alpha  Worker Alpha{pad91}idle"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "mate-idle-x-run-1",
+      "case": "mate-idle-x",
+      "note": "x on the row of an idle teammate, no view open: the raw output draws the row as stopped for 0.35 s, then none.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "alpha",
+          "atMs": 18958,
+          "input": "Down, Down after the teammate's first Turn",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "10": "● SPAWNED",
+            "13": "● Teammate @alpha finished",
+            "14": "  ALPHA-ONE",
+            "16": "● MAIN_TAIL_1",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to stop",
+            "38": "  ● main",
+            "39": "❯ ◯ alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "stopped",
+          "atMs": 20249,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "10": "● SPAWNED",
+            "13": "● Teammate @alpha finished",
+            "14": "  ALPHA-ONE",
+            "16": "● MAIN_TAIL_1",
+            "18": "✻ Sautéed for 14s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "label": "mate-many-run-1",
+      "case": "mate-many",
+      "note": "The view of a teammate that made 30 Reads, one a reply: it holds the last 50 messages, a call and a result being one each.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "teammateMode": "in-process"
+      },
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      },
+      "queue": {
+        "MATE_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part01.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m2",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part02.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m3",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part03.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m4",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part04.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m5",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part05.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m6",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part06.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m7",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part07.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m8",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part08.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m9",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part09.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m10",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part10.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m11",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part11.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m12",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part12.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m13",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part13.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m14",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part14.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m15",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part15.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m16",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part16.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m17",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part17.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m18",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part18.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m19",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part19.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m20",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part20.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m21",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part21.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m22",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part22.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m23",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part23.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m24",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part24.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m25",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part25.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m26",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part26.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m27",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part27.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m28",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part28.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m29",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part29.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_m30",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\part30.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA-ONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "MATE_ALPHA: report ready.",
+                  "subagent_type": "general-purpose",
+                  "name": "alpha"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "SPAWNED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "view",
+          "atMs": 20858,
+          "input": "Down, Down, Enter after the teammate's Turn of 30 calls",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "9": "  Read 24 files",
+            "11": "● ALPHA-ONE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● alpha  Worker Alpha{pad91}idle"
+          }
+        },
+        {
+          "label": "detail",
+          "atMs": 23268,
+          "input": "Ctrl+O",
+          "rows": {
+            "2": "● Read({ws}\\part20.txt)",
+            "3": "  ⎿  Read 1 line",
+            "5": "● Read({ws}\\part21.txt)",
+            "6": "  ⎿  Read 1 line",
+            "8": "● Read({ws}\\part22.txt)",
+            "9": "  ⎿  Read 1 line",
+            "11": "● Read({ws}\\part23.txt)",
+            "12": "  ⎿  Read 1 line",
+            "14": "● Read({ws}\\part24.txt)",
+            "15": "  ⎿  Read 1 line",
+            "17": "● Read({ws}\\part25.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Read({ws}\\part26.txt)",
+            "21": "  ⎿  Read 1 line",
+            "23": "● Read({ws}\\part27.txt)",
+            "24": "  ⎿  Read 1 line",
+            "26": "● Read({ws}\\part28.txt)",
+            "27": "  ⎿  Read 1 line",
+            "29": "● Read({ws}\\part29.txt)",
+            "30": "  ⎿  Read 1 line",
+            "32": "● Read({ws}\\part30.txt)",
+            "33": "  ⎿  Read 1 line",
+            "35": "{pad95}{clock} claude-opus-5-5",
+            "36": "● ALPHA-ONE",
+            "38": "{rule120}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "detail-top",
+          "atMs": 25669,
+          "input": "Ctrl+Home",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "● Read({ws}\\part07.txt)",
+            "7": "  ⎿  Read 1 line",
+            "9": "● Read({ws}\\part08.txt)",
+            "10": "  ⎿  Read 1 line",
+            "12": "● Read({ws}\\part09.txt)",
+            "13": "  ⎿  Read 1 line",
+            "15": "● Read({ws}\\part10.txt)",
+            "16": "  ⎿  Read 1 line",
+            "18": "● Read({ws}\\part11.txt)",
+            "19": "  ⎿  Read 1 line",
+            "21": "● Read({ws}\\part12.txt)",
+            "22": "  ⎿  Read 1 line",
+            "24": "● Read({ws}\\part13.txt)",
+            "25": "  ⎿  Read 1 line",
+            "27": "● Read({ws}\\part14.txt)",
+            "28": "  ⎿  Read 1 line",
+            "30": "● Read({ws}\\part15.txt)",
+            "31": "  ⎿  Read 1 line",
+            "33": "● Read({ws}\\part16.txt)",
+            "34": "  ⎿  Read 1 line",
+            "36": "● Read({ws}\\part17.txt)",
+            "38": "{rule120}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          }
+        },
+        {
+          "label": "detail-close",
+          "atMs": 27472,
+          "input": "Ctrl+O",
+          "rows": {
+            "1": "Viewing @alpha · esc to return",
+            "2": "MATE_ALPHA: report ready.",
+            "4": " ▐▛███▛█   Claude Code v2.1.337",
+            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "6": " ▝▝   ▝▝   ~\\ws",
+            "9": "  Read 24 files",
+            "11": "● ALPHA-ONE",
+            "33": "{rule111} @alpha ─",
+            "34": "❯ Message @alpha…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● alpha  Worker Alpha{pad91}idle"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
     }
   ],
   "normalizations": [
     "Rows are zero-based in the alternate buffer; blank rows are left out and shown rows are right-trimmed. {ws} is the workspace. {clock} replaces a local time of day. {padN} is N spaces and {ruleN} N box drawing dashes.",
     "The bullet of a running row blinks between '●' and a space. Elapsed seconds, spinner and completion verbs, tips and agent IDs are observations only. Token counts are the mock's reported usage."
   ],
-  "coverage": "One run. A Read that is still running, a failed call, a Write or an Edit, a permission question while the view is open, a stopped teammate's view and the classic renderer are not recorded."
+  "coverage": "One run of each launch. A Read that is still running, a failed call, a Write or an Edit, a permission question while the view is open, a stopped teammate's view, x on a teammate at work with no view open and the classic renderer are not recorded."
 }

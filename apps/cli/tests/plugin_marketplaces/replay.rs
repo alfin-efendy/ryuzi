@@ -2,6 +2,9 @@
 //! public hosts, the git file whose `insteadOf` rules lead there, the loopback web server, the
 //! stand-in ssh, and what a case leaves, in the recordings' placeholders.
 
+// Each test target that includes it uses a part of it.
+#![allow(dead_code)]
+
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
@@ -22,7 +25,32 @@ use crate::common::mock::{text_script, MockProvider};
 use crate::common::plugin::ryuzi_names;
 use crate::common::FreshDirs;
 
+#[path = "zip.rs"]
+pub mod zip;
+
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// The folders of a run that a text or a JSON file names in another way than by its path, as an
+/// entry's command does: as recorded, and as they are here.
+const NAMED_FOLDERS: [(&str, &str); 6] = [
+    (r"%CD%\profile", r"%CD%\config"),
+    (r"%CD%\\profile", r"%CD%\\config"),
+    (r"%CD%\ws", r"%CD%\workspace"),
+    (r"%CD%\\ws", r"%CD%\\workspace"),
+    (r"{home}\WS", r"{home}\WORKSPACE"),
+    (r"{home}\\WS", r"{home}\\WORKSPACE"),
+];
+
+/// How many cases of a test run at the same time.
+const AT_ONCE: usize = 3;
+
+/// The recording `name` of the extensions family.
+pub fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/extensions")
+        .join(name);
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
 
 pub fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key]
@@ -68,9 +96,107 @@ pub fn ryuzis(text: &str) -> String {
         .replace(".claude\\", ".ryuzi\\")
         .replace("CLAUDE_CODE_PLUGIN_", "RYUZI_PLUGIN_")
         .replace("CLAUDE_CODE_DISABLE_", "RYUZI_DISABLE_")
+        .replace("CLAUDECODE", "RYUZI")
         .replace("Claude-Code-Plugin-Manager", "Ryuzi-Plugin-Manager")
+        .replace("claude-plugin-session-", "ryuzi-plugin-session-")
         .replace("Claude Code", "Ryuzi")
         .replace("claude plugin ", "ryuzi plugin ")
+}
+
+/// The parts of two outcomes that differ.
+pub fn differences(did: &Outcome, recorded: &Outcome) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut compare = |what: String, did: String, recorded: String| {
+        if did != recorded {
+            // From a little before the first character that differs.
+            let same = did
+                .chars()
+                .zip(recorded.chars())
+                .take_while(|(a, b)| a == b);
+            let from = same.count().saturating_sub(40);
+            let part = |text: &str| text.chars().skip(from).take(300).collect::<String>();
+            let (did, recorded) = (part(&did), part(&recorded));
+            found.push(format!("  {what}\n     did {did}\n    want {recorded}"));
+        }
+    };
+    let launches = did.launches.len().max(recorded.launches.len());
+    for index in 0..launches {
+        let shown = |outcome: &Outcome| format!("{:?}", outcome.launches.get(index));
+        compare(format!("launch {index}"), shown(did), shown(recorded));
+    }
+    let names = did.files.keys().chain(recorded.files.keys());
+    for name in names.collect::<std::collections::BTreeSet<_>>() {
+        let shown = |outcome: &Outcome| format!("{:?}", outcome.files.get(name));
+        compare(name.clone(), shown(did), shown(recorded));
+    }
+    let shown = |lines: &[String]| format!("{lines:?}");
+    compare(
+        "folders".into(),
+        shown(&did.folders),
+        shown(&recorded.folders),
+    );
+    compare(
+        "links".into(),
+        format!("{:?}", did.links),
+        format!("{:?}", recorded.links),
+    );
+    compare("git".into(), shown(&did.git), shown(&recorded.git));
+    compare("ssh".into(), shown(&did.ssh), shown(&recorded.ssh));
+    let (asked, wanted) = (&did.requests, &recorded.requests);
+    compare(
+        "requests".into(),
+        format!("{asked:?}"),
+        format!("{wanted:?}"),
+    );
+    found
+}
+
+/// Replays the cases of the recording `file` that `chosen` takes, `count` of them. `deviate` changes
+/// what the recording says to what Ryuzi does on purpose.
+pub fn assert_cases(
+    file: &str,
+    count: usize,
+    chosen: impl Fn(&str) -> bool,
+    deviate: impl Fn(&str, &mut Outcome) + Sync,
+) {
+    let fixture = fixture(file);
+    let cases = fixture["cases"].as_array().unwrap();
+    let left: Vec<&Value> = cases
+        .iter()
+        .filter(|case| chosen(text(case, "name")))
+        .collect();
+    assert_eq!(left.len(), count, "cases");
+    let (left, wrong) = (Mutex::new(left), Mutex::new(Vec::new()));
+    thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| loop {
+                let Some(case) = left.lock().unwrap().pop() else {
+                    break;
+                };
+                let name = text(case, "name");
+                let run = Run::new(&fixture, case);
+                let did = run.left(run.launch_all());
+                run.assert_nobody_waits();
+                let mut recorded = run.recorded();
+                deviate(name, &mut recorded);
+                let differ = differences(&did, &recorded);
+                if !differ.is_empty() {
+                    wrong
+                        .lock()
+                        .unwrap()
+                        .push(format!("{name}\n{}", differ.join("\n")));
+                }
+            });
+        }
+    });
+    let mut wrong = wrong.into_inner().unwrap();
+    wrong.sort();
+    assert!(
+        wrong.is_empty(),
+        "{} differ\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 /// A run's folders and what they hold, one case each.
@@ -90,6 +216,8 @@ pub struct Outcome {
     pub launches: Vec<(String, String, i64)>,
     pub files: BTreeMap<String, String>,
     pub folders: Vec<String>,
+    /// The links left, with where they lead.
+    pub links: BTreeMap<String, String>,
     pub git: Vec<String>,
     pub requests: Vec<Value>,
     pub ssh: Vec<String>,
@@ -135,7 +263,11 @@ impl<'a> Run<'a> {
 
     /// Where the recordings' `rel` is in this run.
     pub fn path(&self, rel: &str) -> PathBuf {
-        let rel = ryuzi_names(rel).replace("ws/.claude/", "ws/.ryuzi/");
+        let rel = match rel.starts_with("made/") {
+            // A command made this folder, and its hash goes by the names in it.
+            true => rel.to_owned(),
+            false => ryuzi_names(rel).replace("ws/.claude/", "ws/.ryuzi/"),
+        };
         match rel.split_once('/').unwrap_or((&rel, "")) {
             ("ws", rest) => self.dirs.workspace.join(rest),
             ("profile", rest) => self.dirs.dir("config").join(rest),
@@ -160,8 +292,24 @@ impl<'a> Run<'a> {
                     fs::create_dir_all(path.parent().unwrap()).unwrap();
                     fs::write(&path, self.placed(word(1), word(0).ends_with(".json"))).unwrap();
                 }
+                "zip" => {
+                    let path = self.path(word(0));
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(&path, zip::written(value[1].as_object().unwrap())).unwrap();
+                }
                 "move" => fs::rename(self.path(word(0)), self.path(word(1))).unwrap(),
                 "remove" => remove_tree(&self.path(value.as_str().unwrap())),
+                "junction" => {
+                    // `mklink` takes a slash for the start of an option.
+                    let place = |index| self.path(word(index)).display().to_string();
+                    let made = Command::new("cmd")
+                        .args(["/d", "/c", "mklink", "/J"])
+                        .args([0, 1].map(|index| place(index).replace('/', "\\")))
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .output()
+                        .unwrap();
+                    assert!(made.status.success(), "{made:?}");
+                }
                 "set" => {
                     let file = self.path(word(0));
                     let mut whole = fs::read(&file).map_or(json!({}), |bytes| {
@@ -169,9 +317,15 @@ impl<'a> Run<'a> {
                     });
                     let mut at = &mut whole;
                     for key in value[1].as_array().unwrap() {
-                        at = &mut at[key.as_str().unwrap()];
+                        at = match key.as_u64() {
+                            Some(index) => &mut at[index as usize],
+                            None => &mut at[key.as_str().unwrap()],
+                        };
                     }
-                    *at = value[2].clone();
+                    *at = match value[2].as_str() {
+                        Some(text) => json!(self.placed(text, false)),
+                        None => value[2].clone(),
+                    };
                     fs::create_dir_all(file.parent().unwrap()).unwrap();
                     fs::write(&file, serde_json::to_string_pretty(&whole).unwrap()).unwrap();
                 }
@@ -212,7 +366,12 @@ impl<'a> Run<'a> {
             assert!(output.status.success(), "git {args:?}: {output:?}");
         };
         let folder = repository.to_string_lossy();
-        if !repository.is_dir() {
+        if !repository.join("objects").is_dir() {
+            // A recording names the text files of a repository in a seeded folder, but not its
+            // objects.
+            if repository.is_dir() {
+                remove_tree(&repository);
+            }
             fs::create_dir_all(repository.parent().unwrap()).unwrap();
             git(
                 &[
@@ -258,6 +417,9 @@ impl<'a> Run<'a> {
     /// A recorded text with this run's paths, escaped as in a JSON file when `escaped`.
     fn placed(&self, text: &str, escaped: bool) -> String {
         let mut text = ryuzis(text).replace("{port}", &self.port().to_string());
+        for (recorded, here) in NAMED_FOLDERS {
+            text = text.replace(recorded, here);
+        }
         for (name, path) in self.places() {
             let path = path.to_string_lossy().into_owned();
             let forward = path.replace('\\', "/");
@@ -281,8 +443,18 @@ impl<'a> Run<'a> {
     /// What a run wrote or said with its paths, times and other changing parts as the recordings'
     /// placeholders.
     pub fn shown(&self, text: &str) -> String {
-        static CHANGING: LazyLock<[(Regex, &str); 5]> = LazyLock::new(|| {
+        static CHANGING: LazyLock<[(Regex, &str); 9]> = LazyLock::new(|| {
             [
+                (
+                    r"(plugin-session-)[0-9a-f]{16}(\\+[\w@-]+-)[0-9a-f]{8}\b",
+                    "$1{random}$2{random}",
+                ),
+                (r#"("contentHash": ")[0-9a-f]{64}"#, "$1{sha256}"),
+                (r"\b(mcpb|bundles)(\\+)[0-9a-f]{20}\b", "$1$2{contentHash}"),
+                (
+                    r#"("sourceIdentity": ")[0-9.:]+"#,
+                    "$1{inode}:{size}:{mtimeMs}:{ctimeMs}",
+                ),
                 (r"\.\.~[bcdfghjkmpqvwxyz]{6}", "..~{random}"),
                 (r"temp_git_\d+_[a-z0-9]+", "temp_git_{random}"),
                 (r"\btemp_\d+", "temp_{millis}"),
@@ -294,21 +466,28 @@ impl<'a> Run<'a> {
         static TIME: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z").unwrap());
         let mut text = text.replace("~\\config\\", "~\\profile\\");
-        for (name, path) in self.places() {
+        let temp = ("{home}\\temp", self.dirs.dir("temp").to_path_buf());
+        for (name, path) in [temp].into_iter().chain(self.places()) {
             let path = path.to_string_lossy().into_owned();
-            for spelling in [
-                path.replace('\\', "\\\\"),
-                path.clone(),
-                path.replace('\\', "/"),
+            for (spelling, name) in [
+                (path.replace('\\', "\\\\"), name.replace('\\', "\\\\")),
+                (path.clone(), name.to_owned()),
+                (path.replace('\\', "/"), name.to_owned()),
             ] {
-                text = text.replace(&spelling, name);
+                text = text.replace(&spelling, &name);
             }
+        }
+        for (recorded, here) in NAMED_FOLDERS {
+            text = text.replace(here, recorded);
         }
         if let Some(web) = &self.web {
             text = text.replace(&format!("127.0.0.1:{}", web.port), "127.0.0.1:{port}");
         }
         for (pattern, name) in CHANGING.iter() {
             text = pattern.replace_all(&text, *name).into_owned();
+        }
+        if has_changing_versions(self.case) {
+            text = VERSION_START.replace_all(&text, "{start}").into_owned();
         }
         TIME.replace_all(&text, |time: &regex::Captures| {
             match time[0].starts_with("2026-01-01") {
@@ -331,6 +510,7 @@ impl<'a> Run<'a> {
             .env("USERPROFILE", harness)
             .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
             .env("DISABLE_AUTOUPDATER", "1")
+            .env("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC", "1")
             .env("HTTP_PROXY", "http://127.0.0.1:9")
             .env("HTTPS_PROXY", "http://127.0.0.1:9")
             .env("NO_PROXY", "127.0.0.1,localhost")
@@ -346,7 +526,7 @@ impl<'a> Run<'a> {
             let value = value.as_str().unwrap();
             let value = match value {
                 "2000" => "10000".to_owned(),
-                value => value.replace("{port}", &self.port().to_string()),
+                value => self.placed(value, false),
             };
             command.env(ryuzis(name), value);
         }
@@ -380,12 +560,25 @@ impl<'a> Run<'a> {
             .map(|launch| {
                 self.act(&launch["before"]);
                 let argv = self.words(launch);
+                if launch.get("loaded").is_some() {
+                    return self.loaded(&argv);
+                }
                 match argv[0] == "-p" {
                     true => self.print(&argv, text(launch, "stdoutUtf8").trim_end()),
                     false => self.said(self.command(&argv).output().unwrap()),
                 }
             })
             .collect()
+    }
+
+    /// A print run whose recording has the plugins its init line lists.
+    fn loaded(&self, argv: &[String]) -> (String, String, i64) {
+        let (stdout, stderr, status) = self.print_until(argv, "ok", |_| {});
+        let init = stdout
+            .lines()
+            .find(|line| line.contains("\"subtype\":\"init\""));
+        let init: Value = serde_json::from_str(init.unwrap_or("null")).unwrap();
+        (init["plugins"].to_string(), stderr, status)
     }
 
     fn words(&self, launch: &Value) -> Vec<String> {
@@ -475,6 +668,17 @@ impl<'a> Run<'a> {
             ("ws", self.dirs.workspace.clone()),
             ("profile", self.dirs.dir("config").to_path_buf()),
             (".config", self.dirs.harness().join(".config")),
+            ("elsewhere", self.dirs.harness().join("elsewhere")),
+            ("bundles", self.dirs.harness().join("bundles")),
+            ("seed", self.dirs.harness().join("seed")),
+            ("first", self.dirs.harness().join("first")),
+            ("made", self.dirs.harness().join("made")),
+            ("bare", self.dirs.harness().join("bare")),
+            ("commands", self.dirs.harness().join("commands")),
+            ("secret", self.dirs.harness().join("secret")),
+            ("main", self.dirs.harness().join("main")),
+            ("beside", self.dirs.harness().join("beside")),
+            (".git", self.dirs.harness().join(".git")),
         ] {
             self.walk(&folder, top, &mut outcome);
         }
@@ -492,10 +696,12 @@ impl<'a> Run<'a> {
         if let Some(web) = &self.web {
             outcome.requests = web.asked.lock().unwrap().clone();
         }
-        if text(self.case, "name").starts_with("auto-") {
+        let mut launches = self.case["launches"].as_array().unwrap().iter();
+        if launches.any(|launch| launch["argv"][0] == "-p") {
             // The recording leaves out the files of the print runs' Sessions.
             let kept = |file: &str| {
-                file.starts_with("profile/plugins/") || file == "profile/settings.json"
+                let session = file.starts_with("profile/") && !file.starts_with("profile/plugins/");
+                !session || file == "profile/settings.json"
             };
             outcome.files.retain(|file, _| kept(file));
         }
@@ -503,10 +709,14 @@ impl<'a> Run<'a> {
     }
 
     fn walk(&self, folder: &Path, rel: &str, outcome: &mut Outcome) {
-        let above = rel.rsplit_once('/').map_or("", |(above, _)| above);
-        if ["profile/plugins", "profile/plugins/marketplaces"].contains(&rel)
-            || above == "profile/plugins/marketplaces"
-        {
+        let of_plugins = ["profile/plugins", "elsewhere", "ws/elsewhere"]
+            .iter()
+            .filter_map(|folder| rel.strip_prefix(folder))
+            .any(|below| {
+                let market = below.strip_prefix("/marketplaces");
+                below.is_empty() || market.is_some_and(|rest| rest.matches('/').count() < 2)
+            });
+        if of_plugins && folder.is_dir() {
             outcome.folders.push(rel.to_owned());
         }
         let Ok(entries) = fs::read_dir(folder) else {
@@ -516,13 +726,33 @@ impl<'a> Run<'a> {
             let entry = entry.unwrap();
             let name = entry.file_name().to_string_lossy().into_owned();
             let rel = format!("{rel}/{name}");
-            if entry.file_type().unwrap().is_dir() {
+            let kind = entry.file_type().unwrap();
+            if kind.is_symlink() {
+                let target = fs::read_link(entry.path()).unwrap();
+                let target = target.to_string_lossy();
+                let target = target.strip_prefix(r"\\?\").unwrap_or(&target);
+                let target = self.shown(target);
+                outcome.links.insert(named(&rel), target);
+            } else if kind.is_dir() {
                 match name.as_str() {
                     ".git" => outcome.folders.push(rel),
                     _ => self.walk(&entry.path(), &rel, outcome),
                 }
             } else if rel != "profile/.ryuzi.json" {
+                let rel = match has_changing_versions(self.case) {
+                    true => VERSION_START
+                        .replace_all(&named(&rel), "{start}")
+                        .into_owned(),
+                    false => named(&rel),
+                };
                 let bytes = fs::read(entry.path()).unwrap();
+                if bytes.starts_with(b"PK\x03\x04") {
+                    for (inner, text) in zip::entries(&bytes) {
+                        let inner = named(&format!("{rel}!/{inner}"));
+                        outcome.files.insert(inner, self.shown(&text));
+                    }
+                    continue;
+                }
                 let text = match name.as_str() {
                     ".orphaned_at" => "{millis}".to_owned(),
                     _ => self.shown(&String::from_utf8_lossy(&bytes)),
@@ -553,8 +783,12 @@ impl<'a> Run<'a> {
             launches: launches
                 .iter()
                 .map(|launch| {
+                    let stdout = match launch.get("loaded") {
+                        Some(loaded) => loaded.to_string(),
+                        None => text(launch, "stdoutUtf8").to_owned(),
+                    };
                     (
-                        changing(text(launch, "stdoutUtf8")),
+                        changing(&stdout),
                         changing(text(launch, "stderrUtf8")),
                         launch["exitCode"].as_i64().unwrap(),
                     )
@@ -563,9 +797,18 @@ impl<'a> Run<'a> {
             files: files
                 .iter()
                 .map(|(name, content)| {
-                    let name = ryuzi_names(name).replace("ws/.claude/", "ws/.ryuzi/");
+                    let mut name = ryuzi_names(name).replace("ws/.claude/", "ws/.ryuzi/");
+                    if has_changing_versions(self.case) {
+                        name = VERSION_START.replace_all(&name, "{start}").into_owned();
+                    }
                     (name, changing(content.as_str().unwrap()))
                 })
+                .collect(),
+            links: expect["links"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, target)| (ryuzi_names(name), changing(target.as_str().unwrap())))
                 .collect(),
             folders: lines("folders"),
             git: lines("git"),
@@ -606,6 +849,35 @@ impl<'a> Run<'a> {
             thread::sleep(Duration::from_millis(20));
         }
     }
+}
+
+static VERSION_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[0-9a-f]{12}\b|\{commitStart\}").unwrap());
+
+/// Whether a version in `case` is the start of a commit id, or of the hash of files that name the
+/// run's folder.
+fn has_changing_versions(case: &Value) -> bool {
+    let name = text(case, "name");
+    name.starts_with("version-git") || name == "command-holds-cache"
+}
+
+/// The name of a file a run left, as the recordings have it.
+fn named(rel: &str) -> String {
+    static HASHES: LazyLock<[(Regex, &str); 2]> = LazyLock::new(|| {
+        [
+            (r"\b(mcpb|bundles)/[0-9a-f]{20}/", "$1/{contentHash}/"),
+            (
+                r"[0-9a-f]{16}\.metadata\.json$",
+                "{sourceHash}.metadata.json",
+            ),
+        ]
+        .map(|(pattern, name)| (Regex::new(pattern).unwrap(), name))
+    });
+    let mut rel = ryuzi_names(rel);
+    for (pattern, name) in HASHES.iter() {
+        rel = pattern.replace_all(&rel, *name).into_owned();
+    }
+    rel
 }
 
 /// Deletes a folder with git's read-only files in it.

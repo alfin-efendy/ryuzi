@@ -4,7 +4,8 @@
 //! (Ryuzi's boot record in `.ryuzi.json`, compared under ADR 0015 as clearance settles), and
 //! the console modes around an interactive launch; and the 120x40 recordings of the Ctrl+C exit
 //! window, Esc then Ctrl+C in the classic renderer, a kill on the reply frame before and after
-//! the boot check, and the boot check under classic settings.
+//! the boot check, and the boot check under classic settings; and leaving a Session in a
+//! worktree.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -12,6 +13,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "terminal_exit/worktree.rs"]
+mod worktree;
 
 use std::env;
 use std::fs::{self, OpenOptions};

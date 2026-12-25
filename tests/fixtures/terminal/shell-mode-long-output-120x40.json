@@ -1,0 +1,342 @@
+{
+  "case": "shell-mode-long-output-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "conpty-capture, 120 columns by 40 rows, with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "recording": {
+    "caseFile": "stock/fix-whole-output/driver/whole_output.py",
+    "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/fix-whole-output -File driver/whole_output.py -Case <case>",
+    "smokePin": "22c67de30d21ccd5",
+    "date": "2026-12-25"
+  },
+  "conditions": [
+    "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+    "{profile}\\settings.json holds theme auto and disableAutoMode disable. The command is typed after '!'; screens.cmd is taken once the reply is drawn, screens.detail after Ctrl+O, screens.up-4 after a second Ctrl+O and four times PageUp. Empty rows are left out.",
+    "The sentence about the backslashes is the reference's own prose: {note} stands for it."
+  ],
+  "summary": "A command typed in shell mode that printed about 100,000 characters. With exit code 0 its standard output is the persisted-output preview a Bash call gets, unescaped, over the saved file that holds everything; in the preview an opening angle bracket is followed and a closing one preceded by a backslash, and a sentence after it says so. With another exit code, or stopped at the default timeout, its standard error is the first 30,000 characters, after the timeout's line when it was stopped, and nothing is saved. The rows draw what the block holds, without the persisted-output tags; Ctrl+O draws no more.",
+  "coverage": "Recorded: exit code 0 three times (the third is kept, for its scrolled screens; the outputs are the same), the others once. The output is ASCII. Not recorded: look-alikes of the angle brackets, which the source marks too, and a command moved to the background at its timeout.",
+  "normalizations": [
+    "{home}, {ws}, {profile} and {temp} stand for the run's folders, {projectKey} for the workspace's folder name, {uuid} for the Session's identifier and {id9} for the saved file's nine letters and digits.",
+    "A text over 11,000 characters is kept as its length and its first and last 90 characters."
+  ],
+  "cases": [
+    {
+      "name": "shell-end",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {},
+      "typed": [
+        "!",
+        "printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}"
+      ],
+      "replies": [
+        "WHOLE_REPLY"
+      ],
+      "expect": {
+        "processesLeft": [],
+        "nonLoopback": [],
+        "providerRequests": 1,
+        "inputBlock": "<bash-input>printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}</bash-input>\n",
+        "outputBlock": "<bash-stdout><persisted-output>\nOutput too large (97.7KB). Full output saved to: {profile}\\projects\\{projectKey}\\{uuid}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\nLINE_0001_abcdefghijklmn\nLINE_0002_abcdefghijklmn\nLINE_0003_abcdefghijklmn\nLINE_0004_abcdefghijklmn\nLINE_0005_abcdefghijklmn\nLINE_0006_abcdefghijklmn\nLINE_0007_abcdefghijklmn\nLINE_0008_abcdefghijklmn\nLINE_0009_abcdefghijklmn\nLINE_0010_abcdefghijklmn\nLINE_0011_abcdefghijklmn\nLINE_0012_abcdefghijklmn\nLINE_0013_abcdefghijklmn\nLINE_0014_abcdefghijklmn\nLINE_0015_abcdefghijklmn\nLINE_0016_abcdefghijklmn\nLINE_0017_abcdefghijklmn\nLINE_0018_abcdefghijklmn\nLINE_0019_abcdefghijklmn\nLINE_0020_abcdefghijklmn\nLINE_0021_abcdefghijklmn\nLINE_0022_abcdefghijklmn\nLINE_0023_abcdefghijklmn\nLINE_0024_abcdefghijklmn\nLINE_0025_abcdefghijklmn\nLINE_0026_abcdefghijklmn\nLINE_0027_abcdefghijklmn\nLINE_0028_abcdefghijklmn\nLINE_0029_abcdefghijklmn\nLINE_0030_abcdefghijklmn\nLINE_0031_abcdefghijklmn\nLINE_0032_abcdefghijklmn\nLINE_0033_abcdefghijklmn\nLINE_0034_abcdefghijklmn\nLINE_0035_abcdefghijklmn\nLINE_0036_abcdefghijklmn\nLINE_0037_abcdefghijklmn\nLINE_0038_abcdefghijklmn\nLINE_0039_abcdefghijklmn\nLINE_0040_abcdefghijklmn\nLINE_0041_abcdefghijklmn\nLINE_0042_abcdefghijklmn\nLINE_0043_abcdefghijklmn\nLINE_0044_abcdefghijklmn\nLINE_0045_abcdefghijklmn\nLINE_0046_abcdefghijklmn\nLINE_0047_abcdefghijklmn\nLINE_0048_abcdefghijklmn\nLINE_0049_abcdefghijklmn\nLINE_0050_abcdefghijklmn\nLINE_0051_abcdefghijklmn\nLINE_0052_abcdefghijklmn\nLINE_0053_abcdefghijklmn\nLINE_0054_abcdefghijklmn\nLINE_0055_abcdefghijklmn\nLINE_0056_abcdefghijklmn\nLINE_0057_abcdefghijklmn\nLINE_0058_abcdefghijklmn\nLINE_0059_abcdefghijklmn\nLINE_0060_abcdefghijklmn\nLINE_0061_abcdefghijklmn\nLINE_0062_abcdefghijklmn\nLINE_0063_abcdefghijklmn\nLINE_0064_abcdefghijklmn\nLINE_0065_abcdefghijklmn\nLINE_0066_abcdefghijklmn\nLINE_0067_abcdefghijklmn\nLINE_0068_abcdefghijklmn\nLINE_0069_abcdefghijklmn\nLINE_0070_abcdefghijklmn\nLINE_0071_abcdefghijklmn\nLINE_0072_abcdefghijklmn\nLINE_0073_abcdefghijklmn\nLINE_0074_abcdefghijklmn\nLINE_0075_abcdefghijklmn\nLINE_0076_abcdefghijklmn\nLINE_0077_abcdefghijklmn\nLINE_0078_abcdefghijklmn\nLINE_0079_abcdefghijklmn\nLINE_0080_abcdefghijklmn\n...\n</persisted-output></bash-stdout><bash-stderr></bash-stderr>",
+        "savedFile": {
+          "characters": 100000,
+          "startsWith": "LINE_0001_abcdefghijklmn\nLINE_0002_abcdefghijklmn\n",
+          "endsWith": "LINE_3999_abcdefghijklmn\nLINE_4000_abcdefghijklmn\n"
+        },
+        "screens": {
+          "cmd": {
+            "0": "     LINE_0052_abcdefghijklmn",
+            "1": "     LINE_0053_abcdefghijklmn",
+            "2": "     LINE_0054_abcdefghijklmn",
+            "3": "     LINE_0055_abcdefghijklmn",
+            "4": "     LINE_0056_abcdefghijklmn",
+            "5": "     LINE_0057_abcdefghijklmn",
+            "6": "     LINE_0058_abcdefghijklmn",
+            "7": "     LINE_0059_abcdefghijklmn",
+            "8": "     LINE_0060_abcdefghijklmn",
+            "9": "     LINE_0061_abcdefghijklmn",
+            "10": "     LINE_0062_abcdefghijklmn",
+            "11": "     LINE_0063_abcdefghijklmn",
+            "12": "     LINE_0064_abcdefghijklmn",
+            "13": "     LINE_0065_abcdefghijklmn",
+            "14": "     LINE_0066_abcdefghijklmn",
+            "15": "     LINE_0067_abcdefghijklmn",
+            "16": "     LINE_0068_abcdefghijklmn",
+            "17": "     LINE_0069_abcdefghijklmn",
+            "18": "     LINE_0070_abcdefghijklmn",
+            "19": "     LINE_0071_abcdefghijklmn",
+            "20": "     LINE_0072_abcdefghijklmn",
+            "21": "     LINE_0073_abcdefghijklmn",
+            "22": "     LINE_0074_abcdefghijklmn",
+            "23": "     LINE_0075_abcdefghijklmn",
+            "24": "     LINE_0076_abcdefghijklmn",
+            "25": "     LINE_0077_abcdefghijklmn",
+            "26": "     LINE_0078_abcdefghijklmn",
+            "27": "     LINE_0079_abcdefghijklmn",
+            "28": "     LINE_0080_abcdefghijklmn",
+            "29": "     ...",
+            "32": "● WHOLE_REPLY"
+          },
+          "detail": {
+            "0": "     LINE_0051_abcdefghijklmn",
+            "1": "     LINE_0052_abcdefghijklmn",
+            "2": "     LINE_0053_abcdefghijklmn",
+            "3": "     LINE_0054_abcdefghijklmn",
+            "4": "     LINE_0055_abcdefghijklmn",
+            "5": "     LINE_0056_abcdefghijklmn",
+            "6": "     LINE_0057_abcdefghijklmn",
+            "7": "     LINE_0058_abcdefghijklmn",
+            "8": "     LINE_0059_abcdefghijklmn",
+            "9": "     LINE_0060_abcdefghijklmn",
+            "10": "     LINE_0061_abcdefghijklmn",
+            "11": "     LINE_0062_abcdefghijklmn",
+            "12": "     LINE_0063_abcdefghijklmn",
+            "13": "     LINE_0064_abcdefghijklmn",
+            "14": "     LINE_0065_abcdefghijklmn",
+            "15": "     LINE_0066_abcdefghijklmn",
+            "16": "     LINE_0067_abcdefghijklmn",
+            "17": "     LINE_0068_abcdefghijklmn",
+            "18": "     LINE_0069_abcdefghijklmn",
+            "19": "     LINE_0070_abcdefghijklmn",
+            "20": "     LINE_0071_abcdefghijklmn",
+            "21": "     LINE_0072_abcdefghijklmn",
+            "22": "     LINE_0073_abcdefghijklmn",
+            "23": "     LINE_0074_abcdefghijklmn",
+            "24": "     LINE_0075_abcdefghijklmn",
+            "25": "     LINE_0076_abcdefghijklmn",
+            "26": "     LINE_0077_abcdefghijklmn",
+            "27": "     LINE_0078_abcdefghijklmn",
+            "28": "     LINE_0079_abcdefghijklmn",
+            "29": "     LINE_0080_abcdefghijklmn",
+            "30": "     ..."
+          },
+          "up-4": {
+            "6": "! printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}",
+            "7": "  ⎿",
+            "8": "     Output too large (97.7KB). Full output saved to: {the path, wrapped}",
+            "9": "{the path, wrapped}",
+            "10": "{the path, wrapped}",
+            "12": "     Preview (first 2KB):",
+            "13": "     LINE_0001_abcdefghijklmn",
+            "14": "     LINE_0002_abcdefghijklmn",
+            "15": "     LINE_0003_abcdefghijklmn",
+            "16": "     LINE_0004_abcdefghijklmn",
+            "17": "     LINE_0005_abcdefghijklmn",
+            "18": "     LINE_0006_abcdefghijklmn",
+            "19": "     LINE_0007_abcdefghijklmn",
+            "20": "     LINE_0008_abcdefghijklmn",
+            "21": "     LINE_0009_abcdefghijklmn",
+            "22": "     LINE_0010_abcdefghijklmn",
+            "23": "     LINE_0011_abcdefghijklmn",
+            "24": "     LINE_0012_abcdefghijklmn",
+            "25": "     LINE_0013_abcdefghijklmn",
+            "26": "     LINE_0014_abcdefghijklmn",
+            "27": "     LINE_0015_abcdefghijklmn",
+            "28": "     LINE_0016_abcdefghijklmn",
+            "29": "     LINE_0017_abcdefghijklmn",
+            "30": "     LINE_0018_abcdefghijklmn",
+            "31": "     LINE_0019_abcdefghijklmn",
+            "32": "     LINE_0020_abcdefghijklmn"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell-fail",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {},
+      "typed": [
+        "!",
+        "printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}; exit 3"
+      ],
+      "replies": [
+        "WHOLE_REPLY"
+      ],
+      "expect": {
+        "processesLeft": [],
+        "nonLoopback": [],
+        "providerRequests": 1,
+        "inputBlock": "<bash-input>printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}; exit 3</bash-input>\n",
+        "outputBlock": {
+          "characters": 30054,
+          "startsWith": "<bash-stdout></bash-stdout><bash-stderr>LINE_0001_abcdefghijklmn\nLINE_0002_abcdefghijklmn\n",
+          "endsWith": "\nLINE_1198_abcdefghijklmn\nLINE_1199_abcdefghijklmn\nLINE_1200_abcdefghijklmn\n</bash-stderr>"
+        },
+        "savedFile": null,
+        "screens": {
+          "cmd": {
+            "0": "     LINE_1171_abcdefghijklmn",
+            "1": "     LINE_1172_abcdefghijklmn",
+            "2": "     LINE_1173_abcdefghijklmn",
+            "3": "     LINE_1174_abcdefghijklmn",
+            "4": "     LINE_1175_abcdefghijklmn",
+            "5": "     LINE_1176_abcdefghijklmn",
+            "6": "     LINE_1177_abcdefghijklmn",
+            "7": "     LINE_1178_abcdefghijklmn",
+            "8": "     LINE_1179_abcdefghijklmn",
+            "9": "     LINE_1180_abcdefghijklmn",
+            "10": "     LINE_1181_abcdefghijklmn",
+            "11": "     LINE_1182_abcdefghijklmn",
+            "12": "     LINE_1183_abcdefghijklmn",
+            "13": "     LINE_1184_abcdefghijklmn",
+            "14": "     LINE_1185_abcdefghijklmn",
+            "15": "     LINE_1186_abcdefghijklmn",
+            "16": "     LINE_1187_abcdefghijklmn",
+            "17": "     LINE_1188_abcdefghijklmn",
+            "18": "     LINE_1189_abcdefghijklmn",
+            "19": "     LINE_1190_abcdefghijklmn",
+            "20": "     LINE_1191_abcdefghijklmn",
+            "21": "     LINE_1192_abcdefghijklmn",
+            "22": "     LINE_1193_abcdefghijklmn",
+            "23": "     LINE_1194_abcdefghijklmn",
+            "24": "     LINE_1195_abcdefghijklmn",
+            "25": "     LINE_1196_abcdefghijklmn",
+            "26": "     LINE_1197_abcdefghijklmn",
+            "27": "     LINE_1198_abcdefghijklmn",
+            "28": "     LINE_1199_abcdefghijklmn",
+            "29": "     LINE_1200_abcdefghijklmn",
+            "32": "● WHOLE_REPLY"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell-stop",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {
+        "BASH_DEFAULT_TIMEOUT_MS": "3000"
+      },
+      "typed": [
+        "!",
+        "sleep 0; printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}; sleep 12"
+      ],
+      "replies": [
+        "WHOLE_REPLY"
+      ],
+      "expect": {
+        "processesLeft": [],
+        "nonLoopback": [],
+        "providerRequests": 1,
+        "inputBlock": "<bash-input>sleep 0; printf 'LINE_%04d_abcdefghijklmn\\n' {1..4000}; sleep 12</bash-input>\n",
+        "outputBlock": {
+          "characters": 30081,
+          "startsWith": "<bash-stdout></bash-stdout><bash-stderr>Command timed out after 3s\nLINE_0001_abcdefghijklm",
+          "endsWith": "\nLINE_1198_abcdefghijklmn\nLINE_1199_abcdefghijklmn\nLINE_1200_abcdefghijklmn\n</bash-stderr>"
+        },
+        "savedFile": null,
+        "screens": {
+          "cmd": {
+            "0": "     LINE_1171_abcdefghijklmn",
+            "1": "     LINE_1172_abcdefghijklmn",
+            "2": "     LINE_1173_abcdefghijklmn",
+            "3": "     LINE_1174_abcdefghijklmn",
+            "4": "     LINE_1175_abcdefghijklmn",
+            "5": "     LINE_1176_abcdefghijklmn",
+            "6": "     LINE_1177_abcdefghijklmn",
+            "7": "     LINE_1178_abcdefghijklmn",
+            "8": "     LINE_1179_abcdefghijklmn",
+            "9": "     LINE_1180_abcdefghijklmn",
+            "10": "     LINE_1181_abcdefghijklmn",
+            "11": "     LINE_1182_abcdefghijklmn",
+            "12": "     LINE_1183_abcdefghijklmn",
+            "13": "     LINE_1184_abcdefghijklmn",
+            "14": "     LINE_1185_abcdefghijklmn",
+            "15": "     LINE_1186_abcdefghijklmn",
+            "16": "     LINE_1187_abcdefghijklmn",
+            "17": "     LINE_1188_abcdefghijklmn",
+            "18": "     LINE_1189_abcdefghijklmn",
+            "19": "     LINE_1190_abcdefghijklmn",
+            "20": "     LINE_1191_abcdefghijklmn",
+            "21": "     LINE_1192_abcdefghijklmn",
+            "22": "     LINE_1193_abcdefghijklmn",
+            "23": "     LINE_1194_abcdefghijklmn",
+            "24": "     LINE_1195_abcdefghijklmn",
+            "25": "     LINE_1196_abcdefghijklmn",
+            "26": "     LINE_1197_abcdefghijklmn",
+            "27": "     LINE_1198_abcdefghijklmn",
+            "28": "     LINE_1199_abcdefghijklmn",
+            "29": "     LINE_1200_abcdefghijklmn",
+            "32": "● WHOLE_REPLY"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell-marks",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "env": {},
+      "typed": [
+        "!",
+        "printf '<b>%04d</b> & <i>marks</i>\\n' {1..4000}"
+      ],
+      "replies": [
+        "WHOLE_REPLY"
+      ],
+      "expect": {
+        "processesLeft": [],
+        "nonLoopback": [],
+        "providerRequests": 1,
+        "inputBlock": "<bash-input>printf '<b>%04d</b> & <i>marks</i>\\n' {1..4000}</bash-input>\n",
+        "outputBlock": "<bash-stdout><persisted-output>\nOutput too large (105.5KB). Full output saved to: {profile}\\projects\\{projectKey}\\{uuid}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\n<\\b\\>0001<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0002<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0003<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0004<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0005<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0006<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0007<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0008<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0009<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0010<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0011<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0012<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0013<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0014<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0015<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0016<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0017<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0018<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0019<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0020<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0021<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0022<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0023<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0024<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0025<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0026<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0027<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0028<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0029<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0030<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0031<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0032<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0033<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0034<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0035<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0036<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0037<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0038<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0039<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0040<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0041<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0042<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0043<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0044<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0045<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0046<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0047<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0048<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0049<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0050<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0051<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0052<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0053<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0054<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0055<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0056<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0057<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0058<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0059<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0060<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0061<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0062<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0063<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0064<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0065<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0066<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0067<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0068<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0069<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0070<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0071<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0072<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0073<\\/b\\> & <\\i\\>marks<\\/i\\>\n<\\b\\>0074<\\/b\\> & <\\i\\>marks<\\/i\\>\n...\n{note}\n</persisted-output></bash-stdout><bash-stderr></bash-stderr>",
+        "savedFile": {
+          "characters": 108000,
+          "startsWith": "<b>0001</b> & <i>marks</i>\n<b>0002</b> & <i>marks<",
+          "endsWith": "999</b> & <i>marks</i>\n<b>4000</b> & <i>marks</i>\n"
+        },
+        "note": {
+          "characters": 159,
+          "says": "the backslashes in the preview were added; the output and the saved file have none"
+        },
+        "screens": {
+          "cmd": {
+            "0": "     <\\b\\>0048<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "1": "     <\\b\\>0049<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "2": "     <\\b\\>0050<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "3": "     <\\b\\>0051<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "4": "     <\\b\\>0052<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "5": "     <\\b\\>0053<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "6": "     <\\b\\>0054<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "7": "     <\\b\\>0055<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "8": "     <\\b\\>0056<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "9": "     <\\b\\>0057<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "10": "     <\\b\\>0058<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "11": "     <\\b\\>0059<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "12": "     <\\b\\>0060<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "13": "     <\\b\\>0061<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "14": "     <\\b\\>0062<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "15": "     <\\b\\>0063<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "16": "     <\\b\\>0064<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "17": "     <\\b\\>0065<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "18": "     <\\b\\>0066<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "19": "     <\\b\\>0067<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "20": "     <\\b\\>0068<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "21": "     <\\b\\>0069<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "22": "     <\\b\\>0070<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "23": "     <\\b\\>0071<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "24": "     <\\b\\>0072<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "25": "     <\\b\\>0073<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "26": "     <\\b\\>0074<\\/b\\> & <\\i\\>marks<\\/i\\>",
+            "27": "     ...",
+            "28": "{note}",
+            "29": "{note}",
+            "32": "● WHOLE_REPLY"
+          }
+        }
+      }
+    }
+  ]
+}

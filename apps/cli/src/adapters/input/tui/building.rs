@@ -33,7 +33,7 @@ use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::{workflow, Effects};
+use crate::application::tools::{judged, workflow, Effects, SharedJudgement};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Places, Rule, Source};
@@ -106,14 +106,22 @@ pub(super) fn requested_folders(
     folders
 }
 
-/// Saves a prompt's lasting rule in `workspace`'s local settings file and lists that file in the
+/// Saves a prompt's lasting rule in `folder`'s local settings file and lists that file in the
 /// global git ignore file, as the comparator does for its own
 /// (fixtures/authorization/bash-repeat-approval-120x40.json).
-pub(super) fn rule_saver(workspace: &Path) -> SaveRule {
-    let workspace = workspace.to_path_buf();
-    Box::new(move |rule: &Rule| {
-        if settings::add_local_allow_rule(&workspace, rule).is_ok() {
-            let _ = git_ignore::ignore_local_settings();
+pub(super) fn save_rule(folder: &Path, rule: &Rule) {
+    if settings::add_local_allow_rule(folder, rule).is_ok() {
+        let _ = git_ignore::ignore_local_settings();
+    }
+}
+
+/// Saves each rule in the folder the Session works in then: one given in a worktree is the
+/// worktree's (fixtures/background/worktree-shell-120x40.json, rule).
+fn rule_saver(session: SharedJudgement) -> SaveRule {
+    Box::new(move |rule| {
+        let folder = judged(&session).places.root().map(PathBuf::from);
+        if let Some(folder) = folder {
+            save_rule(&folder, rule);
         }
     })
 }
@@ -465,6 +473,7 @@ pub(super) fn session<P: Profile>(
             }
         }
     };
+    plugins::seeds::register(&workspace);
     let loaded = plugins::load(&workspace, &launch.plugin_dirs, true);
     let skills = launch.slash_commands.then(|| {
         Skills::start(
@@ -479,7 +488,6 @@ pub(super) fn session<P: Profile>(
         .as_ref()
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
-    let paths = WorkspaceFiles(workspace.clone());
     let shown = if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
         String::new()
     } else {
@@ -608,8 +616,11 @@ pub(super) fn session<P: Profile>(
         }
     }
     let tool_servers = assembled.tool_servers;
-    let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
+    let judgement = startup_actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .judgement();
     let mut conversation = conversation(
         Conversation::with_turns(chat, pin, save, assembled.turns),
         selected,
@@ -620,10 +631,8 @@ pub(super) fn session<P: Profile>(
     .with_announcement(&settings::company_announcements(&workspace))
     .with_powerup_banner(offer == Some(powerup::Offer::Banner))
     .with_tmux(|name| std::env::var(name).ok())
-    .with_actions(assembled.actions, rule_saver(&workspace))
-    .with_attach(Box::new(move |prompt| {
-        files::attachments(prompt, &mentioned)
-    }))
+    .with_actions(assembled.actions, rule_saver(judgement.clone()))
+    .with_attach(Box::new(files::attachments))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
     if conversation.hosted {
@@ -642,15 +651,18 @@ pub(super) fn session<P: Profile>(
         conversation.found_job(&opened.id, record);
     }
     let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
-    // A background Session's process is offered the worktree tools, and its file tools leave the
-    // shared checkout alone until it works in a worktree, unless a shell handed it over (F12 R54).
+    if let Some(worktree) = launch.worktree {
+        startup_actions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .started_in_worktree(worktree);
+    }
+    // A background Session's file tools leave the shared checkout alone until it works in a
+    // worktree, unless a shell handed it over (F12 R54).
     if let Some(hosted) = &hosted {
         let mut actions = startup_actions
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(worktree) = launch.worktree {
-            actions.started_in_worktree(worktree);
-        }
         let required = !handed && settings::bg_isolation(&workspace);
         let named = (record.as_ref())
             .and_then(|record| record["worktreePath"].as_str())
@@ -749,6 +761,7 @@ pub(super) fn session<P: Profile>(
             .into_iter()
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
+    let paths = SessionFiles(judgement);
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
     if bypass_blocked {
         composer.bypass_disabled();
@@ -834,6 +847,7 @@ pub(super) fn session<P: Profile>(
         draft_press: None,
         right_press: None,
         clipboard_text: clipboard::text,
+        see_worktree: crate::adapters::output::git::worktree::leaving::see,
         workflow_warnings: Vec::new(),
     };
     if shell.reader.is_some() {
@@ -955,6 +969,26 @@ fn pin(settings: &[Option<String>; 3]) -> Option<Pin> {
 /// A file of the project settings directory as the shell names it, with the platform's separator.
 fn project_file(name: &str) -> String {
     format!(".ryuzi{MAIN_SEPARATOR}{name}")
+}
+
+/// The files of the folder the Session works in, which EnterWorktree and ExitWorktree move
+/// (fixtures/background/worktree-shell-120x40.json, mention-list).
+#[derive(Debug)]
+struct SessionFiles(SharedJudgement);
+
+impl Paths for SessionFiles {
+    fn folder(&self) -> PathBuf {
+        let judged = judged(&self.0);
+        judged.places.root().map(PathBuf::from).unwrap_or_default()
+    }
+
+    fn top_level(&self) -> Vec<String> {
+        WorkspaceFiles(self.folder()).top_level()
+    }
+
+    fn index(&self) -> mention::Index {
+        WorkspaceFiles(self.folder()).index()
+    }
 }
 
 /// The Workspace's files, as the @ list offers them, with the files Ryuzi reads its commands

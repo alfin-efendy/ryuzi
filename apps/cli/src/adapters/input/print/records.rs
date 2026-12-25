@@ -1111,23 +1111,9 @@ impl Records {
                     {
                         string(&format!("Error: {}", result.content))
                     }
-                    Some(run) => object(&[
-                        // Standard output and standard error are one stream, which the
-                        // comparator reports as stdout (evidence
-                        // c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0: they interleave in the
-                        // order written; no fixture records it yet).
-                        ("stdout", string(run.output.trim_end_matches(['\n', '\r']))),
-                        ("stderr", string("")),
-                        ("interrupted", run.interrupted.to_string()),
-                        ("isImage", "false".to_owned()),
-                        (
-                            "noOutputExpected",
-                            tools::bash::no_output_expected(
-                                call.text("command").unwrap_or_default(),
-                            )
-                            .to_string(),
-                        ),
-                    ]),
+                    Some(run) => {
+                        bash::ran_record(call.text("command").unwrap_or_default(), run).to_string()
+                    }
                     // A sub-agent that a failed request ended is an error
                     // (fixtures/background/failed-subagent-request.json, comparatorPrint), and
                     // so is a refused protocol message (team-shutdown-print.json, p-forms).
@@ -1341,7 +1327,7 @@ impl Records {
     /// names the folder the command ran in; Ryuzi's Bash runs in the run's working folder.
     fn vcs_state_changed(&self, call: &ToolUse, run: &ShellRun) {
         let command = call.text("command").unwrap_or_default();
-        for change in vcs::changes(command, &run.output, run.code) {
+        for change in vcs::changes(command, &run.held(), run.code) {
             let mut record =
                 json!({"type":"system","subtype":"vcs_state_changed","kind":change.kind});
             if let Some(branch) = change.branch {

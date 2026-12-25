@@ -12,24 +12,7 @@ mod replay;
 #[path = "plugin_marketplaces/unattended.rs"]
 mod unattended;
 
-use std::fs;
-use std::path::Path;
-use std::sync::Mutex;
-use std::thread;
-
-use serde_json::Value;
-
-use replay::{text, Outcome, Run};
-
-/// How many cases of a test run at the same time.
-const AT_ONCE: usize = 3;
-
-fn fixture(name: &str) -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/extensions")
-        .join(name);
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
-}
+use replay::{fixture, Outcome, Run};
 
 /// Changes what the recording of the case `name` says to what Ryuzi does on purpose. The gaps of
 /// f10-extensions-and-hooks R56 and R57 in the ledger name them.
@@ -92,89 +75,8 @@ fn deviate(name: &str, recorded: &mut Outcome) {
     }
 }
 
-/// The parts of two outcomes that differ.
-fn differences(did: &Outcome, recorded: &Outcome) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut compare = |what: String, did: String, recorded: String| {
-        if did != recorded {
-            // From a little before the first character that differs.
-            let same = did
-                .chars()
-                .zip(recorded.chars())
-                .take_while(|(a, b)| a == b);
-            let from = same.count().saturating_sub(40);
-            let part = |text: &str| text.chars().skip(from).take(300).collect::<String>();
-            let (did, recorded) = (part(&did), part(&recorded));
-            found.push(format!("  {what}\n     did {did}\n    want {recorded}"));
-        }
-    };
-    let launches = did.launches.len().max(recorded.launches.len());
-    for index in 0..launches {
-        let shown = |outcome: &Outcome| format!("{:?}", outcome.launches.get(index));
-        compare(format!("launch {index}"), shown(did), shown(recorded));
-    }
-    let names = did.files.keys().chain(recorded.files.keys());
-    for name in names.collect::<std::collections::BTreeSet<_>>() {
-        let shown = |outcome: &Outcome| format!("{:?}", outcome.files.get(name));
-        compare(name.clone(), shown(did), shown(recorded));
-    }
-    let shown = |lines: &[String]| format!("{lines:?}");
-    compare(
-        "folders".into(),
-        shown(&did.folders),
-        shown(&recorded.folders),
-    );
-    compare("git".into(), shown(&did.git), shown(&recorded.git));
-    compare("ssh".into(), shown(&did.ssh), shown(&recorded.ssh));
-    let (asked, wanted) = (&did.requests, &recorded.requests);
-    compare(
-        "requests".into(),
-        format!("{asked:?}"),
-        format!("{wanted:?}"),
-    );
-    found
-}
-
-/// Replays the cases of the recording `file` that `chosen` takes, `count` of them.
 fn assert_cases(file: &str, count: usize, chosen: impl Fn(&str) -> bool) {
-    let fixture = fixture(file);
-    let cases = fixture["cases"].as_array().unwrap();
-    let left: Vec<&Value> = cases
-        .iter()
-        .filter(|case| chosen(text(case, "name")))
-        .collect();
-    assert_eq!(left.len(), count, "cases");
-    let (left, wrong) = (Mutex::new(left), Mutex::new(Vec::new()));
-    thread::scope(|scope| {
-        for _ in 0..AT_ONCE {
-            scope.spawn(|| loop {
-                let Some(case) = left.lock().unwrap().pop() else {
-                    break;
-                };
-                let name = text(case, "name");
-                let run = Run::new(&fixture, case);
-                let did = run.left(run.launch_all());
-                run.assert_nobody_waits();
-                let mut recorded = run.recorded();
-                deviate(name, &mut recorded);
-                let differ = differences(&did, &recorded);
-                if !differ.is_empty() {
-                    wrong
-                        .lock()
-                        .unwrap()
-                        .push(format!("{name}\n{}", differ.join("\n")));
-                }
-            });
-        }
-    });
-    let mut wrong = wrong.into_inner().unwrap();
-    wrong.sort();
-    assert!(
-        wrong.is_empty(),
-        "{} differ\n{}",
-        wrong.len(),
-        wrong.join("\n")
-    );
+    replay::assert_cases(file, count, chosen, deviate);
 }
 
 const GIT: &str = "plugin-marketplace-git-sources-print.json";

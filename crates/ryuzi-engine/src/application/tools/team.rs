@@ -244,17 +244,6 @@ pub(super) fn cut(text: &str, most: usize) -> String {
     format!("{kept}\u{2026}")
 }
 
-/// What the view of a teammate shows of its conversation, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Said {
-    /// A message from this sender.
-    From(String),
-    /// A line the person typed to it.
-    Typed(String),
-    /// A final message of its own.
-    Reply(String),
-}
-
 /// A teammate as the Session's clients see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Teammate {
@@ -274,9 +263,6 @@ pub struct Teammate {
     pub idle: bool,
     /// When its running or last Turn started.
     pub turn_started: Instant,
-    /// The tokens of its last reply.
-    pub tokens: u64,
-    pub said: Vec<Said>,
 }
 
 impl Teammate {
@@ -456,8 +442,6 @@ impl Team {
                 started: now,
                 idle: false,
                 turn_started: now,
-                tokens: 0,
-                said: vec![Said::From(LEAD.to_owned())],
             },
             inbox: VecDeque::new(),
             typed: VecDeque::new(),
@@ -598,13 +582,6 @@ impl Team {
         Some((target, Value::Object(routing)))
     }
 
-    /// Notes a reply of teammate `id` of `tokens` tokens.
-    pub(super) fn replied(&self, id: &str, tokens: u64) {
-        if let Some(member) = self.lock().member(id) {
-            member.shown.tokens = tokens;
-        }
-    }
-
     /// The Turn of teammate `id` ended, with its final message or for this reason. With mail
     /// waiting, the lead is told the message or the failure alone and the teammate goes on;
     /// otherwise the teammate turns idle and the lead is told that once.
@@ -615,9 +592,6 @@ impl Team {
         };
         let waiting = !member.inbox.is_empty();
         let result = outcome.ok().filter(|text| !text.is_empty());
-        if let Some(text) = result {
-            member.shown.said.push(Said::Reply(text.to_owned()));
-        }
         let sent = member.sent.take();
         if waiting && result.is_none() && outcome.is_ok() {
             return;
@@ -670,15 +644,12 @@ impl Team {
         };
         let member = &mut roster.members[at];
         let prompt = if let Some(line) = member.typed.pop_front() {
-            member.shown.said.push(Said::Typed(line.clone()));
             line
         } else if !member.inbox.is_empty() {
             let mail: Vec<Mail> = match member.inbox.iter().position(|mail| mail.shutdown) {
                 Some(at) => member.inbox.remove(at).into_iter().collect(),
                 None => member.inbox.drain(..).collect(),
             };
-            let senders = mail.iter().map(|mail| Said::From(mail.from.clone()));
-            member.shown.said.extend(senders);
             let wrapped: Vec<String> = mail.iter().map(Mail::wrapped).collect();
             wrapped.join("\n\n")
         } else if member.shown.idle
@@ -767,11 +738,7 @@ pub enum Part {
 /// team-shutdown-120x40.json; chunk-d6s07s7y.js `ki`, `ax` and `px`). None for any other prompt.
 pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
     let body = prompt.strip_prefix(HEAD)?.strip_suffix(TAIL)?;
-    let rows = body.split("<teammate-message teammate_id=\"").skip(1);
-    let rows = rows.filter_map(|message| {
-        let (from, rest) = message.split_once('"')?;
-        let (attributes, text) = rest.split_once(">\n")?;
-        let (text, _) = text.rsplit_once("\n</teammate-message>")?;
+    let rows = unwrapped(body).filter_map(|(from, attributes, text)| {
         let notice = serde_json::from_str::<Value>(text).unwrap_or_default();
         let said = |key: &str| notice[key].as_str().unwrap_or_default();
         match said("type") {
@@ -779,15 +746,7 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
             "shutdown_approved" => return None,
             "shutdown_rejected" => return Some(shutdown::rejected(from, said("reason"))),
             "teammate_terminated" => return Some(shutdown::terminated(from, said("message"))),
-            _ => {
-                let (from, text) = (from.to_owned(), text.to_owned());
-                let summary = summary(attributes, &text);
-                return Some(Told::Message {
-                    from,
-                    summary,
-                    text,
-                });
-            }
+            _ => return Some(message(from, attributes, text)),
         }
         let failed = notice["idleReason"] == "failed";
         let word = if failed { "failed" } else { "finished" };
@@ -802,6 +761,38 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
         Some(Told::Row(row))
     });
     Some(rows.collect())
+}
+
+/// The messages that the prompt of a teammate's Turn holds, for its view, or None for a line the
+/// person typed to it (fixtures/background/teammate-view-tools-120x40.json, mate-turns-run-1).
+pub fn received(prompt: &str) -> Option<Vec<Told>> {
+    prompt.starts_with(OPEN).then(|| {
+        let messages = unwrapped(prompt);
+        let told = messages.map(|(from, attributes, text)| message(from, attributes, text));
+        told.collect()
+    })
+}
+
+fn message(from: &str, attributes: &str, text: &str) -> Told {
+    Told::Message {
+        from: from.to_owned(),
+        summary: summary(attributes, text),
+        text: text.to_owned(),
+    }
+}
+
+/// What each message in a prompt starts with, up to its sender ([`Mail::wrapped`]).
+const OPEN: &str = "<teammate-message teammate_id=\"";
+
+/// The messages in `body` as [`Mail::wrapped`] wrote them: each one's sender, its other
+/// attributes and its text.
+fn unwrapped(body: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    body.split(OPEN).skip(1).filter_map(|message| {
+        let (from, rest) = message.split_once('"')?;
+        let (attributes, text) = rest.split_once(">\n")?;
+        let (text, _) = text.rsplit_once("\n</teammate-message>")?;
+        Some((from, attributes, text))
+    })
 }
 
 /// The first line of the preview a wrapper's `attributes` hold, as [`Mail::wrapped`] wrote it, or

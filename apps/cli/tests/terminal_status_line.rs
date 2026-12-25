@@ -749,7 +749,10 @@ fn subagent_status_line_stopping_the_focused_agent_ends_its_running_status() {
         .unwrap()
         .replace("DECO-2", "DECO-1");
     assert_eq!(agent_rows(cap.screen("focused"))[0], focused);
-    assert_eq!(agent_rows(cap.screen("next")).len(), 1);
+    // The stopped one keeps its row, which the command goes on decorating.
+    let next = agent_rows(cap.screen("next"));
+    assert_eq!(next.len(), 2, "{next:?}");
+    assert!(next[0].starts_with("❯ ◯ DECO-2 Alpha task"), "{next:?}");
     let calls = fs::read_to_string(probe.dir("ws").join("calls")).unwrap();
     let calls: Vec<Value> = calls
         .lines()
@@ -757,11 +760,9 @@ fn subagent_status_line_stopping_the_focused_agent_ends_its_running_status() {
         .collect();
     let stopped = &calls[0]["tasks"][0]["id"];
     assert_eq!(calls[0]["tasks"][0]["label"], "Alpha task");
-    for task in calls[1]["tasks"].as_array().unwrap() {
-        if task["id"] == *stopped {
-            assert_eq!(task["status"], "killed");
-        }
-    }
+    let tasks = calls[1]["tasks"].as_array().unwrap();
+    let task = tasks.iter().find(|task| task["id"] == *stopped).unwrap();
+    assert_eq!(task["status"], "killed");
 }
 
 #[test]

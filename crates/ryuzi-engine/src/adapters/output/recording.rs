@@ -129,7 +129,8 @@ impl Recording {
         self
     }
 
-    /// Hold an isolated request independently of concurrent requests.
+    /// Hold the request with `prompt`, or the one that carries the result of the call of that ID,
+    /// independently of concurrent requests.
     pub fn hold_prompt(&mut self, prompt: &str) -> Sender<Vec<Content>> {
         let (send, replies) = mpsc::channel();
         self.held.get_mut().unwrap().insert(prompt.into(), replies);
@@ -243,17 +244,18 @@ impl Provider for Recording {
         if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
             return Err(error);
         }
-        let held = match request.messages.last() {
-            Some(crate::domain::session::Message::User(prompt)) => {
-                self.held.lock().unwrap().remove(prompt)
-            }
-            // A fork's directive ends the message that answers the call that started it.
+        // A fork's directive ends the message that answers the call that started it.
+        let directive = match request.messages.last() {
             Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.last() {
-                Some(Content::Text(text)) => (text.rsplit_once("Directive: "))
-                    .and_then(|(_, task)| self.held.lock().unwrap().remove(task)),
+                Some(Content::Text(text)) => text.rsplit_once("Directive: ").map(|(_, task)| task),
                 _ => None,
             },
             _ => None,
+        };
+        let held = {
+            let mut held = self.held.lock().unwrap();
+            let asked = asked.and_then(|asked| held.remove(asked));
+            asked.or_else(|| directive.and_then(|task| held.remove(task)))
         };
         let slot = self.turns.as_ref().map(|turns| {
             let mut taken = self.taken.lock().unwrap();

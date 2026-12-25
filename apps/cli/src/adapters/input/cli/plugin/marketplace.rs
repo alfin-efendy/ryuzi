@@ -426,8 +426,19 @@ fn marketplaces(count: usize) -> String {
 
 fn all_updated(all: &AllUpdated, figures: Figures) -> String {
     let updated = marketplaces(all.updated);
+    let skipped = match all.skipped {
+        0 => String::new(),
+        count => format!(
+            "{} skipped (nothing to refresh: declared in settings, managed, or not allowed)\n",
+            marketplaces(count)
+        ),
+    };
     if all.failed.is_empty() {
-        return format!("{} Successfully updated {updated}\n", figures.tick);
+        return skipped
+            + &match all.updated {
+                0 if all.skipped > 0 => "No marketplaces needed updating\n".to_owned(),
+                _ => format!("{} Successfully updated {updated}\n", figures.tick),
+            };
     }
     let failed = format!(
         "{} could not be refreshed (see --debug): {}\n",
@@ -556,7 +567,12 @@ mod tests {
     fn an_update_of_all_names_those_that_failed() {
         let all = |updated, failed: &[&str]| {
             let failed = failed.iter().map(|name| (*name).to_owned()).collect();
-            all_updated(&AllUpdated { updated, failed }, FIGURES)
+            let all = AllUpdated {
+                updated,
+                skipped: 0,
+                failed,
+            };
+            all_updated(&all, FIGURES)
         };
         assert_eq!(all(2, &[]), "√ Successfully updated 2 marketplaces\n");
         assert_eq!(
