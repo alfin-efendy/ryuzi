@@ -52,7 +52,10 @@ pub use windows::{
     dispatch, host, leave, respawn, running, screen, start, stop_from_session, supervise,
 };
 #[cfg(windows)]
-use windows::{held, kill};
+use {
+    inbox::give,
+    windows::{held, kill},
+};
 
 /// Whether this platform has the background service.
 pub const SUPPORTED: bool = cfg!(windows);
@@ -489,14 +492,15 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
     }
 }
 
-/// How long a Session may take to be there for its person's reply, and how long to take it.
+/// How long a Session may take to be there for its person's reply.
 const REPLY_WAIT: Duration = Duration::from_secs(20);
-const TAKEN_WAIT: Duration = Duration::from_secs(5);
+/// How long the job of a Session that took a reply may take to say so.
+const SAID_WAIT: Duration = Duration::from_secs(1);
 
 /// Gives the running Session of the job `short` the reply `text`, which its person typed in the
-/// agent view, as their next prompt (ADR 0089). A Session that was just woken is waited for, and
-/// so is the word of the one that took it: its job then says the reply.
-pub fn reply(profile: &Profile, short: &str, text: &str) -> Result<(), Unsent> {
+/// agent view (ADR 0089); whether the Session took it. A Session that was just woken is waited
+/// for. A listing says a prompt it took by the time this returns.
+pub fn reply(profile: &Profile, short: &str, text: &str) -> Result<bool, Unsent> {
     let deadline = Instant::now() + REPLY_WAIT;
     let path = loop {
         let found = (profile.live_registrations().into_iter())
@@ -518,12 +522,12 @@ pub fn reply(profile: &Profile, short: &str, text: &str) -> Result<(), Unsent> {
             .map(|job| job["updatedAt"].clone())
     };
     let before = said();
-    send(&profile.root.join("sessions"), &path, &frame)?;
-    let deadline = Instant::now() + TAKEN_WAIT;
-    while said() == before && Instant::now() < deadline {
+    let taken = give(&profile.sessions(), &path, &frame)?;
+    let deadline = Instant::now() + SAID_WAIT;
+    while taken && said() == before && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
     }
-    Ok(())
+    Ok(taken)
 }
 
 /// The ids of the jobs that start with `id`, as `respawn <id>` looks them up.
@@ -1193,8 +1197,8 @@ mod elsewhere {
         pub fn take_deliveries(&self) -> Vec<crate::domain::peer::Delivery> {
             Vec::new()
         }
-        pub fn take_replies(&self) -> Vec<String> {
-            Vec::new()
+        pub fn take_reply(&self) -> Option<String> {
+            None
         }
         pub fn take_notices(&self) -> Vec<crate::domain::peer::IdleNotice> {
             Vec::new()
@@ -1226,6 +1230,14 @@ mod elsewhere {
         Err(crate::domain::peer::Unsent::Other(
             "no inbox for local peers on this platform".into(),
         ))
+    }
+
+    pub fn give(
+        sessions: &Path,
+        path: &str,
+        frame: &Value,
+    ) -> Result<bool, crate::domain::peer::Unsent> {
+        send(sessions, path, frame).map(|()| false)
     }
 
     pub fn pid_domain() -> String {
@@ -1291,7 +1303,7 @@ pub use elsewhere::{
     Inbox, InboxHandle,
 };
 #[cfg(not(windows))]
-use elsewhere::{held, kill};
+use elsewhere::{give, held, kill};
 
 #[cfg(test)]
 mod tests {

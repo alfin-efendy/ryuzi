@@ -2204,10 +2204,13 @@ impl Shell<'_> {
                 || expired;
         // What the viewed sub-agent did since the last frame, or that its view closed.
         let mut took = self.follow_agent_view(viewed.as_deref()) || took;
-        // A reply from the agent view waits its turn as a prompt typed here does.
-        for reply in self.conversation.take_replies() {
-            self.queue.push_back(Effect::Submit(reply.as_str().into()));
-            took = true;
+        // A reply from the agent view waits its turn as a prompt typed here does. It is not taken
+        // while something else has the keys, for as long as that would keep it waiting.
+        if self.export.is_none() && !self.conversation.modal() {
+            if let Some(reply) = self.conversation.take_reply() {
+                self.queue.push_back(Effect::Submit(reply.as_str().into()));
+                took = true;
+            }
         }
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {

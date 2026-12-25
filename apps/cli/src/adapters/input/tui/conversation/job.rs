@@ -294,18 +294,18 @@ impl Conversation {
         took
     }
 
-    /// What the person replied from the agent view, each a prompt of theirs. The job says the last
-    /// one at once, also while a Turn runs (agent-view-actions-120x40.json, `busy-sent`).
-    pub(in super::super) fn take_replies(&mut self) -> Vec<String> {
-        let replies = (self.peers.as_ref()).map_or_else(Vec::new, super::peers::Desk::take_replies);
-        if let (Some(job), Some(last)) = (&self.job, replies.last()) {
+    /// The oldest reply the person sent from the agent view, a prompt of theirs. The job says it at
+    /// once, also while a Turn runs (agent-view-actions-120x40.json, `busy-sent`).
+    pub(in super::super) fn take_reply(&mut self) -> Option<String> {
+        let reply = self.peers.as_ref()?.take_reply()?;
+        if let Some(job) = &self.job {
             self.job_reports.replied = true;
             self.job_reports.asked |= self.running.is_some();
             if !self.asking() {
-                (self.job_reports).write(job, |record, _| job_report::prompted(record, last));
+                (self.job_reports).write(job, |record, _| job_report::prompted(record, &reply));
             }
         }
-        replies
+        Some(reply)
     }
 
     /// The name the job was given since the last call.

@@ -10,6 +10,9 @@ use crate::domain::peer::Unsent;
 
 /// The most rows of what the Session said.
 const SAID: usize = 5;
+/// Why a Session has not taken a reply, as one with a question or a panel open does not.
+const UNTAKEN: &str =
+    "The session didn't take it — something may be open there. Press Enter to retry";
 
 /// The replies the person types and sends in the view.
 #[derive(Default)]
@@ -262,7 +265,11 @@ pub(super) fn send(
     thread::spawn(move || {
         let given = cli::background::ready(&profile, &short)
             .and_then(|()| daemon::reply(&profile, &short, &text).map_err(unsent));
-        let _ = answers.send(Answer::Replied(short, given.err()));
+        let failure = match given {
+            Ok(taken) => (!taken).then(|| UNTAKEN.to_owned()),
+            Err(why) => Some(why),
+        };
+        let _ = answers.send(Answer::Replied(short, failure));
         done();
     });
 }

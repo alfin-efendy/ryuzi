@@ -540,8 +540,8 @@ impl Conversation {
 }
 
 impl Desk {
-    pub(super) fn take_replies(&self) -> Vec<String> {
-        self.inbox.take_replies()
+    pub(super) fn take_reply(&self) -> Option<String> {
+        self.inbox.take_reply()
     }
 
     /// Whether something still has to reach the Model or a person.

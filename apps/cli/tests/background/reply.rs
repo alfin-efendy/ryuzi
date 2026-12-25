@@ -7,7 +7,9 @@ use super::attach::{Bench, ACTIONS};
 use super::slash::scripted;
 use super::*;
 use common::json::Json;
-use common::shell::{self, checkpoint, keys, row, text, wait_for as wait, wait_gone, Capture};
+use common::shell::{
+    self, checkpoint, keys, row, text, wait_exit, wait_for as wait, wait_gone, Capture,
+};
 
 /// The rows of the reply's box and of the footer below it.
 const BOX: std::ops::Range<usize> = 34..40;
@@ -199,5 +201,57 @@ fn a_reply_wakes_a_stopped_session() {
     replied_once(&bench, "DONE_ANSWER", &["DONE_PROMPT", "STOPPED_REPLY"]);
     let answered = bench.status(&short, "idle");
     assert_eq!(answered["jobId"], short.as_str());
+    bench.owned.end();
+}
+
+/// A reply is its Session's only once that took it. One with a panel open does not, so after ten
+/// seconds the box has the reply again, with why, and the Session never sends it.
+#[test]
+fn a_reply_that_its_session_does_not_take_is_typed_again() {
+    let mut bench = scripted(&["IDLE_REPLY", "LATE_REPLY"], &[]);
+    let short = bg(&mut bench, "IDLE_PROMPT");
+    bench.status(&short, "idle");
+    let extra = helped(&bench);
+    let attach = |steps: &[shell::Step]| {
+        let attach = ["attach", &*short];
+        (bench.term).launch_with(&attach, &bench.workspace, (120, 40), steps, &extra)
+    };
+    attach(&[
+        wait("attached", "IDLE_REPLY"),
+        text("panel-type", "/help"),
+        keys("panel-enter", &["Enter"]),
+        wait("panel", "Esc to close"),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ]);
+    let capture = view(
+        &bench,
+        vec![
+            wait("start", "IDLE_REPLY"),
+            text("open", " "),
+            wait("peek", "space to close"),
+            text("type", "LATE_ANSWER"),
+            keys("send", &["Enter"]),
+            wait("untaken", "The session didn't take it"),
+        ],
+        |_| {},
+    );
+    let untaken = row(capture.screen("untaken"), 36);
+    assert!(untaken.starts_with("│ ❯ LATE_ANSWER "), "{untaken}");
+    let opened = attach(&[
+        wait("attached", "Esc to close"),
+        keys("panel-close", &["Esc"]),
+        wait_gone("closed", "Esc to close"),
+        text("next-type", "NEXT_PROMPT"),
+        keys("next-enter", &["Enter"]),
+        wait("answered", "LATE_REPLY"),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ]);
+    let answered = opened.screen("answered");
+    assert!((0..40).all(|index| !row(answered, index).contains("LATE_ANSWER")));
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert!(!requests[1].to_string().contains("LATE_ANSWER"));
     bench.owned.end();
 }

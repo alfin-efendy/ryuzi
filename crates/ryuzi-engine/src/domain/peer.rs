@@ -392,9 +392,12 @@ pub fn reply_frame(text: &str, seal: &str) -> Value {
     json!({"type": "control", "action": "reply", "text": text, "seal": seal})
 }
 
-/// The text and the seal of the [`reply_frame`] `frame`.
+/// The text and the seal of `frame` when it is a [`reply_frame`].
 pub fn reply(frame: &Value) -> Option<(&str, &str)> {
-    let text = frame["text"].as_str().filter(|text| !text.is_empty())?;
+    let reply = frame["type"] == "control" && frame["action"] == "reply";
+    let text = frame["text"]
+        .as_str()
+        .filter(|text| reply && !text.is_empty())?;
     Some((text, frame["seal"].as_str()?))
 }
 
