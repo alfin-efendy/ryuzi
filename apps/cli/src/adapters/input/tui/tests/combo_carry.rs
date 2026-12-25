@@ -24,7 +24,11 @@ fn team_shell(
     second: Arc<Recording>,
     carry: bool,
 ) -> Shell<'_> {
-    let mut chat = chat(&[first, second]);
+    shell_over(boot, chat(&[first, second]), carry)
+}
+
+/// [`team_shell`] over `chat`, whose Providers are the two targets.
+fn shell_over(boot: &mut Boot, mut chat: Chat, carry: bool) -> Shell<'_> {
     let settings = serde_json::json!({"combos":{"team":{
     "strategy":"priority","continueTurn":carry,"targets":[
         {"provider":"openai","account":"a","model":"one"},
@@ -125,6 +129,31 @@ fn a_combo_session_asks_for_its_title_while_the_turn_still_runs() {
     assert!(shell.conversation.turn_running());
     assert_eq!(title_prompts(&first), ["Alpha topic."]);
     assert!(second.requests().is_empty());
+}
+
+/// The first target refuses a prompt before any request, so the prompt leaves the Session, and
+/// the second target answers the next one.
+#[test]
+fn a_combo_session_sends_a_dropped_prompts_text_to_no_target_for_a_title() {
+    let scratch = Scratch::new("combo-title-dropped");
+    let mut boot = Boot::default();
+    let mut first = openai_one();
+    let missing = TurnError::Invalid("Missing configuration.".into());
+    first.fail_prompt("Refused topic.", missing);
+    first.fail_prompt("hi", status(500, false, "Busy.", None));
+    let first = first.shared();
+    let second = anthropic_two().shared();
+    // The second target is Anthropic, which is asked for a title with a helper Model only.
+    let chat = chat(&[first.clone(), second.clone()]);
+    let chat = chat.with_anthropic_fetch_model(Some("haiku".into()));
+    let mut shell = shell_over(&mut boot, chat, true);
+    open_new(&mut shell, &scratch);
+    shell.prompt("Refused topic.");
+    shell.prompt("hi");
+    shell.wait(|shell| shell.conversation.deadline(Instant::now()).is_none());
+    assert_eq!(title_prompts(&first), Vec::<String>::new());
+    assert_eq!(title_prompts(&second), Vec::<String>::new());
+    assert_eq!((first.requests().len(), second.requests().len()), (2, 1));
 }
 
 /// The hooks see the prompt before it is sent, and the title request waits for them.

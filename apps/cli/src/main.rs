@@ -15,7 +15,7 @@ use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::{OpenCode, OpenCodeGo};
-use adapters::output::plugins::{Added, Installed};
+use adapters::output::plugins::Installed;
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
@@ -731,34 +731,19 @@ fn main() -> ExitCode {
             debug::log(Level::Debug, "Print mode finished");
             code
         }
-        Ok(Invocation::MarketplaceAdd { source }) => {
+        Ok(Invocation::MarketplaceAdd(form)) => {
             let workspace = env::current_dir().unwrap_or_default();
-            let figures = figures();
-            match plugins::add_marketplace(&workspace, &source) {
-                Ok(Added::New {
-                    name,
-                    path,
-                    moved,
-                    ignored,
-                }) => {
-                    let mut text = cli::plugin::marketplace_added(&name, figures.tick);
-                    if let Some(before) = moved {
-                        text += &cli::plugin::marketplace_moved(&name, &before, &path);
-                    }
-                    if let Some((file, why)) = ignored {
-                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
-                    }
-                    cli::answer(&text)
-                }
-                Ok(Added::Again(name)) => {
-                    cli::answer(&cli::plugin::marketplace_known(&name, figures.tick))
-                }
-                Err(refusal) => {
-                    let (progress, reason) = cli::plugin::add_refused(&refusal, figures.cross);
-                    let _ = cli::answer(&progress);
+            let reply = cli::plugin::marketplace_add(&workspace, &form, figures());
+            match reply.refused {
+                Some(reason) => {
+                    let _ = cli::answer(&reply.stdout);
                     cli::refuse(&reason, 1)
                 }
+                None => cli::answer(&reply.stdout),
             }
+        }
+        Ok(Invocation::PluginRemoval(removal)) => {
+            removal.run(&env::current_dir().unwrap_or_default(), figures())
         }
         Ok(Invocation::PluginInstall { plugin, scope }) => {
             let workspace = env::current_dir().unwrap_or_default();

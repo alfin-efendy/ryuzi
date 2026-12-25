@@ -316,14 +316,23 @@ pub(super) fn picker_with_output(
     boot: &mut Boot,
     tokens: u64,
 ) -> (Shell<'_>, Arc<Recording>, Saved) {
-    let mut provider = Recording::new("anthropic", "Anthropic", &IDS, Some(IDS[0]));
+    picker_over(boot, &IDS, tokens)
+}
+
+/// [`picker_with_output`] over the Models `ids`, the first of them the Provider's default.
+pub(super) fn picker_over<'a>(
+    boot: &'a mut Boot,
+    ids: &[&str],
+    tokens: u64,
+) -> (Shell<'a>, Arc<Recording>, Saved) {
+    let mut provider = Recording::new("anthropic", "Anthropic", ids, Some(ids[0]));
     provider.output_tokens = tokens;
     let provider = provider.shared();
     let mut chat = chat(std::slice::from_ref(&provider));
     chat.login("anthropic").unwrap();
     let (conversation, saves) = talk(chat);
     let mut config = json!({});
-    for id in IDS {
+    for id in ids {
         config["modelSettings"][format!("anthropic::{id}")] = json!({
             "effortLevels": ["low", "medium", "high", "xhigh", "max"],
             "defaultEffort": "medium"

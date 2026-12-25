@@ -15,7 +15,8 @@ use super::identity::{
     self, plan_catalog_beta, select_plan_beta, Lane, DEFAULT_BASE_URL, OWN_HEADERS,
 };
 use super::plan_headers::{
-    answered, plan_levels, plan_reset, plan_seconds, unix_now, ANSWER_HEADERS, PLAN_LIMIT_HEADERS,
+    answered, plan_levels, plan_reset, plan_seconds, pointed, unix_now, ANSWER_HEADERS,
+    PLAN_LIMIT_HEADERS,
 };
 use super::request::{request_body, tool_definitions, wire_messages, Outbound};
 use super::stream::{failed, request_id, unstreamed, SearchResults, Stream};
@@ -656,6 +657,7 @@ impl Anthropic {
                             .then_some(Limit { claim, reset });
                     }
                     if let TurnError::Answered(answer) = &mut error {
+                        answer.pictures = pointed(&body, answer);
                         answer.account_refused &= self.free_session.is_none();
                         if credential.combo && answer.account_refused {
                             answer.should_retry = Some("false".into());
@@ -1381,6 +1383,110 @@ mod tests {
             thinking_for("thinking-retry-fixture"),
             Thinking::BetweenTools
         );
+    }
+
+    /// A 400 that refused a picture points at pictures of the request as sent: the one at the
+    /// path its message names, in a captioned result as in a message of its own, and those at
+    /// `error.details.paths` with the longest side it allows (chunk-apeq4vjx.js `AZt`,
+    /// chunk-1b4j8rqh.js `rec`, chunk-xprtf9ga.js `qAa`). A path that leads to no picture, and
+    /// details of another error, point at nothing.
+    #[test]
+    fn a_refusal_for_a_picture_says_which_pictures_it_points_at() {
+        use crate::domain::action::{Content, Image, ToolResult};
+        use crate::domain::image::{Key, Listed, Pointed};
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let messages = [
+            Message::UserBlocks(vec![Content::Image(image("cGFzdGVk"))]),
+            Message::AssistantBlocks(vec![Content::Text("Reading.".into())]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult {
+                image: Some(image("cmVhZA==")),
+                ..ToolResult::ran("t1", "A chart.\n[Saved to D:\\p\\chart.png]", None)
+            })]),
+        ];
+        let refusal = |message: &str, code: &str, paths: &[&str]| {
+            (
+                "400 Bad Request",
+                "application/json",
+                json!({"type": "error", "error": {
+                    "type": "invalid_request_error",
+                    "message": format!("{message}.source.base64.data: too large"),
+                    "details": {
+                        "error_code": code,
+                        "paths": paths,
+                        "max_side_length_pixels": 2000,
+                    },
+                }})
+                .to_string(),
+            )
+        };
+        let (pasted, read) = (Key::of("cGFzdGVk"), Key::of("cmVhZA=="));
+        let listed = |pictures: Vec<Key>| {
+            Some(Listed {
+                pictures,
+                max_side: 2000,
+            })
+        };
+        let cases = [
+            (
+                refusal(
+                    "messages.2.content.0.tool_result.content.1.image",
+                    "image_dimensions_too_large",
+                    &["messages.0.content.0", "messages.2.content.0.content.1"],
+                ),
+                Pointed {
+                    listed: listed(vec![pasted.clone(), read.clone()]),
+                    named: Some(read.clone()),
+                },
+            ),
+            (
+                refusal(
+                    "messages.2.content.0.image",
+                    "image_dimensions_too_large",
+                    &["messages.1.content.0", "messages.0.content.0.source"],
+                ),
+                Pointed {
+                    listed: listed(Vec::new()),
+                    named: Some(read),
+                },
+            ),
+            (
+                refusal(
+                    "messages.0.content.0.image",
+                    "another_error",
+                    &["messages.0.content.0"],
+                ),
+                Pointed {
+                    listed: None,
+                    named: Some(pasted),
+                },
+            ),
+            (
+                refusal("messages.9.content.0.image", "another_error", &[]),
+                Pointed::default(),
+            ),
+        ];
+        for (response, pointed) in cases {
+            let body = response.2.clone();
+            let (endpoint, worker) = super::super::super::catalog::tests::serve(vec![response]);
+            let base = format!("http://{}", endpoint.host_header());
+            let client =
+                Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()));
+            let result = client.send(
+                &outbound("fixture", &messages),
+                &Credential::api_key("fixture"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            );
+            let Err(TurnError::Answered(answer)) = result else {
+                panic!("{result:?}")
+            };
+            assert_eq!(answer.pictures, pointed, "{body}");
+            assert_eq!(worker.join().unwrap().len(), 1);
+        }
     }
 
     #[test]
