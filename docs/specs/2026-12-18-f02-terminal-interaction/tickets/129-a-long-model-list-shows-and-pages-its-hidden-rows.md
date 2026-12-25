@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/129
 type: story
 title: "A long Model list shows and pages its hidden rows"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R22]
 areas: [dialogs/model-list-pages]

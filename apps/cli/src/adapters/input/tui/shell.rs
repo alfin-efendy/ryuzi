@@ -437,7 +437,9 @@ impl Shell<'_> {
             if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
                 return Vec::new();
             }
-            let modal = panel || self.conversation.detailed();
+            // A press that stops the background agents says how to exit
+            // (fixtures/background/second-interrupt-120x40.json).
+            let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
             if self.composer.interrupt(read, modal) {
                 if self.conversation.ask_background_exit() {
                     return Vec::new();
@@ -1077,10 +1079,13 @@ impl Shell<'_> {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
-            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, and as the second
-            // press after one that armed the exit (a dialog's), the double press.
+            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, also while a
+            // stopped Turn still winds down
+            // (fixtures/background/second-interrupt-120x40.json), and as the second press after
+            // one that armed the exit (a dialog's), the double press.
             "app:interrupt"
                 if self.conversation.turn_running()
+                    && !self.conversation.stopping()
                     && self.export.is_none()
                     && !self.conversation.modal()
                     && !self.composer.exit_armed(read) =>
@@ -2130,6 +2135,7 @@ impl Shell<'_> {
             return done;
         }
         let viewed = self.conversation.viewed_agent().map(str::to_owned);
+        self.conversation.set_classic(self.composer.classic);
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
@@ -2443,6 +2449,7 @@ impl Shell<'_> {
                 registration.moved_to(&folder);
             }
             self.conversation.note_restarted();
+            self.conversation.note_mode(Instant::now());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2751,9 +2758,10 @@ impl Shell<'_> {
                     }
                 }
             }
-            // A completed summary replaces rows already printed above the inline frame.
-            if rewinding
-                && self.conversation.summary_notice.is_some()
+            // A completed summary or compaction replaces rows already printed above the inline
+            // frame.
+            let compacted = self.conversation.take_reprint();
+            if (compacted || rewinding && self.conversation.summary_notice.is_some())
                 && matches!(drawing.screen, Screen::Classic(_))
             {
                 terminal::write("\x1b[2J\x1b[H")?;
@@ -3221,7 +3229,7 @@ impl Shell<'_> {
             footer: self.prefilled(
                 self.composer
                     .footer()
-                    .map(str::to_owned)
+                    .map(|hint| self.over_agent_rows(hint, width))
                     .or_else(|| {
                         // fixtures/terminal/composer-shell-mode-120x40.json, bang-mode.
                         self.composer
@@ -3357,6 +3365,19 @@ impl Shell<'_> {
             && self.composer.draft().is_empty()
             && !self.composer.vim_editing())
         .then_some("  esc to interrupt")
+    }
+
+    /// The exit hint of a Ctrl+C takes the mode row alone: the rows under it stay, as the
+    /// sub-agents' do (fixtures/background/second-interrupt-120x40.json, agent-background-pair).
+    /// A workflow run's rows stay the same way, which is not recorded.
+    fn over_agent_rows(&self, hint: &str, width: usize) -> String {
+        let footer = self.mode_footer(width, false).unwrap_or_default();
+        match footer.split_once('\n') {
+            Some((_, rows)) if self.composer.interrupt_hint().is_some() => {
+                format!("{hint}\n{rows}")
+            }
+            _ => hint.to_owned(),
+        }
     }
 
     /// The mode label stays with a draft (fixtures/authorization/turn-keys-120x40.json,

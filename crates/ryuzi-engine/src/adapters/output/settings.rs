@@ -323,14 +323,23 @@ enum Order {
 /// keys are not measured; they stay with the unknown ones, after these, in the file's order.
 const KEY_ORDER: [&str; 4] = ["env", "permissions", "model", "theme"];
 
-/// The keys of `permissions` that Ryuzi reads, in the comparator's order (allow before ask is
-/// measured, order-perm-add-mixed; the rest from its settings schema, static reading).
-const PERMISSION_ORDER: [&str; 6] = [
+/// The keys of `permissions` in the comparator's order (measured for seven of them in
+/// fixtures/extensions/plugin-marketplace-add-forms-print.json, add-permissions; the rest from its
+/// settings schema, static reading).
+const PERMISSION_ORDER: [&str; 14] = [
     "allow",
     "deny",
     "ask",
     "defaultMode",
     "disableBypassPermissionsMode",
+    "blockReadsOutsideWorkingDirectories",
+    "blockFileToolReadsOutsideWorkingDirectories",
+    "blockWritesOutsideWorkingDirectories",
+    "blockReadsExemptPaths",
+    "workingDirectoriesAsGiven",
+    "workingDirectoriesExclude",
+    "disableAutoMode",
+    "denyInsteadOfPrompting",
     "additionalDirectories",
 ];
 
@@ -485,12 +494,12 @@ pub fn enabled_plugins(
 pub enum Unloadable {
     /// It is JSON but not an object.
     NotObject,
-    /// Its `enabledPlugins`, or a value in it, is not valid: the first one's path (such as
-    /// `enabledPlugins.0`), and how many others are not.
+    /// Its `model`, its `enabledPlugins` or a value in that is not valid: the first one's path
+    /// (such as `enabledPlugins.0`), and how many others are not.
     Invalid { first: String, others: usize },
 }
 
-/// Declares the directory marketplace `name` at `path` in the user settings file `file`'s
+/// Declares the directory marketplace `name` at `path` in the settings file `file`'s
 /// `extraKnownMarketplaces`, keeping every other key in its place
 /// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). An
 /// `extraKnownMarketplaces` that is not an object starts anew (evidence
@@ -543,14 +552,72 @@ pub fn enable_plugin(file: &Path, key: &str) -> io::Result<Option<Unloadable>> {
 /// Checks that a `plugin` form can change the settings file `file`: an error of the kind
 /// `InvalidData` when it is there and not JSON.
 pub fn changeable(file: &Path) -> io::Result<()> {
-    match fs::read(file) {
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-            Ok(_) => Ok(()),
-            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
-        },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
+    plugin_settings(file).map(drop)
+}
+
+/// The JSON of the settings file `file` as the comparator's `plugin` forms read it: a missing file
+/// and one that holds only white space are an empty object, a byte order mark is left out, and a
+/// file that begins with UTF-16LE's is UTF-16
+/// (fixtures/extensions/plugin-marketplace-add-forms-print.json, add-empty, add-blank, add-bom and
+/// project-utf16). Any other text that is not JSON is an error of the kind `InvalidData`.
+fn plugin_settings(file: &Path) -> io::Result<Value> {
+    let bytes = match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        read => read?,
+    };
+    let invalid = |error| io::Error::new(io::ErrorKind::InvalidData, error);
+    let utf8 = match bytes.strip_prefix(b"\xff\xfe") {
+        Some(wide) => {
+            let units = wide.chunks(2).map(|unit| match *unit {
+                [low, high] => u16::from_le_bytes([low, high]),
+                // Half a character: a lone surrogate, which is refused.
+                _ => 0xd800,
+            });
+            let text: Result<String, _> = char::decode_utf16(units).collect();
+            text.map_err(|error| invalid(error.to_string()))?
+                .into_bytes()
+        }
+        None => bytes,
+    };
+    let text = utf8.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&utf8);
+    if text.trim_ascii().is_empty() {
+        return Ok(Value::Object(Map::new()));
     }
+    serde_json::from_slice(text).map_err(|error| invalid(error.to_string()))
+}
+
+/// The object `member` of the settings file `file`, empty when the file or the member is not there.
+/// A file or a member that is no object is an error of the kind `InvalidData`.
+pub fn member(file: &Path, member: &str) -> io::Result<Map<String, Value>> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    match plugin_settings(file)? {
+        Value::Object(mut settings) => match settings.remove(member) {
+            None => Ok(Map::new()),
+            Some(Value::Object(entries)) => Ok(entries),
+            Some(_) => Err(invalid()),
+        },
+        _ => Err(invalid()),
+    }
+}
+
+/// Applies `edit` to the object `member` of the settings file `file`, an empty one when the file
+/// has none, and writes the file as a `plugin` form changes it (`change_plugins`) when `edit`
+/// returns true. A file that is not JSON is an error of the kind `InvalidData`, and nothing is
+/// written.
+pub fn change_member(
+    file: &Path,
+    member: &str,
+    edit: impl FnOnce(&mut Map<String, Value>) -> bool,
+) -> io::Result<()> {
+    let settings = plugin_settings(file)?;
+    let found = settings.get(member).and_then(Value::as_object);
+    let mut entries = found.cloned().unwrap_or_default();
+    if edit(&mut entries) {
+        change_plugins(file, |settings| {
+            settings.insert(member.to_owned(), Value::Object(entries));
+        })?;
+    }
+    Ok(())
 }
 
 /// Applies `edit` to the settings file `file` as the comparator's `plugin` forms change it, and
@@ -564,13 +631,7 @@ fn change_plugins(
     file: &Path,
     edit: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Option<Unloadable>> {
-    let found = match fs::read(file) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Object(Map::new()),
-        Err(error) => return Err(error),
-    };
-    let (value, unloadable) = match found {
+    let (value, unloadable) = match plugin_settings(file)? {
         Value::Array(items) => (Value::Array(items), Some(Unloadable::NotObject)),
         found => {
             let mut settings = match found {
@@ -581,7 +642,7 @@ fn change_plugins(
                 settings = in_schema_order(settings);
             }
             edit(&mut settings);
-            let unloadable = invalid_plugins(&settings);
+            let unloadable = invalid_values(&settings);
             (Value::Object(settings), unloadable)
         }
     };
@@ -594,23 +655,26 @@ fn change_plugins(
     Ok(unloadable)
 }
 
-/// Whether the comparator reads `settings` through its schema, as far as Ryuzi checks them: a
-/// `model` that is a string, an `extraKnownMarketplaces` that is an object, and an
-/// `enabledPlugins` that loads (`invalid_plugins`), where they are there. The comparator rewrites
+/// Whether the comparator reads `settings` through its schema, as far as Ryuzi checks them: an
+/// `extraKnownMarketplaces` that is an object, and a `model` and an `enabledPlugins` that load
+/// (`invalid_values`), where they are there. The comparator rewrites
 /// a file it reads so from what it read, and any other as it is (evidence
 /// 23f61f70-2f68-4074-b55f-cbc682e4957f: f01, e38; evidence 1f29efce-6959-4b90-8109-ce8517823f23:
 /// g15, g17, g18, g22).
 fn read_through_schema(settings: &Map<String, Value>) -> bool {
-    settings.get("model").is_none_or(Value::is_string)
-        && settings
-            .get("extraKnownMarketplaces")
-            .is_none_or(Value::is_object)
-        && invalid_plugins(settings).is_none()
+    settings
+        .get("extraKnownMarketplaces")
+        .is_none_or(Value::is_object)
+        && invalid_values(settings).is_none()
 }
 
 /// `settings` with the keys the comparator's settings schema knows first, in its order, then the
 /// others in their own order (a static reading of the schema; measured in evidence
-/// 1f29efce-6959-4b90-8109-ce8517823f23: g15, g17, g22). Only the top level is ordered.
+/// 1f29efce-6959-4b90-8109-ce8517823f23: g15, g17, g22). Below the top level, the keys of
+/// `permissions`, of each declared marketplace and of its source are ordered so too
+/// (fixtures/extensions/plugin-settings-key-order-print.json, plugin-marketplace-add-forms-print.json;
+/// fixtures/settings/settings-nested-key-order-120x40.json). The comparator drops a key of a
+/// marketplace that its schema does not know; here it stays, after the known ones.
 fn in_schema_order(settings: Map<String, Value>) -> Map<String, Value> {
     let place = |key: &str| {
         SCHEMA_ORDER
@@ -620,8 +684,33 @@ fn in_schema_order(settings: Map<String, Value>) -> Map<String, Value> {
     };
     let mut entries: Vec<(String, Value)> = settings.into_iter().collect();
     entries.sort_by_cached_key(|(key, _)| place(key));
-    entries.into_iter().collect()
+    let mut settings: Map<String, Value> = entries.into_iter().collect();
+    if let Some(Value::Object(permissions)) = settings.get_mut("permissions") {
+        ordered(permissions, &PERMISSION_ORDER);
+    }
+    if let Some(Value::Object(marketplaces)) = settings.get_mut("extraKnownMarketplaces") {
+        for marketplace in marketplaces.values_mut().filter_map(Value::as_object_mut) {
+            ordered(marketplace, &["source", "installLocation", "autoUpdate"]);
+            if let Some(Value::Object(source)) = marketplace.get_mut("source") {
+                ordered(source, &SOURCE_ORDER);
+            }
+        }
+    }
+    settings
 }
+
+/// The keys of a marketplace's source in the comparator's order (measured for the first five in
+/// fixtures/extensions/plugin-marketplace-add-forms-print.json, add-marketplaces; the rest is a
+/// static reading of the schema).
+const SOURCE_ORDER: [&str; 7] = [
+    "source",
+    "repo",
+    "url",
+    "ref",
+    "path",
+    "sparsePaths",
+    "skipLfs",
+];
 
 /// The top-level keys of the comparator's settings schema, in its order. Its keys behind a feature
 /// or an environment variable are left out, so they come after these, as other keys do.
@@ -672,17 +761,24 @@ const SCHEMA_ORDER: &str = "$schema apiKeyHelper proxyAuthHelper awsCredentialEx
     remoteControlAtStartup remoteControl isolatePeerMachines daemonColdStart crossSessionInbound \
     remoteMessageReceipts autoUploadSessions inputNeededNotifEnabled agentPushNotifEnabled";
 
-/// Why `settings` does not load for its `enabledPlugins`: an array, or values that are neither
-/// true or false nor a list (c44, c45, d12, d17, d18).
-fn invalid_plugins(settings: &Map<String, Value>) -> Option<Unloadable> {
-    let invalid: Vec<String> = match settings.get("enabledPlugins")? {
-        Value::Object(enabled) => enabled
+/// Why `settings` does not load, for the values Ryuzi checks: a `model` that is not a string
+/// (fixtures/extensions/plugin-settings-key-order-print.json), and an `enabledPlugins` that is an
+/// array or holds values that are neither true or false nor a list (c44, c45, d12, d17, d18).
+fn invalid_values(settings: &Map<String, Value>) -> Option<Unloadable> {
+    let model = settings
+        .get("model")
+        .filter(|model| !model.is_string())
+        .map(|_| "model".to_owned());
+    let plugins: Vec<String> = match settings.get("enabledPlugins") {
+        None => Vec::new(),
+        Some(Value::Object(enabled)) => enabled
             .iter()
             .filter(|(_, on)| !matches!(on, Value::Bool(_) | Value::Array(_)))
             .map(|(key, _)| format!("enabledPlugins.{key}"))
             .collect(),
-        _ => vec!["enabledPlugins".to_owned()],
+        Some(_) => vec!["enabledPlugins".to_owned()],
     };
+    let invalid: Vec<String> = model.into_iter().chain(plugins).collect();
     let first = invalid.first()?.clone();
     Some(Unloadable::Invalid {
         first,
@@ -2871,6 +2967,79 @@ mod tests {
             }
             assert_eq!(fs::read_to_string(&file).unwrap(), expected, "{writes:?}");
         }
+    }
+
+    /// A removal reads the file as an add does: a byte order mark does not keep a plugin on.
+    #[test]
+    fn a_removal_reads_the_files_an_add_reads() {
+        let scratch = profile::tests::Scratch::new("removal-reads");
+        let file = scratch.0.join("settings.json");
+        fs::write(&file, "\u{feff}{\"enabledPlugins\": {\"p@m\": true}}").unwrap();
+        assert!(member(&file, "enabledPlugins").unwrap().contains_key("p@m"));
+        change_member(&file, "enabledPlugins", |on| on.remove("p@m").is_some()).unwrap();
+        assert!(member(&file, "enabledPlugins").unwrap().is_empty());
+        fs::write(&file, " \n").unwrap();
+        assert!(member(&file, "enabledPlugins").unwrap().is_empty());
+    }
+
+    /// /theme, Ctrl+T in the theme picker and /scroll-speed also write the keys of `permissions`
+    /// and of a declared marketplace's source in the schema's order
+    /// (fixtures/settings/settings-nested-key-order-120x40.json).
+    #[test]
+    fn the_shells_writes_order_the_keys_below_the_top_level() {
+        let fixture: Value = serde_json::from_str(
+            &fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/settings/settings-nested-key-order-120x40.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let scratch = profile::tests::Scratch::new("nested-order");
+        let file = scratch.0.join("settings.json");
+        let cases = fixture["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 3);
+        for case in cases {
+            fs::write(&file, case["userSettings"].as_str().unwrap()).unwrap();
+            match case["name"].as_str().unwrap() {
+                "shell-theme" => set_theme_in(&file, "dark"),
+                "shell-ctrl-t" => set_syntax_highlighting_disabled_in(&file, true),
+                "shell-scroll-speed" => set_variable_in(&file, "RYUZI_SCROLL_SPEED", Some("4")),
+                other => panic!("{other}"),
+            }
+            .unwrap();
+            let after = case["settingsAfter"].as_str().unwrap();
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                after.replace("{prefix}", "RYUZI_"),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    /// A declared marketplace's own keys come in the schema's order too. A key the schema does not
+    /// know stays, after them, where the comparator drops it
+    /// (fixtures/extensions/plugin-marketplace-add-forms-print.json, add-marketplaces).
+    #[test]
+    fn an_add_keeps_the_unknown_keys_of_another_declared_marketplace() {
+        let scratch = profile::tests::Scratch::new("declared-marketplaces");
+        let file = scratch.0.join("settings.json");
+        fs::write(
+            &file,
+            r#"{"extraKnownMarketplaces": {"kit": {"zOwn": 1, "autoUpdate": true, "source": {"zIn": 2,
+                "sparsePaths": ["a"], "path": "p.json", "ref": "v1", "url": "u", "source": "git"}}}}"#,
+        )
+        .unwrap();
+        add_marketplace(&file, "m", "D:\\m").unwrap();
+        let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            written["extraKnownMarketplaces"]["kit"].to_string(),
+            concat!(
+                r#"{"source":{"source":"git","url":"u","ref":"v1","path":"p.json","#,
+                r#""sparsePaths":["a"],"zIn":2},"autoUpdate":true,"zOwn":1}"#
+            )
+        );
     }
 
     #[test]

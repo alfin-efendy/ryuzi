@@ -118,9 +118,17 @@ impl Conversation {
                     conversation,
                 } => {
                     let point = &self.points[at];
+                    // The `/compact` command whose earlier Turns left the classic screen is gone
+                    // back to just after: its summary stays (compact-classic-120x40.json).
+                    let compacted = transcript.iter().any(|e| {
+                        matches!(e, Entry::Compacted { command, .. } if *command == Some(point.index))
+                    });
+                    let index = point.index + usize::from(compacted);
                     let mut failure = None;
                     let mut restored = None;
                     let mut branch = None;
+                    // Nothing may follow the command: the history then stands as it is.
+                    let mut stands = false;
                     if let Some(journal) = &self.journal {
                         let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
                         if files {
@@ -130,12 +138,16 @@ impl Conversation {
                             }
                         }
                         if conversation {
-                            branch = journal.rewind(point.index);
+                            stands = compacted
+                                && at + 1 == self.points.len()
+                                && journal.checkpoints().len() <= index;
+                            branch = journal.rewind(index);
                         }
                     }
                     // If the journal cannot supply an earlier turn, the successful
                     // file restore still needs the same notes as Restore code.
                     let missing_history = branch.is_none()
+                        && !stands
                         && (point.history.is_none()
                             || self.journal.as_ref().is_some_and(|j| {
                                 j.lock().unwrap_or_else(|p| p.into_inner()).kept()
@@ -183,10 +195,17 @@ impl Conversation {
                         self.restored_prompt = Some(point.line.clone());
                         let point_history = point.history;
                         let point_transcript = point.transcript;
-                        self.prompts = point.index;
+                        self.prompts = index;
                         self.omitted.retain(|&index| index < self.prompts);
+                        // A rebuild from the journal draws the replaced Turns again: only a
+                        // prompt whose entries a rewind summary removed needs one.
+                        let replaced = super::super::rewind::starts_at_compaction(transcript);
+                        let above = transcript.iter().take(point_transcript).next_back();
+                        let covered = !compacted && matches!(above, Some(Entry::Summary(_)));
+                        self.reprint |= replaced;
                         if let Some(branch) = branch.as_ref().filter(|_| {
-                            point_history.is_none()
+                            (!replaced || covered)
+                                && point_history.is_none()
                                 && transcript.iter().any(|e| matches!(e, Entry::Summary(_)))
                         }) {
                             let journal = self
@@ -680,14 +699,10 @@ impl Conversation {
                             matches!(queue.front(), Some(super::super::Effect::Submit(_)));
                         // An undrawn question deferred by route_input must not
                         // block the worker waiting for another key.
-                        // A background command's notification cannot be withdrawn
-                        // before any of its reply arrives. A Cron job's Turn can be stopped.
-                        let notified = running.prompt.is_none()
-                            && !running.scheduled
-                            && running.received == 0
-                            && running.block.is_empty()
-                            && running.reply.is_empty();
-                        let handled = running.cancel.escape(self.detailed || notified, replace);
+                        // A notification's Turn stops as any other, also before any of its
+                        // reply arrives (fixtures/background/second-interrupt-120x40.json,
+                        // notified-pair and notified-escape).
+                        let handled = running.cancel.escape(self.detailed, replace);
                         if running.waiting.take().is_some() {
                             if let Some(call) = &mut running.call {
                                 call.phase = Phase::Stopped;

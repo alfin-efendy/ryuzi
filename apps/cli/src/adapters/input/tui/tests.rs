@@ -76,12 +76,15 @@ mod mcp_task_check;
 mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
+mod model_pages;
 mod model_picker;
 mod option_clicks;
 mod orchestration;
+mod own_rows;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
+mod permissions_answers;
 mod pointer;
 mod powerup;
 mod project_mcp;
@@ -11034,8 +11037,7 @@ fn slash_resume_waits_for_background_work_and_delivery() {
 /// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json, the
 /// wait for a background command's end: with no key, the end draws '● Background command
 /// "{description}" completed (exit code 0)' and sends the task notification as the next prompt,
-/// whose reply and completion row follow; Esc does not withdraw it. A reopened Session shows
-/// the row in the prompt's place.
+/// whose reply and completion row follow. A reopened Session shows the row in the prompt's place.
 #[test]
 fn a_background_commands_end_starts_a_turn_of_its_own() {
     let scratch = Scratch::new("tui-notification-turn");
@@ -11071,8 +11073,6 @@ fn a_background_commands_end_starts_a_turn_of_its_own() {
         assert_eq!(record.provider.requests().len(), 2);
         record.end_task(TASK, 0);
         shell.take_until(|shell| shell.conversation.busy());
-        shell.key(Key::Esc);
-        assert!(shell.conversation.busy());
         shell.wait(|shell| !shell.conversation.busy());
         let screen = shell.screen();
         assert_eq!(screen[14], row);
@@ -15748,6 +15748,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
     };
     let entries = [
         view::Entry::Summary(p()),
+        view::Entry::Compacted {
+            path: Some(p()),
+            command: Some(0),
+        },
         view::Entry::ToolError(v()),
         view::Entry::Folded(Box::new(view::Entry::Notice(p()))),
         view::Entry::Refusal(p()),

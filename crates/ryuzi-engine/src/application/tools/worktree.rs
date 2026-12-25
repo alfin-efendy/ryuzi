@@ -83,11 +83,16 @@ impl<E: Effects> Actions<E> {
         self.worktree = Some(session);
     }
 
-    /// This process runs the Session of the background job `job`: it is offered EnterWorktree and
-    /// ExitWorktree, and with `required` its file tools leave the shared checkout alone until it
-    /// works in a worktree (F12 R54). `named` is the worktree the job names, which a restarted
-    /// Session starts in.
-    pub fn run_in_background(&mut self, job: String, required: bool, named: Option<&Path>) {
+    /// This process runs the Session of the background job `job`, its short id and the id of its
+    /// Session: it is offered EnterWorktree and ExitWorktree, and with `required` its file tools
+    /// leave the shared checkout alone until it works in a worktree (F12 R54). `named` is the
+    /// worktree the job names, which a restarted Session starts in.
+    pub fn run_in_background(
+        &mut self,
+        job: (String, String),
+        required: bool,
+        named: Option<&Path>,
+    ) {
         let fence = match &self.worktree {
             Some(entered) => Some((entered.path.clone(), entered.repository.clone())),
             None => {
@@ -137,13 +142,11 @@ impl<E: Effects> Actions<E> {
             background.fence = fence;
             background.job.clone()
         };
-        let Some((session, _)) = &self.session else {
-            return Ok(());
-        };
+        let (job, session) = &job;
         let made = (self.worktree.as_ref())
             .filter(|entered| entered.owned())
             .and_then(|entered| Some((entered.path.as_path(), entered.branch.as_deref()?)));
-        (self.effects.record_job_worktree(&job, session, made)).map_err(|error| {
+        (self.effects.record_job_worktree(job, session, made)).map_err(|error| {
             format!(
                 "\nWarning: background job {job} could not record this move ({error}). `ryuzi rm \
                  {job}` still goes by the worktree the job named before it."
@@ -455,13 +458,14 @@ mod tests {
     use crate::domain::action::Outcome;
 
     /// The Session left its worktree, but its background job still names it, so `rm` would remove
-    /// it: the call's result says so.
+    /// it: the call's result says so. The job is that of the Session it was launched for, also once
+    /// /clear began another conversation.
     #[test]
     fn a_move_the_background_job_does_not_record_is_said() {
         let mut memory = Memory::default();
         memory.unrecorded = Some("Access is denied.".into());
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
-        actions.session = Some(("session".into(), PathBuf::new()));
+        actions.session = Some(("cleared".into(), PathBuf::new()));
         let original = actions.cwd();
         let path = original.join(".ryuzi/worktrees/test");
         actions.set_root(&path);
@@ -473,12 +477,13 @@ mod tests {
             lock: Some("lock".into()),
             made_from: Some("base".into()),
         });
-        actions.run_in_background("0c12c12c".into(), true, None);
+        actions.run_in_background(("0c12c12c".into(), "launched".into()), true, None);
         let keep = call("exit", "ExitWorktree", r#"{"action":"keep"}"#);
         let (result, _) = actions.run_worktree(&keep, Grant::Workspace);
         assert_eq!(actions.cwd(), original);
         assert!(
-            result.content.contains("0c12c12c") && result.content.contains("Access is denied."),
+            result.content.contains("0c12c12c")
+                && result.content.contains("Access is denied. launched"),
             "{result:?}"
         );
     }

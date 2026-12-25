@@ -1085,10 +1085,11 @@ impl Conversation {
             return None;
         }
         let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
-        // Plan instructions and exits travel with the prompt, before any reply. The prompt of a
-        // Cron job goes back to nobody: its Turn ends as an interrupted one.
+        // Plan instructions and exits travel with the prompt, before any reply. A Turn no one
+        // typed a prompt for, a notification's or a Cron job's, gives nothing back: it ends as an
+        // interrupted one.
         if running.keep_prompt
-            || running.scheduled
+            || running.prompt.is_none()
             || running.delivered
             || saved
                 .iter()
@@ -1291,6 +1292,13 @@ impl Conversation {
         send.send(answered).unwrap();
         running.events = events;
         reply.send(Ok(Vec::new())).unwrap();
+    }
+
+    /// Takes the running Turn's events from the test in the worker's place.
+    pub(in super::super) fn feed(&mut self) -> Sender<driver::Event> {
+        let (send, events) = mpsc::channel();
+        self.running.as_mut().unwrap().events = events;
+        send
     }
 
     pub(in super::super) fn history(&self) -> &[Message] {

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/127
 type: story
 title: "TaskStop and the worktree tools have their own rows"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R79]
 areas: [transcript/own-tool-rows]

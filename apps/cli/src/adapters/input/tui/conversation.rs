@@ -13,6 +13,7 @@ mod key_handling;
 mod list_agents;
 mod login;
 mod loops;
+mod own_calls;
 mod panels;
 mod peers;
 mod permission_rows;
@@ -274,6 +275,11 @@ pub struct Conversation {
     pub(super) restored_shell: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
+    /// Whether the classic renderer draws the Session: a compaction then replaces the Turns that
+    /// are no longer sent.
+    classic: bool,
+    /// Whether rows the classic renderer has printed were replaced, so it prints them again.
+    reprint: bool,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     /// What this Session's inbox for local peers brought, when it has one.
@@ -669,6 +675,28 @@ fn transcript(
                         entries.push(entry_rows(entering));
                         continue;
                     }
+                    // As live, but for a move into or out of a worktree that succeeded: the
+                    // journal keeps no record of where it went.
+                    let own = match result.outcome {
+                        Outcome::Ran(failed) => Some((
+                            Report::Ran {
+                                grant: permission::Grant::Workspace,
+                                shell: None,
+                                change: None,
+                            },
+                            failed == Some(true),
+                        )),
+                        Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
+                            Some((Report::Refused, false))
+                        }
+                        _ => None,
+                    };
+                    if let Some(entry) = own.and_then(|(report, failed)| {
+                        call.own_entry(&report, &result.content, failed)
+                    }) {
+                        entries.push(entry);
+                        continue;
+                    }
                     // As live: a refused Skill call says why, and a Task call, or one of a tool a
                     // rule removed, leaves no row of its own.
                     if result.outcome == Outcome::NotRun {
@@ -937,12 +965,10 @@ impl Event {
             } => Event::Answered {
                 id,
                 content: if matches!(report, Report::Ran { .. })
-                    && (matches!(
+                    && matches!(
                         called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage"
-                    ) || called.call.name == "TaskStop"
-                        && tools::team::stopped_teammate(&called.result.content).is_some())
-                {
+                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage" | "TaskStop"
+                    ) {
                     called.result.content
                 } else {
                     content
@@ -1504,6 +1530,16 @@ impl Conversation {
         self.panel = Some(Panel::Rewind(Picker::new(self.previous.clone(), changes)));
     }
 
+    /// Says which renderer draws the Session.
+    pub(super) fn set_classic(&mut self, classic: bool) {
+        self.classic = classic;
+    }
+
+    /// Whether the classic screen is to be printed again, once.
+    pub(super) fn take_reprint(&mut self) -> bool {
+        std::mem::take(&mut self.reprint)
+    }
+
     /// Local command checkpoints remain outside Conversation History (ADR 0013,
     /// ADR 0027, rewind-edges-120x40.json).
     pub fn command_point(&mut self, line: String, transcript: usize) {
@@ -1722,6 +1758,7 @@ impl Conversation {
                     }
                 }
                 let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
+                let start = super::rewind::kept_from(transcript, self.chat.history());
                 let names = self.chat.compact(summary.clone());
                 if !names.is_empty() {
                     result.push(format!("Skills restored ({})", names.join(", ")));
@@ -1732,8 +1769,26 @@ impl Conversation {
                             .push(Entry::Notice(format!("Could not save the command: {why}")));
                     }
                 }
+                let path = journal.as_ref().and_then(|j| j.transcript_path());
                 drop(journal);
                 self.compact_reads();
+                // The classic renderer's screen starts here; the fullscreen one keeps the Turns
+                // and reads the summary after them.
+                if self.classic {
+                    let home = self.places.as_ref().and_then(|p| p.home.as_deref());
+                    let compacted = Entry::Compacted {
+                        path: path.map(|path| super::view::shown_workspace(&path, home)),
+                        command: self.journal.is_some().then_some(self.prompts),
+                    };
+                    super::rewind::replace_compacted(
+                        transcript,
+                        &mut self.points,
+                        compacted,
+                        summary.clone(),
+                        start,
+                    );
+                    self.reprint = true;
+                }
                 if self.journal.is_some() {
                     self.command_point(op.line.clone(), transcript.len());
                 }
@@ -1741,7 +1796,9 @@ impl Conversation {
                     point.history = None;
                 }
                 self.omitted.clear();
-                transcript.push(Entry::Summary(summary));
+                if !self.classic {
+                    transcript.push(Entry::Summary(summary));
+                }
                 result.join("\n")
             }
             Ok(OperationResult::Login(provider, label, key, go_models)) => {
@@ -1972,6 +2029,8 @@ impl Conversation {
             restored_shell: None,
             blocked_draft: None,
             summary_notice: None,
+            classic: false,
+            reprint: false,
             offer_answer: None,
             peers: None,
             previous: None,
@@ -2099,6 +2158,7 @@ impl Conversation {
 
     pub(super) fn set_session_id(&mut self, id: &str) {
         self.debug_log = None;
+        id.clone_into(&mut self.job_reports.open);
         self.chat.set_session_id(id);
         if let Some(hooks) = &mut self.hooks {
             hooks.set_session(id);
@@ -2245,6 +2305,7 @@ impl Conversation {
         self.workflows.forget_ended();
         self.generate_titles = true;
         self.install_recorder(recorder);
+        self.name_conversation();
     }
 
     /// A picker selection starts with the same grants as a launch of that Session: the Session
@@ -2746,10 +2807,15 @@ impl Conversation {
 
     /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
     /// its state: `Waiting…` until it runs, `Running…` and `Done`
-    /// (fixtures/terminal/screen-reader-120x40.json).
+    /// (fixtures/terminal/screen-reader-120x40.json). A call with a row of its own says no state
+    /// (fixtures/terminal/own-tool-rows-120x40.json, the reader variants).
     pub fn reader_call(&self) -> Option<(String, &'static str)> {
-        let call = self.running.as_ref()?.call.as_ref()?;
+        let running = self.running.as_ref()?;
+        // Such a call is read by its name also while a hook holds it.
+        let held = || running.pending.iter().rev().find(|call| call.own.is_some());
+        let call = running.call.as_ref().or_else(held)?;
         let state = match call.phase {
+            _ if call.own.is_some() => "",
             Phase::Running => "Running…",
             Phase::Ran => "Done",
             Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",
