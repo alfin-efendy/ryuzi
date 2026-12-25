@@ -1351,6 +1351,7 @@ impl Stream {
             model: self.model,
             text: self.text,
             stop_reason: Some(stop_reason),
+            refused: false,
             usage: self.usage,
             timeline: Timeline {
                 sent: self.sent,

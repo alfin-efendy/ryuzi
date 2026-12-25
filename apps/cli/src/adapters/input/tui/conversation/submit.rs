@@ -1211,6 +1211,7 @@ pub(super) fn start(
         received: 0,
         block: String::new(),
         reply: String::new(),
+        earlier: 0,
         waiting: None,
         thinking: None,
         thought: None,

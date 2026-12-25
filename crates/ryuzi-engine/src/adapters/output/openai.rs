@@ -921,11 +921,14 @@ impl<'a> Stream<'a> {
         }
     }
 
+    /// Takes up the calls of a complete reply. One that the Provider's filter cut in its input is
+    /// left out, as a call without its end is on the other Providers.
     fn end_calls(
         &mut self,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
     ) -> Result<(), TurnError> {
+        let filtered = self.filtered();
         let mut ids = HashSet::new();
         let mut completed = Vec::new();
         for call in std::mem::take(&mut self.calls).into_values() {
@@ -934,11 +937,11 @@ impl<'a> Stream<'a> {
                     "the Provider returned a tool call without a unique ID and name".to_owned(),
                 ));
             }
-            let input = if call.arguments.trim().is_empty() {
-                Default::default()
-            } else {
-                serde_json::from_str(&call.arguments)
-                    .map_err(|error| failed(format!("unreadable tool arguments: {error}")))?
+            let input = match serde_json::from_str(&call.arguments) {
+                Ok(input) => input,
+                Err(_) if filtered => continue,
+                Err(_) if call.arguments.trim().is_empty() => Default::default(),
+                Err(error) => return Err(failed(format!("unreadable tool arguments: {error}"))),
             };
             completed.push(kept(
                 &ToolUse {
@@ -955,6 +958,11 @@ impl<'a> Stream<'a> {
             self.report(Block::ToolUse(call), event);
         }
         Ok(())
+    }
+
+    /// Whether the Provider's content filter stopped the reply.
+    fn filtered(&self) -> bool {
+        self.stop_reason.as_deref() == Some(stop_reason("content_filter"))
     }
 
     fn report(&self, block: Block, event: &mut dyn FnMut(Event)) {
@@ -1004,6 +1012,7 @@ impl<'a> Stream<'a> {
 
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.done || self.stop_reason.is_some();
+        let refused = self.filtered();
         let (true, Some(first_event)) = (complete, self.first_event) else {
             return Err(if self.started {
                 TurnError::Dropped {
@@ -1018,6 +1027,7 @@ impl<'a> Stream<'a> {
             model: model.to_owned(),
             content: self.content,
             text: self.text,
+            refused,
             stop_reason: self.stop_reason,
             usage: self.usage,
             timeline: Timeline {
@@ -1240,6 +1250,53 @@ BETWEEN",
         ] {
             assert_eq!(stop_reason(finish), stop);
         }
+    }
+
+    /// The Provider's content filter is its safety check: the Turn goes on from the reply it cut.
+    #[test]
+    fn a_filtered_reply_is_refused() {
+        for (finish, refused) in [("content_filter", true), ("stop", false)] {
+            let events = [
+                chunk(r#""content":"Half""#, "null"),
+                chunk("", &format!("\"{finish}\"")),
+            ];
+            let reply = read(wire(&events), &mut |_| {}).unwrap();
+            assert_eq!((reply.refused, reply.text.as_str()), (refused, "Half"));
+        }
+    }
+
+    /// A call the filter cut has half of its input, or none, and is left out, as on the other
+    /// Providers. A call before it and the text stay. For any other finish reason half an input is
+    /// an error, and none is that of a call without arguments.
+    #[test]
+    fn a_call_that_the_filter_cut_is_left_out() {
+        let call = |index: u8, id: &str, arguments: &str| {
+            let function = json!({"name": "Read", "arguments": arguments});
+            let call =
+                json!([{"index": index, "id": id, "type": "function", "function": function}]);
+            chunk(&format!(r#""tool_calls":{call}"#), "null")
+        };
+        let cut = |arguments: &str, finish: &str| {
+            let events = [
+                chunk(r#""content":"Half""#, "null"),
+                call(0, "whole", r#"{"file_path":"a.txt"}"#),
+                call(1, "cut", arguments),
+                chunk("", &format!("\"{finish}\"")),
+            ];
+            read(wire(&events), &mut |_| {})
+        };
+        let half = r#"{"file_pa"#;
+        for arguments in [half, ""] {
+            let reply = cut(arguments, "content_filter").unwrap();
+            assert!(reply.refused);
+            let [Content::Text(text), Content::ToolUse(kept)] = reply.content.as_slice() else {
+                panic!("{:?}", reply.content);
+            };
+            assert_eq!((text.as_str(), kept.id.as_str()), ("Half", "whole"));
+        }
+        let error = format!("{:?}", cut(half, "tool_calls").unwrap_err());
+        assert!(error.contains("unreadable tool arguments"), "{error}");
+        assert_eq!(cut("", "tool_calls").unwrap().content.len(), 3);
     }
 
     /// A stream that ends before its finish reason drops the Turn with the usage so far and the

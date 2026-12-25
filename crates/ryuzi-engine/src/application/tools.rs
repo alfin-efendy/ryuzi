@@ -325,6 +325,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         let (call, report, meta) = answered.unwrap();
@@ -1075,6 +1076,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         assert_eq!(turn.denials.len(), 1);
@@ -1124,6 +1126,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         assert_eq!(reports, [Report::Denied]);
@@ -1703,6 +1706,7 @@ mod tests {
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| panic!("unexpected hook"),
+            &mut 0,
         )
         .unwrap();
         let Message::UserBlocks(blocks) = &turn.messages[1] else {
@@ -4198,6 +4202,7 @@ mod tests {
             model: model.into(),
             text,
             stop_reason: Some(stop.into()),
+            refused: false,
             usage: Usage {
                 input_tokens: 12,
                 output_tokens: 5,
@@ -4522,6 +4527,7 @@ mod tests {
                     Step::Delegated(_) => "delegated".to_owned(),
                     Step::Progress(_) => "progress".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
+                    Step::GoingOn(..) => unreachable!("each reply is finished"),
                 })
             },
             &Cancel::default(),
@@ -5802,6 +5808,7 @@ mod tests {
                 Ok(())
             },
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert_eq!(
@@ -5885,6 +5892,7 @@ mod tests {
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert!(turn.denials.is_empty());
@@ -5973,6 +5981,7 @@ mod tests {
                 &Cancel::default(),
                 &mut |_, _| Ok(()),
                 &mut |_, _, _| None,
+                &mut 0,
             )
             .unwrap();
             let mut expected = vec!["began b1", "answered t1", "ended b1", "answered stop"];
@@ -6035,6 +6044,7 @@ mod tests {
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert!(actions.effects.stops.is_empty());

@@ -358,6 +358,7 @@ fn answered(request: &Request, text: String, sent: Instant) -> Reply {
     Reply {
         model: request.model.clone(),
         stop_reason: Some("end_turn".into()),
+        refused: false,
         usage: Usage::default(),
         timeline: Timeline {
             sent,

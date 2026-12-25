@@ -487,6 +487,7 @@ fn max_tokens_tool() {
         model: "claude-opus-5-5".into(),
         text: String::new(),
         stop_reason: Some(first["stop_reason"].as_str().unwrap().into()),
+        refused: false,
         content: vec![call.clone()],
         usage: Default::default(),
         requests: 1,

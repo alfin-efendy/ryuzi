@@ -358,6 +358,7 @@ fn name(event: &Event) -> String {
         Event::StopCapped(text) => format!("StopCapped({text})"),
         Event::StopHookError => "StopHookError".into(),
         Event::Reminded(text) => format!("Reminded({text})"),
+        Event::GoingOn(why, model) => format!("GoingOn({why:?}, {model})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::ToolUseSummary { summary, .. } => format!("ToolUseSummary({summary})"),
         Event::End { .. } => "End".into(),
@@ -1191,6 +1192,40 @@ fn a_turn_limit_of_one_ends_the_turn_after_one_round() {
     assert!(kept.0.lock().unwrap().iter().any(|record| matches!(record,
         Record::Message(Message::UserBlocks(blocks))
             if matches!(blocks.as_slice(), [Content::ToolResult(_), ..]))));
+}
+
+/// A turn limit of 1 with a reply that stopped for a tool call and holds none: the Turn ends
+/// with the limit's end before it asks again, not with a failed request.
+#[test]
+fn a_turn_limit_also_stops_a_turn_that_would_ask_again() {
+    let mut provider = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![
+        vec![text("Now the report.")],
+        vec![text("Never sent.")],
+    ]);
+    provider.first_stop_reason = Some("tool_use".into());
+    let provider = provider.shared();
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let options = Options {
+        max_turns: Some(1),
+        ..Options::default()
+    };
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "report",
+        print_actions(&Ran::default()),
+        options,
+    );
+    result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::MaxTurns(1), "{seen:?}");
+    assert_eq!(provider.requests().len(), 1);
 }
 
 /// print_budget_charges_a_foreground_sub_agents_reply (tests/tool_loop/budget.rs): the
@@ -4151,3 +4186,4 @@ fn a_retry_journal_failure_reaches_the_client_even_when_later_writes_succeed() {
 }
 
 mod launcher;
+mod unfinished;
