@@ -1621,6 +1621,7 @@ fn combo_history_only_uses_the_approved_prefix_and_strips_foreign_thinking() {
             thinking: "private".into(),
             origin: Some(["anthropic".into(), "other".into()]),
             signature: "opaque".into(),
+            took: None,
         };
         let call = Content::ToolUse(ToolUse {
             id: "call".into(),
@@ -1675,6 +1676,7 @@ fn combo_resume_checks_each_reasoning_origin_after_consent() {
                 thinking: "new".into(),
                 signature: "signed".into(),
                 origin: None,
+                took: None,
             },
             Content::Text("reply".into()),
         ]])
@@ -1692,6 +1694,7 @@ fn combo_resume_checks_each_reasoning_origin_after_consent() {
         thinking: "private".into(),
         signature: "opaque".into(),
         origin: Some([provider.into(), account.into()]),
+        took: None,
     };
     let own = thinking("openai", "work");
     let text = Content::Text("visible".into());
@@ -1736,8 +1739,51 @@ fn combo_resume_checks_each_reasoning_origin_after_consent() {
         ]
     );
     assert!(
-        matches!(&reply.content[0], Content::Thinking { origin: Some([provider,id]), .. } if provider == "openai" && id == "work")
+        matches!(&reply.content[0], Content::Thinking { origin: Some([provider,id]), took: Some(_), .. } if provider == "openai" && id == "work")
     );
+}
+
+/// fixtures/terminal/thinking-with-calls-120x40.json, `rules.time`: a thinking block that says
+/// something is given with the time since what came before it ended, ten minutes at most, and one
+/// that says nothing without.
+#[test]
+fn a_thinking_with_text_is_given_with_the_time_the_model_came_to_it() {
+    let mut thoughts = Thoughts::new();
+    let mut passed = Vec::new();
+    let think = |text: &str| {
+        [
+            Delta::BlockStart { thinking: true },
+            Delta::Thinking(text.into()),
+            Delta::BlockEnd,
+        ]
+    };
+    let blocks = [
+        (30, think("I read it first.")),
+        (5, think("  ")),
+        (
+            8,
+            [
+                Delta::BlockStart { thinking: false },
+                Delta::Text("Read.".into()),
+                Delta::BlockEnd,
+            ],
+        ),
+        (700, think("One more.")),
+    ];
+    for (seconds, block) in blocks {
+        thoughts.since -= Duration::from_secs(seconds);
+        for part in block {
+            thoughts.pass(part, &mut |delta| passed.push(delta));
+        }
+    }
+    let whole = |took: &Option<Duration>| took.map(|took| took.as_secs());
+    let took: Vec<_> = thoughts.took.iter().map(whole).collect();
+    assert_eq!(took, [Some(30), None, Some(600)]);
+    // Each time comes right before its block's end.
+    let at = |delta: &Delta| matches!(delta, Delta::Thought(_));
+    let times: Vec<_> = (0..passed.len()).filter(|i| at(&passed[*i])).collect();
+    assert_eq!((times, passed.len()), (vec![2, 12], 14));
+    assert_eq!(passed[3], Delta::BlockEnd);
 }
 
 fn legacy_thinking() -> Content {
@@ -1745,6 +1791,7 @@ fn legacy_thinking() -> Content {
         thinking: "private".into(),
         signature: "signed".into(),
         origin: None,
+        took: None,
     }
 }
 
@@ -1830,6 +1877,7 @@ fn reasoning_of_an_earlier_build_is_sent_to_no_destination() {
         thinking: "private ".repeat(64),
         signature: "signed".into(),
         origin: None,
+        took: None,
     };
     let text = Content::Text("visible".into());
     let original = Message::AssistantBlocks(vec![legacy, text.clone()]);
@@ -2063,6 +2111,7 @@ fn a_message_left_without_blocks_by_removed_reasoning_is_left_out() {
         thinking: "private".into(),
         signature: "opaque".into(),
         origin: Some(["openai".into(), "work".into()]),
+        took: None,
     };
     let call = Content::ToolUse(ToolUse {
         id: "call".into(),
@@ -2460,6 +2509,7 @@ fn continue_turn_carries_a_limited_follow_up_saves_the_limit_and_keeps_the_new_r
         thinking: "private".into(),
         signature: "signed".into(),
         origin: None,
+        took: None,
     };
     let first = answering(
         "openai",
@@ -2536,6 +2586,7 @@ fn a_refused_account_continues_and_its_reasoning_returns_only_to_it_with_consent
         thinking: "private".into(),
         signature: "signed".into(),
         origin: None,
+        took: None,
     };
     let first = answering(
         "openai",
@@ -3224,6 +3275,7 @@ fn continue_turn_sends_a_first_request_to_another_account_without_a_question() {
         thinking: "private".into(),
         signature: "signed".into(),
         origin: None,
+        took: None,
     };
     let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
     for carry in [false, true] {
@@ -3959,6 +4011,7 @@ fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
         thinking: "private".into(),
         signature: "opaque".into(),
         origin: Some(["anthropic".into(), "work".into()]),
+        took: None,
     };
     let mut messages = vec![user("task")];
     for _ in 0..2 {

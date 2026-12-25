@@ -1456,6 +1456,13 @@ fn other_call(entry: &Entry) -> Option<bool> {
 /// The errors of tools Ryuzi lacks that joined a call's rows are failed calls of their own.
 fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
     if let Entry::Group(members) = entry {
+        // One that a call which did not run ends keeps its rows, as such a call's do alone.
+        if members
+            .iter()
+            .any(|member| member.kind == grouped::Kind::NotRun)
+        {
+            return None;
+        }
         counts.add(members.iter());
         return Some(1);
     }
@@ -1810,6 +1817,18 @@ struct DrawnEdit {
 
 pub(super) fn set_max_prose_width(width: Option<usize>) {
     MAX_PROSE_WIDTH.set(width);
+}
+
+/// A thinking's rows in the detailed transcript: its markdown as a reply's, `∴ ` before the first
+/// (fixtures/terminal/thinking-with-calls-120x40.json, main-long `detail`).
+pub(super) fn thought_rows(text: &str, width: usize) -> Laid {
+    let mut laid = reply_rows(text, width, None);
+    if let Some(row) = laid.rows.first_mut() {
+        if let Some(rest) = row.strip_prefix("● ") {
+            *row = format!("∴ {rest}");
+        }
+    }
+    laid
 }
 
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its

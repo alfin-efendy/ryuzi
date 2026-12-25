@@ -3262,6 +3262,7 @@ fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
                 thinking: "plan".into(),
                 origin: None,
                 signature: "enc-123".into(),
+                took: None,
             },
             Content::ToolUse(crate::domain::action::ToolUse {
                 id: "call_a".into(),

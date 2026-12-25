@@ -910,6 +910,10 @@ impl Shell<'_> {
             && self.conversation.detailed()
         {
             focused.push(Context::Transcript);
+            // There Ctrl+B turns a page, and Ctrl+X Ctrl+B moves the running command.
+            if self.conversation.turn_running() {
+                focused.push(Context::Task);
+            }
         }
         if !self.composer.classic
             && (focused.contains(&Context::Chat) || focused.contains(&Context::Transcript))
@@ -3088,6 +3092,17 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> (Shown, Frame<'_>) {
+        self.frame_at(message, width, height, Instant::now())
+    }
+
+    /// [`Self::frame`] as it is drawn at `now`.
+    pub(super) fn frame_at(
+        &self,
+        message: Option<&'static str>,
+        width: usize,
+        height: usize,
+        now: Instant,
+    ) -> (Shown, Frame<'_>) {
         let mut plan = None;
         let (panel, panel_cursor, panel_inverse) = match &self.export {
             Some(dialog) => {
@@ -3103,7 +3118,7 @@ impl Shell<'_> {
         };
         // The history search takes the place of the draft and its footer
         // (fixtures/terminal/composer-history-search-120x40.json).
-        let search = match (&panel, self.composer.search_rows(width, Instant::now())) {
+        let search = match (&panel, self.composer.search_rows(width, now)) {
             (None, Some((rows, cursor))) => Some((rows, cursor)),
             _ => None,
         };
@@ -3175,17 +3190,17 @@ impl Shell<'_> {
             && !self.conversation.detailed()
             && self.conversation.agent_view().is_none()
         {
-            true => self.conversation.live(Instant::now()),
+            true => self.conversation.live(now),
             false => None,
         };
         let mut group = if self.composer.classic {
             self.conversation
-                .classic_group(Instant::now(), width, self.transcript.last())
+                .classic_group(now, width, self.transcript.last())
         } else if live.is_some_and(|live| live.call == view::LiveCall::Other) {
             // The summary counts the call.
             None
         } else {
-            self.conversation.group(Instant::now(), width)
+            self.conversation.group(now, width, self.transcript.last())
         };
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
@@ -3238,20 +3253,18 @@ impl Shell<'_> {
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
         let mut agent_head = None;
-        let mut spinner = self.conversation.spinner(Instant::now());
+        let mut spinner = self.conversation.spinner(now);
         let mut tip = self.conversation.tip();
         if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let name = self.conversation.viewed_name().unwrap_or(&child.kind);
                 let name = conversation::web_permission_text(name, false);
                 agent_hint = Some(format!("Message @{name}…"));
-                let rows = self.conversation.agent_spinner(Instant::now());
+                let rows = self.conversation.agent_spinner(now);
                 (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
                 let verbose = detailed || self.verbose();
-                let running = self
-                    .conversation
-                    .agent_running(Instant::now(), width, verbose);
+                let running = self.conversation.agent_running(now, width, verbose);
                 let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
                 let entries = self.conversation.agent_entries(counted);
                 agent_head = self.conversation.teammate_head(width);
@@ -3362,7 +3375,7 @@ impl Shell<'_> {
             show_all: self.conversation.show_all,
             group,
             live,
-            shell: self.conversation.shell_seconds(Instant::now()),
+            shell: self.conversation.shell_seconds(now),
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
@@ -3449,8 +3462,7 @@ impl Shell<'_> {
     /// that call's rows stand for until the group ends (fixtures/terminal/grouped-bash-120x40.json,
     /// m4-active). The classic renderer prints the group once it ended.
     fn drawn_entries(&self) -> usize {
-        let open =
-            self.conversation.folding() && matches!(self.transcript.last(), Some(Entry::Group(_)));
+        let open = self.conversation.folding(self.transcript.last());
         self.transcript.len() - usize::from(open)
     }
 
@@ -3591,7 +3603,10 @@ impl Shell<'_> {
                     terminal::write(&format!("\x1b7{links}\x1b8"))?;
                 }
                 // A menu, small screen or scroll position can hide the group's last row.
-                let hint = conversation::MOVE_HINT;
+                let hint = match self.conversation.detailed() {
+                    true => conversation::MOVE_CHORD_HINT,
+                    false => conversation::MOVE_HINT,
+                };
                 if shown
                     .group
                     .as_ref()
@@ -3640,7 +3655,7 @@ impl Shell<'_> {
                         matches!(entry, Entry::Group(members) if !grouped::silent(members))
                             && !frame.detailed
                             && self.conversation.turn_running()
-                            && !self.conversation.folding()
+                            && !self.conversation.folding(self.transcript.last())
                             && (switching || drawing.printed < self.transcript.len())
                     })
                     .map(|entry| {
@@ -3749,17 +3764,15 @@ impl Shell<'_> {
                     .as_ref()
                     .map_or("", |state| state.digits.as_str());
                 let extra = reader::Extra {
-                    call: self.conversation.reader_call(),
-                    digits,
-                    permission: numbered == Some(true),
-                    draft: (draft.text(), before),
-                    question: self.conversation.reader_question(),
-                    group: self.conversation.reader_group(
+                    live: self.conversation.reader_live(
                         Instant::now(),
                         width,
                         self.transcript.last(),
                     ),
-                    ran: self.conversation.reader_ran(),
+                    digits,
+                    permission: numbered == Some(true),
+                    draft: (draft.text(), before),
+                    question: self.conversation.reader_question(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);

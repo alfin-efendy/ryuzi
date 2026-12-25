@@ -1,5 +1,7 @@
 //! Build records and blocks from journal objects, and check and write their checksums.
 
+use std::time::Duration;
+
 use serde_json::{json, Map, Value};
 
 use super::writer::SYNTHETIC;
@@ -265,11 +267,15 @@ pub(super) fn blocks_json(blocks: &[Content]) -> Value {
             thinking,
             signature,
             origin,
+            took,
         } => {
             let mut block =
                 json!({"type": "thinking", "thinking": thinking, "signature": signature});
             if let Some(origin) = origin {
                 block["origin"] = json!(origin);
+            }
+            if let Some(took) = took {
+                block["tookMs"] = json!(u64::try_from(took.as_millis()).unwrap_or(u64::MAX));
             }
             block
         }
@@ -351,6 +357,7 @@ pub(super) fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                             }
                             _ => None,
                         }),
+                    took: block["tookMs"].as_u64().map(Duration::from_millis),
                 },
                 "tool_use" => Content::ToolUse(ToolUse {
                     id: text("id")?,
@@ -541,6 +548,7 @@ mod tests {
                     thinking: "Hmm.".into(),
                     signature: "sig".into(),
                     origin: Some(["anthropic".into(), "work".into()]),
+                    took: Some(Duration::from_millis(2_400)),
                 },
                 Content::Text("Running it.".into()),
                 Content::ToolUse(ToolUse {

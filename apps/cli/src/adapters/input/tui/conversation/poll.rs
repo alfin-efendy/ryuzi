@@ -173,6 +173,7 @@ impl Conversation {
                         thought.push_str(&text);
                     }
                 }
+                Event::Delta(Delta::Thought(took)) => running.took = took,
                 Event::Delta(Delta::Text(text)) => running.block.push_str(&text),
                 Event::Delta(Delta::BlockEnd) => {
                     match running.thought.take() {
@@ -180,10 +181,7 @@ impl Conversation {
                         Some(text) if is_blank(&text) => {}
                         Some(text) => {
                             running.redrawn = now;
-                            running.thinking = Some(Thinking {
-                                text,
-                                stopped: now.saturating_duration_since(running.started),
-                            });
+                            running.think(text, now, transcript);
                         }
                         None => {
                             // A block's end draws the Turn's rows again.
@@ -493,11 +491,11 @@ impl Conversation {
             }
             // Later cancellations have no Answered event.
             for call in &running.pending {
-                transcript.push(if call.tool == tools::plan::ENTER.name {
-                    entry_rows(Entering::Interrupted)
-                } else {
-                    Entry::Rows(call.not_run())
-                });
+                let left = match call.tool == tools::plan::ENTER.name {
+                    true => entry_rows(Entering::Interrupted),
+                    false => Entry::Rows(call.not_run()),
+                };
+                refuse(left, None, transcript);
             }
         }
         if stopped && running.cancel.stopped() && deferred_call.is_none() {

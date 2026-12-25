@@ -105,6 +105,7 @@ mod status;
 mod subagent_recordings;
 mod table_wraps;
 mod thinking_count;
+mod thinking_with_calls;
 mod vim_turn_keys;
 mod window_activation;
 mod workflow_rows;
@@ -3308,8 +3309,16 @@ fn scripted(
 /// As [`scripted`], a reply that thinks and greets, its thinking delta reported in two parts: to
 /// the Client and as the stream's event, which counts it.
 fn greeting(boot: &mut Boot) -> (Shell<'_>, Sender<()>) {
+    let (anthropic, release) = anthropic().streaming(greeting_script(), None);
+    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.transcript.clear();
+    (shell, release)
+}
+
+fn greeting_script() -> Vec<Piece> {
     let thought = "The user wants a short greeting.";
-    let script = vec![
+    vec![
         Piece::Delta(Delta::BlockStart { thinking: true }),
         Piece::Delta(Delta::Thinking(thought.into())),
         Piece::Event(turn::Event::Thinking {
@@ -3320,12 +3329,7 @@ fn greeting(boot: &mut Boot) -> (Shell<'_>, Sender<()>) {
         Piece::Delta(Delta::BlockStart { thinking: false }),
         Piece::Delta(Delta::Text("Hello world.".into())),
         Piece::Delta(Delta::BlockEnd),
-    ];
-    let (anthropic, release) = anthropic().streaming(script, None);
-    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
-    shell.login_recording("anthropic");
-    shell.transcript.clear();
-    (shell, release)
+    ]
 }
 
 /// fixtures/terminal/thinking-and-tool-blocks-120x40.json, the thinking prompt: the spinner
@@ -3354,7 +3358,7 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
     shell.wait(|shell| shell.screen()[9] == "  ⎿  The user wants a short greeting.");
     let row = &shell.screen()[8];
     assert!(
-        row == "● Thinking for 0s…" || row == "  Thinking for 0s…",
+        row == "● Thinking for 1s…" || row == "  Thinking for 1s…",
         "{row:?}"
     );
     assert!(spinner(&shell, Duration::ZERO).ends_with("(0s · ↓ 8 tokens · thinking)"));
@@ -3369,64 +3373,43 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
 
     release.send(()).unwrap();
     shell.wait(|shell| shell.screen()[10] == "● Hello world.");
-    assert_eq!(shell.screen()[8..=9], ["  Thought for 0s", ""]);
+    assert_eq!(shell.screen()[8..=9], ["  Thought for 1s", ""]);
     release.send(()).unwrap();
     shell.wait(|shell| !shell.conversation.busy());
     let screen = shell.screen();
     assert_eq!(screen[6], "❯ Think, then say hello.");
-    assert_eq!(screen[8..=10], ["  Thought for 0s", "", "● Hello world."]);
+    assert_eq!(screen[8..=10], ["  Thought for 1s", "", "● Hello world."]);
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
 }
 
 /// The thinking display's times, as the interactive differential measured them with events
 /// 0.6 s apart (evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120) and the fixture's timing
 /// runs describe them (fixtures/terminal/thinking-and-tool-blocks-120x40.json, evidence
-/// 133a55e3-7f2b-4e4f-b50d-34051c932a2f): 'Thinking for' and 'Thought for' give the Turn's
-/// elapsed time when the thinking block stopped, the first only once the next block started and
+/// 133a55e3-7f2b-4e4f-b50d-34051c932a2f): 'Thinking for' and 'Thought for' give the time from the
+/// prompt to the thinking block's stop, the first only once the next block started and
 /// until then the time that goes on (spinner-token-count-120x40.json, other-thinking); the
-/// spinner's 'thought for' gives the time from the thinking block's start to the next block's start, rounded, and stays about two
-/// seconds from that start, after the text block stops too.
+/// spinner's 'thought for' gives the time from the thinking block's start to the next block's
+/// start, rounded, and stays about two seconds from that start, after the text block stops too.
 #[test]
 fn the_thinking_times_follow_the_turn_and_the_blocks() {
     let mut boot = Boot::default();
-    let (mut shell, release) = greeting(&mut boot);
-    let start = Instant::now();
-    shell.enter("Think, then say hello.");
-    let at = |ms: u64| start + Duration::from_millis(ms);
-    let deliver = |shell: &mut Shell, ms: u64| {
-        release.send(()).unwrap();
-        // Tick at the scripted instant until the released part is taken, so a
-        // busy machine cannot leave it untaken behind a fixed sleep.
-        let until = Instant::now() + Duration::from_secs(10);
-        while !shell.tick(at(ms)) {
-            assert!(
-                Instant::now() < until,
-                "released part was not taken at {ms}ms: {:#?}",
-                shell.screen()
-            );
-            thread::sleep(Duration::from_millis(2));
-        }
-    };
-    deliver(&mut shell, 3_000);
-    deliver(&mut shell, 3_500);
-    deliver(&mut shell, 3_500);
-    deliver(&mut shell, 5_200);
-    let group = |shell: &Shell, ms: u64| shell.conversation.group(at(ms), WIDTH).unwrap();
-    assert!(group(&shell, 5_400)[0].ends_with("Thinking for 5s…"));
-    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 9s…"));
+    let mut turn = thinking_count::Paced::new(&mut boot, greeting_script());
+    turn.take(3_000, 1);
+    turn.take(3_500, 2);
+    turn.take(5_200, 1);
+    assert!(turn.group(5_400)[0].ends_with("Thinking for 5s…"));
+    assert!(turn.group(9_900)[0].ends_with("Thinking for 9s…"));
 
-    deliver(&mut shell, 6_600);
-    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 5s…"));
-    let spinner = |shell: &Shell, ms: u64| shell.conversation.spinner(at(ms)).unwrap();
-    // The Turn started just after `start`, so its seventh second ends just after 7 s.
-    assert!(spinner(&shell, 7_100).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
-    deliver(&mut shell, 7_000);
-    deliver(&mut shell, 7_500);
-    assert_eq!(shell.screen()[8], "  Thought for 5s");
-    assert!(spinner(&shell, 8_500).ends_with("(8s · ↓ 11 tokens · thought for 4s)"));
-    assert!(spinner(&shell, 8_700).ends_with("(8s · ↓ 11 tokens)"));
-    release.send(()).unwrap();
-    shell.wait(|shell| !shell.conversation.busy());
+    turn.take(6_600, 1);
+    assert!(turn.group(9_900)[0].ends_with("Thinking for 5s…"));
+    // The Turn started just after its prompt, so its seventh second ends just after 7 s.
+    assert_eq!(turn.note(7_100), "↓ 8 tokens · thought for 4s");
+    turn.take(7_000, 1);
+    turn.take(7_500, 1);
+    assert_eq!(turn.shell.screen()[8], "  Thought for 5s");
+    assert_eq!(turn.note(8_500), "↓ 11 tokens · thought for 4s");
+    assert_eq!(turn.note(8_700), "↓ 11 tokens");
+    turn.end(9_000);
 }
 
 /// fixtures/terminal/error-400-120x40.json: a request the Provider answers with 400 ends the
@@ -11362,7 +11345,10 @@ fn grep_glob_activity_caps_only_the_title_at_fifty_cells() {
         let question = format!("Search(pattern: \"{pattern}\"");
         assert!(panel.iter().any(|row| row.contains(&question)));
         // The test backend's screen string includes a spacer after each wide cell.
-        let rows = shell.conversation.group(Instant::now(), WIDTH).unwrap();
+        let rows = shell
+            .conversation
+            .group(Instant::now(), WIDTH, shell.transcript.last())
+            .unwrap();
         assert_blinking(&rows[0], &title);
         if pattern.is_ascii() {
             assert_blinking(&shell.screen()[8], &title);
@@ -15508,7 +15494,12 @@ fn classic_keeps_a_group_in_the_frame_between_calls() {
         detail: Some(("● Bash(cat sample.txt)".into(), vec!["alpha".into()])),
     }]));
     release.send(()).unwrap();
-    shell.wait(|shell| shell.conversation.group(Instant::now(), WIDTH).is_some());
+    shell.wait(|shell| {
+        shell
+            .conversation
+            .group(Instant::now(), WIDTH, shell.transcript.last())
+            .is_some()
+    });
     let mut drawing: Drawing = Drawing {
         screen: Screen::Classic(0),
         message: None,
@@ -15623,7 +15614,12 @@ fn classic_prints_a_group_too_tall_for_the_screen_once() {
         detail: Some(("● Bash(seq 1 60)".into(), numbers)),
     }]));
     release.send(()).unwrap();
-    shell.wait(|shell| shell.conversation.group(Instant::now(), 80).is_some());
+    shell.wait(|shell| {
+        shell
+            .conversation
+            .group(Instant::now(), 80, shell.transcript.last())
+            .is_some()
+    });
     let mut drawing: Drawing = Drawing {
         screen: Screen::Classic(0),
         message: None,

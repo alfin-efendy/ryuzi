@@ -879,6 +879,7 @@ impl<'a> Stream<'a> {
                 thinking: block.text.clone(),
                 origin: None,
                 signature: String::new(),
+                took: None,
             });
             Block::Thinking {
                 thinking: block.text,

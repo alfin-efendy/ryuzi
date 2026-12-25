@@ -125,8 +125,7 @@ fn whole(value: Option<String>) -> Option<u64> {
 /// state, the digits typed into a numbered prompt and whether the open panel asks for permission.
 #[derive(Default)]
 pub(super) struct Extra<'a> {
-    /// `Bash (mkdir made)` and `Waiting…`, `Running…` or `Done`.
-    pub(super) call: Option<(String, &'static str)>,
+    pub(super) live: Vec<Live>,
     pub(super) digits: &'a str,
     /// The open panel is a permission prompt, whose lines above its question are quoted.
     pub(super) permission: bool,
@@ -135,11 +134,18 @@ pub(super) struct Extra<'a> {
     /// An open question's own flat lines and the caret's column on the last, which stand for
     /// the panel's rows.
     pub(super) question: Option<(Vec<String>, usize)>,
-    /// The running call's group once the call ran, as the classic renderer draws it while it is
-    /// active, and whether a call of it failed.
-    pub(super) group: Option<(Vec<String>, bool)>,
-    /// The running call once it ran without joining a group, as the transcript will hold it.
-    pub(super) ran: Vec<Entry>,
+}
+
+/// What a running Turn does, as the mode reads it.
+pub(super) enum Live {
+    /// The open group as the classic renderer draws it, and whether a call of it failed.
+    Group(Vec<String>, bool),
+    /// A command that ran without joining a group, as the transcript will hold it.
+    Ended(Entry),
+    /// `Bash (mkdir made)` and `Waiting…`, `Running…` or `Done`.
+    Call(String, String),
+    /// The row that offers to move the command to the background.
+    Offer(&'static str),
 }
 
 /// The frame's flat lines on a screen `width` columns wide, and the caret, when the frame puts
@@ -188,41 +194,39 @@ pub(super) fn lines(
             )),
         }
     }
-    // A running group is read as one call: its count and hint, `tool error:` once a call of it
-    // failed (screen-reader-questions-and-groups-120x40.json, r1-active and r3-active).
-    match (&extra.group, &extra.call) {
-        (Some((rows, failed)), _) => {
-            let mut rows = rows.iter().filter_map(|row| flat(row));
-            lines.extend(rows.next().map(|row| format!("{} {row}", label(*failed))));
-            lines.extend(rows);
+    if extra.live.is_empty() {
+        let group = frame.group.iter().flat_map(|group| group.iter());
+        lines.extend(group.filter_map(|row| live(row)));
+    }
+    for part in &extra.live {
+        match part {
+            // A running group is read as one call: its count and hint, `tool error:` once a call
+            // of it failed (screen-reader-questions-and-groups-120x40.json, r1-active and
+            // r3-active).
+            Live::Group(rows, failed) => {
+                let mut rows = rows.iter().filter_map(|row| flat(row));
+                lines.extend(rows.next().map(|row| format!("{} {row}", label(*failed))));
+                lines.extend(rows);
+            }
+            Live::Ended(entry) => {
+                let ended = entry_lines(entry, width, code, frame.detailed, frame.verbose);
+                lines.extend(ended);
+            }
+            Live::Call(call, state) => {
+                // A running command is cut as an ended one is, outside the detailed transcript
+                // and the verbose view (chunk-da1c6w77.js `x`, chunk-d6s07s7y.js).
+                let command = (call.strip_prefix("Bash ("))
+                    .and_then(|rest| rest.strip_suffix(')'))
+                    .filter(|_| !frame.detailed && !frame.verbose);
+                let call = match command {
+                    Some(command) => format!("Bash ({})", view::shortened_command(command)),
+                    None => call.clone(),
+                };
+                lines.push(format!("tool: {call}"));
+                lines.extend((!state.is_empty()).then(|| state.clone()));
+            }
+            Live::Offer(row) => lines.push((*row).to_owned()),
         }
-        (None, _) if !extra.ran.is_empty() => {
-            lines.extend(
-                extra.ran.iter().flat_map(|entry| {
-                    entry_lines(entry, width, code, frame.detailed, frame.verbose)
-                }),
-            );
-        }
-        (None, Some((call, state))) => {
-            // A running command is cut as an ended one is, outside the detailed transcript and
-            // the verbose view (chunk-da1c6w77.js `x`, chunk-d6s07s7y.js).
-            let command = (call.strip_prefix("Bash ("))
-                .and_then(|rest| rest.strip_suffix(')'))
-                .filter(|_| !frame.detailed && !frame.verbose);
-            let call = match command {
-                Some(command) => format!("Bash ({})", view::shortened_command(command)),
-                None => call.clone(),
-            };
-            lines.push(format!("tool: {call}"));
-            lines.extend((!state.is_empty()).then(|| (*state).to_owned()));
-        }
-        (None, None) => lines.extend(
-            frame
-                .group
-                .iter()
-                .flat_map(|group| group.iter())
-                .filter_map(|row| live(row)),
-        ),
     }
     let mut caret = None;
     if let Some((rows, column)) = &extra.question {
@@ -628,6 +632,14 @@ fn group_lines(members: &[Folded], detailed: bool, verbose: bool) -> Vec<String>
     };
     for member in members {
         match &member.detail {
+            Some((text, _)) if detailed && member.is_thought() => {
+                flush(&mut run, &mut lines);
+                lines.push(format!("thinking: {text}"));
+            }
+            Some((_, rows)) if member.kind == Kind::NotRun => {
+                flush(&mut run, &mut lines);
+                lines.extend(rows.iter().filter_map(|row| flat(row)));
+            }
             Some((title, result)) if detailed => {
                 flush(&mut run, &mut lines);
                 let title = flat(title).unwrap_or_default();
@@ -2255,7 +2267,7 @@ mod tests {
             }]),
         ];
         let running = Extra {
-            call: Some(("Bash (: a\n: b\n: c)".into(), "Running…")),
+            live: vec![Live::Call("Bash (: a\n: b\n: c)".into(), "Running…".into())],
             ..Extra::default()
         };
         let read = |transcript: &[Entry], extra: &Extra| {
@@ -2316,7 +2328,7 @@ mod tests {
             assert_eq!(split(&alone, true), read_as(&command, "Bash ("));
             assert_eq!(split(&grouped, true), read_as(&command, "Bash("));
             let extra = Extra {
-                call: Some((format!("Bash ({command})"), "Running…")),
+                live: vec![Live::Call(format!("Bash ({command})"), "Running…".into())],
                 ..Extra::default()
             };
             for (detailed, shown) in [(false, &cut), (true, &command)] {

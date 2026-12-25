@@ -6,7 +6,7 @@
 
 use super::super::printable;
 use super::super::view::Laid;
-use super::running::{wrapped, Call};
+use super::running::{wrapped, Active, Call};
 use super::*;
 use crate::application::driver::launcher::{Follows, Transcript};
 use crate::application::session::Unsaved;
@@ -318,10 +318,14 @@ impl Conversation {
         // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1). The view of a teammate
         // stopped at work, which no recording has, ends the same way.
         let stopped = self.agents.stopped_at(id).is_some();
-        let told = match entries.last() {
-            Some(Entry::Rows(rows)) => rows.last().is_some_and(|row| row.ends_with(INTERRUPTION)),
-            _ => false,
+        let last = match entries.last() {
+            Some(Entry::Rows(rows)) => rows.last(),
+            Some(Entry::Group(members)) => (members.last())
+                .and_then(|member| member.detail.as_ref())
+                .and_then(|(_, rows)| rows.last()),
+            _ => None,
         };
+        let told = last.is_some_and(|row| row.ends_with(INTERRUPTION));
         if stopped && !told {
             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
         }
@@ -436,7 +440,19 @@ impl Conversation {
         };
         let Some(command) = call.plain_command() else {
             let counted = group.is_some() && call.kind().is_some();
-            let rows = call.rows(now, &Cancel::default(), width, false, still, true);
+            let mut counts = grouped::Counts::default();
+            counts.add(call.counted().iter());
+            let rows = call.rows(Active {
+                now,
+                width,
+                cancel: &Cancel::default(),
+                batch: false,
+                still,
+                hosted: true,
+                counts,
+                begun: false,
+                thinking: None,
+            });
             return Some((rows, counted));
         };
         // A call's time shows from its third second, as a foreground command's does.

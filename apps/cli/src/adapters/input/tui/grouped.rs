@@ -1,20 +1,31 @@
 //! Consecutive tool calls that ran, folded into the grouped tool row (f02-terminal-interaction
 //! R79; tests/fixtures/terminal/grouped-bash-120x40.json): searches, reads, listings and shell
 //! commands are counted in one row, and a Bash call is counted by what its command does
-//! ([`crate::domain::permission::command_class`]).
+//! ([`crate::domain::permission::command_class`]). Thinking that says something between or beside
+//! them is one of the group (tests/fixtures/terminal/thinking-with-calls-120x40.json).
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
-use super::view::{expanded_call, Alone, Laid};
+use super::view::{expanded_call, thought_rows, Alone, Laid};
+use crate::domain::turn::duration;
 
-/// What a folded call counts as.
+/// What starts the row under a call.
+const RESULT: &str = "  ⎿ \u{a0}";
+
+/// What a member of a group counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// Thinking with text, and how long the Model came to it.
+    Thought(Duration),
     Search,
     Read,
     List,
     /// A shell command that does none of the others.
     Command,
+    /// A call that did not run, after thinking: its rows end those of the group, which holds no
+    /// other call (tests/fixtures/terminal/thinking-with-calls-120x40.json, main-asks).
+    NotRun,
     /// A Task call that ran: the group counts and draws nothing of it, but the classic renderer's
     /// detailed transcript names it (fixtures/terminal/grouped-other-tools-120x40.json).
     Unshown,
@@ -30,18 +41,46 @@ pub fn silent(members: &[Folded]) -> bool {
     members.iter().all(|m| m.kind == Kind::Unshown)
 }
 
-/// One call of a group.
+/// One call of a group, or one thinking.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folded {
-    /// The call's ID.
+    /// The call's ID; empty for thinking.
     pub id: String,
     pub kind: Kind,
     /// The file a Read call read: once one is named, the group counts its files by name and no
     /// longer its Bash reads (chunk-xghz0rbr.js, `readFilePaths` before `readOperationCount`).
     pub path: Option<String>,
     pub failed: bool,
-    /// The call's row and result in the detailed transcript.
+    /// The call's row and result in the detailed transcript, or the text of a thinking. Of a call
+    /// that did not run, its row there, if it has one, and the rows it leaves elsewhere.
     pub detail: Option<(String, Vec<String>)>,
+}
+
+impl Folded {
+    /// The thinking `text`, which the Model came to in `took`.
+    pub fn thought(text: String, took: Duration) -> Folded {
+        Folded {
+            id: String::new(),
+            kind: Kind::Thought(took),
+            path: None,
+            failed: false,
+            detail: Some((text, Vec::new())),
+        }
+    }
+
+    /// A call that did not run and left `rows`, `opened` its row in the detailed transcript, over
+    /// the last of them.
+    pub fn not_run(rows: Vec<String>, opened: Option<String>) -> Folded {
+        Folded {
+            kind: Kind::NotRun,
+            detail: Some((opened.unwrap_or_default(), rows)),
+            ..Folded::thought(String::new(), Duration::ZERO)
+        }
+    }
+
+    pub fn is_thought(&self) -> bool {
+        matches!(self.kind, Kind::Thought(_))
+    }
 }
 
 /// The kind of a Bash call with `command`: a listing before a search before a read
@@ -74,6 +113,8 @@ pub fn summary(members: &[Folded]) -> String {
 /// focus view's summary also file changes and calls of other tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
+    /// How long the Model came to the thinking among the calls, if it says anything.
+    thought: Option<Duration>,
     pub edits: usize,
     /// The lines the file changes' inputs add and remove.
     pub added: usize,
@@ -104,13 +145,34 @@ impl Counts {
         self.searches += count(Kind::Search);
         self.lists += count(Kind::List);
         self.commands += count(Kind::Command);
+        for member in calls.clone() {
+            if let Kind::Thought(took) = member.kind {
+                self.think(took);
+            }
+        }
         self.failed += calls.filter(|m| m.failed).count();
     }
 
+    /// Whether thinking is among them.
+    pub fn thinks(&self) -> bool {
+        self.thought.is_some()
+    }
+
+    /// Adds `took` to the time of the thinking.
+    pub fn think(&mut self, took: Duration) {
+        *self.thought.get_or_insert_default() += took;
+    }
+
     /// The counts in words, of calls that still run when `active`, in the order of
-    /// chunk-d6s07s7y.js `dR`.
+    /// chunk-d6s07s7y.js `dR`. The thinking's time is a second at least
+    /// (thinking-with-calls-120x40.json, main-short).
     pub fn words(&self, active: bool) -> String {
         let mut parts = Vec::new();
+        if let Some(took) = self.thought {
+            let verb = if active { "thinking" } else { "thought" };
+            let took = duration(took.max(Duration::from_secs(1)));
+            parts.push(format!("{verb} for {took}"));
+        }
         let mut part = |(done, running): (&str, &str), n: usize, one: &str, many: &str| {
             if n > 0 {
                 let verb = if active { running } else { done };
@@ -160,30 +222,33 @@ impl Counts {
     }
 }
 
+/// `text` with a small first letter.
+fn lowered(text: &str) -> String {
+    let mut chars = text.chars();
+    let first = chars.next().map(char::to_lowercase);
+    first.into_iter().flatten().chain(chars).collect()
+}
+
 /// The classic frame holds completed runs above the active one until the group is printed.
-/// A plain command ends a run and shows its own result (classic c3 and c4).
-pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str) -> Vec<String> {
-    let split = if call.kind == Kind::Command {
-        prior.len()
-    } else {
-        prior
-            .iter()
-            .rposition(|m| m.kind == Kind::Command)
-            .map_or(0, |i| i + 1)
-    };
-    let mut shown = rows(&prior[..split], width, false, true);
-    if !shown.is_empty() {
-        shown.push(String::new());
-    }
-    if call.kind == Kind::Command {
-        shown.extend(rows(std::slice::from_ref(call), width, false, true));
-    } else {
+/// A plain command ends a run and shows its own result (classic c3 and c4). With them, whether
+/// the last row is an active run's.
+pub fn classic_active(members: &[Folded], width: usize, blink: &str) -> (Vec<String>, bool) {
+    let split = members
+        .iter()
+        .rposition(|m| m.kind == Kind::Command)
+        .map_or(0, |i| i + 1);
+    let mut shown = rows(&members[..split], width, false, true);
+    let active = split < members.len();
+    if active {
+        if !shown.is_empty() {
+            shown.push(String::new());
+        }
         let mut counts = Counts::default();
-        counts.add(prior[split..].iter().chain([call]));
+        counts.add(members[split..].iter());
         let title = counts.words(true);
         shown.push(format!("{blink}{title}… (ctrl+o to expand)"));
     }
-    shown
+    (shown, active)
 }
 
 /// The group's rows. The fullscreen renderer draws its one row. The detailed transcript draws each
@@ -204,11 +269,21 @@ pub(super) fn laid(
     classic: bool,
     alone: Alone,
 ) -> Laid {
+    let refused = |member: &Folded| {
+        let of_one = member.detail.clone();
+        of_one.filter(|_| member.kind == Kind::NotRun)
+    };
     if !verbose && !classic {
-        return match silent(members) {
-            true => Laid::default(),
-            false => vec![summary(members)].into(),
-        };
+        if silent(members) {
+            return Laid::default();
+        }
+        let mut rows = vec![summary(members)];
+        if let Some((_, mut left)) = members.last().and_then(refused) {
+            let title = left.remove(0);
+            rows[0].push_str(&format!(", {}", lowered(title.trim_start())));
+            rows.append(&mut left);
+        }
+        return rows.into();
     }
     let mut parts: Vec<Laid> = Vec::new();
     let mut run: Vec<Folded> = Vec::new();
@@ -224,6 +299,17 @@ pub(super) fn laid(
         }
     };
     for member in members {
+        if let Some((title, mut rows)) = refused(member) {
+            flush(&mut run, &mut parts);
+            let last = rows.pop_if(|_| verbose && !title.is_empty());
+            parts.push(
+                match last.as_deref().and_then(|row| row.strip_prefix(RESULT)) {
+                    Some(row) => expanded_call(&title, &[row.to_owned()], width, None, true),
+                    None => rows.into(),
+                },
+            );
+            continue;
+        }
         if member.kind == Kind::Unshown {
             if let Some((title, _)) = member.detail.as_ref().filter(|_| verbose && classic) {
                 flush(&mut run, &mut parts);
@@ -246,6 +332,10 @@ pub(super) fn laid(
             continue;
         };
         flush(&mut run, &mut parts);
+        if member.is_thought() {
+            parts.push(thought_rows(title, width));
+            continue;
+        }
         let apart = match alone {
             Alone::No => false,
             Alone::Commands => member.kind == Kind::Command,
@@ -406,8 +496,9 @@ mod tests {
             failed: true,
             ..bash("cat missing.txt", &[])
         };
+        let members = [failed, bash("grep needle sample.txt", &[])];
         assert_eq!(
-            classic_active(&[failed], &bash("grep needle sample.txt", &[]), 120, "● "),
+            classic_active(&members, 120, "● ").0,
             ["● Searching for 1 pattern, reading 1 file… (ctrl+o to expand)"]
         );
     }

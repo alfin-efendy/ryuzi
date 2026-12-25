@@ -896,7 +896,7 @@ impl Conversation {
                 {
                     let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
                     shown.describe(call, self.places.as_ref());
-                    transcript.push(Entry::Rows(shown.not_run()));
+                    refuse(Entry::Rows(shown.not_run()), None, transcript);
                 }
                 Content::ToolResult(ToolResult::not_run(&call.id, reason))
             })
@@ -1248,6 +1248,7 @@ pub(super) fn start(
         wait: None,
         cancel: submitted.cancel,
         call: None,
+        coming: None,
         handoff: None,
         pending: Vec::new(),
         started: now,
@@ -1261,6 +1262,7 @@ pub(super) fn start(
         waiting: None,
         thinking: None,
         thought: None,
+        took: Duration::ZERO,
         said: None,
         group_hint: None,
         keep_prompt: false,

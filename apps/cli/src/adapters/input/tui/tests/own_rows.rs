@@ -135,13 +135,11 @@ fn shown(shell: &Shell, renderer: &str) -> Vec<String> {
         "reader" => {
             let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
             let extra = reader::Extra {
-                call: conversation.reader_call(),
+                live: conversation.reader_live(now, WIDTH, shell.transcript.last()),
                 digits: "",
                 permission: false,
                 draft: (String::new(), String::new()),
                 question: None,
-                group: conversation.reader_group(now, WIDTH, shell.transcript.last()),
-                ran: conversation.reader_ran(),
             };
             reader::lines(&frame, &extra, WIDTH).0
         }

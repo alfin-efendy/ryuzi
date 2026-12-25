@@ -1,5 +1,6 @@
+use super::super::grouped::Folded;
 use super::super::highlight::edit::cut_hunks;
-use super::super::printable;
+use super::super::{markdown, printable};
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -39,6 +40,9 @@ pub(super) struct Running {
     pub(super) cancel: Cancel,
     /// The tool call being shown.
     pub(super) call: Option<Call>,
+    /// The call whose block streams while the group's last call, which ran, keeps its rows
+    /// ([`Running::show_next`]).
+    pub(super) coming: Option<Call>,
     /// Release the worker only after the entire console read has been handled.
     pub(super) handoff: Option<Handoff>,
     /// Complete tool-use blocks waiting for their question, execution or refusal.
@@ -60,10 +64,10 @@ pub(super) struct Running {
     /// The prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
     pub(super) waiting: Option<Panel>,
-    /// The text of the thinking block being received.
+    /// The text of the thinking block being received, and how long the Model came to it.
     pub(super) thought: Option<String>,
-    /// The reply's last thinking block that has text, from its stop until the text block after it
-    /// stops.
+    pub(super) took: Duration,
+    /// The latest thinking that says something, until the text block after it stops.
     pub(super) thinking: Option<Thinking>,
     /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
     pub(super) said: Option<String>,
@@ -219,10 +223,30 @@ fn reset_time(reset: u64) -> String {
     }
 }
 
-/// A thinking block of the running Turn: its text, and the Turn's elapsed time when it stopped.
+/// How long a thinking's text stays under the row of the call after it, once that call's block
+/// stopped (fixtures/terminal/thinking-with-calls-120x40.json, `rules.main`).
+const THOUGHT_SHOWN: Duration = Duration::from_secs(3);
+
+/// A thinking block of the running Turn, which the active row of its group shows.
 pub(super) struct Thinking {
-    pub(super) text: String,
-    pub(super) stopped: Duration,
+    /// Its text on one line.
+    text: String,
+    pub(super) stopped: Instant,
+    /// When the block of the next call stopped.
+    called: Option<Instant>,
+}
+
+impl Thinking {
+    /// Its rows under the group's while it is what the Turn does last: its markdown drawn, on one
+    /// line (thinking-with-calls-120x40.json, main-long).
+    pub(super) fn rows(&self, now: Instant, width: usize) -> Option<Laid> {
+        let shown = |called: Instant| now.saturating_duration_since(called) < THOUGHT_SHOWN;
+        if !self.called.is_none_or(shown) {
+            return None;
+        }
+        let rows = markdown::rows(&self.text, width.saturating_sub(5).max(1));
+        Some(Laid::pieces(&rows.join(" "), rows, "  ⎿  ", "     "))
+    }
 }
 
 /// What the spinner row says of a running Turn's replies: the tokens they came to, and whether
@@ -435,13 +459,23 @@ impl Running {
         match event {
             // A Task call draws nothing and leaves the call before it as it is.
             Event::Delta(Delta::ToolStart(tool)) if !grouped::is_task(&tool) => {
-                self.show(Call::streaming(tool, now, context.mcp), transcript);
+                let next = Call::streaming(tool, now, context.mcp);
+                // The row of a group stays its last call's until the next one's block stopped
+                // (fixtures/terminal/thinking-with-calls-120x40.json, main-silent).
+                match self.call.as_ref().is_some_and(Call::rests) && next.counted().is_some() {
+                    true => self.coming = Some(next),
+                    false => self.show(next, transcript),
+                }
             }
             Event::Delta(Delta::ToolUse(call)) => {
                 let mut shown = self
-                    .call
-                    .take_if(|call| call.phase == Phase::Streaming)
+                    .coming
+                    .take()
+                    .or_else(|| self.call.take_if(|call| call.phase == Phase::Streaming))
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
+                if let Some(thinking) = &mut self.thinking {
+                    thinking.called.get_or_insert(now);
+                }
                 shown.describe(&call, context.places);
                 shown.flat = context.flat;
                 if call.name == "Agent" {
@@ -520,12 +554,69 @@ impl Running {
         }
     }
 
-    /// The call whose rows the running Turn shows.
+    /// The call whose rows the running Turn shows: of a group whose last call ran, the next one
+    /// once its block stopped.
     pub(super) fn shown_call(&self) -> Option<&Call> {
-        let mut pending = self.pending.iter().rev();
-        (self.call.as_ref())
-            .or_else(|| pending.find(|call| !grouped::is_task(&call.tool)))
-            .filter(|call| call.shows_running())
+        let mut pending = (self.pending.iter()).filter(|call| !grouped::is_task(&call.tool));
+        match &self.call {
+            Some(call) if call.rests() => pending
+                .next()
+                .filter(|next| next.counted().is_some())
+                .or(Some(call)),
+            Some(call) => Some(call),
+            None => pending.next_back(),
+        }
+        .filter(|call| call.shows_running())
+    }
+
+    /// Whether a call of the open group ran, whose rows stand for it.
+    pub(super) fn begun(&self) -> bool {
+        self.call.as_ref().is_some_and(Call::rests)
+    }
+
+    /// Whether the Turn's last thinking is the end of the group ending the transcript, whose last
+    /// entry is `last`.
+    pub(super) fn thinks(&self, last: Option<&Entry>) -> bool {
+        self.thinking.is_some()
+            && matches!(last, Some(Entry::Group(members)) if members.last().is_some_and(Folded::is_thought))
+    }
+
+    /// What the group ending the transcript, whose last entry is `last`, comes to with the call
+    /// that ran last, what came after that call and the calls that wait, for its active row.
+    pub(super) fn counts(&self, last: Option<&Entry>) -> grouped::Counts {
+        let after = self.call.iter().flat_map(|call| &call.after);
+        let folded = last.into_iter().chain(after).flat_map(|entry| match entry {
+            Entry::Group(members) => members.as_slice(),
+            _ => &[],
+        });
+        let calls: Vec<_> = (self.call.iter().chain(&self.pending))
+            .filter_map(Call::counted)
+            .collect();
+        let mut counts = grouped::Counts::default();
+        counts.add(folded.chain(&calls));
+        counts
+    }
+
+    /// Takes the end of a thinking block with `text`: it joins the group that is open, after the
+    /// call that ran last, or starts one.
+    pub(super) fn think(&mut self, text: String, now: Instant, transcript: &mut Vec<Entry>) {
+        if !self
+            .call
+            .as_ref()
+            .is_some_and(|call| call.rests() || call.phase == Phase::Declined)
+        {
+            self.collapse_call(transcript);
+        }
+        self.thinking = Some(Thinking {
+            text: text.split_whitespace().collect::<Vec<_>>().join(" "),
+            stopped: now,
+            called: None,
+        });
+        let thought = Folded::thought(text, std::mem::take(&mut self.took));
+        match &mut self.call {
+            Some(call) => call.after.push(Entry::Group(vec![thought])),
+            None => join(thought, transcript),
+        }
     }
 
     pub(super) fn close_log(&self) -> Vec<Message> {
@@ -542,7 +633,7 @@ impl Running {
         model: Option<&str>,
         preferences: &Preferences,
     ) {
-        self.collapse(transcript);
+        self.thinking = None;
         let block = std::mem::take(&mut self.block);
         if !is_blank(&block) {
             self.reply.push_str(&block);
@@ -556,6 +647,9 @@ impl Running {
     pub(super) fn show(&mut self, mut next: Call, transcript: &mut Vec<Entry>) {
         if let Some(previous) = self.call.take_if(|call| call.phase == Phase::Declined) {
             next.declined = previous.declined;
+            for left in previous.after {
+                leave(left, transcript);
+            }
         }
         self.collapse_call(transcript);
         if matches!(transcript.last(), Some(Entry::Group(members)) if !grouped::silent(members)) {
@@ -604,7 +698,7 @@ impl Running {
         if hook && *report == Report::Denied {
             let mut rows = call.not_run();
             rows.extend(denied_rows(None, content));
-            transcript.push(Entry::Rows(rows));
+            refuse(Entry::Rows(rows), None, transcript);
             self.call = None;
             return;
         }
@@ -947,14 +1041,14 @@ impl Running {
                     && call.phase != Phase::Running
                     && call.declined.is_some() =>
             {
-                transcript.push(Entry::Rows(call.refused_after_declined()));
+                refuse(Entry::Rows(call.refused_after_declined()), None, transcript);
                 self.call = None;
             }
             Report::Rejected
                 if call.tool == "Read"
                     || (call.pattern.is_some() && call.phase == Phase::Asking) =>
             {
-                transcript.push(call.rejected_read());
+                refuse(call.rejected_read(), None, transcript);
                 self.call = None;
             }
             Report::Rejected if tools::is_web_tool(&call.tool) => {
@@ -969,7 +1063,8 @@ impl Running {
                     Phase::Running | Phase::Stopped => "No result recorded for 1 call",
                     _ => "Did not run 1 call",
                 };
-                transcript.push(Entry::Rows(call.stopped(head)));
+                let opened = call.expanded_title();
+                refuse(Entry::Rows(call.stopped(head)), opened, transcript);
                 self.call = None;
             }
             // A call refused with the user's words stays in its group, which the next call's
@@ -988,7 +1083,7 @@ impl Running {
                     _ => call.not_run(),
                 };
                 rows.extend(denied_rows(Some(*source), content));
-                transcript.push(Entry::Rows(rows));
+                refuse(Entry::Rows(rows), None, transcript);
                 self.call = None;
             }
             // A missing Read counts as a failed member (result-kinds-120x40.json, missing).
@@ -1002,7 +1097,7 @@ impl Running {
                 call.keep_result(content);
             }
             Report::Denied | Report::Refused => {
-                transcript.push(Entry::Rows(call.not_run()));
+                refuse(Entry::Rows(call.not_run()), None, transcript);
                 self.call = None;
             }
         }
@@ -1018,7 +1113,10 @@ impl Running {
     /// measured).
     pub(super) fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Declined) {
-            transcript.push(Entry::Rows(call.not_run()));
+            refuse(Entry::Rows(call.not_run()), None, transcript);
+            for left in call.after {
+                leave(left, transcript);
+            }
             return;
         }
         if let Some(mut call) = self.call.take_if(|call| call.phase == Phase::Ran) {
@@ -1077,14 +1175,30 @@ impl Running {
         }
         true
     }
+}
 
-    /// A thinking group that stopped collapses to one row without its text.
-    fn collapse(&mut self, transcript: &mut Vec<Entry>) {
-        if let Some(thinking) = self.thinking.take() {
-            let at = duration(thinking.stopped);
-            transcript.push(Entry::Row(format!("  Thought for {at}")));
-        }
-    }
+/// What the rows of a running call take besides the call.
+pub(super) struct Active<'a> {
+    pub(super) now: Instant,
+    pub(super) width: usize,
+    /// The shell command that runs, for its time and lines.
+    pub(super) cancel: &'a Cancel,
+    /// Write calls wait after it, whose rows come under its own
+    /// (fixtures/authorization/edit-write-remaining-120x40.json).
+    pub(super) batch: bool,
+    /// Its mark stands (reduced-motion-120x40.json).
+    pub(super) still: bool,
+    /// No Model names what runs: the row counts in every phase
+    /// (bg-worktree-permission.json, attach row 8).
+    pub(super) hosted: bool,
+    /// What its group comes to with it and the calls that wait
+    /// (thinking-with-calls-120x40.json).
+    pub(super) counts: grouped::Counts,
+    /// A call of its group ran before it (thinking-with-calls-120x40.json, main-silent).
+    pub(super) begun: bool,
+    /// The rows of the thinking before it while they stand in for its target
+    /// (thinking-with-calls-120x40.json, main-worded).
+    pub(super) thinking: Option<Laid>,
 }
 
 /// The running Turn's tool call: its tool, command and description, or file as shown, once its
@@ -1130,7 +1244,7 @@ pub(super) struct Call {
     loaded: Vec<String>,
     /// What the Task calls answered while this call is drawn leave after it
     /// ([`Running::answered_beside`]).
-    after: Vec<Entry>,
+    pub(super) after: Vec<Entry>,
     /// The calls of the group refused with the user's words: the first one's target, and how
     /// many.
     declined: Option<(Option<String>, usize)>,
@@ -1384,15 +1498,18 @@ impl Call {
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json),
     /// or held at '● ' when `still` (reduced-motion-120x40.json).
-    pub(super) fn rows(
-        &self,
-        now: Instant,
-        cancel: &Cancel,
-        width: usize,
-        batch: bool,
-        still: bool,
-        hosted: bool,
-    ) -> Laid {
+    pub(super) fn rows(&self, active: Active<'_>) -> Laid {
+        let Active {
+            now,
+            width,
+            cancel,
+            batch,
+            still,
+            hosted,
+            counts,
+            begun,
+            thinking,
+        } = active;
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
@@ -1429,12 +1546,14 @@ impl Call {
                 .unwrap_or_default();
             return wrapped(&format!("{blink}Calling {server}{elapsed}…"), 0, width);
         }
-        // A Read names its file once its block stopped
+        // A call of a group is counted until its reply ended, unless one before it ran
+        // (fixtures/terminal/thinking-with-calls-120x40.json, main-silent and main-asks).
+        let counted = matches!(self.phase, Phase::Streaming | Phase::Stopped)
+            && !begun
+            && self.counted().is_some();
+        // A Read names its file
         // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
-        let reading = self
-            .file
-            .as_ref()
-            .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
+        let reading = self.file.as_ref().filter(|_| self.tool == "Read");
         // A file change names its file once its block stopped
         // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
         // 'Update(multi.txt)').
@@ -1444,6 +1563,7 @@ impl Call {
         // every phase (chunk-d6s07s7y.js dR, no `Wf`; bg-worktree-permission.json, attach row 8).
         let headline = self.description.as_ref().filter(|_| !hosted);
         let title = match (self.phase, headline, reading, changing, &self.pattern) {
+            _ if counted => format!("{}…", counts.words(true)),
             // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
             (.., Some(pattern)) => match (self.tool.as_str(), pattern.is_empty()) {
                 ("Grep", true) => "Searching".to_owned(),
@@ -1460,33 +1580,24 @@ impl Call {
             }
             (_, _, Some(file), ..) => format!("Reading {file}"),
             (_, _, _, Some(header), _) => header,
-            (
-                Phase::Asking | Phase::Running | Phase::Ran | Phase::Declined,
-                Some(description),
-                ..,
-            ) => gerund(description),
+            (phase, Some(description), ..) if phase != Phase::Streaming => gerund(description),
+            _ if self.counted().is_some() => format!("{}…", counts.words(true)),
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
         let mut rows = vec![format!("{blink}{title}")];
         if self.phase == Phase::Running && self.tool == "Bash" {
-            let progress = cancel
-                .foreground()
-                .as_ref()
-                .filter(|shell| shell.call == self.id)
-                .and_then(|shell| shell.progress(now));
-            if let Some((elapsed, lines)) = progress {
-                let time = duration(elapsed);
+            if let Some((time, count)) = self.progress(now, cancel) {
                 // The count comes before the time, then the ellipsis (chunk-d6s07s7y.js dR).
                 if batch || hosted {
-                    rows[0] = format!("{blink}Running 1 shell command · {time}…");
+                    rows[0] = format!("{blink}{} · {time}…", counts.words(true));
                 } else {
                     rows[0].push_str(&format!(" · {time}"));
                 }
-                let count = match lines {
-                    0 => String::new(),
-                    1 => " · 1 line".to_owned(),
-                    n => format!(" · {n} lines"),
-                };
+                if let Some(thinking) = thinking {
+                    let mut rows = wrapped(&rows[0], 2, width);
+                    rows.append(thinking);
+                    return rows;
+                }
                 rows.extend(
                     self.target()
                         .map(|target| format!("  ⎿  {target} ({time}{count})")),
@@ -1507,7 +1618,9 @@ impl Call {
         {
             rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         }
-        if self.phase != Phase::Streaming {
+        if let Some(thinking) = thinking {
+            rows.append(thinking);
+        } else if self.phase != Phase::Streaming {
             // A Bash search that runs or ran names no target and shows the group's hint
             // (fixtures/terminal/grouped-bash-120x40.json, p2-active and g2-active).
             let target = match self.phase {
@@ -1523,6 +1636,57 @@ impl Call {
             }
         }
         rows
+    }
+
+    /// How long the call's shell command has run and the lines it wrote, once it can be moved to
+    /// the background.
+    pub(super) fn progress(&self, now: Instant, cancel: &Cancel) -> Option<(String, String)> {
+        let shell = cancel.foreground();
+        let shell = shell.as_ref().filter(|shell| shell.call == self.id)?;
+        let (elapsed, lines) = shell.progress(now)?;
+        let count = match lines {
+            0 => String::new(),
+            1 => " · 1 line".to_owned(),
+            n => format!(" · {n} lines"),
+        };
+        Some((duration(elapsed), count))
+    }
+
+    /// Whether the row that offers to move the call to the background stands under it.
+    pub(super) fn offers_move(&self, now: Instant, cancel: &Cancel) -> bool {
+        self.phase == Phase::Running && self.tool == "Bash" && self.progress(now, cancel).is_some()
+    }
+
+    /// The call by itself while it runs or waits, as the detailed transcript will show it, a
+    /// command with its state in place of its result; `waiting`, another call runs before it. None
+    /// for a call the transcript shows no more of there. A `preview` cuts a long command.
+    pub(super) fn opened_rows(
+        &self,
+        now: Instant,
+        width: usize,
+        cancel: &Cancel,
+        still: bool,
+        waiting: bool,
+        preview: Option<usize>,
+    ) -> Option<Laid> {
+        if !matches!(self.phase, Phase::Stopped | Phase::Running) || self.server.is_some() {
+            return None;
+        }
+        let title = self.expanded_title()?;
+        let state = match (self.tool.as_str(), self.progress(now, cancel)) {
+            ("Bash", _) if waiting => Some("Waiting…".to_owned()),
+            ("Bash", Some((time, count))) => Some(format!("Running… ({time}{count})")),
+            ("Bash", None) => Some("Running…".to_owned()),
+            _ => None,
+        };
+        let state: Vec<String> = state.into_iter().collect();
+        let mut rows = view::expanded_call(&title, &state, width, preview, true);
+        if !waiting {
+            let shown = now.saturating_duration_since(self.started);
+            let rest = rows.rows[0].trim_start_matches("● ").to_owned();
+            rows.rows[0] = format!("{}{rest}", super::bullet(shown, still));
+        }
+        Some(rows)
     }
 
     /// What the call counts as in a group once it ran, if it joins one: a Bash call by what its
@@ -1553,19 +1717,37 @@ impl Call {
 
     /// The call as a member of its group: its kind, the file a Read read, whether it failed, and
     /// its row and result in the detailed transcript.
-    fn folded(&self) -> Option<grouped::Folded> {
+    fn folded(&self) -> Option<Folded> {
         let kind = self.kind()?;
-        Some(grouped::Folded {
-            id: self.id.clone(),
-            kind,
-            path: self.detail_target.clone().filter(|_| self.tool == "Read"),
-            failed: self.failed,
+        Some(Folded {
             detail: match kind {
                 // Its name alone, which the classic detailed transcript draws.
                 grouped::Kind::Unshown => Some((format!("● {}", self.tool), Vec::new())),
                 _ => self.expanded_result(),
             },
+            ..self.counted()?
         })
+    }
+
+    /// The call as the row that counts its group takes it, from its block's start on.
+    pub(super) fn counted(&self) -> Option<Folded> {
+        let searching = matches!(self.tool.as_str(), "Grep" | "Glob") && self.phase != Phase::Ran;
+        let kind = match self.kind() {
+            None if searching => grouped::Kind::Search,
+            kind => kind?,
+        };
+        Some(Folded {
+            id: self.id.clone(),
+            kind,
+            path: self.detail_target.clone().filter(|_| self.tool == "Read"),
+            failed: self.failed,
+            detail: None,
+        })
+    }
+
+    /// Whether the call ran and its rows stand for its group until the next call's do.
+    pub(super) fn rests(&self) -> bool {
+        self.phase == Phase::Ran && (self.kind()).is_some_and(|kind| kind != grouped::Kind::Unshown)
     }
 
     /// Whether the call has rows of its own while it runs.
@@ -1634,47 +1816,39 @@ impl Call {
 
     /// The command of a Bash call that neither searches, reads nor lists.
     pub(super) fn plain_command(&self) -> Option<&str> {
-        let plain = self.tool == "Bash" && self.kind() == Some(grouped::Kind::Command);
-        self.command.as_deref().filter(|_| plain)
+        self.command.as_deref().filter(|_| self.alone())
     }
 
     /// What the call leaves for its group's active row: its command, file or pattern. A Bash
     /// search names none and keeps the one before it (chunk-xghz0rbr.js, `latestDisplayHint`).
-    fn group_hint(&self) -> Option<String> {
+    pub(super) fn group_hint(&self) -> Option<String> {
         match (self.tool.as_str(), self.kind()?) {
+            _ if self.phase == Phase::Streaming => None,
             ("Bash", grouped::Kind::Search) => None,
             _ => self.target(),
         }
     }
 
-    pub(super) fn classic_group(
-        &self,
-        previous: Option<&Entry>,
-        now: Instant,
-        width: usize,
-        still: bool,
-    ) -> Option<Vec<String>> {
-        if self.phase != Phase::Ran {
-            return None;
-        }
-        let member = self.folded()?;
-        if member.kind == grouped::Kind::Unshown {
-            return None;
-        }
-        let prior = match previous {
-            Some(Entry::Group(members)) => members.as_slice(),
+    /// A call that ran and the thinking after it as members of its group.
+    pub(super) fn members(&self) -> Vec<Folded> {
+        let thoughts = self.after.iter().flat_map(|left| match left {
+            Entry::Group(members) => members.as_slice(),
             _ => &[],
-        };
-        let blink = super::bullet(now.saturating_duration_since(self.started), still);
-        let mut rows = grouped::classic_active(prior, &member, width, blink);
-        if member.kind != grouped::Kind::Command {
-            if let Some(hint) = self.group_hint().or_else(|| self.hint.clone()) {
-                rows.extend(wrapped(&format!("  ⎿  {hint}"), 5, width).rows);
-            }
-        }
-        let mut rows = Laid::from(rows);
-        self.push_after(&mut rows, width);
-        Some(rows.rows)
+        });
+        (self.folded().into_iter())
+            .chain(thoughts.cloned())
+            .collect()
+    }
+
+    /// Whether it is a command that neither searches, reads nor lists, which the classic renderer
+    /// and the screen reader draw by itself (thinking-with-calls-120x40.json, classic-worded and
+    /// reader-worded).
+    pub(super) fn alone(&self) -> bool {
+        self.tool == "Bash" && grouped::bash_kind(self.command.as_deref()) == grouped::Kind::Command
+    }
+
+    pub(super) fn started(&self) -> Instant {
+        self.started
     }
 
     /// The rows a call refused without words leaves after calls of its group were refused with
@@ -1937,16 +2111,7 @@ impl Call {
                 "  ⎿ \u{a0}Loaded skill".into(),
             ]));
         } else if let Some(member) = self.folded() {
-            match transcript.last_mut() {
-                // A group that draws nothing may be behind the rows the classic renderer has
-                // printed: a call that is counted starts a group of its own.
-                Some(Entry::Group(members))
-                    if member.kind == grouped::Kind::Unshown || !grouped::silent(members) =>
-                {
-                    members.push(member)
-                }
-                _ => transcript.push(Entry::Group(vec![member])),
-            }
+            join(member, transcript);
         } else if let Some((title, result)) = self.expanded_result() {
             transcript.push(Entry::Tool {
                 summary: self.ran(),
@@ -2026,7 +2191,13 @@ impl Call {
 
     fn expanded_result(&self) -> Option<(String, Vec<String>)> {
         let result = self.result.as_ref()?;
-        let title = match self.tool.as_str() {
+        let title = self.expanded_title()?;
+        Some((title, result.lines().map(str::to_owned).collect()))
+    }
+
+    /// The call's row in the detailed transcript.
+    pub(super) fn expanded_title(&self) -> Option<String> {
+        Some(match self.tool.as_str() {
             // A Read that failed its input check names no file.
             "Read" => match &self.detail_target {
                 Some(target) => format!("● Read({target})"),
@@ -2037,8 +2208,7 @@ impl Call {
             // it is drawn or read ([`printable`]).
             "Bash" => format!("● Bash({})", self.command.as_ref()?),
             _ => return None,
-        };
-        Some((title, result.lines().map(str::to_owned).collect()))
+        })
     }
 
     /// The one row a call that ran collapses to, which counts it as failed when its result is an
@@ -2103,10 +2273,41 @@ pub(super) fn call_error(content: &str) -> Option<Entry> {
 }
 
 /// Adds what a call left beside another to the transcript: a member joins the group ending it.
-fn leave(entry: Entry, transcript: &mut Vec<Entry>) {
+pub(super) fn leave(entry: Entry, transcript: &mut Vec<Entry>) {
+    match entry {
+        Entry::Group(members) => members.into_iter().for_each(|m| join(m, transcript)),
+        entry => transcript.push(entry),
+    }
+}
+
+/// Adds the rows a call that did not run leaves, on the row of the thinking before it where only
+/// thinking is there, with the call's row for the detailed transcript, `opened`, where that shows
+/// one (fixtures/terminal/thinking-with-calls-120x40.json, main-asks).
+pub(super) fn refuse(entry: Entry, opened: Option<String>, transcript: &mut Vec<Entry>) {
     match (transcript.last_mut(), entry) {
-        (Some(Entry::Group(members)), Entry::Group(more)) => members.extend(more),
+        (Some(Entry::Group(members)), Entry::Rows(rows))
+            if members.iter().all(Folded::is_thought) =>
+        {
+            members.push(Folded::not_run(rows, opened));
+        }
         (_, entry) => transcript.push(entry),
+    }
+}
+
+/// Adds `member` to the group ending the transcript, or starts one with it.
+pub(super) fn join(member: Folded, transcript: &mut Vec<Entry>) {
+    match transcript.last_mut() {
+        // A group that draws nothing may be behind the rows the classic renderer has printed: a
+        // member that is counted starts a group of its own.
+        Some(Entry::Group(members))
+            if (member.kind == grouped::Kind::Unshown || !grouped::silent(members))
+                && members
+                    .last()
+                    .is_some_and(|last| last.kind != grouped::Kind::NotRun) =>
+        {
+            members.push(member)
+        }
+        _ => transcript.push(Entry::Group(vec![member])),
     }
 }
 
@@ -2120,6 +2321,9 @@ pub(super) fn wrapped(row: &str, lead: usize, width: usize) -> Laid {
 }
 
 pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)";
+/// The same in the detailed transcript, where Ctrl+B turns a page
+/// (fixtures/terminal/thinking-with-calls-120x40.json, main-worded-detail).
+pub(in super::super) const MOVE_CHORD_HINT: &str = "     (ctrl+x ctrl+b to run in background)";
 pub(super) const STILL_RUNNING: &str = " · 1 shell still running";
 
 /// A finished Turn's completion row: how long it ran and the local time it finished.
