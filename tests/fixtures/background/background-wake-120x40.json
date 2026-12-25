@@ -1,0 +1,2843 @@
+{
+ "case": "background-wake-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "f12-75/background-wake",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+ "conditions": [
+  "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5; driver/f12_75_wake.py on the harness, one case at a time, outside a command sandbox.",
+  "Each case is a fresh run directory {run}: its own home, profile, AppData, temporary directory and workspace {ws}, the workspace trusted and onboarding done, a git repository for the two worktree cases. The mock Provider on loopback answers claude-opus-5-5 from a queue and every other Model with 'ok'.",
+  "--bg, stop and respawn run piped; each attach is a ConPTY of 120x40 and is left with Ctrl+Z. A screen is taken once the output is quiet. The Session's own process is ended with taskkill for the crash.",
+  "enteredWorktree allows EnterWorktree in the local settings. The folder of the worktree is removed with `git worktree remove -f -f` between stop-2 and wake-gone."
+ ],
+ "comparatorEnvironment": {
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "ANTHROPIC_MODEL": "claude-opus-5-5",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "WT_SESSION": "{dummyGuid}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+  "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+  "NO_PROXY": "127.0.0.1,localhost"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "attach",
+  "{short}"
+ ],
+ "stdinUtf8": null,
+ "summary": "What a background Session starts from when `attach` wakes it, `respawn` restarts it or its process crashed: the conversation, the folder and the permission mode its job names, and what changes them.",
+ "normalizations": [
+  "A row not listed is blank. {S} is the Session's id and {short} its first 8 characters, {new} the id /clear gave, {other} the id of the conversation /resume opened, {clock} a time of day, {done} a Turn's completion row. A step without rows is a command, or what the profile holds at that moment: the job, the registration of the Session's process, and how the roster records its worker.",
+  "jobChanges lists each change of the job's members that say where it stands, seen every 50 ms, so two changes within that time read as one."
+ ],
+ "expected": {
+  "conversation": "A job's sessionId never changes. /clear puts the new conversation's id in resumeSessionId at once, before any prompt. /resume leaves the job alone; the first Turn that ends in the other conversation puts its id there, together with the reply as the detail, and a Turn cut short does not. attach, respawn and a crash restart open the conversation resumeSessionId names, and send no request.",
+  "mode": "Each change of the permission mode rewrites the job's respawnFlags at once: an earlier --permission-mode leaves and --permission-mode <mode> comes last. A wake and a crash restart start in it.",
+  "folder": "The job's cwd stays {ws}. A Session with a worktree is woken and restarted in worktreePath while that folder exists; without it it works in {ws} and says so.",
+  "openElsewhere": "attach says why under its Waking line and exits with 1; respawn says the same line and exits with 1. The job stays as it was and no worker starts."
+ },
+ "scenarios": {
+  "clear": {
+   "note": "/clear and one Turn after it, then stop and attach, respawn, and the end of the Session's own process",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "at": "launched",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 2
+    },
+    {
+     "capture": "clear",
+     "label": "second",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /clear",
+      "8": "❯ SECOND_PROMPT",
+      "10": "● SECOND_DONE",
+      "12": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "at": "cleared",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "SECOND_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "at": "after-stop",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 2
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /clear",
+      "8": "❯ SECOND_PROMPT",
+      "10": "● SECOND_DONE",
+      "12": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "respawn",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "restarted {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "at": "after-respawn",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "at": "after-crash",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 2,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "capture": "last",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /clear",
+      "8": "❯ SECOND_PROMPT",
+      "10": "● SECOND_DONE",
+      "12": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "capture": "last",
+     "label": "third",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /clear",
+      "8": "❯ SECOND_PROMPT",
+      "10": "● SECOND_DONE",
+      "12": "{done}",
+      "14": "❯ THIRD_PROMPT",
+      "16": "● THIRD_DONE",
+      "18": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "last",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "THIRD_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 2,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "resumeSessionId": "{new}"
+    },
+    {
+     "detail": "SECOND_PROMPT",
+     "tempo": "active"
+    },
+    {
+     "detail": "SECOND_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "running",
+     "detail": ""
+    },
+    {
+     "state": "crashed",
+     "detail": "exit 1; respawning"
+    },
+    {
+     "state": "resuming",
+     "detail": "",
+     "tempo": "active"
+    },
+    {
+     "state": "running",
+     "tempo": "idle"
+    },
+    {
+     "detail": "THIRD_PROMPT",
+     "tempo": "active"
+    },
+    {
+     "state": "working",
+     "detail": "THIRD_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "clearWithoutATurn": {
+   "note": "/clear with nothing after it",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "at": "cleared",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /clear",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "respawn",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "restarted {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "at": "after-respawn",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "capture": "last",
+     "label": "second",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ /clear",
+      "8": "❯ SECOND_PROMPT",
+      "10": "● SECOND_DONE",
+      "12": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "at": "last",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{new}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "SECOND_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{new}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{new}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{new}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "resumeSessionId": "{new}"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "running",
+     "detail": ""
+    },
+    {
+     "detail": "SECOND_PROMPT",
+     "tempo": "active"
+    },
+    {
+     "state": "working",
+     "detail": "SECOND_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "resumeAlone": {
+   "note": "/resume of {other}, a conversation of print mode, and no Turn there: the job stays with {S}",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 2
+    },
+    {
+     "capture": "resume",
+     "label": "resume",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ OTHER_PROMPT",
+      "8": "● OTHER_DONE",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "at": "resumed",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{other}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 2
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "respawn",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "restarted {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "at": "after-respawn",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "running",
+     "detail": ""
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "resumeAndATurn": {
+   "note": "/resume of {other} and one Turn there",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 3
+    },
+    {
+     "capture": "resume",
+     "label": "second",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ OTHER_PROMPT",
+      "8": "● OTHER_DONE",
+      "10": "❯ SECOND_PROMPT",
+      "11": "  ⎿  1 agent type available",
+      "13": "● SECOND_DONE",
+      "15": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "at": "resumed",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{other}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "SECOND_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{other}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 3
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 3
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ OTHER_PROMPT",
+      "8": "● OTHER_DONE",
+      "10": "❯ SECOND_PROMPT",
+      "11": "  ⎿  1 agent type available",
+      "13": "● SECOND_DONE",
+      "15": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{other}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{other}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{other}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{other}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "respawn",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "restarted {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 3
+    },
+    {
+     "at": "after-respawn",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{other}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{other}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{other}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{other}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "at": "after-crash",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{other}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{other}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{other}",
+      "attempt": 2,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{other}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "detail": "SECOND_PROMPT",
+     "tempo": "active"
+    },
+    {
+     "resumeSessionId": "{other}",
+     "detail": "SECOND_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "running",
+     "detail": ""
+    },
+    {
+     "state": "crashed",
+     "detail": "exit 1; respawning"
+    },
+    {
+     "state": "resuming",
+     "detail": "",
+     "tempo": "active"
+    },
+    {
+     "state": "running",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "resumeAndATurnCutShort": {
+   "note": "/resume of {other} and a stop before the Turn there ends",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 3
+    },
+    {
+     "capture": "resume",
+     "label": "second",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ OTHER_PROMPT",
+      "8": "● OTHER_DONE",
+      "10": "❯ SECOND_PROMPT",
+      "11": "  ⎿  1 agent type available",
+      "33": "✢ Misting…",
+      "34": "  ⎿  Tip: Use Plan Mode to prepare for a complex request before making changes. Press shift+tab twice to enable.",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+     }
+    },
+    {
+     "at": "busy",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "SECOND_PROMPT",
+      "tempo": "active",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{other}",
+      "status": "busy",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 3
+    },
+    {
+     "at": "after-stop",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 3
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 3,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "detail": "SECOND_PROMPT",
+     "tempo": "active"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped",
+     "tempo": "idle"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "mode": {
+   "note": "Shift+Tab in the attached Session, once before the first stop and once after the wake",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "at": "launched",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "cycle",
+     "label": "cycle-1",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "capture": "cycle",
+     "label": "cycle-2",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "cycled",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5",
+       "--permission-mode",
+       "acceptEdits"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "capture": "wake",
+     "label": "cycle-3",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5",
+       "--permission-mode",
+       "plan"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake-2",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken-2",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--permission-mode",
+       "plan",
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "at": "after-crash",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--permission-mode",
+       "plan",
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 2,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "default"
+     ]
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "acceptEdits"
+     ]
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "respawnFlags": [
+      "--permission-mode",
+      "acceptEdits",
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "state": "running"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "plan"
+     ]
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "respawnFlags": [
+      "--permission-mode",
+      "plan",
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "crashed",
+     "detail": "exit 1; respawning"
+    },
+    {
+     "state": "resuming",
+     "detail": "",
+     "tempo": "active"
+    },
+    {
+     "state": "running",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "launchedMode": {
+   "note": "--bg --permission-mode plan, then Shift+Tab",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "--permission-mode",
+      "plan",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "at": "launched",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--permission-mode",
+       "plan",
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "cycle",
+     "label": "cycle-1",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "capture": "cycle",
+     "label": "cycle-2",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "at": "cycled",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5",
+       "--permission-mode",
+       "default"
+      ],
+      "state": "working",
+      "detail": "FIRST_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--permission-mode",
+       "default",
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [
+      "--permission-mode",
+      "plan"
+     ],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--permission-mode",
+      "plan",
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "auto"
+     ]
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5",
+      "--permission-mode",
+      "default"
+     ]
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "respawnFlags": [
+      "--permission-mode",
+      "default",
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "enteredWorktree": {
+   "note": "the Session made its worktree with EnterWorktree",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "ENTER_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "at": "launched",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "ENTER_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}\\.claude\\worktrees\\wake-tree"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\wake-tree\n  run 'claude rm {short}' to remove the worktree and session\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 2
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\wake-tree",
+      "6": "❯ ENTER_PROMPT",
+      "8": "● Creating worktree(wake-tree)",
+      "9": "  ⎿  Switched to worktree on branch worktree-wake-tree",
+      "10": "     {ws}\\.claude\\worktrees\\wake-tree",
+      "12": "● ENTER_DONE",
+      "14": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}\\.claude\\worktrees\\wake-tree"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "respawn",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "restarted {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "at": "after-respawn",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}\\.claude\\worktrees\\wake-tree"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\wake-tree\n  run 'claude rm {short}' to remove the worktree and session\n",
+     "stderr": "",
+     "mainRequestsAfter": 2
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 2
+    },
+    {
+     "capture": "wake-gone",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ ENTER_PROMPT",
+      "8": "● Creating worktree(wake-tree)",
+      "9": "  ⎿  Switched to worktree on branch worktree-wake-tree",
+      "10": "     {ws}\\.claude\\worktrees\\wake-tree",
+      "12": "● ENTER_DONE",
+      "14": "{done}",
+      "16": "∷ Your worktree",
+      "17": "  {ws}\\.claude\\worktrees\\wake-tree no longer",
+      "18": "  exists, so this session is working in the current directory without worktree isolation. The worktree binding",
+      "19": "  has been cleared.",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken-gone",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 2,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": ""
+    },
+    {
+     "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+     "worktreeBranch": "worktree-wake-tree"
+    },
+    {
+     "detail": "ENTER_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "running",
+     "detail": ""
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "launchedWorktree": {
+   "note": "--bg -w wake-tree",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "-w",
+      "wake-tree",
+      "ENTER_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "at": "launched",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "working",
+      "detail": "ENTER_DONE",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}\\.claude\\worktrees\\wake-tree"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "prompt"
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\wake-tree\n  run 'claude rm {short}' to remove the worktree and session\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\wake-tree",
+      "6": "❯ ENTER_PROMPT",
+      "8": "● ENTER_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}\\.claude\\worktrees\\wake-tree"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n  worktree kept at {ws}\\.claude\\worktrees\\wake-tree\n  run 'claude rm {short}' to remove the worktree and session\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake-gone",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ ENTER_PROMPT",
+      "8": "● ENTER_DONE",
+      "10": "{done}",
+      "12": "∷ Your worktree",
+      "13": "  {ws}\\.claude\\worktrees\\wake-tree no longer",
+      "14": "  exists, so this session is working in the current directory without worktree isolation. The worktree binding",
+      "15": "  has been cleared.",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken-gone",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+      "worktreeBranch": "worktree-wake-tree",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "worktreePath": "{ws}\\.claude\\worktrees\\wake-tree",
+     "worktreeBranch": "worktree-wake-tree",
+     "detail": "ENTER_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  },
+  "openElsewhere": {
+   "note": "`claude --resume {S}` holds the conversation in another terminal while the first attach and the respawn run; the second attach follows its end",
+   "steps": [
+    {
+     "argv": [
+      "--bg",
+      "FIRST_PROMPT"
+     ],
+     "exit": 0,
+     "stdout": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+     "stderr": "Starting background service…\n",
+     "mainRequestsAfter": 0
+    },
+    {
+     "argv": [
+      "stop",
+      "{short}"
+     ],
+     "exit": 0,
+     "stdout": "stopped {short}\n",
+     "stderr": "",
+     "mainRequestsAfter": 1
+    },
+    {
+     "at": "after-stop",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1
+    },
+    {
+     "at": "held",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 1,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "refused",
+     "label": "after",
+     "rows": {
+      "0": "Waking session {short}…",
+      "1": "Couldn't wake {short} — Can't open — this session is running in another terminal"
+     }
+    },
+    {
+     "at": "refused",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1
+    },
+    {
+     "argv": [
+      "respawn",
+      "{short}"
+     ],
+     "exit": 1,
+     "stdout": "",
+     "stderr": "Starting background service…\nCan't open — this session is running in another terminal\n",
+     "mainRequestsAfter": 1
+    },
+    {
+     "at": "respawn-refused",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1
+    },
+    {
+     "at": "released",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "stopped",
+      "detail": "stopped",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1
+    },
+    {
+     "argv": [
+      "attach",
+      "{short}"
+     ],
+     "exit": 0,
+     "mainRequestsAfter": 1
+    },
+    {
+     "capture": "wake",
+     "label": "attached",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_DONE",
+      "10": "{done}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "at": "woken",
+     "job": {
+      "sessionId": "{S}",
+      "resumeSessionId": "{S}",
+      "cwd": "{ws}",
+      "respawnFlags": [
+       "--model",
+       "claude-opus-5-5"
+      ],
+      "state": "running",
+      "detail": "",
+      "tempo": "idle",
+      "name": "ok"
+     },
+     "mainRequests": 1,
+     "registration": {
+      "sessionId": "{S}",
+      "status": "idle",
+      "name": "ok",
+      "cwd": "{ws}"
+     },
+     "worker": {
+      "sessionId": "{S}",
+      "attempt": 1,
+      "launch": {
+       "mode": "resume",
+       "sessionId": "{S}",
+       "fork": false
+      }
+     }
+    }
+   ],
+   "jobChanges": [
+    {
+     "resumeSessionId": "{S}",
+     "respawnFlags": [],
+     "state": "working",
+     "detail": "starting…",
+     "tempo": "active"
+    },
+    {
+     "respawnFlags": [
+      "--model",
+      "claude-opus-5-5"
+     ]
+    },
+    {
+     "detail": "FIRST_DONE",
+     "tempo": "idle"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    },
+    {
+     "state": "starting",
+     "detail": ""
+    },
+    {
+     "state": "running"
+    },
+    {
+     "state": "stopped",
+     "detail": "stopped"
+    }
+   ]
+  }
+ },
+ "coverage": {
+  "run": [
+   "clear",
+   "clearWithoutATurn",
+   "enteredWorktree",
+   "launchedMode",
+   "launchedWorktree",
+   "mode",
+   "openElsewhere",
+   "resumeAlone",
+   "resumeAndATurn",
+   "resumeAndATurnCutShort"
+  ],
+  "notRun": {
+   "note": "Not run; from the reference's source of the same version.",
+   "heldByAnotherKind": "A holder that is no interactive Session: `This conversation is already open in another running session` and its advice (chunk-jf5bp8cv.js, resume_session_live_elsewhere).",
+   "otherOptions": "A Model, an effort and a proactivity level changed in the Session are kept in respawnFlags too (chunk-msfk0sap.js).",
+   "foreignConversation": "A job whose resumeSessionId some other program wrote."
+  }
+ }
+}

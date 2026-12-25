@@ -1,7 +1,8 @@
 //! A `--plugin-dir` plugin's commands and skills in the command menu on a Windows pseudo console
 //! (seam S2), driven through `tools/conpty-capture` and checked against
 //! fixtures/extensions/plugin-dir-120x40.json after Ryuzi's identity substitutions (ADR 0046:
-//! `.ryuzi-plugin/` for `.claude-plugin/`).
+//! `.ryuzi-plugin/` for `.claude-plugin/`); and the question of `plugin prune` at a terminal
+//! (plugin-prune-question-120x40.json).
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -136,4 +137,85 @@ fn plugin_dir_commands_and_skills_in_the_menu() {
         "/c10 after an invalid manifest",
     );
     assert_eq!(capture.exit_code(), 0);
+}
+
+/// Seeds the case `name` of the print recording `of` into the probe: the marketplace and the
+/// case's files, with this run's folders and Ryuzi's names.
+fn seed_removal(probe: &Probe, workspace: &Path, of: &str, name: &str) {
+    let recorded = common::fixture(&format!("extensions/{of}.json"));
+    let mut cases = recorded["cases"].array().iter();
+    let case = cases.find(|case| case["name"].str() == name).unwrap();
+    let profile = probe.global_state_path().parent().unwrap().to_path_buf();
+    let folder = |path: &Path| path.to_string_lossy().replace('\\', "\\\\");
+    for files in [&recorded["contributions"]["market"], &case["seed"]] {
+        let Json::Object(files) = files else {
+            panic!("no files in {name}")
+        };
+        for (path, text) in files {
+            let path = path
+                .replace(".claude-plugin", ".ryuzi-plugin")
+                .replace(".claude/", ".ryuzi/");
+            let file = match path.split_once('/').unwrap() {
+                ("ws", rest) => workspace.join(rest),
+                (_, rest) => profile.join(rest),
+            };
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let text = text
+                .str()
+                .replace("{ws}", &folder(workspace))
+                .replace("{profile}", &folder(&profile))
+                .replace("{/}", "\\\\");
+            fs::write(file, text).unwrap();
+        }
+    }
+}
+
+/// fixtures/extensions/plugin-prune-question-120x40.json: at a terminal a prune without `--yes`
+/// lists the unused plugins and asks; `y` and `yes`, in any case, remove them and any other answer
+/// nothing. `plugin uninstall --prune` asks the same after its own line, which starts there with
+/// "Uninstalled".
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_prune_asks_at_a_terminal() {
+    let fixture = common::fixture("extensions/plugin-prune-question-120x40.json");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        match name {
+            "t-uninstall" => {
+                seed_removal(&probe, &workspace, "plugin-uninstall-print", "u-main-prune")
+            }
+            _ => seed_removal(&probe, &workspace, "plugin-prune-print", "p-refused"),
+        }
+        let mut steps = vec![wait_for("asked", "Remove? [y/N]")];
+        steps.extend(match case["answer"].str() {
+            "Enter" => vec![keys("answer", &["Enter"])],
+            "Ctrl+C" => vec![keys("answer", &["Ctrl+C"])],
+            typed => vec![
+                text("typed", typed.strip_suffix(", Enter").unwrap()),
+                keys("answer", &["Enter"]),
+            ],
+        });
+        steps.push(wait_exit("after"));
+        let args = case["args"].strings();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let capture = probe.launch_with(&args, &workspace, (120, 40), &steps, &[]);
+        for step in ["asked", "after"] {
+            let shown = capture.screen(step)["rows"].strings();
+            let shown = shown.iter().map(|row| row.trim_end());
+            let shown: Vec<&str> = shown.filter(|row| !row.is_empty()).collect();
+            assert_eq!(shown, case[step].strings(), "{name}: {step}");
+        }
+        assert_eq!(capture.exit_code(), case["exitCode"].integer(), "{name}");
+        let records = probe.dir("profile").join("plugins/installed_plugins.json");
+        let records = Json::parse(&fs::read_to_string(records).unwrap());
+        let Json::Object(installed) = &records["plugins"] else {
+            panic!("no records after {name}")
+        };
+        let mut installed: Vec<&str> = installed.iter().map(|(key, _)| key.as_str()).collect();
+        installed.sort_unstable();
+        assert_eq!(installed, case["installedAfter"].strings(), "{name}");
+    }
 }

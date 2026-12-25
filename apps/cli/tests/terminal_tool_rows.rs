@@ -4,7 +4,8 @@
 //! fixtures/terminal/grouped-bash-120x40.json (R79), and a click that opens and closes a grouped
 //! row in place against fixtures/terminal/result-clicks-120x40.json (R80), and where the later
 //! rows of a wrapped call row and command echo start against
-//! fixtures/terminal/wrapped-rows-120x40.json (R15, R22).
+//! fixtures/terminal/wrapped-rows-120x40.json (R15, R22), and the rows TaskStop has of its own against
+//! fixtures/terminal/own-tool-rows-120x40.json (R79).
 #![cfg(windows)]
 
 mod common;
@@ -12,9 +13,9 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, tool_uses_script, MockProvider};
 use common::shell::{
-    cell_styles, exit_by_ctrl_c_twice, fixture_rows, inverse_runs, keys, observe_text, post, quick,
-    raw, row, rows_text, sleep, text, wait_for, wait_for_rows, wait_gone, Capture, Probe, Step,
-    PRODUCT, VERSION,
+    cell_styles, exit_by_ctrl_c_twice, fixture_rows, forward, inverse_runs, keys, observe_text,
+    post, quick, raw, row, rows_text, sleep, text, wait_for, wait_for_rows, wait_for_within,
+    wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use std::fs;
 use std::path::Path;
@@ -2967,4 +2968,166 @@ fn wrapped_command_echoes_start_as_recorded_in_the_classic_renderer() {
 fn a_wrapped_command_echo_keeps_the_recorded_background() {
     coloured_echoes("colour-full");
     coloured_echoes("colour-classic");
+}
+
+const OWN: &str = "terminal/own-tool-rows-120x40.json";
+
+/// A PreToolUse hook that holds a TaskStop call, then gives it the ID of the last background
+/// command the transcript names, which the mock cannot know when its queue is written.
+const HOLD_AND_FILL: &str = r#"input=$(cat)
+sleep 4
+transcript=$(printf '%s' "$input" | sed -e 's/.*"transcript_path": *"//' -e 's/".*//' -e 's/\\\\/\\/g')
+id=$(grep -o 'in background with ID: b[a-z0-9]*' "$(cygpath -u "$transcript")" | tail -n 1 | sed 's/.*ID: //')
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"task_id":"%s"}}}' "$id"
+"#;
+
+/// The rows of `screen` from the last prompt down.
+fn from_prompt(screen: &[String]) -> &[String] {
+    let prompt = |row: &String| row.starts_with("❯ Step ") || row.starts_with("you: Step ");
+    let at = screen.iter().rposition(prompt);
+    &screen[at.unwrap_or_else(|| panic!("no prompt in {screen:#?}"))..]
+}
+
+/// Compares the prompt and the call under it with the recorded frame `label`: every row down to
+/// the reply or the spinner, and no result or state that the frame does not have.
+fn assert_own_rows(capture: &Capture, recorded: &Json, label: &str, context: &str) {
+    let mut frame = vec![String::new(); 40];
+    for (at, text) in fixture_rows(&snapshot(recorded, label)["rows"], 120, "") {
+        frame[at] = text;
+    }
+    let ends = |row: &&String| !row.contains("-DONE") && !row.starts_with('{');
+    let label_row = |row: &str| row.trim_start().starts_with("{time}");
+    let mut want: Vec<&String> = from_prompt(&frame).iter().take_while(ends).collect();
+    while want
+        .last()
+        .is_some_and(|row| row.is_empty() || label_row(row))
+    {
+        want.pop();
+    }
+    assert!(want.len() > 1, "{context} {label}: no call recorded");
+    let screen: Vec<String> = (0..40).map(|at| row(capture.screen(label), at)).collect();
+    let got = from_prompt(&screen);
+    let shown: Vec<&String> = got.iter().take(want.len()).collect();
+    assert_eq!(shown, want, "{context} {label}: {got:#?}");
+    let next = got[want.len()].trim_start();
+    assert!(
+        !next.starts_with('⎿') && !["Running…", "Waiting…", "Done"].contains(&next),
+        "{context} {label}: {next:?} under the call"
+    );
+}
+
+/// Replays `name`, a variant of [`OWN`] that stops a task in its last prompt, in its renderer.
+fn replay_stop(name: &str) {
+    let fixture = common::fixture(OWN);
+    let recorded = variant(&fixture, name);
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    // An unknown task's ID stays as the recording gives it.
+    let stops = !name.ends_with("unknown");
+    let matcher = if stops { "TaskStop" } else { "none" };
+    let hook = probe.dir("harness").join("fill.sh");
+    fs::write(&hook, HOLD_AND_FILL).unwrap();
+    probe.write_settings(&recorded["settings"].to_text());
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(
+        ws.join(".ryuzi/settings.local.json"),
+        format!(
+            r#"{{"permissions":{{"allow":["Bash","TaskStop"]}},"hooks":{{"PreToolUse":[{{"matcher":"{matcher}","hooks":[{{"type":"command","command":"bash '{}'"}}]}}]}}}}"#,
+            forward(&hook)
+        ),
+    )
+    .unwrap();
+
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    args.push("--manual-ticks".into());
+    let mut replies = Vec::new();
+    for (index, reply) in fixture["scripts"][name].array().iter().enumerate() {
+        let script = match reply.get("toolUse") {
+            Some(call) => {
+                let id = call["id"].str();
+                let input = call["input"].to_text();
+                tool_use_script(&format!("msg_{id}"), id, call["name"].str(), &input)
+            }
+            None => {
+                let words = reply["text"]["text"].str();
+                replies.push(words.to_owned());
+                text_script(reply["text"]["id"].str(), words)
+            }
+        };
+        args.push("--queue-events".into());
+        args.push(queue(&probe, &format!("{name}-{index}"), script));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let tick = |n: usize| format!("{}/__mock/tick?n={n}", mock.base_url());
+
+    let reader = name.starts_with("reader-");
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    if stops {
+        steps.extend([
+            post("start-calls", &tick(12)),
+            text("start-type", "Step a1."),
+            keys("start-send", &["Enter"]),
+            wait_for("start-done", " · done "),
+        ]);
+    }
+    let tag = if stops { "a2" } else { "d1" };
+    steps.extend([
+        post("calls", &tick(6)),
+        text("type", &format!("Step {tag}.")),
+        keys("send", &["Enter"]),
+    ]);
+    if stops {
+        steps.push(wait_for(&format!("{tag}-running"), "Stop Task"));
+    }
+    let ended = if stops {
+        "sleep 120 · stopped"
+    } else {
+        "Error: No task found with ID: nothing9"
+    };
+    steps.extend([
+        wait_for_within(&format!("{tag}-active"), ended, 20_000),
+        post("release", &tick(6)),
+        wait_for(&format!("{tag}-done"), replies.last().unwrap()),
+        keys("open", &["Ctrl+O"]),
+        wait_for(&format!("{tag}-detail"), "Showing detailed transcript"),
+        keys("close", &["Ctrl+O"]),
+        wait_gone("closed", "Showing detailed transcript"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let mut launch = vec!["--permission-mode", "default"];
+    launch.extend(reader.then_some("--ax-screen-reader"));
+    let capture = probe.launch_with(
+        &launch,
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    let frames = ["running", "active", "done", "detail"];
+    for frame in frames.iter().filter(|frame| stops || **frame != "running") {
+        assert_own_rows(&capture, recorded, &format!("{tag}-{frame}"), name);
+    }
+}
+
+/// A TaskStop of a running command is named while it runs and says what it stopped (R79).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_stopped_command_has_its_own_rows_as_recorded() {
+    for name in ["stop", "classic-stop", "reader-stop"] {
+        replay_stop(name);
+    }
+}
+
+/// A TaskStop of a task that does not exist is named over its error (R79).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_failed_stop_has_its_own_rows_as_recorded() {
+    for name in ["unknown", "classic-unknown", "reader-unknown"] {
+        replay_stop(name);
+    }
 }

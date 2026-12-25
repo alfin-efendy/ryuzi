@@ -1,0 +1,3477 @@
+{
+  "case": "own-tool-rows-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "fd435c1f-2737-4f7d-a8d8-aa0cbd9b0e9d",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-25 (the host's clock) through the comparator harness (case files f02_127_cases.py and, for the variants commands, column and removed, f02_127_extra.py, label f02-127; the pin the smoke check printed: 22c67de30d21ccd5). Each run has its own home, profile, temporary directory and trusted workspace (ws, under the run folder). The profile is onboarded.",
+    "A PreToolUse hook that runs 'sleep 6' holds each TaskStop, EnterWorktree and ExitWorktree call that passes its input check: the '-running' snapshots are taken about 4 s after Enter. The '-active' snapshots are taken about 10 s after Enter, while the reply after the last call is held.",
+    "The cmd folder of Git for Windows is on the PATH. Where gitRepository is true, ws is a repository with one commit that holds sample.txt.",
+    "Run command: pwsh -NoProfile -File stock-run.ps1 -Dir stock/f02-127 -File driver/<case file> -Case <variant>. The comparator ran only against the loopback mock Provider and made no connection beyond 127.0.0.1."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "localSettings": {
+    "permissions": {
+      "allow": [
+        "Read",
+        "Bash",
+        "TaskStop",
+        "EnterWorktree",
+        "ExitWorktree"
+      ]
+    },
+    "hooks": {
+      "PreToolUse": [
+        {
+          "matcher": "TaskStop|EnterWorktree|ExitWorktree",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "sleep 6"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "workspaceFiles": {
+    "sample.txt": "alpha\nneedle one\nbeta\n"
+  },
+  "scripts": {
+    "stop": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_a1",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 120",
+            "description": "Wait in the background",
+            "run_in_background": true
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_a1",
+          "text": "STARTED-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_a2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "{backgroundId}"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_a2",
+          "text": "STOPPED-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "classic-stop": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_a1",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 120",
+            "description": "Wait in the background",
+            "run_in_background": true
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_a1",
+          "text": "STARTED-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_a2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "{backgroundId}"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_a2",
+          "text": "STOPPED-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "reader-stop": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_a1",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 120",
+            "description": "Wait in the background",
+            "run_in_background": true
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_a1",
+          "text": "STARTED-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_a2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "{backgroundId}"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_a2",
+          "text": "STOPPED-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "commands": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_i1",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30",
+            "description": "Wait in the background",
+            "run_in_background": true
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_i1",
+          "text": "FIRST-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_i2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "{backgroundId}"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_i2",
+          "text": "LONG-DONE"
+        },
+        "heldMs": 11000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_i3",
+          "name": "Bash",
+          "input": {
+            "command": "echo one\necho two\nsleep 120",
+            "description": "Wait in the background",
+            "run_in_background": true
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_i3",
+          "text": "SECOND-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_i4",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "{backgroundId}"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_i4",
+          "text": "LINES-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "column": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_k1",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cc dd",
+            "description": "Wait in the background",
+            "run_in_background": true
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_k1",
+          "text": "FIRST-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_k2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "{backgroundId}"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_k2",
+          "text": "COLUMN-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "worktree": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_b1",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_b1",
+          "text": "ENTERED-DONE"
+        },
+        "heldMs": 11000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_b2",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_b2",
+          "text": "LEFT-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "classic-worktree": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_b1",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_b1",
+          "text": "ENTERED-DONE"
+        },
+        "heldMs": 11000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_b2",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_b2",
+          "text": "LEFT-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "reader-worktree": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_b1",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_b1",
+          "text": "ENTERED-DONE"
+        },
+        "heldMs": 11000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_b2",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_b2",
+          "text": "LEFT-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "removed": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_h1",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_h1",
+          "text": "READY-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_h2",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "remove"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_h2",
+          "text": "REMOVED-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "again": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_c1",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_c2",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_c1",
+          "text": "READY-DONE"
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_c3",
+          "name": "EnterWorktree",
+          "input": {
+            "path": "{workspace}\\.claude\\worktrees\\probe"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_c2",
+          "text": "BACK-DONE"
+        },
+        "heldMs": 11000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_c4",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "remove"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_c3",
+          "text": "REMOVED-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "unknown": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_d1",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_d1",
+          "text": "UNKNOWN-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "classic-unknown": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_d1",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_d1",
+          "text": "UNKNOWN-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "reader-unknown": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_d1",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_d1",
+          "text": "UNKNOWN-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "outside": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_e1",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_e1",
+          "text": "OUTSIDE-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "between": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_f1",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_f2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_f3",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_f1",
+          "text": "BETWEEN-DONE"
+        },
+        "heldMs": 11000
+      }
+    ],
+    "between-worktree": [
+      {
+        "toolUse": {
+          "id": "toolu_f02127_g1",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_g2",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_g3",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_g1",
+          "text": "INSIDE-DONE"
+        },
+        "heldMs": 11000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_g4",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_g5",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02127_g6",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02127_g2",
+          "text": "OUT-DONE"
+        },
+        "heldMs": 11000
+      }
+    ]
+  },
+  "expected": {
+    "titles": "TaskStop is '● Stop Task'. EnterWorktree is '● Creating worktree({name})', or '● Entering worktree({path})' with a path. ExitWorktree is '● Exiting worktree' for keep and '● Cleaning up worktree' for remove. The row stands alone while the call runs, its mark steady (a further case, mark, took it eight times about 0.3 s apart).",
+    "results": "A stopped command shows '{command} · stopped', cut to two lines and 160 characters with '…', and whole in the detailed transcript; its rows are broken at 110 cells. EnterWorktree shows 'Switched to worktree on branch {branch}' and the path. ExitWorktree shows 'Kept worktree (branch {branch})' or 'Removed worktree (branch {branch})' and 'Returned to {directory}'.",
+    "errors": "A failed call shows 'Error: ' and the whole error under its row, live and in the detailed transcript.",
+    "groups": "Such a call ends the group before it; the calls after it start a new one.",
+    "classic": "The classic renderer draws the same rows.",
+    "reader": "The screen-reader mode reads 'tool: {title}', or 'tool error: {title}' for a failed call, with a space before the parenthesis, and the result's lines without their indent. While the call runs its line stands alone."
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the header rows (not compared)"
+    }
+  },
+  "normalizations": [
+    "<run> is the run folder, whose length is runLength: a row that holds it may be broken by that length. The screen spells it with backslashes. {workspace} in an input is the run's working folder. {backgroundId} is the background command's random ID.",
+    "The fullscreen variants list every row from 6 to 34 that is not blank, the classic ones from 5 and the reader ones from 3 to 39, zero-based, trailing spaces removed; a row not listed is blank.",
+    "{blink} is a running row's blinking mark, '● ' or two spaces. {tip} is the randomly chosen tip. {spinner} is the spinner row with its random verb and counters. {pastVerb}, {seconds} and {clock} are the completion row's random verb, elapsed seconds and local time; {time} the local time of the detailed transcript's model label.",
+    "toolResults content is the comparator's own prose to the Model. The start of a background command is cut after its first sentence; the schema text appended to an input error is cut."
+  ],
+  "coverage": "One run of each variant is kept, without colours (NO_COLOR is set). Not recorded: a frame in which one of the three tools itself runs, after its hook, and one while its block streams; a stopped agent, workflow, monitor or tool server's call; a detached worktree, which has no branch; a call the user is asked about, rejects or interrupts, or that a rule or a hook denies; an input the tool's schema refuses; EnterWorktree outside a repository, by path and between two reads, a long command and the removal, in the classic renderer and the screen-reader mode; a reopened Session; the focus view; and every size but 120x40.",
+  "variants": [
+    {
+      "variant": "stop",
+      "run": "f02-127/stop/run-1",
+      "runLength": 61,
+      "renderer": "fullscreen",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_a1",
+          "is_error": false,
+          "content": "Command running in background with ID: {backgroundId}."
+        },
+        {
+          "tool_use_id": "toolu_f02127_a2",
+          "is_error": false,
+          "content": "{\"message\":\"Successfully stopped task: {backgroundId} (sleep 120)\",\"task_id\":\"{backgroundId}\",\"task_type\":\"local_bash\",\"command\":\"sleep 120\"}"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "a1-done"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "  Ran 1 shell command",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-running"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "  Ran 1 shell command",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Stop Task",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-active"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "  Ran 1 shell command",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 · stopped",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-done"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "  Ran 1 shell command",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 · stopped",
+            "19": "● STOPPED-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "● Bash(sleep 120)",
+            "9": "  ⎿  Running in the background (↓ to manage)",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● STARTED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step a2.",
+            "18": "● Stop Task",
+            "19": "  ⎿  sleep 120 · stopped",
+            "21": "                                                                                               {time} claude-opus-5-5",
+            "22": "● STOPPED-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-stop",
+      "run": "f02-127/classic-stop/run-1",
+      "runLength": 69,
+      "renderer": "classic",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_a1",
+          "is_error": false,
+          "content": "Command running in background with ID: {backgroundId}."
+        },
+        {
+          "tool_use_id": "toolu_f02127_a2",
+          "is_error": false,
+          "content": "{\"message\":\"Successfully stopped task: {backgroundId} (sleep 120)\",\"task_id\":\"{backgroundId}\",\"task_type\":\"local_bash\",\"command\":\"sleep 120\"}"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "a1-done"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● Bash(sleep 120)",
+            "8": "  ⎿  Running in the background (↓ to manage)",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage                                           ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-running"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● Bash(sleep 120)",
+            "8": "  ⎿  Running in the background (↓ to manage)",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Stop Task",
+            "18": "{spinner}",
+            "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "21": "❯",
+            "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "23": "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-active"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● Bash(sleep 120)",
+            "8": "  ⎿  Running in the background (↓ to manage)",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 · stopped",
+            "19": "{spinner}",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 19,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-done"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● Bash(sleep 120)",
+            "8": "  ⎿  Running in the background (↓ to manage)",
+            "10": "● STARTED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 · stopped",
+            "19": "● STOPPED-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "❯",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 26,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● Bash(sleep 120)",
+            "8": "  ⎿  Running in the background (↓ to manage)",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● STARTED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step a2.",
+            "17": "● Stop Task",
+            "18": "  ⎿  sleep 120 · stopped",
+            "20": "                                                                                               {time} claude-opus-5-5",
+            "21": "● STOPPED-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 26,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "reader-stop",
+      "run": "f02-127/reader-stop/run-1",
+      "runLength": 68,
+      "renderer": "reader",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_a1",
+          "is_error": false,
+          "content": "Command running in background with ID: {backgroundId}."
+        },
+        {
+          "tool_use_id": "toolu_f02127_a2",
+          "is_error": false,
+          "content": "{\"message\":\"Successfully stopped task: {backgroundId} (sleep 120)\",\"task_id\":\"{backgroundId}\",\"task_type\":\"local_bash\",\"command\":\"sleep 120\"}"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "a1-done"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step a1.",
+            "5": "tool: Bash (sleep 120)",
+            "6": "Running in the background (↓ to manage)",
+            "7": "claude: STARTED-DONE",
+            "8": "{pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+            "9": "manual mode on  ·  1 shell  ·  ↓ to manage",
+            "10": "effort: medium · /effort",
+            "11": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 11,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "a2-running"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step a1.",
+            "5": "tool: Bash (sleep 120)",
+            "6": "Running in the background (↓ to manage)",
+            "7": "claude: STARTED-DONE",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: Step a2.",
+            "10": "tool: Stop Task",
+            "11": "{spinner}",
+            "12": "{tip}",
+            "13": "manual mode on  ·  1 shell  ·  esc to interrupt · ↓ to manage",
+            "14": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "a2-active"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step a1.",
+            "5": "tool: Bash (sleep 120)",
+            "6": "Running in the background (↓ to manage)",
+            "7": "claude: STARTED-DONE",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: Step a2.",
+            "10": "tool: Stop Task",
+            "11": "sleep 120 · stopped",
+            "12": "{spinner}",
+            "13": "{tip}",
+            "14": "manual mode on  ·  esc to interrupt",
+            "15": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 15,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "a2-done"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step a1.",
+            "5": "tool: Bash (sleep 120)",
+            "6": "Running in the background (↓ to manage)",
+            "7": "claude: STARTED-DONE",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: Step a2.",
+            "10": "tool: Stop Task",
+            "11": "sleep 120 · stopped",
+            "12": "claude: STOPPED-DONE",
+            "13": "{pastVerb} for {seconds}s · done {clock}",
+            "14": "manual mode on",
+            "15": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 15,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "a2-detail"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step a1.",
+            "5": "tool: Bash (sleep 120)",
+            "6": "Running in the background (↓ to manage)",
+            "7": "{time} claude-opus-5-5",
+            "8": "claude: STARTED-DONE",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "you: Step a2.",
+            "11": "tool: Stop Task",
+            "12": "sleep 120 · stopped",
+            "13": "{time} claude-opus-5-5",
+            "14": "claude: STOPPED-DONE",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+          },
+          "cursor": {
+            "col": 75,
+            "pendingWrap": false,
+            "row": 16,
+            "visible": true
+          }
+        }
+      ]
+    },
+    {
+      "variant": "commands",
+      "run": "f02-127/commands/run-1",
+      "runLength": 65,
+      "renderer": "fullscreen",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_i1",
+          "is_error": false,
+          "content": "Command running in background with ID: {backgroundId}."
+        },
+        {
+          "tool_use_id": "toolu_f02127_i2",
+          "is_error": false,
+          "content": "{\"message\":\"Successfully stopped task: {backgroundId} (sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30)\",\"task_id\":\"{backgroundId}\",\"task_type\":\"local_bash\",\"command\":\"sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30\"}"
+        },
+        {
+          "tool_use_id": "toolu_f02127_i3",
+          "is_error": false,
+          "content": "Command running in background with ID: {backgroundId}."
+        },
+        {
+          "tool_use_id": "toolu_f02127_i4",
+          "is_error": false,
+          "content": "{\"message\":\"Successfully stopped task: {backgroundId} (echo one\\necho two\\nsleep 120)\",\"task_id\":\"{backgroundId}\",\"task_type\":\"local_bash\",\"command\":\"echo one\\necho two\\nsleep 120\"}"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "i1-done"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-running"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step i2.",
+            "16": "● Stop Task",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 40,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-active"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step i2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "18": "     word15 word16 word17 word18 word19 word20 word21 w… · stopped",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 30,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-done"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step i2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "18": "     word15 word16 word17 word18 word19 word20 word21 w… · stopped",
+            "20": "● LONG-DONE",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "● Bash(sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "9": "      word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30)",
+            "10": "  ⎿  Running in the background (↓ to manage)",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● FIRST-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step i2.",
+            "19": "● Stop Task",
+            "20": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "21": "     word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29",
+            "22": "     word30 · stopped",
+            "24": "                                                                                               {time} claude-opus-5-5",
+            "25": "● LONG-DONE",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i3-done"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step i2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "18": "     word15 word16 word17 word18 word19 word20 word21 w… · stopped",
+            "20": "● LONG-DONE",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "❯ Step i3.",
+            "26": "  Ran 1 shell command",
+            "28": "● SECOND-DONE",
+            "30": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-running"
+          ],
+          "rows": {
+            "7": "● FIRST-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step i2.",
+            "13": "● Stop Task",
+            "14": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "15": "     word15 word16 word17 word18 word19 word20 word21 w… · stopped",
+            "17": "● LONG-DONE",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "21": "❯ Step i3.",
+            "23": "  Ran 1 shell command",
+            "25": "● SECOND-DONE",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "29": "❯ Step i4.",
+            "31": "● Stop Task",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 43,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-active"
+          ],
+          "rows": {
+            "7": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "9": "❯ Step i2.",
+            "11": "● Stop Task",
+            "12": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "13": "     word15 word16 word17 word18 word19 word20 word21 w… · stopped",
+            "15": "● LONG-DONE",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "19": "❯ Step i3.",
+            "21": "  Ran 1 shell command",
+            "23": "● SECOND-DONE",
+            "25": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "27": "❯ Step i4.",
+            "29": "● Stop Task",
+            "30": "  ⎿  echo one",
+            "31": "     echo two… · stopped",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-done"
+          ],
+          "rows": {
+            "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "8": "❯ Step i2.",
+            "10": "● Stop Task",
+            "11": "  ⎿  sleep 120 # word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14",
+            "12": "     word15 word16 word17 word18 word19 word20 word21 w… · stopped",
+            "14": "● LONG-DONE",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "18": "❯ Step i3.",
+            "20": "  Ran 1 shell command",
+            "22": "● SECOND-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "26": "❯ Step i4.",
+            "28": "● Stop Task",
+            "29": "  ⎿  echo one",
+            "30": "     echo two… · stopped",
+            "32": "● LINES-DONE",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-detail"
+          ],
+          "rows": {
+            "6": "     word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29",
+            "7": "     word30 · stopped",
+            "9": "                                                                                               {time} claude-opus-5-5",
+            "10": "● LONG-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step i3.",
+            "16": "● Bash(echo one",
+            "17": "      echo two",
+            "18": "      sleep 120)",
+            "19": "  ⎿  Running in the background (↓ to manage)",
+            "21": "                                                                                               {time} claude-opus-5-5",
+            "22": "● SECOND-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "26": "❯ Step i4.",
+            "28": "● Stop Task",
+            "29": "  ⎿  echo one",
+            "30": "     echo two",
+            "31": "     sleep 120 · stopped",
+            "33": "                                                                                               {time} claude-opus-5-5",
+            "34": "● LINES-DONE"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "column",
+      "run": "f02-127/column/run-1",
+      "runLength": 63,
+      "renderer": "fullscreen",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_k1",
+          "is_error": false,
+          "content": "Command running in background with ID: {backgroundId}."
+        },
+        {
+          "tool_use_id": "toolu_f02127_k2",
+          "is_error": false,
+          "content": "{\"message\":\"Successfully stopped task: {backgroundId} (sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cc dd)\",\"task_id\":\"{backgroundId}\",\"task_type\":\"local_bash\",\"command\":\"sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cc dd\"}"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "k1-done"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-running"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step k2.",
+            "16": "● Stop Task",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-active"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step k2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "18": "     cc dd · stopped",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-done"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Ran 1 shell command",
+            "10": "● FIRST-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step k2.",
+            "16": "● Stop Task",
+            "17": "  ⎿  sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "18": "     cc dd · stopped",
+            "20": "● COLUMN-DONE",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "● Bash(sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cc",
+            "9": "      dd)",
+            "10": "  ⎿  Running in the background (↓ to manage)",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● FIRST-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step k2.",
+            "19": "● Stop Task",
+            "20": "  ⎿  sleep 120 # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "21": "     cc dd · stopped",
+            "23": "                                                                                               {time} claude-opus-5-5",
+            "24": "● COLUMN-DONE",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "worktree",
+      "run": "f02-127/worktree/run-1",
+      "runLength": 65,
+      "renderer": "fullscreen",
+      "gitRepository": true,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_b1",
+          "is_error": false,
+          "content": "Created worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_b2",
+          "is_error": false,
+          "content": "Exited worktree. Your work is preserved at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. Session is now back in “<run>\\ws”."
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "b1-running"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-active"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 33,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-done"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● ENTERED-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-running"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step b2.",
+            "18": "● Exiting worktree",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-active"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step b2.",
+            "18": "● Exiting worktree",
+            "19": "  ⎿  Kept worktree (branch worktree-probe)",
+            "20": "     Returned to <run>\\ws",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-done"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step b2.",
+            "18": "● Exiting worktree",
+            "19": "  ⎿  Kept worktree (branch worktree-probe)",
+            "20": "     Returned to <run>\\ws",
+            "22": "● LEFT-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● ENTERED-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step b2.",
+            "19": "● Exiting worktree",
+            "20": "  ⎿  Kept worktree (branch worktree-probe)",
+            "21": "     Returned to <run>\\ws",
+            "23": "                                                                                               {time} claude-opus-5-5",
+            "24": "● LEFT-DONE",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-worktree",
+      "run": "f02-127/classic-worktree/run-1",
+      "runLength": 73,
+      "renderer": "classic",
+      "gitRepository": true,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_b1",
+          "is_error": false,
+          "content": "Created worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_b2",
+          "is_error": false,
+          "content": "Exited worktree. Your work is preserved at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. Session is now back in “<run>\\ws”."
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "b1-running"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "9": "{spinner}",
+            "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "12": "❯",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 9,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-active"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "{spinner}",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "❯",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 39,
+            "pendingWrap": false,
+            "row": 11,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-done"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "● ENTERED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "❯",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 19,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-running"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "● ENTERED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step b2.",
+            "17": "● Exiting worktree",
+            "19": "{spinner}",
+            "20": "{tip}",
+            "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "23": "❯",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 19,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-active"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "● ENTERED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step b2.",
+            "17": "● Exiting worktree",
+            "18": "  ⎿  Kept worktree (branch worktree-probe)",
+            "19": "     Returned to <run>\\ws",
+            "21": "{spinner}",
+            "22": "{tip}",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "❯",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 21,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-done"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "● ENTERED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step b2.",
+            "17": "● Exiting worktree",
+            "18": "  ⎿  Kept worktree (branch worktree-probe)",
+            "19": "     Returned to <run>\\ws",
+            "21": "● LEFT-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "❯",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 28,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● Creating worktree(probe)",
+            "8": "  ⎿  Switched to worktree on branch worktree-probe",
+            "9": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step b2.",
+            "18": "● Exiting worktree",
+            "19": "  ⎿  Kept worktree (branch worktree-probe)",
+            "20": "     Returned to <run>\\ws",
+            "22": "                                                                                               {time} claude-opus-5-5",
+            "23": "● LEFT-DONE",
+            "25": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 28,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "reader-worktree",
+      "run": "f02-127/reader-worktree/run-1",
+      "runLength": 72,
+      "renderer": "reader",
+      "gitRepository": true,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_b1",
+          "is_error": false,
+          "content": "Created worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_b2",
+          "is_error": false,
+          "content": "Exited worktree. Your work is preserved at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. Session is now back in “<run>\\ws”."
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "b1-running"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "{spinner}",
+            "7": "manual mode on  ·  esc to interrupt",
+            "8": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 8,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b1-active"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "{spinner}",
+            "9": "manual mode on  ·  esc to interrupt",
+            "10": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b1-done"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "claude: ENTERED-DONE",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "manual mode on",
+            "11": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 11,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b1-detail"
+          ],
+          "rows": {
+            "3": "~\\ws\\.claude\\worktrees\\probe",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "{time} claude-opus-5-5",
+            "9": "claude: ENTERED-DONE",
+            "10": "{pastVerb} for {seconds}s · done {clock}",
+            "11": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+          },
+          "cursor": {
+            "col": 75,
+            "pendingWrap": false,
+            "row": 11,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b2-running"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "claude: ENTERED-DONE",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "you: Step b2.",
+            "11": "tool: Exiting worktree",
+            "12": "{spinner}",
+            "13": "{tip}",
+            "14": "manual mode on  ·  esc to interrupt",
+            "15": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 15,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b2-active"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "claude: ENTERED-DONE",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "you: Step b2.",
+            "11": "tool: Exiting worktree",
+            "12": "Kept worktree (branch worktree-probe)",
+            "13": "Returned to <run>\\ws",
+            "14": "{spinner}",
+            "15": "{tip}",
+            "16": "manual mode on  ·  esc to interrupt",
+            "17": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b2-done"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "claude: ENTERED-DONE",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "you: Step b2.",
+            "11": "tool: Exiting worktree",
+            "12": "Kept worktree (branch worktree-probe)",
+            "13": "Returned to <run>\\ws",
+            "14": "claude: LEFT-DONE",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "manual mode on",
+            "17": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "b2-detail"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step b1.",
+            "5": "tool: Creating worktree (probe)",
+            "6": "Switched to worktree on branch worktree-probe",
+            "7": "<run>\\ws\\.claude\\worktrees\\probe",
+            "8": "{time} claude-opus-5-5",
+            "9": "claude: ENTERED-DONE",
+            "10": "{pastVerb} for {seconds}s · done {clock}",
+            "11": "you: Step b2.",
+            "12": "tool: Exiting worktree",
+            "13": "Kept worktree (branch worktree-probe)",
+            "14": "Returned to <run>\\ws",
+            "15": "{time} claude-opus-5-5",
+            "16": "claude: LEFT-DONE",
+            "17": "{pastVerb} for {seconds}s · done {clock}",
+            "18": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+          },
+          "cursor": {
+            "col": 75,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": true
+          }
+        }
+      ]
+    },
+    {
+      "variant": "removed",
+      "run": "f02-127/removed/run-1",
+      "runLength": 64,
+      "renderer": "fullscreen",
+      "gitRepository": true,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_h1",
+          "is_error": false,
+          "content": "Created worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_h2",
+          "is_error": false,
+          "content": "Exited and removed worktree at “<run>\\ws\\.claude\\worktrees\\probe”. Session is now back in “<run>\\ws”."
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "h1-done"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● READY-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-running"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● READY-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step h2.",
+            "18": "● Cleaning up worktree",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-active"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● READY-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step h2.",
+            "18": "● Cleaning up worktree",
+            "19": "  ⎿  Removed worktree (branch worktree-probe)",
+            "20": "     Returned to <run>\\ws",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 30,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-done"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● READY-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step h2.",
+            "18": "● Cleaning up worktree",
+            "19": "  ⎿  Removed worktree (branch worktree-probe)",
+            "20": "     Returned to <run>\\ws",
+            "22": "● REMOVED-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● READY-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step h2.",
+            "19": "● Cleaning up worktree",
+            "20": "  ⎿  Removed worktree (branch worktree-probe)",
+            "21": "     Returned to <run>\\ws",
+            "23": "                                                                                               {time} claude-opus-5-5",
+            "24": "● REMOVED-DONE",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "again",
+      "run": "f02-127/again/run-1",
+      "runLength": 62,
+      "renderer": "fullscreen",
+      "gitRepository": true,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_c1",
+          "is_error": false,
+          "content": "Created worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_c2",
+          "is_error": false,
+          "content": "Exited worktree. Your work is preserved at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. Session is now back in “<run>\\ws”."
+        },
+        {
+          "tool_use_id": "toolu_f02127_c3",
+          "is_error": false,
+          "content": "Entered worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_c4",
+          "is_error": true,
+          "content": "<tool_use_error>This session is not the owner of the worktree at “<run>\\ws\\.claude\\worktrees\\probe” — it either entered a pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to “<run>\\ws”. If no other session is using it, remove it yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner.</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "c1-done"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-probe)",
+            "14": "     Returned to <run>\\ws",
+            "16": "● READY-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-running"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-probe)",
+            "14": "     Returned to <run>\\ws",
+            "16": "● READY-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step c2.",
+            "22": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 42,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-active"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-probe)",
+            "14": "     Returned to <run>\\ws",
+            "16": "● READY-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step c2.",
+            "22": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "23": "  ⎿  Switched to worktree on branch worktree-probe",
+            "24": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 32,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-done"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-probe)",
+            "14": "     Returned to <run>\\ws",
+            "16": "● READY-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step c2.",
+            "22": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "23": "  ⎿  Switched to worktree on branch worktree-probe",
+            "24": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "26": "● BACK-DONE",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Switched to worktree on branch worktree-probe",
+            "10": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-probe)",
+            "14": "     Returned to <run>\\ws",
+            "16": "                                                                                               {time} claude-opus-5-5",
+            "17": "● READY-DONE",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "21": "❯ Step c2.",
+            "23": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "24": "  ⎿  Switched to worktree on branch worktree-probe",
+            "25": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "27": "                                                                                               {time} claude-opus-5-5",
+            "28": "● BACK-DONE",
+            "30": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-running"
+          ],
+          "rows": {
+            "6": "  ⎿  Kept worktree (branch worktree-probe)",
+            "7": "     Returned to <run>\\ws",
+            "9": "● READY-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step c2.",
+            "15": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "16": "  ⎿  Switched to worktree on branch worktree-probe",
+            "17": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "19": "● BACK-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ Step c3.",
+            "25": "● Cleaning up worktree",
+            "26": "  ⎿  Error: This session is not the owner of the worktree at",
+            "27": "     “<run>\\ws\\.claude\\worktrees\\probe” — it either entered a",
+            "28": "     pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running",
+            "29": "     Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to",
+            "30": "     “<run>\\ws”. If no other session is using it, remove it",
+            "31": "     yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner.",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 16,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-active"
+          ],
+          "rows": {
+            "6": "  ⎿  Kept worktree (branch worktree-probe)",
+            "7": "     Returned to <run>\\ws",
+            "9": "● READY-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step c2.",
+            "15": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "16": "  ⎿  Switched to worktree on branch worktree-probe",
+            "17": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "19": "● BACK-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ Step c3.",
+            "25": "● Cleaning up worktree",
+            "26": "  ⎿  Error: This session is not the owner of the worktree at",
+            "27": "     “<run>\\ws\\.claude\\worktrees\\probe” — it either entered a",
+            "28": "     pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running",
+            "29": "     Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to",
+            "30": "     “<run>\\ws”. If no other session is using it, remove it",
+            "31": "     yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner.",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-done"
+          ],
+          "rows": {
+            "6": "     Returned to <run>\\ws",
+            "8": "● READY-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step c2.",
+            "14": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "15": "  ⎿  Switched to worktree on branch worktree-probe",
+            "16": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "18": "● BACK-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "22": "❯ Step c3.",
+            "24": "● Cleaning up worktree",
+            "25": "  ⎿  Error: This session is not the owner of the worktree at",
+            "26": "     “<run>\\ws\\.claude\\worktrees\\probe” — it either entered a",
+            "27": "     pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running",
+            "28": "     Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to",
+            "29": "     “<run>\\ws”. If no other session is using it, remove it",
+            "30": "     yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner.",
+            "32": "● REMOVED-DONE",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-detail"
+          ],
+          "rows": {
+            "7": "                                                                                               {time} claude-opus-5-5",
+            "8": "● READY-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step c2.",
+            "14": "● Entering worktree(<run>\\ws\\.claude\\worktrees\\probe)",
+            "15": "  ⎿  Switched to worktree on branch worktree-probe",
+            "16": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "18": "                                                                                               {time} claude-opus-5-5",
+            "19": "● BACK-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ Step c3.",
+            "25": "● Cleaning up worktree",
+            "26": "  ⎿  Error: This session is not the owner of the worktree at",
+            "27": "     “<run>\\ws\\.claude\\worktrees\\probe” — it either entered a",
+            "28": "     pre-existing worktree via EnterWorktree({path}) or resumed into a checkout whose liveness lock another running",
+            "29": "     Claude Code session still holds — so this tool will not remove it. Use action: \"keep\" to return to",
+            "30": "     “<run>\\ws”. If no other session is using it, remove it",
+            "31": "     yourself with `git worktree remove`; while a live session's lock is present, git will refuse and name the owner.",
+            "33": "                                                                                               {time} claude-opus-5-5",
+            "34": "● REMOVED-DONE"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "unknown",
+      "run": "f02-127/unknown/run-1",
+      "runLength": 64,
+      "renderer": "fullscreen",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_d1",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing9</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "d1-running"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 14,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-active"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-done"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● UNKNOWN-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-unknown",
+      "run": "f02-127/classic-unknown/run-1",
+      "runLength": 72,
+      "renderer": "classic",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_d1",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing9</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "d1-running"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Stop Task",
+            "8": "  ⎿  Error: No task found with ID: nothing9",
+            "10": "{spinner}",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "❯",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-active"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Stop Task",
+            "8": "  ⎿  Error: No task found with ID: nothing9",
+            "10": "{spinner}",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "❯",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 31,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-done"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Stop Task",
+            "8": "  ⎿  Error: No task found with ID: nothing9",
+            "10": "● UNKNOWN-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Stop Task",
+            "8": "  ⎿  Error: No task found with ID: nothing9",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "reader-unknown",
+      "run": "f02-127/reader-unknown/run-1",
+      "runLength": 71,
+      "renderer": "reader",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_d1",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing9</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "d1-running"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step d1.",
+            "5": "tool error: Stop Task",
+            "6": "Error: No task found with ID: nothing9",
+            "7": "{spinner}",
+            "8": "manual mode on  ·  esc to interrupt",
+            "9": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 9,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "d1-active"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step d1.",
+            "5": "tool error: Stop Task",
+            "6": "Error: No task found with ID: nothing9",
+            "7": "{spinner}",
+            "8": "manual mode on  ·  esc to interrupt",
+            "9": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 9,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "d1-done"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step d1.",
+            "5": "tool error: Stop Task",
+            "6": "Error: No task found with ID: nothing9",
+            "7": "claude: UNKNOWN-DONE",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "manual mode on",
+            "10": "$"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": true
+          }
+        },
+        {
+          "labels": [
+            "d1-detail"
+          ],
+          "rows": {
+            "3": "~\\ws",
+            "4": "you: Step d1.",
+            "5": "tool error: Stop Task",
+            "6": "Error: No task found with ID: nothing9",
+            "7": "{time} claude-opus-5-5",
+            "8": "claude: UNKNOWN-DONE",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all verbose"
+          },
+          "cursor": {
+            "col": 75,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": true
+          }
+        }
+      ]
+    },
+    {
+      "variant": "outside",
+      "run": "f02-127/outside/run-1",
+      "runLength": 64,
+      "renderer": "fullscreen",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_e1",
+          "is_error": true,
+          "content": "Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems."
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "e1-running"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "8": "● Creating worktree(probe)",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-active"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Error: Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure",
+            "10": "     WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 30,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-done"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Error: Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure",
+            "10": "     WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+            "12": "● OUTSIDE-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "8": "● Creating worktree(probe)",
+            "9": "  ⎿  Error: Cannot create a worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure",
+            "10": "     WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● OUTSIDE-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "between",
+      "run": "f02-127/between/run-1",
+      "runLength": 64,
+      "renderer": "fullscreen",
+      "gitRepository": false,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_f1",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02127_f2",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing9</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02127_f3",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "f1-running"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "  Read 1 file",
+            "10": "● Stop Task",
+            "11": "  ⎿  Error: No task found with ID: nothing9",
+            "13": "{blink}Reading 1 file…",
+            "14": "  ⎿  sample.txt",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 16,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-active"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "  Read 1 file",
+            "10": "● Stop Task",
+            "11": "  ⎿  Error: No task found with ID: nothing9",
+            "13": "{blink}Reading 1 file…",
+            "14": "  ⎿  sample.txt",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 33,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-done"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "  Read 1 file",
+            "10": "● Stop Task",
+            "11": "  ⎿  Error: No task found with ID: nothing9",
+            "13": "  Read 1 file",
+            "15": "● BETWEEN-DONE",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Read(<run>\\ws\\sample.txt)",
+            "9": "  ⎿  Read 3 lines",
+            "11": "● Stop Task",
+            "12": "  ⎿  Error: No task found with ID: nothing9",
+            "14": "● Read(<run>\\ws\\sample.txt)",
+            "15": "  ⎿  Read 3 lines",
+            "17": "                                                                                               {time} claude-opus-5-5",
+            "18": "● BETWEEN-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "between-worktree",
+      "run": "f02-127/between-worktree/run-1",
+      "runLength": 73,
+      "renderer": "fullscreen",
+      "gitRepository": true,
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02127_g1",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02127_g2",
+          "is_error": false,
+          "content": "Created worktree at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        {
+          "tool_use_id": "toolu_f02127_g3",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02127_g4",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02127_g5",
+          "is_error": false,
+          "content": "Exited worktree. Your work is preserved at “<run>\\ws\\.claude\\worktrees\\probe” on branch “worktree-probe”. Session is now back in “<run>\\ws”."
+        },
+        {
+          "tool_use_id": "toolu_f02127_g6",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "g1-running"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "  Read 1 file",
+            "10": "● Creating worktree(probe)",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 43,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g1-active"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "  Read 1 file",
+            "10": "● Creating worktree(probe)",
+            "11": "  ⎿  Switched to worktree on branch worktree-probe",
+            "12": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "14": "{blink}Reading ~\\ws\\sample.txt",
+            "15": "  ⎿  ~\\ws\\sample.txt",
+            "34": "{spinner}"
+          },
+          "cursor": {
+            "col": 34,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g1-done"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "  Read 1 file",
+            "10": "● Creating worktree(probe)",
+            "11": "  ⎿  Switched to worktree on branch worktree-probe",
+            "12": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "14": "  Read 1 file",
+            "16": "● INSIDE-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "● Read(<run>\\ws\\sample.txt)",
+            "9": "  ⎿  Read 3 lines",
+            "11": "● Creating worktree(probe)",
+            "12": "  ⎿  Switched to worktree on branch worktree-probe",
+            "13": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "15": "● Read(<run>\\ws\\sample.txt)",
+            "16": "  ⎿  Read 3 lines",
+            "18": "                                                                                               {time} claude-opus-5-5",
+            "19": "● INSIDE-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-running"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "  Read 1 file",
+            "10": "● Creating worktree(probe)",
+            "11": "  ⎿  Switched to worktree on branch worktree-probe",
+            "12": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "14": "  Read 1 file",
+            "16": "● INSIDE-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step g2.",
+            "22": "  Read 1 file",
+            "24": "● Exiting worktree",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 40,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-active"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "  Read 1 file",
+            "10": "● Creating worktree(probe)",
+            "11": "  ⎿  Switched to worktree on branch worktree-probe",
+            "12": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "14": "  Read 1 file",
+            "16": "● INSIDE-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step g2.",
+            "22": "  Read 1 file",
+            "24": "● Exiting worktree",
+            "25": "  ⎿  Kept worktree (branch worktree-probe)",
+            "26": "     Returned to <run>\\ws",
+            "28": "{blink}Reading sample.txt",
+            "29": "  ⎿  sample.txt",
+            "33": "{spinner}",
+            "34": "{tip}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-done"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "  Read 1 file",
+            "10": "● Creating worktree(probe)",
+            "11": "  ⎿  Switched to worktree on branch worktree-probe",
+            "12": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "14": "  Read 1 file",
+            "16": "● INSIDE-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step g2.",
+            "22": "  Read 1 file",
+            "24": "● Exiting worktree",
+            "25": "  ⎿  Kept worktree (branch worktree-probe)",
+            "26": "     Returned to <run>\\ws",
+            "28": "  Read 1 file",
+            "30": "● OUT-DONE",
+            "32": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-detail"
+          ],
+          "rows": {
+            "6": "● Read(<run>\\ws\\sample.txt)",
+            "7": "  ⎿  Read 3 lines",
+            "9": "● Creating worktree(probe)",
+            "10": "  ⎿  Switched to worktree on branch worktree-probe",
+            "11": "     <run>\\ws\\.claude\\worktrees\\probe",
+            "13": "● Read(<run>\\ws\\sample.txt)",
+            "14": "  ⎿  Read 3 lines",
+            "16": "                                                                                               {time} claude-opus-5-5",
+            "17": "● INSIDE-DONE",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "21": "❯ Step g2.",
+            "23": "● Read(<run>\\ws\\sample.txt)",
+            "24": "  ⎿  Read 3 lines",
+            "26": "● Exiting worktree",
+            "27": "  ⎿  Kept worktree (branch worktree-probe)",
+            "28": "     Returned to <run>\\ws",
+            "30": "● Read(<run>\\ws\\sample.txt)",
+            "31": "  ⎿  Read 3 lines",
+            "33": "                                                                                               {time} claude-opus-5-5",
+            "34": "● OUT-DONE"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -197,14 +197,16 @@ pub(super) fn role(args: &[&str]) -> Option<Invocation> {
 /// only. So does a Session the agent view dispatched, whose words are the view's options
 /// (view_options::taken). The words of an option's value can read like the marks, so these are
 /// read where they stand: `--` before the last word, and `--reply-on-resume` as the last. `job` is
-/// the Session's short id.
+/// the Session's short id; a Session that went on to another conversation resumes that one.
 fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
     let (resume, id, rest) = match args {
         ["--resume", id, rest @ ..] => (true, *id, rest),
         ["--session-id", id, rest @ ..] => (false, *id, rest),
         _ => return None,
     };
-    if job != Some(background::short_id(id)) || !crate::application::session::is_uuid(id) {
+    let job = job.filter(|job| background::is_short(job))?;
+    let own = job == background::short_id(id);
+    if !(own || resume) || !crate::application::session::is_uuid(id) {
         return None;
     }
     let (fork_of, rest) = match rest {
@@ -1685,7 +1687,9 @@ mod tests {
                 if options.mode == Some(crate::domain::permission::Mode::Default)
         ));
         assert!(hosted(&["--resume", id, "-w", "c12wt"], Some("0c12c12c")).is_none());
-        assert!(hosted(&["--resume", id], Some("deadbeef")).is_none());
+        // After /clear or /resume the job's Session is in another conversation.
+        assert!(hosted(&["--resume", id], Some("deadbeef")).is_some());
+        assert!(hosted(&["--resume", id], Some("no job")).is_none());
         assert!(hosted(&["--resume", id], None).is_none());
         assert!(hosted(&["--resume", "0c12c12c"], Some("0c12c12c")).is_none());
         assert!(hosted(&["--resume", id, "Say hello."], Some("0c12c12c")).is_none());

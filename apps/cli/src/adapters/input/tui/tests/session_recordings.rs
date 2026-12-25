@@ -738,7 +738,12 @@ fn titled_launch<'a>(
 ) -> (Shell<'a>, std::sync::mpsc::Sender<Vec<Content>>) {
     let mut provider = openai();
     let release = provider.hold_prompt(&title_request(prompt));
-    let mut chat = chat(&[provider.shared()]);
+    (new_session(boot, store, provider.shared()), release)
+}
+
+/// A shell in a new Session on `provider`, the only kind that asks for a title.
+fn new_session<'a>(boot: &'a mut Boot, store: &Projects, provider: Arc<Recording>) -> Shell<'a> {
+    let mut chat = chat(&[provider]);
     chat.login("openai").unwrap();
     let mut shell = shell(boot, talk(chat).0);
     shell.session_data = Some(store.data.clone());
@@ -746,7 +751,7 @@ fn titled_launch<'a>(
     shell.transcript = shell
         .conversation
         .open_launch(Recorder::new(store.create("asked")), &Reopened::default());
-    (shell, release)
+    shell
 }
 
 /// Each `ai-title` record of the project's journals, with the Session it names.
@@ -949,4 +954,271 @@ fn a_blocked_prompt_asks_for_no_title() {
         .map(|(_, prompt)| prompt.to_owned())
         .collect();
     assert_eq!(asked, ["Alpha topic.", "Alpha topic."]);
+}
+
+/// An [`openai`] that refuses "Refused topic." before any request of it: the Turn saves nothing,
+/// so its prompt leaves the Session.
+fn refusing() -> Recording {
+    let mut provider = openai();
+    let missing = TurnError::Invalid("Missing configuration.".into());
+    provider.fail_prompt("Refused topic.", missing);
+    provider
+}
+
+/// Polls until no title request is open: its reply, if it was still wanted, has been taken.
+fn settle_titles(shell: &mut Shell<'_>) {
+    shell.wait(|shell| shell.conversation.deadline(Instant::now()).is_none());
+}
+
+/// Waits, without polling the shell, until `provider` has taken `count` requests. The Turn's end
+/// is not taken up meanwhile, so it cannot stop a title request on its way out.
+fn await_requests(provider: &Recording, count: usize) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while provider.requests().len() < count {
+        assert!(Instant::now() < until, "{:#?}", provider.requests());
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_dropped_prompts_text_asks_for_no_title() {
+    let scratch = Scratch::new("dropped-title");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = refusing().shared();
+    let mut shell = new_session(&mut boot, &store, provider.clone());
+    shell.enter("Refused topic.");
+    // The Turn's request and the title request beside it.
+    await_requests(&provider, 2);
+    shell.wait(|shell| !shell.conversation.busy());
+    settle_titles(&mut shell);
+    shell.prompt("hi");
+    settle_titles(&mut shell);
+    let later: Vec<_> = provider.requests()[2..]
+        .iter()
+        .map(|request| request.messages.clone())
+        .collect();
+    assert_eq!(later, [vec![user("hi")]]);
+}
+
+#[test]
+fn a_prompt_after_a_dropped_one_asks_with_its_own_text() {
+    let scratch = Scratch::new("dropped-title-long");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut provider = refusing();
+    // Held open while the Turn fails and the next prompt is submitted.
+    let _release = provider.hold_prompt(&title_request("Refused topic."));
+    let provider = provider.shared();
+    let mut shell = new_session(&mut boot, &store, provider.clone());
+    shell.prompt("Refused topic.");
+    shell.prompt("Second topic.");
+    let asked = vec![user(&title_request("Second topic."))];
+    shell.wait(|_| provider.requests().iter().any(|r| r.messages == asked));
+}
+
+#[test]
+fn a_dropped_prompts_open_title_request_names_no_session() {
+    let scratch = Scratch::new("dropped-title-open");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut provider = refusing();
+    let release = provider.hold_prompt(&title_request("Refused topic."));
+    let mut shell = new_session(&mut boot, &store, provider.shared());
+    shell.prompt("Refused topic.");
+    // The dropped request may be gone already.
+    let _ = release.send(title_reply("Refused title"));
+    settle_titles(&mut shell);
+    assert_eq!(shell.conversation.session_title, None);
+    assert_eq!(ai_titles(&store), []);
+}
+
+#[test]
+fn a_dropped_prompt_leaves_the_sessions_title() {
+    let scratch = Scratch::new("dropped-title-kept");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut provider = refusing();
+    let release = provider.hold_prompt(&title_request("Alpha topic."));
+    release.send(title_reply("Alpha title")).unwrap();
+    let mut shell = new_session(&mut boot, &store, provider.shared());
+    shell.prompt("Alpha topic.");
+    settle_titles(&mut shell);
+    shell.prompt("Refused topic.");
+    assert_eq!(
+        shell.conversation.session_title.as_deref(),
+        Some("Alpha title")
+    );
+    assert_eq!(
+        ai_titles(&store),
+        [("asked".to_owned(), "Alpha title".to_owned())]
+    );
+}
+
+/// A request the Provider answers with an error keeps its prompt in the Session.
+#[test]
+fn a_failed_prompt_that_stays_in_the_session_still_waits_for_a_title() {
+    let scratch = Scratch::new("kept-title");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut provider = openai();
+    let refused = TurnError::Answered(Box::new(crate::domain::turn::Answer {
+        status: 400,
+        message: "Bad request.".into(),
+        ..Default::default()
+    }));
+    provider.fail_prompt("Failed topic.", refused);
+    let provider = provider.shared();
+    let mut shell = new_session(&mut boot, &store, provider.clone());
+    shell.prompt("Failed topic.");
+    settle_titles(&mut shell);
+    let before = provider.requests().len();
+    shell.prompt("hi");
+    settle_titles(&mut shell);
+    let asked = vec![user(&title_request("Failed topic."))];
+    let later = provider.requests().split_off(before);
+    assert!(later.iter().any(|r| r.messages == asked), "{later:#?}");
+}
+
+/// With a hook that judges prompts, the title request waits for the hook's answer.
+#[test]
+fn a_dropped_prompt_that_a_hook_judged_asks_for_no_title() {
+    use crate::adapters::output::hooks::Commands;
+    let scratch = Scratch::new("dropped-title-judged");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = refusing().shared();
+    let (mut shell, _) = tool_shell_with(
+        &mut boot,
+        provider.clone(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let settings = serde_json::json!({"hooks":{"UserPromptSubmit":[{"hooks":[
+        {"type":"command","command":"cat >/dev/null"}
+    ]}]}});
+    shell.conversation.hooks = Some(ToolHooks::new(
+        Commands::shell_from_settings(&settings),
+        store.data.clone(),
+        store.workspace.clone(),
+        "asked",
+    ));
+    shell.transcript = shell
+        .conversation
+        .open_launch(Recorder::new(store.create("asked")), &Reopened::default());
+    shell.prompt("Refused topic.");
+    settle_titles(&mut shell);
+    shell.prompt("hi");
+    settle_titles(&mut shell);
+    // The request beside the refused Turn may go out, unless the Turn's end stops it first.
+    let requests = provider.requests();
+    let refused = [user(&title_request("Refused topic."))];
+    let asked = requests.iter().filter(|r| r.messages == refused).count();
+    assert!(asked <= 1, "{requests:#?}");
+}
+
+/// A command asks for no title, so the Turn that drops it leaves the earlier prompt's text,
+/// which the Session still holds.
+#[test]
+fn a_dropped_command_leaves_the_earlier_text_waiting() {
+    use crate::adapters::input::tui::skills::Invocation;
+    use crate::domain::command::{Command, Origin};
+    let scratch = Scratch::new("dropped-command");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let ok = vec![Content::Text("ok".into())];
+    let missing = TurnError::Invalid("Missing configuration.".into());
+    // The first prompt and its title request take "ok"; the command then fails.
+    let (provider, gate) = openai()
+        .turns(vec![ok.clone(), ok])
+        .scripted(vec![], Some(missing));
+    drop(gate);
+    let provider = provider.shared();
+    let mut shell = new_session(&mut boot, &store, provider.clone());
+    shell.prompt("Alpha topic.");
+    settle_titles(&mut shell);
+    let init = Invocation {
+        command: Command {
+            name: "init".into(),
+            description: "Initialize".into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::Prompt,
+            fullscreen_only: false,
+            file: None,
+        },
+        args: String::new(),
+        line: "/init".into(),
+    };
+    let (metadata, body) = ("<command-name>/init</command-name>", "Document this.");
+    shell.conversation.submit_command(
+        init,
+        metadata.into(),
+        body.into(),
+        Instant::now(),
+        &mut shell.transcript,
+    );
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(provider.requests().len(), 3, "{:#?}", shell.screen());
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("Missing configuration."), "{screen}");
+    shell.prompt("hi");
+    settle_titles(&mut shell);
+    let asked = vec![user(&title_request("Alpha topic."))];
+    let later = provider.requests().split_off(3);
+    assert!(later.iter().any(|r| r.messages == asked), "{later:#?}");
+}
+
+/// An [`openai`] that fails the first title request for "Alpha topic.", so its text still waits,
+/// and refuses "hi" before any request of it. "hi" asks with the text of "Alpha topic.", which
+/// the Session still holds once "hi" has left it.
+fn refusing_a_short_prompt() -> Recording {
+    let mut provider = openai();
+    for prompt in ["hi", &title_request("Alpha topic.")] {
+        let missing = TurnError::Invalid("Missing configuration.".into());
+        provider.fail_prompt(prompt, missing);
+    }
+    provider
+}
+
+#[test]
+fn a_dropped_short_prompt_leaves_the_earlier_text_waiting() {
+    let scratch = Scratch::new("dropped-short");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = refusing_a_short_prompt().shared();
+    let mut shell = new_session(&mut boot, &store, provider.clone());
+    for prompt in ["Alpha topic.", "hi"] {
+        shell.prompt(prompt);
+        settle_titles(&mut shell);
+    }
+    let before = provider.requests().len();
+    shell.prompt("ok");
+    settle_titles(&mut shell);
+    let asked = vec![user(&title_request("Alpha topic."))];
+    let later = provider.requests().split_off(before);
+    assert!(later.iter().any(|r| r.messages == asked), "{later:#?}");
+}
+
+#[test]
+fn a_dropped_short_prompt_leaves_the_earlier_texts_request_open() {
+    let scratch = Scratch::new("dropped-short-open");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut provider = refusing_a_short_prompt();
+    // Held open while the Turn of "hi" fails.
+    let release = provider.hold_prompt(&title_request("Alpha topic."));
+    let mut shell = new_session(&mut boot, &store, provider.shared());
+    shell.prompt("Alpha topic.");
+    settle_titles(&mut shell);
+    shell.prompt("hi");
+    let _ = release.send(title_reply("Alpha title"));
+    settle_titles(&mut shell);
+    assert_eq!(
+        ai_titles(&store),
+        [("asked".to_owned(), "Alpha title".to_owned())]
+    );
 }

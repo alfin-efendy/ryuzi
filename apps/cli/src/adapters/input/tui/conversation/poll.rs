@@ -125,7 +125,7 @@ impl Conversation {
                     if matches!(received, Ok(driver::Event::Requesting)) {
                         self.job_reports.turn_sent(self.job.as_deref(), running);
                         if let Some((route, prompt)) = running.unasked_title.take() {
-                            self.titles.ask_on(route, &prompt);
+                            running.asked_title = self.titles.ask_on(route, &prompt);
                         }
                     }
                     match received.map(Event::shown) {
@@ -443,6 +443,11 @@ impl Conversation {
             } else {
                 self.chat.fail();
                 omitted = true;
+                // The removed prompt's own text waits for no title. A Turn that asked for none,
+                // such as a command's, leaves an earlier prompt's text waiting.
+                if running.asked_title {
+                    self.titles.withdraw_own();
+                }
             }
         }
         let (deferred_call, deferred_directories) = if stopped {
@@ -490,6 +495,7 @@ impl Conversation {
         self.running = None;
         let done = ended.as_ref().ok().and_then(Option::as_ref);
         if let Some(turn) = done.filter(|_| !stopped) {
+            self.name_conversation();
             self.report_turn(report, turn);
         }
         if let Some(prompt) = woken {

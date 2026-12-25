@@ -76,9 +76,11 @@ mod mcp_task_check;
 mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
+mod model_pages;
 mod model_picker;
 mod option_clicks;
 mod orchestration;
+mod own_rows;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
@@ -3431,6 +3433,63 @@ fn a_request_answered_with_400_shows_the_api_error() {
         ]
     );
     assert!(screen[10..=35].iter().all(String::is_empty), "{screen:#?}");
+}
+
+/// A request the Provider refused for a picture over the many-image limit goes again without it,
+/// and the shell then shows the reference's notice under the reply, where the reopened transcript
+/// has it too (chunk-apeq4vjx.js, `lue` and `Vxe`; from the source, not recorded).
+#[test]
+fn a_request_sent_again_without_a_picture_shows_the_notice() {
+    use crate::domain::action::Image;
+    let refusal = TurnError::Answered(Box::new(Answer {
+        status: 400,
+        message: "messages.2.content.0.image.source.base64.data: At least one of the image \
+                  dimensions exceed max allowed size for many-image requests: 3000 pixels"
+            .into(),
+        ..Answer::default()
+    }));
+    let mut provider = anthropic();
+    provider.fail_prompt("Look again.", refusal);
+    let mut chat = chat(&[provider.shared()]);
+    chat.login("anthropic").unwrap();
+    let pictured = [
+        user("Look."),
+        Message::AssistantBlocks(text("Looking.")),
+        Message::UserBlocks(vec![Content::Image(Image {
+            media_type: "image/png".into(),
+            data: "cGljdHVyZQ==".into(),
+        })]),
+        Message::AssistantBlocks(text("Seen.")),
+    ];
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    let journal = WaitingJournal::default();
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &journal::reopen(pictured.into_iter().map(Record::Message).collect()),
+    );
+    shell.transcript.clear();
+    shell.prompt("Look again.");
+    let screen = shell.screen();
+    let at = |wanted: &str| {
+        let row = screen.iter().position(|row| row.contains(wanted));
+        row.unwrap_or_else(|| panic!("{wanted:?} in {screen:#?}"))
+    };
+    let notice = at("∷ API Error: an image in the conversation could not be processed");
+    assert!(at("● Anthropic reply") < notice);
+    let drawn = screen[notice..]
+        .iter()
+        .map(|row| row.trim())
+        .collect::<Vec<_>>();
+    assert!(
+        drawn.join(" ").starts_with(
+            "∷ API Error: an image in the conversation could not be processed and was removed. \
+             Double press esc to edit your message, or re-read the file if you still need it."
+        ),
+        "{screen:#?}"
+    );
+    let records = journal.records.lock().unwrap();
+    assert_eq!(conversation::preview(&records), shell.transcript);
 }
 
 /// fixtures/terminal/no-content-block-120x40.json: a text block of whitespace only, as a reply
@@ -10973,8 +11032,7 @@ fn slash_resume_waits_for_background_work_and_delivery() {
 /// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json, the
 /// wait for a background command's end: with no key, the end draws '● Background command
 /// "{description}" completed (exit code 0)' and sends the task notification as the next prompt,
-/// whose reply and completion row follow; Esc does not withdraw it. A reopened Session shows
-/// the row in the prompt's place.
+/// whose reply and completion row follow. A reopened Session shows the row in the prompt's place.
 #[test]
 fn a_background_commands_end_starts_a_turn_of_its_own() {
     let scratch = Scratch::new("tui-notification-turn");
@@ -11010,8 +11068,6 @@ fn a_background_commands_end_starts_a_turn_of_its_own() {
         assert_eq!(record.provider.requests().len(), 2);
         record.end_task(TASK, 0);
         shell.take_until(|shell| shell.conversation.busy());
-        shell.key(Key::Esc);
-        assert!(shell.conversation.busy());
         shell.wait(|shell| !shell.conversation.busy());
         let screen = shell.screen();
         assert_eq!(screen[14], row);
