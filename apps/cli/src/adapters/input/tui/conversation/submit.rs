@@ -1275,6 +1275,20 @@ impl Conversation {
         send
     }
 
+    /// [`Self::feed`], and the event the worker ended its own Turn with, which the test sends once
+    /// its events are through.
+    pub(in super::super) fn feed_to_end(&mut self) -> (Sender<driver::Event>, driver::Event) {
+        let running = self.running.as_ref().unwrap();
+        let end = loop {
+            match (running.events.recv_timeout(Duration::from_secs(10))).unwrap() {
+                driver::Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+                end @ driver::Event::End { .. } => break end,
+                _ => {}
+            }
+        };
+        (self.feed(), end)
+    }
+
     pub(in super::super) fn history(&self) -> &[Message] {
         self.chat.history()
     }

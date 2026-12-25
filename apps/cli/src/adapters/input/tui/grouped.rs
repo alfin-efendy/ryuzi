@@ -63,72 +63,99 @@ pub fn bash_kind(command: Option<&str>) -> Kind {
 /// word capitalised, and how many failed ('Searched for 2 patterns, read 1 file, listed 1
 /// directory'; 'Read 1 file · 1 failed').
 pub fn summary(members: &[Folded]) -> String {
-    counted(members, None)
+    let mut counts = Counts::default();
+    counts.add(members.iter());
+    counts.summary()
 }
 
-fn counted(members: &[Folded], active: Option<&Folded>) -> String {
-    let calls = || members.iter().chain(active);
-    let count = |kind: Kind| calls().filter(|m| m.kind == kind).count();
-    let files: BTreeSet<&str> = calls()
-        .filter(|m| m.kind == Kind::Read)
-        .filter_map(|m| m.path.as_deref())
-        .collect();
-    let reads = match files.len() {
-        0 => count(Kind::Read),
-        named => named,
-    };
-    let plural = |n: usize, one: &str, many: &str| match n {
-        1 => format!("1 {one}"),
-        n => format!("{n} {many}"),
-    };
-    let mut parts = Vec::new();
-    let searches = count(Kind::Search);
-    if searches > 0 {
-        parts.push(format!(
-            "{} for {}",
-            if active.is_some() {
-                "searching"
-            } else {
-                "searched"
-            },
-            plural(searches, "pattern", "patterns")
-        ));
+/// What a row of calls counts. A group holds searches, reads, listings and shell commands; the
+/// focus view's summary also file changes and calls of other tools.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub edits: usize,
+    /// The lines the file changes' inputs add and remove.
+    pub added: usize,
+    pub removed: usize,
+    searches: usize,
+    reads: usize,
+    lists: usize,
+    /// Calls of tools that none of the others count.
+    pub others: usize,
+    commands: usize,
+    pub failed: usize,
+}
+
+impl Counts {
+    /// Counts one group's `calls`. A file it read twice counts once, but one that two groups read
+    /// counts twice (fixtures/terminal/grouped-other-tools-120x40.json, focus i3-done).
+    pub fn add<'a>(&mut self, calls: impl Iterator<Item = &'a Folded> + Clone) {
+        let count = |kind: Kind| calls.clone().filter(|m| m.kind == kind).count();
+        let files: BTreeSet<&str> = calls
+            .clone()
+            .filter(|m| m.kind == Kind::Read)
+            .filter_map(|m| m.path.as_deref())
+            .collect();
+        self.reads += match files.len() {
+            0 => count(Kind::Read),
+            named => named,
+        };
+        self.searches += count(Kind::Search);
+        self.lists += count(Kind::List);
+        self.commands += count(Kind::Command);
+        self.failed += calls.filter(|m| m.failed).count();
     }
-    if reads > 0 {
-        let verb = if active.is_some() { "reading" } else { "read" };
-        parts.push(format!("{verb} {}", plural(reads, "file", "files")));
+
+    /// The counts in words, of calls that still run when `active`, in the order of
+    /// chunk-d6s07s7y.js `dR`.
+    pub fn words(&self, active: bool) -> String {
+        let mut parts = Vec::new();
+        let mut part = |(done, running): (&str, &str), n: usize, one: &str, many: &str| {
+            if n > 0 {
+                let verb = if active { running } else { done };
+                let noun = if n == 1 { one } else { many };
+                parts.push(format!("{verb} {n} {noun}"));
+            }
+        };
+        let lines = |sign: char, n: usize| match n {
+            0 => String::new(),
+            n => format!(" {sign}{n}"),
+        };
+        let changed = format!("{}{}", lines('+', self.added), lines('-', self.removed));
+        part(
+            ("edited", "editing"),
+            self.edits,
+            &format!("file{changed}"),
+            &format!("files{changed}"),
+        );
+        let searched = ("searched for", "searching for");
+        part(searched, self.searches, "pattern", "patterns");
+        part(("read", "reading"), self.reads, "file", "files");
+        part(
+            ("listed", "listing"),
+            self.lists,
+            "directory",
+            "directories",
+        );
+        part(("called", "calling"), self.others, "tool", "tools");
+        let ran = ("ran", "running");
+        part(ran, self.commands, "shell command", "shell commands");
+        let text = parts.join(", ");
+        let mut chars = text.chars();
+        match chars.next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+            None => String::new(),
+        }
     }
-    let lists = count(Kind::List);
-    if lists > 0 {
-        parts.push(format!(
-            "{} {}",
-            if active.is_some() {
-                "listing"
-            } else {
-                "listed"
-            },
-            plural(lists, "directory", "directories")
-        ));
+
+    /// The row of calls that ended, with how many failed. A row of running calls counts no
+    /// failures (chunk-d6s07s7y.js, dR: `!M&&Wd>0`).
+    pub fn summary(&self) -> String {
+        let row = format!("  {}", self.words(false));
+        match self.failed {
+            0 => row,
+            failed => format!("{row} · {failed} failed"),
+        }
     }
-    let commands = count(Kind::Command);
-    if commands > 0 {
-        parts.push(format!(
-            "ran {}",
-            plural(commands, "shell command", "shell commands")
-        ));
-    }
-    let text = parts.join(", ");
-    let mut chars = text.chars();
-    let mut row = match chars.next() {
-        Some(first) => format!("  {}{}", first.to_uppercase(), chars.as_str()),
-        None => "  ".to_owned(),
-    };
-    // An active group counts no failures (chunk-d6s07s7y.js, dR: `!M&&Wd>0`).
-    let failed = members.iter().filter(|m| m.failed).count();
-    if failed > 0 && active.is_none() {
-        row.push_str(&format!(" · {failed} failed"));
-    }
-    row
 }
 
 /// The classic frame holds completed runs above the active one until the group is printed.
@@ -149,8 +176,10 @@ pub fn classic_active(prior: &[Folded], call: &Folded, width: usize, blink: &str
     if call.kind == Kind::Command {
         shown.extend(rows(std::slice::from_ref(call), width, false, true));
     } else {
-        let title = counted(&prior[split..], Some(call));
-        shown.push(format!("{blink}{}… (ctrl+o to expand)", title.trim_start()));
+        let mut counts = Counts::default();
+        counts.add(prior[split..].iter().chain([call]));
+        let title = counts.words(true);
+        shown.push(format!("{blink}{title}… (ctrl+o to expand)"));
     }
     shown
 }

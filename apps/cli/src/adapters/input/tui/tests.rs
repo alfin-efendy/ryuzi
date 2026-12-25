@@ -65,6 +65,7 @@ mod effort_notice;
 mod effort_panel;
 mod enter_plan;
 mod escape;
+mod focus_calls;
 mod help;
 mod help_recordings;
 mod highlighting;

@@ -273,6 +273,7 @@ pub(super) struct Shown {
     scroll: usize,
     scroll_test: Option<bool>,
     group: Option<view::Laid>,
+    live: Option<view::Live>,
     /// The whole seconds a command typed in shell mode has run, whose row changes with them.
     shell: Option<u64>,
     colours: theme::Colours,
@@ -3065,9 +3066,20 @@ impl Shell<'_> {
         }
         // A viewed sub-agent's conversation stands in the transcript's place.
         let mut viewed_entries: &[Entry] = &[];
+        let focus = !self.composer.classic && self.conversation.preferences.focus;
+        let live = match focus
+            && !self.conversation.detailed()
+            && self.conversation.agent_view().is_none()
+        {
+            true => self.conversation.live(Instant::now()),
+            false => None,
+        };
         let mut group = if self.composer.classic {
             self.conversation
                 .classic_group(Instant::now(), width, self.transcript.last())
+        } else if live.is_some_and(|live| live.call == view::LiveCall::Other) {
+            // The summary counts the call.
+            None
         } else {
             self.conversation.group(Instant::now(), width)
         };
@@ -3254,6 +3266,7 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             show_all: self.conversation.show_all,
             group,
+            live,
             shell: self.conversation.shell_seconds(Instant::now()),
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
@@ -3307,7 +3320,8 @@ impl Shell<'_> {
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             show_all: shown.show_all,
-            focus: !self.composer.classic && self.conversation.preferences.focus,
+            focus,
+            live: shown.live,
             verbose: self.verbose(),
             scroll: shown.scroll,
             anchor: self

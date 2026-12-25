@@ -3230,6 +3230,19 @@ impl Conversation {
             })
     }
 
+    /// The running Turn as the focus view's summary needs it.
+    pub(super) fn live(&self, now: Instant) -> Option<view::Live> {
+        let running = self.running.as_ref()?;
+        let shown = now.saturating_duration_since(running.started);
+        let call = running
+            .shown_call()
+            .filter(|_| running.thinking.is_none() && !self.usage_open());
+        Some(view::Live {
+            blink: bullet(shown, self.reduced_motion),
+            call: call.map_or(view::LiveCall::None, Call::live),
+        })
+    }
+
     pub fn classic_group(
         &self,
         now: Instant,
@@ -3260,41 +3273,33 @@ impl Conversation {
         }
         let running = self.running.as_ref()?;
         let Some(thinking) = running.thinking.as_ref() else {
-            return running
-                .call
-                .as_ref()
-                .or_else(|| {
-                    let mut pending = running.pending.iter().rev();
-                    pending.find(|call| !grouped::is_task(&call.tool))
-                })
-                .filter(|call| call.shows_running())
-                .map(|call| {
-                    let mut writes = running
-                        .pending
-                        .iter()
-                        .filter(|c| c.tool == "Write")
-                        .peekable();
-                    let batch = matches!(
-                        (call.phase, call.tool.as_str()),
-                        (Phase::Asking, "Write") | (Phase::Running, "Bash")
-                    ) && writes.peek().is_some();
-                    let still = self.reduced_motion;
-                    let rows_for = |call: &Call, batch| {
-                        call.rows(now, &running.cancel, width, batch, still, self.hosted)
-                    };
-                    let mut rows = rows_for(call, batch);
-                    if batch {
-                        // The move shortcut belongs below the whole group.
-                        let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
-                        for next in writes {
-                            rows.push(String::new());
-                            rows.append(rows_for(next, false));
-                        }
-                        rows.rows.extend(hint);
+            return running.shown_call().map(|call| {
+                let mut writes = running
+                    .pending
+                    .iter()
+                    .filter(|c| c.tool == "Write")
+                    .peekable();
+                let batch = matches!(
+                    (call.phase, call.tool.as_str()),
+                    (Phase::Asking, "Write") | (Phase::Running, "Bash")
+                ) && writes.peek().is_some();
+                let still = self.reduced_motion;
+                let rows_for = |call: &Call, batch| {
+                    call.rows(now, &running.cancel, width, batch, still, self.hosted)
+                };
+                let mut rows = rows_for(call, batch);
+                if batch {
+                    // The move shortcut belongs below the whole group.
+                    let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
+                    for next in writes {
+                        rows.push(String::new());
+                        rows.append(rows_for(next, false));
                     }
-                    call.push_after(&mut rows, width);
-                    rows
-                });
+                    rows.rows.extend(hint);
+                }
+                call.push_after(&mut rows, width);
+                rows
+            });
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
