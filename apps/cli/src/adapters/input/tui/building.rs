@@ -725,6 +725,7 @@ pub(super) fn session<P: Profile>(
             }
         }
     }
+    conversation.set_classic(renderer == Renderer::Classic);
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     conversation.take_over_wake_up(&opened.reopened.history, &mut transcript);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));

@@ -1,0 +1,1887 @@
+{
+  "case": "agent-switches-print",
+  "evidenceId": "44ba2483-2553-49d1-873e-1667f0eae6cc",
+  "comparatorEnvironment": {
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{gitCmd}"
+  },
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "provider": {
+    "tool": "t79_mock.py (pymock.py with a queue for each sub-agent)",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "argv": [
+    "-p",
+    "Delegate it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "Bash,Write"
+  ],
+  "conditions": [
+    "The offline harness, one comparator process at a time, with a loopback mock Provider and a dead proxy; no sign-in, no telemetry. Each run has a fresh home, profile, app data and temporary directory.",
+    "The workspace {ws} is a plain folder with README.md, trusted, onboarding done. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No hook and no MCP server is configured. A launch's env names only the switches; every launch also has a short PATH.",
+    "The mock keeps one queue for the main conversation (queue) and one for the sub-agent (childQueue), chosen by a marker in the requests that carry cc_is_subagent=true. heldMs is how long a reply was held back from its request on. A sub-agent that outlasts the delay is one whose second reply is held 130 s.",
+    "Each launch gives the prompt as an argument and stdin at its end. stdout holds a record per line by its kind and the members a client follows a sub-agent by; the init records leave everything else out."
+  ],
+  "summary": "In print mode a foreground sub-agent goes on in the background 120 s after its call began with CLAUDE_AUTO_BACKGROUND_TASKS: background_tasks_changed and task_updated with is_backgrounded come before the call's result, which is a launch's. The rest of its steps and its end are recorded as a background sub-agent's, and the end starts one Turn of its own. A shorter one, and one with both switches, stays in the foreground.",
+  "launches": [
+    {
+      "case": "p-auto",
+      "note": "CLAUDE_AUTO_BACKGROUND_TASKS: the sub-agent moves 120 s after its call began.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_later",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LATER",
+              "description": "Look again"
+            }
+          },
+          "heldMs": 130000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 8000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 1,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 120,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 131,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 139,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "characters": 982,
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_later",
+          "isError": false,
+          "content": "CHILD_LATER"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t79_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "stdout": [
+        {
+          "kind": "system/init"
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Agent",
+              "id": "toolu_t79_agent"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_started",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Side task",
+          "subagent_type": "general-purpose",
+          "is_backgrounded": false,
+          "spawn_depth": 1,
+          "task_type": "local_agent"
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CHILD_ONE: do the task."
+            }
+          ]
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look around",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 1,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-0",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-1",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-2",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-3",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "system/background_tasks_changed",
+          "tasks": [
+            {
+              "task_id": "{agentId}",
+              "run_id": "{runId}",
+              "task_type": "local_agent",
+              "subagent_type": "general-purpose",
+              "description": "Side task",
+              "start_time": "{time}"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_updated",
+          "task_id": "{agentId}",
+          "patch": {
+            "is_backgrounded": true
+          }
+        },
+        {
+          "kind": "user",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_agent"
+            }
+          ],
+          "toolUseResultKeys": [
+            "isAsync",
+            "status",
+            "agentId",
+            "description",
+            "resolvedModel",
+            "prompt",
+            "outputFile",
+            "canReadOutputFile",
+            "canContinueAgent"
+          ],
+          "toolUseResult": {
+            "isAsync": true,
+            "status": "async_launched",
+            "agentId": "{agentId}",
+            "description": "Side task",
+            "resolvedModel": "claude-opus-5-5",
+            "prompt": "CHILD_ONE: do the task.",
+            "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output",
+            "canReadOutputFile": true,
+            "canContinueAgent": true
+          }
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CALL_DONE"
+            }
+          ]
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_later"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look again",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 2,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_later"
+            }
+          ]
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CHILD_REPORT"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_updated",
+          "task_id": "{agentId}",
+          "patch": {
+            "status": "completed",
+            "end_time": "{time}"
+          }
+        },
+        {
+          "kind": "system/task_notification",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "status": "completed",
+          "summary": "CHILD_REPORT",
+          "output_file": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output",
+          "usage": {
+            "total_tokens": 17,
+            "tool_uses": 2,
+            "duration_ms": "{time}"
+          }
+        },
+        {
+          "kind": "system/background_tasks_changed",
+          "tasks": []
+        },
+        {
+          "kind": "system/init"
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "MAIN_AFTER"
+            }
+          ]
+        },
+        {
+          "kind": "result/success",
+          "result": "CALL_DONE",
+          "num_turns": 2,
+          "is_error": false,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 72,
+              "outputTokens": 30
+            }
+          },
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": {
+              "background": 0,
+              "foreground": 1,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {
+              "general-purpose": 1
+            }
+          },
+          "keys": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index",
+            "model_usage_since_last_result",
+            "written_at"
+          ]
+        },
+        {
+          "kind": "result/success",
+          "result": "MAIN_AFTER",
+          "num_turns": 1,
+          "is_error": false,
+          "origin": {
+            "kind": "task-notification",
+            "producer": "session-task",
+            "runId": "{runId}"
+          },
+          "usage": {
+            "input_tokens": 12,
+            "output_tokens": 5
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 72,
+              "outputTokens": 30
+            }
+          },
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": {
+              "background": 0,
+              "foreground": 1,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {
+              "general-purpose": 1
+            }
+          },
+          "keys": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "origin",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index",
+            "model_usage_since_last_result",
+            "written_at"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "p-base",
+      "note": "The same sub-agent without the switch.",
+      "runs": 2,
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_later",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LATER",
+              "description": "Look again"
+            }
+          },
+          "heldMs": 130000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 8000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 1,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 131,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 139,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_later",
+          "isError": false,
+          "content": "CHILD_LATER"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 2",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "stdout": [
+        {
+          "kind": "system/init"
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Agent",
+              "id": "toolu_t79_agent"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_started",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Side task",
+          "subagent_type": "general-purpose",
+          "is_backgrounded": false,
+          "spawn_depth": 1,
+          "task_type": "local_agent"
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CHILD_ONE: do the task."
+            }
+          ]
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look around",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 1,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-0",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-1",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-2",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-3",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look again",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 2,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_later"
+            }
+          ]
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_later"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_updated",
+          "task_id": "{agentId}",
+          "patch": {
+            "status": "completed",
+            "end_time": "{time}"
+          }
+        },
+        {
+          "kind": "system/task_notification",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "status": "completed",
+          "summary": "CHILD_REPORT",
+          "output_file": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output",
+          "usage": {
+            "total_tokens": 17,
+            "tool_uses": 2,
+            "duration_ms": "{time}"
+          }
+        },
+        {
+          "kind": "user",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_agent"
+            }
+          ],
+          "toolUseResultKeys": [
+            "status",
+            "prompt",
+            "agentId",
+            "agentType",
+            "toolsUsed",
+            "harnessNoteCount",
+            "harnessTailCount",
+            "adviceNotes",
+            "harnessSectionHash",
+            "content",
+            "resolvedModel",
+            "totalDurationMs",
+            "totalTokens",
+            "totalToolUseCount",
+            "usage",
+            "toolStats",
+            "toolsUsedLine",
+            "canContinueAgent"
+          ],
+          "toolUseResult": {
+            "status": "completed",
+            "agentId": "{agentId}",
+            "resolvedModel": "claude-opus-5-5",
+            "prompt": "CHILD_ONE: do the task.",
+            "canContinueAgent": true,
+            "totalTokens": 17,
+            "totalToolUseCount": 2
+          }
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CALL_DONE"
+            }
+          ]
+        },
+        {
+          "kind": "result/success",
+          "result": "CALL_DONE",
+          "num_turns": 2,
+          "is_error": false,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 60,
+              "outputTokens": 25
+            }
+          },
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": {
+              "background": 0,
+              "foreground": 1,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {
+              "general-purpose": 1
+            }
+          },
+          "keys": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index",
+            "model_usage_since_last_result",
+            "written_at"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "p-both",
+      "note": "Both switches: the sub-agent stays in the foreground.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_later",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LATER",
+              "description": "Look again"
+            }
+          },
+          "heldMs": 130000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 8000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 1,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 131,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 139,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_later",
+          "isError": false,
+          "content": "CHILD_LATER"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 2",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "stdout": [
+        {
+          "kind": "system/init"
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Agent",
+              "id": "toolu_t79_agent"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_started",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Side task",
+          "subagent_type": "general-purpose",
+          "is_backgrounded": false,
+          "spawn_depth": 1,
+          "task_type": "local_agent"
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CHILD_ONE: do the task."
+            }
+          ]
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look around",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 1,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-0",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-1",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-2",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "tool_progress",
+          "tool_use_id": "toolu_t79_agent-heartbeat-3",
+          "description": "Side task",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "tool_name": "Agent"
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look again",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 2,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_later"
+            }
+          ]
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_later"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_updated",
+          "task_id": "{agentId}",
+          "patch": {
+            "status": "completed",
+            "end_time": "{time}"
+          }
+        },
+        {
+          "kind": "system/task_notification",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "status": "completed",
+          "summary": "CHILD_REPORT",
+          "output_file": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output",
+          "usage": {
+            "total_tokens": 17,
+            "tool_uses": 2,
+            "duration_ms": "{time}"
+          }
+        },
+        {
+          "kind": "user",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_agent"
+            }
+          ],
+          "toolUseResultKeys": [
+            "status",
+            "prompt",
+            "agentId",
+            "agentType",
+            "toolsUsed",
+            "harnessNoteCount",
+            "harnessTailCount",
+            "adviceNotes",
+            "harnessSectionHash",
+            "content",
+            "resolvedModel",
+            "totalDurationMs",
+            "totalTokens",
+            "totalToolUseCount",
+            "usage",
+            "toolStats",
+            "toolsUsedLine",
+            "canContinueAgent"
+          ],
+          "toolUseResult": {
+            "status": "completed",
+            "agentId": "{agentId}",
+            "resolvedModel": "claude-opus-5-5",
+            "prompt": "CHILD_ONE: do the task.",
+            "canContinueAgent": true,
+            "totalTokens": 17,
+            "totalToolUseCount": 2
+          }
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CALL_DONE"
+            }
+          ]
+        },
+        {
+          "kind": "result/success",
+          "result": "CALL_DONE",
+          "num_turns": 2,
+          "is_error": false,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 60,
+              "outputTokens": 25
+            }
+          },
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": {
+              "background": 0,
+              "foreground": 0,
+              "unset": 1
+            },
+            "started_in_background": 0,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {
+              "general-purpose": 1
+            }
+          },
+          "keys": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index",
+            "model_usage_since_last_result",
+            "written_at"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "p-short",
+      "note": "CLAUDE_AUTO_BACKGROUND_TASKS: the sub-agent ends before the delay.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          },
+          "heldMs": 7000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 3000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 8,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 11,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 1",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "stdout": [
+        {
+          "kind": "system/init"
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Agent",
+              "id": "toolu_t79_agent"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_started",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Side task",
+          "subagent_type": "general-purpose",
+          "is_backgrounded": false,
+          "spawn_depth": 1,
+          "task_type": "local_agent"
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CHILD_ONE: do the task."
+            }
+          ]
+        },
+        {
+          "kind": "system/task_progress",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "description": "Running Look around",
+          "subagent_type": "general-purpose",
+          "usage": {
+            "total_tokens": 27,
+            "tool_uses": 1,
+            "duration_ms": "{time}"
+          },
+          "last_tool_name": "Bash"
+        },
+        {
+          "kind": "assistant",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "name": "Bash",
+              "id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "user",
+          "subagent_type": "general-purpose",
+          "parent_tool_use_id": "toolu_t79_agent",
+          "agent_id": "{agentId}",
+          "task_description": "Side task",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_look"
+            }
+          ]
+        },
+        {
+          "kind": "system/task_updated",
+          "task_id": "{agentId}",
+          "patch": {
+            "status": "completed",
+            "end_time": "{time}"
+          }
+        },
+        {
+          "kind": "system/task_notification",
+          "task_id": "{agentId}",
+          "tool_use_id": "toolu_t79_agent",
+          "status": "completed",
+          "summary": "CHILD_REPORT",
+          "output_file": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output",
+          "usage": {
+            "total_tokens": 17,
+            "tool_uses": 1,
+            "duration_ms": "{time}"
+          }
+        },
+        {
+          "kind": "user",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_t79_agent"
+            }
+          ],
+          "toolUseResultKeys": [
+            "status",
+            "prompt",
+            "agentId",
+            "agentType",
+            "toolsUsed",
+            "harnessNoteCount",
+            "harnessTailCount",
+            "adviceNotes",
+            "harnessSectionHash",
+            "content",
+            "resolvedModel",
+            "totalDurationMs",
+            "totalTokens",
+            "totalToolUseCount",
+            "usage",
+            "toolStats",
+            "toolsUsedLine",
+            "canContinueAgent"
+          ],
+          "toolUseResult": {
+            "status": "completed",
+            "agentId": "{agentId}",
+            "resolvedModel": "claude-opus-5-5",
+            "prompt": "CHILD_ONE: do the task.",
+            "canContinueAgent": true,
+            "totalTokens": 17,
+            "totalToolUseCount": 1
+          }
+        },
+        {
+          "kind": "assistant",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "CALL_DONE"
+            }
+          ]
+        },
+        {
+          "kind": "result/success",
+          "result": "CALL_DONE",
+          "num_turns": 2,
+          "is_error": false,
+          "usage": {
+            "input_tokens": 24,
+            "output_tokens": 10
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 48,
+              "outputTokens": 20
+            }
+          },
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": {
+              "background": 0,
+              "foreground": 1,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {
+              "general-purpose": 1
+            }
+          },
+          "keys": [
+            "duration_api_ms",
+            "stop_reason",
+            "session_id",
+            "total_cost_usd",
+            "usage",
+            "modelUsage",
+            "permission_denials",
+            "terminal_reason",
+            "fast_mode_state",
+            "fast_mode_disabled_reason",
+            "subagent_stats",
+            "safety_stops",
+            "is_error",
+            "num_turns",
+            "subtype",
+            "api_error_status",
+            "result",
+            "ttft_ms",
+            "type",
+            "duration_ms",
+            "uuid",
+            "ttft_stream_ms",
+            "time_to_request_ms",
+            "first_content_frame_ms",
+            "queued_turn_count",
+            "result_index",
+            "model_usage_since_last_result",
+            "written_at"
+          ]
+        }
+      ]
+    }
+  ],
+  "normalizations": [
+    "{run} is the run directory, {ws} = {run}\\ws, {wsSlash} and {runSlash} the same with forward slashes and {wsPosix} its Git Bash spelling. {agentId} is the sub-agent's ID (a and 16 hexadecimal digits), {hash} and {session} the folders of the temporary directory, {ms}, {time} and {runId} a duration, a time and the ID of a run.",
+    "requests are the main Model's in the order they arrived, title requests left out; atSeconds counts from the first. toolsOffered is given for a conversation's first request. results are the tool results in the order they were first sent; a launch's and a hand-back's text is given by its opening words and keys, {guidance} standing for the comparator's prose. descriptionChars counts characters. A text given as {N characters} is the comparator's prose."
+  ],
+  "coverage": "Two runs of each case, which agreed on everything but durations and IDs. Not covered: text and json output, stdin messages while a sub-agent is in the foreground, a sub-agent that fails, several sub-agents at once, a sub-agent's own sub-agents, a budget.",
+  "static": "chunk-jxetey4p.js (XBr): the delay is 120000 ms, 0 without CLAUDE_AUTO_BACKGROUND_TASKS or with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, and the move is held back while a call that runs alone waits behind the Agent call. chunk-7efwbsvy.js: the Ctrl+B handler returns with the disable switch; chunk-6sgfgdcr.js hides its hint."
+}

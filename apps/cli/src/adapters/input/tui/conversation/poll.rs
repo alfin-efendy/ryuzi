@@ -160,9 +160,11 @@ impl Conversation {
             match event {
                 Event::Compacted(summary, reply) => {
                     let banner = self.classic.then(|| {
-                        super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None)
+                        let path = self.journal.as_ref().and_then(transcript_path);
+                        super::compacted_entry(path, self.places.as_ref(), None)
                     });
                     self.reprint |= banner.is_some();
+                    self.prompts += 1;
                     running.compacted(banner, summary, reply, transcript, &mut self.points);
                 }
                 Event::Delta(Delta::BlockStart { thinking: true }) => {
