@@ -490,6 +490,7 @@ impl Conversation {
         self.running = None;
         let done = ended.as_ref().ok().and_then(Option::as_ref);
         if let Some(turn) = done.filter(|_| !stopped) {
+            self.name_conversation();
             self.report_turn(report, turn);
         }
         if let Some(prompt) = woken {

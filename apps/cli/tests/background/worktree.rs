@@ -315,6 +315,62 @@ fn a_restarted_worktree_session_runs_in_its_worktree_again() {
     bench.owned.end();
 }
 
+/// A stopped Session that made a worktree is woken in it while the folder exists, and in the
+/// Workspace once it is gone (background-wake-120x40.json `scenarios.launchedWorktree`, whose
+/// notice about a worktree that is gone Ryuzi does not show). The Bash call left waiting at its
+/// prompt is not run and nothing more is sent.
+#[test]
+fn a_woken_worktree_session_runs_in_its_worktree_while_it_exists() {
+    let recording = recorded(attach::WAKE);
+    let mut bench = Bench::new();
+    let ws = bench.workspace.to_string_lossy().into_owned();
+    let wt = format!(r"{ws}\.ryuzi\worktrees\c12wt");
+    let run = bench.piped(&["--bg", "-w", "c12wt", PROMPT]);
+    assert_eq!(run.status.code(), Some(0));
+    let short = short_of(&String::from_utf8(run.stdout).unwrap());
+    let first = bench.status(&short, "waiting");
+    let woken = |bench: &mut Bench, capture: &str, folder: &str| {
+        let shown = bench.term.launch_with(
+            &["attach", &short],
+            &bench.workspace,
+            SIZE,
+            &[
+                shell::wait_for("woken", PROMPT),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+            &bench.extra(),
+        );
+        // Row 3 names the folder, which the recording shows under its home folder as `~\ws`.
+        let rows = attach::recorded_screen(&recording, "launchedWorktree", capture, "attached");
+        let recorded = ours(&after_logo(s(&rows["3"])).replace(r"~\ws", &ws));
+        assert_eq!(recorded.replace("wake-tree", "c12wt"), folder);
+        let screen = shown.screen("woken");
+        let (index, expected) = header(3, folder);
+        assert_eq!(row(screen, index), expected, "{}", rows_of(screen));
+        let record = bench.status(&short, "idle");
+        assert_eq!(s(&record["cwd"]), folder);
+        assert_eq!(record["sessionId"], first["sessionId"]);
+        let job = bench.read(&format!("jobs/{short}/state.json"));
+        assert_eq!(
+            (s(&job["cwd"]), s(&job["worktreePath"])),
+            (&ws[..], &wt[..])
+        );
+    };
+
+    assert!(bench.piped(&["stop", &short]).status.success());
+    woken(&mut bench, "wake", &wt);
+    assert!(!Path::new(&wt).join("marker").exists());
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let remove = ["worktree", "remove", "-f", "-f", &wt];
+    bench.git_in(&bench.workspace, &remove);
+    assert!(!Path::new(&wt).exists());
+    woken(&mut bench, "wake-gone", &ws);
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    assert!(bench.piped(&["stop", &short]).status.success());
+    bench.owned.end();
+}
+
 /// A reader that denies replacement of the job must not lose the worktree fields silently.
 /// Start the Session process directly so the test can hold its job open before it starts.
 #[test]

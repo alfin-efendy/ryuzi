@@ -600,6 +600,23 @@ impl Keys {
         })
     }
 
+    /// What marks `conversation` in the job of the Session `session_id` as the word of that
+    /// Session's own process: both ids, signed with the profile's control key (ADR 0089).
+    fn seal(&self, session_id: &str, conversation: &str) -> String {
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, self.control.as_bytes());
+        let signed = ring::hmac::sign(&key, format!("{session_id} {conversation}").as_bytes());
+        (signed.as_ref().iter())
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// The conversation the Session of `job` goes on in, when it is its own or one its own
+    /// process put there.
+    fn conversation<'a>(&self, job: &'a Value) -> Option<&'a str> {
+        let (own, named) = (job["sessionId"].as_str()?, background::conversation(job)?);
+        (named == own || job["resumeSeal"] == self.seal(own, named)).then_some(named)
+    }
+
     /// The name of the pipe `role` of this profile's service.
     fn pipe(&self, role: &str) -> String {
         format!(r"\\.\pipe\ryuzi-daemon-{}-{role}", self.nonce)
@@ -747,6 +764,16 @@ pub fn record_worktree(
     })
 }
 
+/// Records on the job `job` of the Session `session_id` that the Session went on to
+/// `conversation`, which a wake and a restart then open. The Session's own process writes this.
+pub fn record_conversation(job: &str, session_id: &str, conversation: &str) -> io::Result<()> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    let seal = Keys::load(&profile)?.seal(session_id, conversation);
+    update_job(job, session_id, |record, _| {
+        background::went_on_to(record, conversation, seal);
+    })
+}
+
 /// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
 /// the time it is given, which becomes the time of update. The Session's own process writes
 /// while it runs (ADR 0089, "One writer"). A missing, invalid or unrelated job is left
@@ -756,6 +783,9 @@ pub fn update_job(
     session_id: &str,
     change: impl FnOnce(&mut Value, u64),
 ) -> io::Result<()> {
+    // The shell and a running tool write the same job: neither may undo the other's change.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
     let mut record = profile
         .job_record(job)
@@ -1184,6 +1214,30 @@ mod tests {
         registration.update(false, false, "same");
         assert_eq!(read()["status"], "idle");
         assert!(read().get("waitingFor").is_none());
+    }
+
+    /// A job goes on in its Session's own conversation, or in another that carries the seal of
+    /// this profile for this Session.
+    #[test]
+    fn a_job_goes_on_in_its_own_or_a_sealed_conversation() {
+        let keys = |control: &str| Keys {
+            nonce: String::new(),
+            control: control.into(),
+        };
+        let ours = keys("a1");
+        let mut job = serde_json::json!({"sessionId": "own", "resumeSessionId": "own"});
+        assert_eq!(ours.conversation(&job), Some("own"));
+        job["resumeSessionId"] = "next".into();
+        assert_eq!(ours.conversation(&job), None);
+        for (seal, taken) in [
+            (ours.seal("own", "next"), Some("next")),
+            (ours.seal("own", "another"), None),
+            (ours.seal("another", "next"), None),
+            (keys("b2").seal("own", "next"), None),
+        ] {
+            job["resumeSeal"] = seal.into();
+            assert_eq!(ours.conversation(&job), taken, "{job}");
+        }
     }
 
     /// The Session's process and the service replace a job's record while the other has it open: a

@@ -125,6 +125,91 @@ impl Bench {
         (bench, short)
     }
 
+    /// A bench whose mock answers the main Model's requests with `replies`, in order.
+    pub(super) fn replying(replies: &[&str]) -> Bench {
+        Bench::with(|_, folder| {
+            let mut args = ["--target-model", MAIN_MODEL, "--reply", "ok"]
+                .map(str::to_owned)
+                .to_vec();
+            for (n, reply) in replies.iter().enumerate() {
+                let script = folder.join(format!("reply-{n}.sse"));
+                fs::write(
+                    &script,
+                    common::mock::text_script(&format!("msg_{n}"), reply),
+                )
+                .unwrap();
+                args.extend([
+                    "--queue-events".to_owned(),
+                    utf8(script.to_string_lossy().as_bytes()),
+                ]);
+            }
+            args
+        })
+    }
+
+    /// A Session with one Turn, FIRST_PROMPT, that an attached Client sent /clear and then
+    /// SECOND_PROMPT (background-wake-120x40.json `scenarios.clear`): the bench, its short id and
+    /// the id of the conversation it is in. Its job names that one from /clear on, before any
+    /// prompt.
+    pub(super) fn cleared() -> (Bench, String, String) {
+        let mut bench = Bench::replying(&["FIRST_DONE", "SECOND_DONE"]);
+        let short = bench.bg("FIRST_PROMPT");
+        bench.status(&short, "idle");
+        let session = bench.job(&short)["sessionId"].clone();
+        let mut second = None;
+        bench.term.launch_observed(
+            &["attach", &short],
+            &bench.workspace,
+            SIZE,
+            &[
+                shell::wait_for("first", "FIRST_DONE"),
+                text("clear-type", "/clear"),
+                keys("clear-enter", &["Enter"]),
+                shell::wait_gone("cleared", "FIRST_DONE"),
+                text("second-type", "SECOND_PROMPT"),
+                keys("second-enter", &["Enter"]),
+                shell::wait_for("second", "SECOND_DONE"),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+            &bench.extra(),
+            |record| {
+                if second.is_none() && record["label"].str() == "cleared" {
+                    let named = wait_for(Duration::from_secs(10), "the new conversation", || {
+                        let named = bench.job(&short)["resumeSessionId"].clone();
+                        (named != session).then_some(named)
+                    });
+                    assert_eq!(bench.session(&short).unwrap()["sessionId"], named);
+                    assert_eq!(main_requests(&bench.mock).len(), 1);
+                    second = Some(s(&named).to_owned());
+                }
+            },
+        );
+        assert_eq!(bench.job(&short)["sessionId"], session);
+        (bench, short, second.expect("/clear was typed"))
+    }
+
+    /// Attaches a Client until the Session shows `shown`, and returns that screen, taken once it
+    /// is quiet.
+    fn attached(&self, short: &str, shown: &str) -> Json {
+        let capture = self.launch(
+            &["attach", short],
+            &[
+                shell::wait_for("shown", shown),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0);
+        capture.screen("shown").clone()
+    }
+
+    /// Writes `job` over the record of the job `short`, as another program does.
+    pub(super) fn overwrite(&self, short: &str, job: &Value) {
+        let path = self.term.profile.join(format!("jobs/{short}/state.json"));
+        fs::write(path, job.to_string()).unwrap();
+    }
+
     fn read(&self, path: &str) -> Value {
         let text = fs::read_to_string(self.term.profile.join(path)).unwrap();
         serde_json::from_str(&text).unwrap()
@@ -134,14 +219,30 @@ impl Bench {
         self.read(&format!("jobs/{short}/state.json"))
     }
 
-    /// The registration of the Session of the job `short`, once its process wrote it.
-    pub(super) fn session(&self, short: &str) -> Option<Value> {
-        let entries = fs::read_dir(self.term.profile.join("sessions")).ok()?;
-        entries
-            .flatten()
+    /// The registrations of the Session of the job `short`: a crash leaves its process's behind.
+    fn sessions(&self, short: &str) -> Vec<Value> {
+        let entries = fs::read_dir(self.term.profile.join("sessions"));
+        (entries.into_iter().flatten().flatten())
             .filter_map(|entry| fs::read_to_string(entry.path()).ok())
             .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
-            .find(|record| record["jobId"] == short)
+            .filter(|record| record["jobId"] == short)
+            .collect()
+    }
+
+    /// The registration of the Session of the job `short`, once its process wrote it.
+    pub(super) fn session(&self, short: &str) -> Option<Value> {
+        self.sessions(short).into_iter().next()
+    }
+
+    /// Waits until the Session of `short` is idle in another process than the one `old`
+    /// registered, and returns its registration.
+    pub(super) fn restarted(&mut self, short: &str, old: &Value) -> Value {
+        let record = wait_for(Duration::from_secs(60), "the restarted Session", || {
+            (self.sessions(short).into_iter())
+                .find(|record| record["pid"] != old["pid"] && record["status"] == "idle")
+        });
+        self.owned.record();
+        record
     }
 
     /// Waits for the Session of `short` to register with `status`.
@@ -537,10 +638,7 @@ fn invalid_wake(change: impl FnOnce(&Bench, &str, &mut Value)) {
 #[test]
 fn attach_wakes_no_session_whose_conversation_another_process_has_open() {
     let recording = recorded(WAKE);
-    let steps = recording["scenarios"]["openElsewhere"]["steps"].as_array();
-    let refusal = (steps.unwrap().iter())
-        .find(|step| step["capture"] == "refused")
-        .unwrap();
+    let rows = recorded_screen(&recording, "openElsewhere", "refused", "after");
     let (mut bench, short) = Bench::idle();
     assert!(bench.piped(&["stop", &short]).status.success());
     let job = bench.job(&short);
@@ -563,7 +661,7 @@ fn attach_wakes_no_session_whose_conversation_another_process_has_open() {
     for index in ["0", "1"] {
         assert_eq!(
             row(screen, index.parse().unwrap()),
-            s(&refusal["rows"][index]).replace("{short}", &short)
+            s(&rows[index]).replace("{short}", &short)
         );
     }
     as_it_was();
@@ -585,16 +683,244 @@ fn attach_wakes_no_session_whose_conversation_another_process_has_open() {
     fs::remove_file(lock).unwrap();
 
     // Once nobody holds it, it is woken.
+    bench.attached(&short, "READY_FOR_ATTACH");
+    bench.owned.record();
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
+}
+
+/// The recorded screen `label` of the terminal `capture` in the scenario `name` of
+/// background-wake-120x40.json.
+pub(super) fn recorded_screen<'a>(
+    recording: &'a Value,
+    name: &str,
+    capture: &str,
+    label: &str,
+) -> &'a Value {
+    let steps = recording["scenarios"][name]["steps"].as_array().unwrap();
+    let step = (steps.iter()).find(|step| step["capture"] == capture && step["label"] == label);
+    &step.unwrap_or_else(|| panic!("{name}: no {label} in {capture}"))["rows"]
+}
+
+/// A Session that went on with /clear is woken and restarted in the conversation it was in, with
+/// no request (background-wake-120x40.json `scenarios.clear`). Its job keeps its own Session id.
+#[test]
+fn a_session_wakes_and_restarts_in_the_conversation_clear_began() {
+    let recording = recorded(WAKE);
+    let rows = recorded_screen(&recording, "clear", "wake", "attached");
+    let (mut bench, short, second) = Bench::cleared();
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let stopped = bench.job(&short);
+    assert_eq!(stopped["resumeSessionId"], second.as_str());
+
+    let screen = bench.attached(&short, "SECOND_DONE");
+    let shown: Vec<_> = [6, 8, 10]
+        .map(|index| (index, s(&rows[index.to_string()]).to_owned()))
+        .to_vec();
+    assert_rows(&screen, &shown, &rows_of(&screen));
+    assert!(!rows_of(&screen).contains("FIRST_"), "{}", rows_of(&screen));
+    let resumes = |bench: &Bench, record: &Value| {
+        assert_eq!(record["sessionId"], second.as_str());
+        let worker = &bench.read("daemon/roster.json")["workers"][&short];
+        assert_eq!(worker["dispatch"]["launch"]["sessionId"], second.as_str());
+        let job = bench.job(&short);
+        for member in ["sessionId", "resumeSessionId"] {
+            assert_eq!(job[member], stopped[member]);
+        }
+    };
+    let woken = bench.status(&short, "idle");
+    resumes(&bench, &woken);
+
+    assert!(bench.piped(&["respawn", &short]).status.success());
+    let restarted = bench.restarted(&short, &woken);
+    resumes(&bench, &restarted);
+    assert_eq!(main_requests(&bench.mock).len(), 2);
+    bench.owned.end();
+}
+
+/// `/resume` alone leaves the job with the conversation it named, which a wake opens; once a Turn
+/// ended in the other conversation, the job names that one and a wake opens it
+/// (background-wake-120x40.json `scenarios.resumeAlone` and `resumeAndATurn`).
+#[test]
+fn a_session_wakes_in_a_resumed_conversation_once_a_turn_ended_there() {
+    const OTHER: &str = "75000000-1111-4222-8333-000000000075";
+    let mut bench = Bench::replying(&["OTHER_DONE", "FIRST_DONE", "SECOND_DONE"]);
+    let seed = bench.piped(&["-p", "--session-id", OTHER, "OTHER_PROMPT"]);
+    assert!(seed.status.success());
+    let short = bench.bg("FIRST_PROMPT");
+    bench.status(&short, "idle");
+    let session = bench.job(&short)["sessionId"].clone();
+    let resume = format!("/resume {OTHER}");
+    let steps = |rest: Vec<Step>| {
+        let mut steps = vec![
+            shell::wait_for("first", "FIRST_DONE"),
+            text("resume-type", &resume),
+            keys("resume-enter", &["Enter"]),
+            shell::wait_for("resumed", "OTHER_DONE"),
+        ];
+        steps.extend(rest);
+        steps.extend([keys("detach", &["Ctrl+Z"]), wait_exit("detached")]);
+        steps
+    };
+
+    bench.launch(&["attach", &short], &steps(vec![]));
+    assert_eq!(bench.session(&short).unwrap()["sessionId"], OTHER);
+    assert_eq!(bench.job(&short)["resumeSessionId"], session);
+    assert!(bench.piped(&["stop", &short]).status.success());
+
+    // The wake is back in the first conversation, or the first wait fails.
+    let turn = vec![
+        text("second-type", "SECOND_PROMPT"),
+        keys("second-enter", &["Enter"]),
+        shell::wait_for("second", "SECOND_DONE"),
+    ];
+    bench.launch(&["attach", &short], &steps(turn));
+    bench.owned.record();
+    wait_for(Duration::from_secs(10), "the job to name it", || {
+        (bench.job(&short)["resumeSessionId"] == OTHER).then_some(())
+    });
+    assert!(bench.piped(&["stop", &short]).status.success());
+
+    let shown = rows_of(&bench.attached(&short, "SECOND_DONE"));
+    assert!(shown.contains("❯ OTHER_PROMPT"), "{shown}");
+    assert_eq!(bench.status(&short, "idle")["sessionId"], OTHER);
+    assert_eq!(bench.job(&short)["sessionId"], session);
+    assert_eq!(main_requests(&bench.mock).len(), 3);
+    bench.owned.end();
+}
+
+/// Only the Session's own process may say which conversation it went on to: another id beside its
+/// mark, or that conversation without the mark, wakes and restarts nothing.
+#[test]
+fn a_conversation_the_session_did_not_write_itself_is_refused() {
+    let (bench, short, second) = Bench::cleared();
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let written = bench.job(&short);
+    assert_eq!(written["resumeSessionId"], second.as_str());
+    let mut another = written.clone();
+    another["resumeSessionId"] = "75000000-1111-4222-8333-000000000075".into();
+    let mut unmarked = written.clone();
+    (unmarked.as_object_mut().unwrap()).retain(|key, _| key != "resumeSeal");
+    for job in [another, unmarked] {
+        bench.overwrite(&short, &job);
+        let answer = bench.control(json!({"op":"wake","short":short,"cols":120,"rows":40}));
+        assert_eq!(answer["code"], "EPROTO", "{answer}");
+        let run = bench.piped(&["respawn", &short]);
+        assert_eq!(run.status.code(), Some(1));
+        assert_eq!(
+            utf8(&run.stderr),
+            "the job and its conversation name different Sessions\n"
+        );
+        assert_eq!(bench.job(&short), job);
+    }
+    bench.owned.end();
+}
+
+/// A permission mode the person changes in the Session is on its job at once, in place of the
+/// launch's, and the next wake and a crash restart start in it (background-wake-120x40.json
+/// `scenarios.mode` and `launchedMode`, whose cycle starts from the auto mode Ryuzi does not have,
+/// ADR 0025).
+#[test]
+fn a_mode_changed_in_the_session_is_the_one_it_wakes_in() {
+    let recording = recorded(WAKE);
+    let steps = (recording["scenarios"]["mode"]["steps"].as_array()).unwrap();
+    let cycled = steps.iter().find(|step| step["at"] == "cycled").unwrap();
+    let recorded_flags = words(&cycled["job"]["respawnFlags"]);
+    let mut bench = Bench::replying(&["FIRST_DONE"]);
+    let run = bench.piped(&["--bg", "--permission-mode", "default", "FIRST_PROMPT"]);
+    let short = short_of(&utf8(&run.stdout));
+    bench.status(&short, "idle");
+    // Attaches, checks the mode the Session starts in and changes it with Shift+Tab.
+    let changes = |bench: &Bench, before: &str, after: &str, flags: &[&str]| {
+        let mut checked = false;
+        bench.term.launch_observed(
+            &["attach", &short],
+            &bench.workspace,
+            SIZE,
+            &[
+                shell::wait_for("reply", "FIRST_DONE"),
+                shell::wait_for("before", before),
+                keys("cycle", &["Shift+Tab"]),
+                shell::wait_for("after", after),
+                keys("detach", &["Ctrl+Z"]),
+                wait_exit("detached"),
+            ],
+            &bench.extra(),
+            |record| {
+                if !checked && record["label"].str() == "after" {
+                    checked = true;
+                    wait_for(Duration::from_secs(10), "the job's mode", || {
+                        let job = bench.job(&short);
+                        let kept = job["respawnFlags"].as_array()?;
+                        (kept.iter().map(s).collect::<Vec<_>>() == flags).then_some(())
+                    });
+                }
+            },
+        );
+        assert!(checked);
+        assert!(bench.piped(&["stop", &short]).status.success());
+    };
+    let accept = ["--permission-mode", "acceptEdits"];
+    assert_eq!(recorded_flags[recorded_flags.len() - 2..], accept);
+    changes(&bench, "manual mode on", "accept edits on", &accept);
+    let plan = ["--permission-mode", "plan"];
+    changes(&bench, "accept edits on", "plan mode on", &plan);
+
+    let screen = bench.attached(&short, "plan mode on");
+    assert!(rows_of(&screen).contains("❯ FIRST_PROMPT"));
+    let woken = bench.status(&short, "idle");
+    crash(&bench, &short);
+    bench.restarted(&short, &woken);
+    let screen = bench.attached(&short, "plan mode on");
+    assert!(rows_of(&screen).contains("❯ FIRST_PROMPT"));
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
+}
+
+/// A mode changed before the first prompt is kept too: a wake and a respawn of a Session without
+/// a conversation start in it.
+#[test]
+fn a_mode_changed_before_the_first_prompt_is_kept() {
+    let mut bench = Bench::replying(&[]);
+    let run = bench.piped(&["--bg", "--permission-mode", "plan"]);
+    let short = short_of(&utf8(&run.stdout));
+    let first = bench.status(&short, "idle");
     bench.launch(
         &["attach", &short],
         &[
-            shell::wait_for("woken", "READY_FOR_ATTACH"),
+            shell::wait_for("before", "plan mode on"),
+            keys("cycle", &["Shift+Tab"]),
+            shell::wait_for("after", "manual mode on"),
             keys("detach", &["Ctrl+Z"]),
             wait_exit("detached"),
         ],
     );
+    assert!(bench.piped(&["respawn", &short]).status.success());
+    let respawned = bench.restarted(&short, &first);
+    bench.attached(&short, "manual mode on");
+    assert!(bench.piped(&["stop", &short]).status.success());
+    bench.attached(&short, "manual mode on");
+    bench.restarted(&short, &respawned);
+    bench.owned.end();
+}
+
+/// A Session that never had a prompt has no conversation to open: it is woken as it was launched.
+#[test]
+fn a_session_without_a_conversation_is_woken_as_it_was_launched() {
+    let mut bench = Bench::replying(&[]);
+    let run = bench.piped(&["--bg"]);
     bench.owned.record();
-    assert_eq!(main_requests(&bench.mock).len(), 1);
+    let short = short_of(&utf8(&run.stdout));
+    let first = bench.status(&short, "idle");
+    assert!(bench.journal(s(&first["sessionId"])).is_none());
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let answer = bench.control(json!({"op":"wake","short":short,"cols":120,"rows":40}));
+    assert_eq!(answer["ok"], true, "{answer}");
+    let woken = bench.restarted(&short, &first);
+    assert_eq!(woken["sessionId"], first["sessionId"]);
+    let worker = &bench.read("daemon/roster.json")["workers"][&short];
+    assert_eq!(worker["attempt"], 1, "{worker}");
+    assert_eq!(bench.job(&short)["state"], "working");
     bench.owned.end();
 }
 
@@ -616,7 +942,7 @@ fn a_failed_wake_leaves_the_stopped_job_intact() {
 }
 
 /// Ends the worker of `short` from outside, as a crash, and waits until the job says so.
-fn crash(bench: &Bench, short: &str) {
+pub(super) fn crash(bench: &Bench, short: &str) {
     let worker = &bench.read("daemon/roster.json")["workers"][short];
     let (pid, started) = (number(&worker["pid"]) as u32, number(&worker["procStart"]));
     assert!(processes::end_with(pid, started, 0xC0DE));

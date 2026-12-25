@@ -16,6 +16,12 @@ pub(super) struct JobReports {
     reports: Reports,
     /// The Session the job was launched for, whatever conversation its shell went on to.
     session: String,
+    /// The conversation the shell has open.
+    pub(super) open: String,
+    /// The conversation the job names.
+    named: String,
+    /// The permission mode the Session has, as far as the job is to know.
+    mode: Option<Mode>,
     /// The service restarted the Session, and its job does not say yet that it is at its prompt.
     restarted: bool,
     /// The name the job was given, until the Session's registration takes it.
@@ -65,12 +71,40 @@ impl JobReports {
 }
 
 impl Conversation {
-    /// The job's `record` as the Session `session` found it when its shell opened.
-    pub(in super::super) fn found_job(&mut self, session: &str, record: &Value) {
-        session.clone_into(&mut self.job_reports.session);
+    /// The job's `record` as its shell found it when it opened the conversation `opened`. A job
+    /// that names another conversation is not this Session's, and is left as it is.
+    pub(in super::super) fn found_job(&mut self, opened: &str, record: &Value) {
+        let own = record["sessionId"].as_str();
+        let own = own.filter(|_| background::conversation(record) == Some(opened));
+        own.unwrap_or(opened)
+            .clone_into(&mut self.job_reports.session);
+        opened.clone_into(&mut self.job_reports.open);
+        opened.clone_into(&mut self.job_reports.named);
         self.job_reports.restarted = record["state"] == "resuming";
         let name = record["name"].as_str().filter(|name| !name.is_empty());
         self.job_reports.name = name.map(str::to_owned);
+    }
+
+    /// The id of the Session the job was launched for.
+    pub(in super::super) fn job_session(&self) -> &str {
+        &self.job_reports.session
+    }
+
+    /// Puts the conversation the shell has open on the job, which a wake and a restart then open:
+    /// at once after /clear, and after /resume once a Turn has ended there
+    /// (background-wake-120x40.json `expected.conversation`).
+    pub(super) fn name_conversation(&mut self) {
+        let reports = &mut self.job_reports;
+        let Some(job) = (self.job.as_ref()).filter(|_| reports.open != reports.named) else {
+            return;
+        };
+        match daemon::record_conversation(job, &reports.session, &reports.open) {
+            Ok(()) => reports.named.clone_from(&reports.open),
+            Err(error) => debug::log(
+                Level::Warn,
+                &format!("[job] {job} still names its earlier conversation: {error}"),
+            ),
+        }
     }
 
     /// The name on the composer's rule: the user's, or else the job's (attach-120x40.json
@@ -98,6 +132,20 @@ impl Conversation {
             self.job_reports.write(job, |record, now| {
                 *record = background::restarting(record, Restarting::Running, now);
             });
+        }
+    }
+
+    /// Keeps a permission mode changed since the last call on the job, whose Session a wake or a
+    /// restart then starts in it (background-wake-120x40.json `expected.mode`).
+    pub(in super::super) fn note_mode(&mut self) {
+        let mode = self.mode();
+        let known = *self.job_reports.mode.get_or_insert(mode);
+        let Some(job) = (self.job.as_ref()).filter(|_| known != mode) else {
+            return;
+        };
+        let kept = |record: &mut Value, _| background::keep_mode(record, mode);
+        if self.job_reports.write(job, kept) {
+            self.job_reports.mode = Some(mode);
         }
     }
 

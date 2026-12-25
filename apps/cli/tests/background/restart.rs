@@ -13,6 +13,7 @@
 //! from the reference's source (chunk-dmyq58fg.js), not measured; the notices' words are
 //! logs-piped.json `expected.afterSessionProcessDied` rows 46 and 48.
 
+use super::attach::{crash, Bench};
 use super::*;
 
 const SECOND: &str =
@@ -234,6 +235,45 @@ fn a_terminated_worker_is_restarted_after_ten_seconds_with_the_same_id_and_no_re
     assert_eq!(conversation(&probe, &session), turns, "the journal changed");
     probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
     owned.end();
+}
+
+/// A crashed Session goes on in the conversation /clear began, with no request
+/// (background-wake-120x40.json `scenarios.clear`, the step after-crash).
+#[test]
+fn a_crashed_session_goes_on_in_the_conversation_clear_began() {
+    let (mut bench, short, second) = Bench::cleared();
+    let first = bench.status(&short, "idle");
+    crash(&bench, &short);
+    assert_eq!(
+        bench.restarted(&short, &first)["sessionId"],
+        second.as_str()
+    );
+    wait_for(Duration::from_secs(30), "the resumed screen", || {
+        let text = text_of(&bench.console(&short));
+        let (_, resumed) = text.split_once("[restarting this session")?;
+        (resumed.contains("SECOND_DONE") && !resumed.contains("FIRST_DONE")).then_some(())
+    });
+    assert_eq!(main_requests(&bench.mock).len(), 2);
+    bench.owned.end();
+}
+
+/// A crashed Session whose job names a conversation it did not write itself is given up.
+#[test]
+fn a_crashed_session_is_given_up_when_its_conversation_is_not_its_own_word() {
+    let (bench, short) = Bench::idle();
+    crash(&bench, &short);
+    let mut job = bench.job(&short);
+    job["resumeSessionId"] = "75000000-1111-4222-8333-000000000075".into();
+    bench.overwrite(&short, &job);
+    wait_for(DELAY + SLACK, "the Session given up", || {
+        (bench.job(&short)["state"] == "failed").then_some(())
+    });
+    assert_eq!(
+        bench.job(&short)["detail"],
+        "the job and its conversation name different Sessions"
+    );
+    assert!(bench.session(&short).is_none());
+    bench.owned.end();
 }
 
 /// AC2 against worker-second-crash-piped.json run 3: the idle Session process is ended with status

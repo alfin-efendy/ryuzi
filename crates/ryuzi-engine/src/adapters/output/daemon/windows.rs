@@ -1048,11 +1048,11 @@ impl Service {
         let job = (self.profile.job_record(short))
             .filter(|job| job["sessionId"] == launch.session_id.as_str())
             .ok_or_else(|| Unstarted::Ever("its job record is gone".into()))?;
-        let (folder, arguments) = self.started_again(launch, &job).map_err(Unstarted::Ever)?;
+        let again = self.started_again(launch, &job).map_err(Unstarted::Ever)?;
         let size = terminal.size();
         let failed = |error: io::Error| Unstarted::Now(format!("its worker didn't start: {error}"));
         let mut hosted = self
-            .host_worker(short, &folder, &arguments, size)
+            .host_worker(short, &again.folder, &again.arguments, size)
             .map_err(|error| {
                 let program = env::current_exe();
                 if error.kind() == io::ErrorKind::NotFound && program.is_ok_and(|it| !it.exists()) {
@@ -1079,15 +1079,21 @@ impl Service {
         Ok(hosted)
     }
 
-    /// The folder and the arguments with which the Session of `launch` starts again, from its
-    /// `job`: its worktree, if it made one, and its conversation, without a prompt, once it has
-    /// one; else what it was launched with. Refused for a copy that wrote nothing and lost the
-    /// conversation it copies.
-    fn started_again(&self, launch: &Launch, job: &Value) -> Result<(String, Vec<String>), String> {
+    /// How the Session of `launch` starts again, from its `job`: in its worktree, if it made one,
+    /// and with the conversation it was in, without a prompt, once that has a journal; else as it
+    /// was launched. Refused when the job names a conversation the Session did not go on to, or
+    /// one that is gone, and for a copy that wrote nothing and lost the conversation it copies.
+    fn started_again(&self, launch: &Launch, job: &Value) -> Result<Again, String> {
+        let conversation = self.keys.conversation(job).ok_or(OTHER_SESSION)?.to_owned();
         let worktree = background::worktree(job, &launch.workspace)
             .filter(|folder| Path::new(folder).is_dir());
         let journal_of = |id: &str| is_uuid(id) && journal::find(&self.profile.root, id).is_some();
-        let journaled = journal_of(&launch.session_id);
+        let journaled = journal_of(&conversation);
+        if !journaled && conversation != launch.session_id {
+            return Err(format!(
+                "No conversation found with session ID: {conversation}"
+            ));
+        }
         // A copy that wrote nothing starts from its conversation again. A partial id or a title
         // names no journal, so no second picker opens (chunk-dmyq58fg.js `doSpawn`).
         let source = (launch.resumed.as_ref()).filter(|_| !journaled);
@@ -1095,15 +1101,38 @@ impl Service {
             let from = background::shown(&resumed.from);
             return Err(format!("source session {from} not found"));
         }
+        let mut launch = launch.clone();
+        launch.take_kept_mode(job);
         let mut arguments = launch.restart_arguments(journaled, worktree.is_some());
+        if journaled {
+            arguments[1].clone_from(&conversation);
+        }
         // A handed-over Session goes on under the options its job keeps, the mode among them, as
         // when it is woken (chunk-dmyq58fg.js `gt`, `respawnFlags`).
         if journaled && job["respawnFlags"].is_array() {
             arguments.truncate(2);
             arguments = background::with_kept_options(arguments, job);
         }
-        let folder = worktree.unwrap_or(&launch.workspace).to_owned();
-        Ok((folder, arguments))
+        Ok(Again {
+            folder: worktree.map_or(launch.workspace, str::to_owned),
+            conversation,
+            journaled,
+            arguments,
+        })
+    }
+
+    /// What the Session of the job `job` starts from once no worker holds it: with no
+    /// conversation yet, its launch anew.
+    fn saved_launch(&self, short: &str, job: &Value) -> Result<Launch, String> {
+        let mut launch = Launch::from_json(&json!({
+            "proto": 1, "short": short, "sessionId": job["sessionId"],
+            "cwd": job["cwd"], "createdAt": job["createdAt"], "options": [],
+        }))?;
+        let own = self.keys.conversation(job) == Some(&launch.session_id);
+        if own && journal::find(&self.profile.root, &launch.session_id).is_none() {
+            launch.start_anew(job);
+        }
+        Ok(launch)
     }
 
     /// Rewrites the job of the Session that `entry` registers with `change`. Called with the
@@ -1256,9 +1285,9 @@ impl Service {
         let _ = reply(connection, &json!({"ok": true, "op": "leave"}));
     }
 
-    /// `wake`: starts a worker again for the stopped Session `short` names, resuming its
-    /// conversation from its journal at the Client's size, with no prompt. A Session that runs is
-    /// left as it is, and one whose conversation another process has open stays stopped.
+    /// `wake`: starts a worker again for the stopped Session `short` names at the Client's size,
+    /// where it stood ([`Service::started_again`]). A Session that runs is left as it is, and one
+    /// whose conversation another process has open stays stopped.
     fn wake(&self, mut connection: Connection, request: &Value) {
         let Some(_live) = self.live() else {
             return refuse(
@@ -1294,22 +1323,20 @@ impl Service {
             return refuse(&mut connection, "ENOJOB", ENDED);
         };
         // The Workspace of the saved job must still be trusted (ADR 0089).
-        let launch = saved_launch(&short, &job).and_then(|launch| {
+        let launch = self.saved_launch(&short, &job).and_then(|launch| {
             trusted(&launch)?;
-            Ok(launch)
+            let again = self.started_again(&launch, &job)?;
+            Ok((launch, again))
         });
-        let launch = match launch {
+        let (launch, again) = match launch {
             Ok(launch) => launch,
             Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
-        if let Some(why) = self.open_elsewhere(&short, &launch.session_id) {
+        if let Some(why) = self.open_elsewhere(&short, &again.conversation) {
             return refuse(&mut connection, "ETAKEN", why);
         }
-        let arguments = vec!["--resume".to_owned(), launch.session_id.clone()];
-        let arguments = background::with_kept_options(arguments, &job);
-        let mode = resume_mode(&launch.session_id, false);
-        let folder = &launch.workspace;
-        let started = self.start_worker(&launch, folder, &arguments, size, mode);
+        let started =
+            self.start_worker(&launch, &again.folder, &again.arguments, size, again.mode());
         let (worker, mut child) = match started {
             Ok(worker) => worker,
             Err(error) => {
@@ -1329,7 +1356,12 @@ impl Service {
                 let mut workers = self.workers();
                 workers.insert(short.clone(), worker);
                 self.write_registrations(&workers)?;
-                write_json(&path, &background::woken(&job, process::now_ms()))
+                let now = process::now_ms();
+                let job = match again.journaled {
+                    true => background::woken(&job, now),
+                    false => background::continued(&job, launch.prompt.as_deref(), now),
+                };
+                write_json(&path, &job)
             });
         if let Err(error) = registered {
             self.unregister(&short, false);
@@ -1393,13 +1425,8 @@ impl Service {
                 return refuse(&mut connection, "EPROTO", OTHER_SESSION);
             }
             Some((launch, size, false)) => (launch, size),
-            None => match saved_launch(&short, &job) {
-                Ok(mut launch) => {
-                    if journal::find(&self.profile.root, &launch.session_id).is_none() {
-                        launch.start_anew(&job);
-                    }
-                    (launch, (200, 50))
-                }
+            None => match self.saved_launch(&short, &job) {
+                Ok(launch) => (launch, (200, 50)),
                 Err(error) => return refuse(&mut connection, "EPROTO", &error),
             },
         };
@@ -1414,26 +1441,24 @@ impl Service {
             );
             return refuse(&mut connection, "EUNTRUSTED", &why);
         }
-        if let Err(why) = self.started_again(&launch, &job) {
-            return refuse(&mut connection, "EPROTO", &why);
-        }
-        if let Some(why) = self.open_elsewhere(&short, &launch.session_id) {
+        let conversation = match self.started_again(&launch, &job) {
+            Ok(again) => again.conversation,
+            Err(why) => return refuse(&mut connection, "EPROTO", &why),
+        };
+        if let Some(why) = self.open_elsewhere(&short, &conversation) {
             return refuse(&mut connection, "ETAKEN", why);
         }
         let Ok(ended) = self.end_to_restart(&short) else {
             return refuse(&mut connection, "EKILL", unconfirmed);
         };
-        // What it starts with is read once its process is gone: it may have journaled meanwhile.
-        let (folder, arguments) = match self.started_again(&launch, &job) {
+        // What it starts with is read once its process is gone, which writes both meanwhile.
+        let job = self.profile.job_record(&short).unwrap_or(job);
+        let again = match self.started_again(&launch, &job) {
             Ok(again) => again,
             Err(why) => return refuse(&mut connection, "EPROTO", &why),
         };
-        let journaled = journal::find(&self.profile.root, &launch.session_id).is_some();
-        let mode = match journaled {
-            true => resume_mode(&launch.session_id, false),
-            false => json!({"mode": "prompt", "args": arguments}),
-        };
-        let started = self.start_worker(&launch, &folder, &arguments, size, mode);
+        let started =
+            self.start_worker(&launch, &again.folder, &again.arguments, size, again.mode());
         let (worker, mut child) = match started {
             Ok(worker) => worker,
             Err(error) => {
@@ -1444,8 +1469,7 @@ impl Service {
             }
         };
         let worker_pid = child.id();
-        let job = self.profile.job_record(&short).unwrap_or(job);
-        let restart = match journaled {
+        let restart = match again.journaled {
             true => Respawn::Resumed(ended),
             false => Respawn::Anew(launch.prompt.as_deref()),
         };
@@ -1813,15 +1837,15 @@ impl Service {
                 }
             }
         }
-        // A normal shell removes its own registration. A hard stop bypasses Drop. Check the
-        // Session id before deleting a file whose process id could have been reused.
+        // A normal shell removes its own registration. A hard stop bypasses Drop. Check the job
+        // before deleting a file whose process id could have been reused.
         let path = self
             .profile
             .root
             .join("sessions")
             .join(format!("{}.json", worker.session_pid));
         if super::read_record(&path, super::REGISTRATION_LIMIT)
-            .is_some_and(|record| record["sessionId"] == worker.entry["sessionId"])
+            .is_some_and(|record| record["jobId"] == short)
         {
             let _ = fs::remove_file(path);
         }
@@ -1984,6 +2008,25 @@ impl Service {
     }
 }
 
+/// How a Session starts again.
+struct Again {
+    folder: String,
+    /// The conversation it was in, which has a journal when `journaled`.
+    conversation: String,
+    journaled: bool,
+    arguments: Vec<String>,
+}
+
+impl Again {
+    /// How the roster records it.
+    fn mode(&self) -> Value {
+        match self.journaled {
+            true => resume_mode(&self.conversation, false),
+            false => json!({"mode": "prompt", "args": self.arguments}),
+        }
+    }
+}
+
 /// How the roster records the start of a Session that takes the conversation `session_id`.
 fn resume_mode(session_id: &str, fork: bool) -> Value {
     json!({
@@ -2017,18 +2060,6 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
             .filter(|value| (1..=10_000).contains(value))
     };
     Some((size("cols")?, size("rows")?))
-}
-
-/// What the Session of the job `job` starts from once no worker holds it.
-fn saved_launch(short: &str, job: &Value) -> Result<Launch, String> {
-    // A saved job must still name this Session (ADR 0089).
-    if (job.get("resumeSessionId")).is_some_and(|id| id != &job["sessionId"]) {
-        return Err(OTHER_SESSION.into());
-    }
-    Launch::from_json(&json!({
-        "proto": 1, "short": short, "sessionId": job["sessionId"],
-        "cwd": job["cwd"], "createdAt": job["createdAt"], "options": [],
-    }))
 }
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {

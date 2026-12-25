@@ -2091,6 +2091,7 @@ impl Conversation {
 
     pub(super) fn set_session_id(&mut self, id: &str) {
         self.debug_log = None;
+        id.clone_into(&mut self.job_reports.open);
         self.chat.set_session_id(id);
         if let Some(hooks) = &mut self.hooks {
             hooks.set_session(id);
@@ -2237,6 +2238,7 @@ impl Conversation {
         self.workflows.forget_ended();
         self.generate_titles = true;
         self.install_recorder(recorder);
+        self.name_conversation();
     }
 
     /// A picker selection starts with the same grants as a launch of that Session: the Session

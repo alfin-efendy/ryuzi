@@ -2443,6 +2443,7 @@ impl Shell<'_> {
                 registration.moved_to(&folder);
             }
             self.conversation.note_restarted();
+            self.conversation.note_mode();
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
