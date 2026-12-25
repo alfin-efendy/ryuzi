@@ -4,7 +4,7 @@
 //! once), against tests/fixtures/background/attach-120x40.json,
 //! attach-failed-and-draft-120x40.json, attach-two-observers-120x40.json and the name lookup of
 //! logs-piped.json, with Ryuzi's name (ADR 0001, ADR 0003) and the permission mode Ryuzi starts in
-//! (ADR 0025: manual mode, no `← for agents` until the agent view is delivered).
+//! (ADR 0025: manual mode; no `← for agents`, which Ryuzi's footer does not show yet).
 //!
 //! The Session's own screen is Ryuzi's shell, compared elsewhere; here the rows show that the
 //! attached Client draws that screen at its own size, passes keys through and leaves the Session
