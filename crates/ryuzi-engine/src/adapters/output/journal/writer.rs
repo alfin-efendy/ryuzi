@@ -647,6 +647,22 @@ impl Writer {
                     ),
                 ],
             ),
+            // A subtype of its own: a build that does not know it passes over the row.
+            Record::PicturesRemoved { notice, removal } => {
+                let pictures = removal.pictures.iter();
+                let pictures: Vec<Value> = pictures
+                    .map(|key| json!({"length": key.length, "sha256": key.sha256}))
+                    .collect();
+                (
+                    "system",
+                    vec![
+                        ("subtype", json!("pictures_removed")),
+                        ("content", json!(notice)),
+                        ("reason", json!(removal.reason)),
+                        ("pictures", Value::Array(pictures)),
+                    ],
+                )
+            }
             Record::NoResponse => (
                 "assistant",
                 vec![(

@@ -13,9 +13,7 @@
 //! `Xxe`; chunk-649j6vtv.js, `WA`). That covers a picture brought in before it was fitted, as an
 //! older journal holds.
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::sync::OnceLock;
 
 use base64::Engine as _;
@@ -35,6 +33,54 @@ pub struct Size {
 /// How often one request goes again with the pictures of the latest message that carries any
 /// replaced, after the pictures over the limit were (chunk-apeq4vjx.js, `kXt`).
 pub const LATEST_REPLACEMENTS: usize = 3;
+
+/// How often one request goes again with the pictures at its error's `paths` replaced
+/// (chunk-apeq4vjx.js, `jir`).
+pub const LISTED_REPLACEMENTS: usize = 2;
+
+/// What tells one picture from another, in this process and in a journal: the length of its
+/// base64 bytes and their SHA-256 in hex.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub length: usize,
+    pub sha256: String,
+}
+
+impl Key {
+    /// The key of the picture whose bytes in base64 are `data`.
+    pub fn of(data: &str) -> Key {
+        let digest = ring::digest::digest(&ring::digest::SHA256, data.as_bytes());
+        Key {
+            length: data.len(),
+            sha256: digest.as_ref().iter().map(|b| format!("{b:02x}")).collect(),
+        }
+    }
+}
+
+/// The pictures of a refused request that its error points at, as the adapter found them in the
+/// request it sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pointed {
+    /// Those at the error's `paths`, when it lists them.
+    pub listed: Option<Listed>,
+    /// The one at the path the error's message names.
+    pub named: Option<Key>,
+}
+
+/// The pictures an error lists as too large, and the longest side it says a picture may have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub pictures: Vec<Key>,
+    pub max_side: u64,
+}
+
+/// Pictures a request went again without, with the words of the refusal that each one's text
+/// names. A journal keeps it, so that a reopened Session replaces them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub pictures: Vec<Key>,
+    pub reason: String,
+}
 
 /// The base64 characters of a picture its header is looked for in before all of it
 /// (chunk-649j6vtv.js, `mZo`).
@@ -402,6 +448,12 @@ pub fn dimension_limit(message: &str) -> Option<(u64, &str)> {
     Some((limit, found.get(1)?.as_str()))
 }
 
+/// The reason a picture the error's `paths` list is refused for, in Ryuzi's words: it names the
+/// longest side the error allows.
+pub fn over_side(max_side: u64) -> String {
+    format!("a side of it is over {max_side} pixels")
+}
+
 /// The text a picture the API refused for `reason` is replaced with: the comparator's, a short
 /// functional message that names no product (ADR 0025), with the refusal's words
 /// (chunk-apeq4vjx.js, `Xxe`).
@@ -422,33 +474,39 @@ pub fn removed(reason: &str) -> String {
     )
 }
 
-/// What tells one picture from another: the length of its base64 bytes and their hash.
-type Key = (usize, u64);
-
-fn key(image: &Image) -> Key {
-    let mut hasher = DefaultHasher::new();
-    image.data.hash(&mut hasher);
-    (image.data.len(), hasher.finish())
-}
-
 /// The pictures a conversation's requests carry replaced, with the text each is replaced with.
 #[derive(Debug, Default)]
 pub struct Removed {
     texts: HashMap<Key, String>,
+    /// Those replaced since [`Removed::taken`] last took them.
+    fresh: Vec<Key>,
 }
 
 impl Removed {
+    /// The pictures newly replaced since the last call.
+    pub fn taken(&mut self) -> Vec<Key> {
+        std::mem::take(&mut self.fresh)
+    }
+
+    /// Keeps `removal`'s pictures replaced, as the Session that made it did.
+    pub fn again(&mut self, removal: &Removal) {
+        let text = removed(&removal.reason);
+        for key in &removal.pictures {
+            self.texts.insert(key.clone(), text.clone());
+        }
+    }
+
     /// Replaces in `messages` each picture replaced before.
     pub fn apply(&self, messages: &mut [Message]) {
         if self.texts.is_empty() {
             return;
         }
-        let lengths: HashSet<usize> = self.texts.keys().map(|key| key.0).collect();
+        let lengths: HashSet<usize> = self.texts.keys().map(|key| key.length).collect();
         replace(messages, |image| {
             if !lengths.contains(&image.data.len()) {
                 return None;
             }
-            self.texts.get(&key(image)).cloned()
+            self.texts.get(&Key::of(&image.data)).cloned()
         });
     }
 
@@ -459,6 +517,17 @@ impl Removed {
         replace(messages, |image| {
             let size = image_size(image)?;
             (u64::from(size.width.max(size.height)) > limit).then(|| self.keep(image, &text))
+        })
+    }
+
+    /// Replaces in `messages` each picture of `pictures`, refused for `reason`, and keeps it
+    /// replaced. Whether one was (chunk-apeq4vjx.js, `AZt` and `bZt`).
+    pub fn these(&mut self, messages: &mut [Message], pictures: &[Key], reason: &str) -> bool {
+        let text = removed(reason);
+        replace(messages, |image| {
+            pictures
+                .contains(&Key::of(&image.data))
+                .then(|| self.keep(image, &text))
         })
     }
 
@@ -474,7 +543,9 @@ impl Removed {
     }
 
     fn keep(&mut self, image: &Image, text: &str) -> String {
-        self.texts.insert(key(image), text.to_owned());
+        let key = Key::of(&image.data);
+        self.fresh.push(key.clone());
+        self.texts.insert(key, text.to_owned());
         text.to_owned()
     }
 }

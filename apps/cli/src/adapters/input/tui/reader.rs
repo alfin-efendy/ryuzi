@@ -213,7 +213,7 @@ pub(super) fn lines(
                 None => call.clone(),
             };
             lines.push(format!("tool: {call}"));
-            lines.push((*state).to_owned());
+            lines.extend((!state.is_empty()).then(|| (*state).to_owned()));
         }
         (None, None) => lines.extend(
             frame
@@ -411,6 +411,25 @@ fn entry_lines(
                         .filter(|line| !line.is_empty()),
                 )
                 .collect()
+        }
+        Entry::OwnCall {
+            title,
+            result,
+            detail,
+            failed,
+            ..
+        } => {
+            let whole = detail.as_ref().filter(|_| detailed || verbose);
+            let shown = whole.unwrap_or(result).iter();
+            let shown = shown.map(|line| line.trim().to_owned());
+            let mut lines = vec![format!("{} {}", label(*failed), own_title(title))];
+            lines.extend(shown.filter(|line| !line.is_empty()));
+            if *failed && detail.is_some() && whole.is_none() {
+                if let Some(count) = lines.last_mut() {
+                    count.push_str(EXPAND);
+                }
+            }
+            lines
         }
         // A message is its row until the detailed transcript reads who sent it, a teammate's
         // under its summary, and its body.
@@ -628,6 +647,13 @@ fn call(title: &str) -> String {
     }
 }
 
+/// The row of a call that is named and joins no group as it is read: a space before what it acts
+/// on, as before any call's, although its name has one too (own-tool-rows-120x40.json, the reader
+/// variants).
+pub(super) fn own_title(title: &str) -> String {
+    title.replacen('(', " (", 1)
+}
+
 /// A row of the running Turn: a reply's first row after the command's name, any other row
 /// without its glyph.
 fn live(row: &str) -> Option<String> {
@@ -719,9 +745,13 @@ fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, 
     };
     // A choice wrapped in the panel continues on the rows below its number.
     let mut choices: Vec<String> = Vec::new();
+    // The row under a scrolled list that counts the hidden choices is a line of its own.
+    let mut below = None;
     for (_, row) in panel_choice_rows(panel) {
         if is_choice(&row) {
             choices.push(row);
+        } else if row.starts_with("↓ ") && row.ends_with(" more") {
+            below = Some(row);
         } else if let Some(choice) = choices.last_mut() {
             choice.push(' ');
             choice.push_str(&row);
@@ -743,6 +773,7 @@ fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, 
     lines.extend(question);
     let answer = format!("Select with numbers [1-{}]. {SELECT} ", choices.len());
     lines.extend(choices);
+    lines.extend(below);
     let caret = (
         lines.len(),
         wrap::cells(&answer) + wrap::cells(extra.digits),
@@ -1166,6 +1197,26 @@ mod tests {
         assert!(caret.is_some(), "{lines:?}");
         assert_eq!(lines[1..3], ["7. One", "8. Two"]);
         assert!(lines[3].starts_with("Select with numbers"), "{lines:?}");
+    }
+
+    /// The row under a list's last choice that counts the hidden ones is read on its own.
+    #[test]
+    fn the_row_that_counts_hidden_choices_is_no_part_of_a_choice() {
+        let panel = [
+            "  Select model",
+            "    ↑ 1 more",
+            "  ❯ 2. Two",
+            "    3. Three",
+            "    ↓ 9 more",
+            "",
+        ]
+        .map(str::to_owned);
+        let (lines, _) = panel_lines(&panel, &Extra::default());
+        assert_eq!(lines[1..5], ["↑ 1 more", "2. Two", "3. Three", "↓ 9 more"]);
+        assert!(
+            lines[5].starts_with("Select with numbers [1-2]"),
+            "{lines:?}"
+        );
     }
 
     #[test]
