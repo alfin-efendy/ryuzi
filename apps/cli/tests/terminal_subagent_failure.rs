@@ -441,7 +441,9 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
         keys("after-down-2", &["Down"]),
         keys("after-enter", &["Enter"]),
         wait_for("sub-done", "SUB_DOWN done"),
+        // The first Escape drops the list's pointer, the second leaves the ended one's view.
         keys("key-esc", &["Escape"]),
+        keys("key-esc-2", &["Escape"]),
         wait_for("main-done", "DOWN_DONE"),
     ];
     steps.push(terminate("end"));

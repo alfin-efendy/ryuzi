@@ -634,6 +634,13 @@ impl Agents {
             .retain(|id, _| kept.contains(&id) || self.known.iter().any(|task| task.id == *id));
     }
 
+    /// The running sub-agent whose view is open.
+    fn viewed_running(&self) -> Option<String> {
+        let id = self.view.as_ref()?;
+        let mut running = self.active.iter();
+        running.any(|task| task.task.id == *id).then(|| id.clone())
+    }
+
     fn viewing_failed(&self) -> bool {
         self.view
             .as_ref()
@@ -798,11 +805,17 @@ impl Agents {
             Some(_) => "  enter to view · x to stop".into(),
             None => mode.to_owned(),
         };
-        if self.focus.is_none()
+        let stops = self.focus.is_none() && self.viewed_running().is_some();
+        if stops {
+            // Escape stops the viewed sub-agent, with a draft too.
+            rows.push_str(" · esc to stop");
+            if empty {
+                rows.push_str(" · ↓ to manage");
+            }
+        } else if self.focus.is_none()
             && empty
-            && (!viewing || self.viewing_failed())
             && self.mates.stopped.is_empty()
-            && (!busy || !self.failed_elapsed.is_empty())
+            && (!busy || !viewing && !self.failed_elapsed.is_empty())
         {
             rows.push_str(if busy {
                 " · esc to interrupt"
@@ -1038,12 +1051,15 @@ impl Conversation {
             Input::Key(Key::Up) if agents.focus.is_some() => {
                 agents.focus = agents.focus.and_then(|i| i.checked_sub(1));
             }
-            Input::Key(Key::Esc) if agents.focus.is_some() || agents.view.is_some() => {
-                if !agents.viewing_failed() {
-                    agents.view = None;
-                }
-                agents.focus = None;
-            }
+            // In a view too, the first Escape drops the pointer alone. The next one stops a
+            // running sub-agent, whose view stays, and closes any other view
+            // (subagent-row-ends-120x40.json, view-escape-run-1 and stopped-view-run-1;
+            // teammate-view-tools-120x40.json, mate-escape-run-1, for the first one).
+            Input::Key(Key::Esc) if agents.focus.is_some() => agents.focus = None,
+            Input::Key(Key::Esc) if agents.view.is_some() => match agents.viewed_running() {
+                Some(id) => self.stop_sub_agent(&id),
+                None => agents.view = None,
+            },
             Input::Key(Key::Enter) if agents.focus.is_some() || agents.view.is_some() => {
                 match agents.focus {
                     Some(0) if agents.view.is_some() => {
@@ -1069,7 +1085,11 @@ impl Conversation {
             {
                 return false;
             }
-            Input::Key(Key::Char('x')) if agents.focus.is_some_and(|i| i > 0) => {
+            // With a view open `x` is a letter for the composer (view-stopped-run-1 and
+            // mate-view-x-run-1).
+            Input::Key(Key::Char('x'))
+                if agents.focus.is_some_and(|i| i > 0) && agents.view.is_none() =>
+            {
                 if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
                     // A stopped teammate's row keeps the pointer; x again clears it
                     // (team-in-process-120x40.json, t-kill).
@@ -1091,7 +1111,6 @@ impl Conversation {
                     }
                 }
                 agents.focus = None;
-                agents.view = None;
             }
             _ => {
                 agents.focus = None;

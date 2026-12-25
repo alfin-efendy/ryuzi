@@ -1947,6 +1947,8 @@ fn view_activity(journal: Option<&Path>) {
     );
     shell.key(Key::CtrlO);
     shell.key(Key::Esc);
+    assert!(shows(&shell, "From main"), "{:#?}", shell.screen());
+    shell.key(Key::Esc);
     assert!(!shows(&shell, "From main"), "{:#?}", shell.screen());
 }
 
@@ -2113,6 +2115,7 @@ fn subagent_progress_summary_takes_the_description_in_the_footer() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(record.provider.requests().len(), 6);
     shell.key(Key::Esc);
+    shell.key(Key::Esc);
     shell.conversation.reset_session();
     shell.tick(Instant::now());
     assert_eq!(shell.conversation.kept_agent_views(), 0);
@@ -2274,10 +2277,26 @@ struct RowEnds {
 
 impl RowEnds {
     fn new(label: &str) -> Self {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../../../../tests/fixtures/background/subagent-row-ends-120x40.json"
-        ))
-        .unwrap();
+        Self::of(
+            include_str!(
+                "../../../../../../../tests/fixtures/background/subagent-row-ends-120x40.json"
+            ),
+            label,
+        )
+    }
+
+    /// A launch of teammate-view-tools-120x40.json, whose teammate is alpha.
+    fn mate(label: &str) -> Self {
+        Self::of(
+            include_str!(
+                "../../../../../../../tests/fixtures/background/teammate-view-tools-120x40.json"
+            ),
+            label,
+        )
+    }
+
+    fn of(fixture: &str, label: &str) -> Self {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
         let launch = (fixture["launches"].as_array().unwrap().iter())
             .find(|launch| launch["label"] == label)
             .unwrap()
@@ -2484,13 +2503,53 @@ fn subagent_row_stopped_with_x_opens_its_view_until_x_clears_it() {
     run.compare(&shell.screen(), "detail", &[6, 7, 10, 11, 12, 13]);
     shell.key(Key::CtrlO);
     run.compare(&shell.screen(), "detail-close", &view);
-    for key in [Key::Up, Key::Enter, Key::Down, Key::Down] {
-        shell.key(key);
-    }
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape", &view);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape-2", &[15, 17, 38, 39]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "again-down", &[36, 38, 39]);
+    shell.key(Key::Down);
     run.compare(&shell.screen(), "again-selected", &[15, 17, 36, 38, 39]);
     shell.key(Key::Char('x'));
     run.compare(&shell.screen(), "cleared", &[15, 17, 36, 38]);
     assert_eq!(shell.conversation.kept_agent_views(), 0);
+}
+
+/// F12 R8: Escape in the view of a running sub-agent first drops the list's pointer, then stops
+/// the sub-agent as `x` on its row does, then closes the view (view-escape-run-1). With the view
+/// open `x` is a letter for the composer, whose draft Escape leaves (view-stopped-run-1).
+#[test]
+fn subagent_view_of_a_running_sub_agent_takes_escape_in_steps() {
+    for label in ["view-escape-run-1", "view-stopped-run-1"] {
+        let run = RowEnds::new(label);
+        let turns = vec![run.main(0), run.main(1), vec![], vec![], run.main(2)];
+        let provider = row_provider(1200, turns);
+        let mut boot = Boot::default();
+        let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+        shell.wait(|s| !s.conversation.busy());
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            shell.key(key);
+        }
+        let view = [6, 7, 8, 9, 10, 11, 33, 34, 36, 38, 39];
+        run.compare(&shell.screen(), "view", &view);
+        let typed = label == "view-stopped-run-1";
+        let (first, last) = match typed {
+            true => ("typed", "escape-2"),
+            false => ("escape", "escape-3"),
+        };
+        shell.key(if typed { Key::Char('x') } else { Key::Esc });
+        run.compare(&shell.screen(), first, &view);
+        assert_eq!(shell.conversation.agent_count(), 1, "{label}");
+        shell.key(Key::Esc);
+        assert_eq!(shell.conversation.agent_count(), 0, "{label}");
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+        let stopped = if typed { "escape" } else { "escape-2" };
+        run.compare(&shell.screen(), stopped, &view);
+        shell.key(Key::Esc);
+        run.compare(&shell.screen(), last, &[15, 17, 34, 38, 39]);
+        assert_eq!(shell.composer.draft().text(), if typed { "x" } else { "" });
+    }
 }
 
 /// F12 R8: `x` while a Turn runs stops the sub-agent at once, and that Turn's end sends the
@@ -2777,7 +2836,8 @@ fn subagent_footer_row_that_failed_without_a_reply_is_cut_as_the_running_one() {
         shell.key(key);
     }
     shell.conversation.age_viewed_agent(Duration::from_secs(11));
-    shell.key(Key::Esc);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
     run.compare(&shell.screen(), "failed", &[37, 38, 39]);
 }
 
@@ -2841,7 +2901,8 @@ fn subagent_view_activity_is_dropped_with_the_row() {
         let mut boot = Boot::default();
         let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
         if !watched {
-            shell.key(Key::Esc);
+            shell.key(Key::Up);
+            shell.key(Key::Enter);
         }
         assert_eq!(shell.conversation.kept_agent_views(), 1);
         release.send(viewed.reply(2)).unwrap();
@@ -2853,6 +2914,7 @@ fn subagent_view_activity_is_dropped_with_the_row() {
             "watched: {watched}"
         );
         if watched {
+            shell.key(Key::Esc);
             assert!(shows(&shell, "SUB_VIEW done"), "{:#?}", shell.screen());
             shell.key(Key::Esc);
             assert_eq!(shell.conversation.kept_agent_views(), 0);

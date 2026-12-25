@@ -145,13 +145,13 @@ fn the_pointer_stays_on_its_teammate_when_a_sub_agent_fails() {
         message: "invalid request".into(),
         ..Answer::default()
     }));
-    // The seventh request, the sub-agent's, fails once the gate opens.
-    let (mut provider, gate) = anthropic()
-        .turns(vec![text("DONE"); 6])
-        .scripted(Vec::new(), Some(failure));
+    let mut provider = anthropic().turns(vec![text("DONE"); 20]);
     let go = provider.hold_prompt("Go.");
     let launch = provider.hold_prompt("Launch.");
     let _held = [provider.hold_prompt(&alpha), provider.hold_prompt(&beta)];
+    // The sub-agent's request after its call fails.
+    let first = provider.hold_prompt("Say C.");
+    provider.fail_prompt("toolu_read", failure);
     let mut boot = Boot::default();
     let (mut shell, record) = background_shell_with(&mut boot, provider, true);
     let sent = record.provider.clone();
@@ -168,7 +168,10 @@ fn the_pointer_stays_on_its_teammate_when_a_sub_agent_fails() {
         shell.key(Key::Down);
     }
     assert!(pointed(&shell).starts_with("❯ ◯ beta"));
-    drop(gate);
+    let read = json!({"file_path": r"D:\p\ws\none.txt"});
+    first
+        .send(vec![tool_call("toolu_read", "Read", read)])
+        .unwrap();
     shell.wait(|s| agents(s).iter().any(|row| row.contains("failed")));
     assert!(
         pointed(&shell).starts_with("❯ ◯ beta"),
@@ -247,44 +250,59 @@ fn the_pointer_stays_on_its_teammate_when_a_row_is_hidden() {
     );
 }
 
-/// A view closes with its teammate's row whatever reads the roster first: here x on another
-/// teammate, once the stopped row's time is up and before the shell looks again by itself.
+/// Escape in a teammate's view first drops the pointer and leaves the view open
+/// (teammate-view-tools-120x40.json, mate-escape-run-1); the next one closes it, Ryuzi's choice:
+/// the recorded one interrupts the teammate's Turn. `x` there is a letter for the composer
+/// (mate-view-x-run-1).
 #[test]
-fn a_view_closes_when_x_on_another_teammate_finds_its_own_gone() {
-    let (alpha, beta) = (task("alpha"), task("beta"));
-    let mut boot = Boot::default();
-    let (mut shell, _record, replies) = team_shell(&mut boot, &["Go.", &alpha, &beta]);
-    replies[0]
-        .send(vec![spawn("alpha"), spawn("beta")])
-        .unwrap();
-    shell.enter("Go.");
-    shell.wait(|s| !s.conversation.busy() && agents(s).len() == 2);
-    for key in [Key::Down, Key::Down, Key::Enter, Key::Char('x'), Key::Down] {
+fn escape_in_a_teammates_view_drops_the_pointer_first() {
+    for (label, key, step) in [
+        ("mate-escape-run-1", Key::Esc, "escape"),
+        ("mate-view-x-run-1", Key::Char('x'), "typed"),
+    ] {
+        let run = RowEnds::mate(label);
+        let alpha = task("alpha");
+        let mut boot = Boot::default();
+        let (mut shell, _record, replies) = team_shell(&mut boot, &["Go.", &alpha]);
+        replies[0].send(vec![spawn("alpha")]).unwrap();
+        shell.enter("Go.");
+        shell.wait(|s| !s.conversation.busy() && agents(s).len() == 1);
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            shell.key(key);
+        }
+        let rows = [33, 34, 35, 36, 38];
+        run.compare(&shell.screen(), "running", &rows);
         shell.key(key);
+        run.compare(&shell.screen(), step, &rows);
+        assert!(
+            shows(&shell, "Viewing @alpha · esc to return"),
+            "{:#?}",
+            shell.screen()
+        );
+        assert!(shell.conversation.agents_running(), "{label}");
+        shell.key(Key::Esc);
+        let screen = shell.screen();
+        assert!(screen[38].starts_with("  ● main"), "{screen:#?}");
+        assert!(shell.conversation.agents_running(), "{label}");
     }
-    assert!(pointed(&shell).starts_with("❯ ◯ beta"));
-    thread::sleep(Duration::from_millis(3_100));
-    shell.key(Key::Char('x'));
-    let stopped = pointed(&shell);
-    assert!(
-        stopped.starts_with("❯ ◯ beta") && stopped.contains("stopped"),
-        "{stopped}"
-    );
-    shell.enter("Hello.");
-    assert_eq!(shell.composer.draft().text(), "");
 }
 
-/// A view closes with its teammate, when the Session is left or when the stopped row's time is
-/// up: the next line is the lead's.
+/// A view closes with its teammate, when the Session is left or when the lead stops it: the next
+/// line is the lead's.
 #[test]
 fn a_view_whose_teammate_is_gone_takes_no_more_lines() {
     for left in [true, false] {
         let alpha = task("alpha");
         let mut boot = Boot::default();
-        let (mut shell, record, replies) = team_shell(&mut boot, &["Go.", &alpha]);
+        let held = ["Go.", &alpha, "Stop it."];
+        let (mut shell, record, replies) = team_shell(&mut boot, &held);
         replies[0].send(vec![spawn("alpha")]).unwrap();
         shell.enter("Go.");
         shell.wait(|s| !s.conversation.busy() && agents(s).len() == 1);
+        if !left {
+            shell.enter("Stop it.");
+            shell.wait(|s| s.conversation.turn_running());
+        }
         for key in [Key::Down, Key::Down, Key::Enter] {
             shell.key(key);
         }
@@ -296,8 +314,8 @@ fn a_view_whose_teammate_is_gone_takes_no_more_lines() {
         if left {
             shell.conversation.reset_session();
         } else {
-            shell.key(Key::Char('x'));
-            shell.wait(|s| !s.screen().iter().any(|row| row.contains("alpha  Worker")));
+            replies[2].send(stop("alpha")).unwrap();
+            shell.wait(|s| !s.conversation.busy());
         }
         shell.tick(Instant::now());
         shell.enter("Hello.");

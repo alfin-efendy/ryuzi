@@ -113,6 +113,10 @@ fn the_other_keys_of_the_footer_stay_beside_a_runs_row() {
     shell.key(Key::Enter);
     assert!(shell.conversation.agent_view().is_some());
     shell.key(Key::Esc);
+    assert!(shell.conversation.agent_view().is_some());
+    assert_eq!(selected(&shell).1, None);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
     assert!(shell.conversation.agent_view().is_none());
     assert_eq!(selected(&shell).1, None);
     shell.key(Key::Down);
