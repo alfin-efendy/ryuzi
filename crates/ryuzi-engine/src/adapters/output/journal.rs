@@ -19,6 +19,7 @@ mod implementation;
 mod owner_lock;
 mod projects;
 mod record;
+mod stays;
 mod writer;
 
 #[cfg(test)]

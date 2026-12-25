@@ -487,11 +487,6 @@ pub(super) fn session<P: Profile>(
         .as_ref()
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
-    let shown = if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
-        String::new()
-    } else {
-        view::shown_workspace(&workspace, home.as_deref())
-    };
     let save: Save = Box::new(move |edit| {
         let file = settings::user_settings_file().ok_or("No user settings folder.")?;
         edit.save(&file)
@@ -650,6 +645,7 @@ pub(super) fn session<P: Profile>(
         conversation.found_job(&opened.id, record);
     }
     let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
+    let launched = launch.worktree.is_some();
     if let Some(worktree) = launch.worktree {
         startup_actions
             .lock()
@@ -724,7 +720,18 @@ pub(super) fn session<P: Profile>(
             }
         }
     }
+    // -w names the worktree before the one the Session was in.
+    let notice = match launched {
+        true => None,
+        false => conversation.back_to_worktree(&mut opened, &workspace),
+    };
+    let shown = shown_folder(
+        &conversation
+            .moved_folder()
+            .unwrap_or_else(|| workspace.clone()),
+    );
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
+    transcript.extend(notice);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
     if handed {
         conversation.keep_copy(&mut transcript);
@@ -1071,6 +1078,14 @@ pub(super) fn approved_with(
         let _ = profile::record_key_response(&print, approved);
     }
     Ok(Ok(approved))
+}
+
+/// The folder the header shows.
+pub(super) fn shown_folder(folder: &Path) -> String {
+    if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
+        return String::new();
+    }
+    view::shown_workspace(folder, profile::home_dir().as_deref())
 }
 
 /// Whether `RYUZI_HIDE_CWD` hides the header's path. The reference reads CLAUDE_CODE_HIDE_CWD as

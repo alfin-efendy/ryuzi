@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::domain::isolation::{self, Isolation};
+use crate::domain::worktree::resuming::Stay;
 use crate::domain::worktree::{self, Enter};
 use serde_json::json;
 
@@ -133,12 +134,27 @@ pub fn shown_rows(record: &Value) -> Vec<String> {
 impl<E: Effects> Actions<E> {
     /// The launch entered this worktree with `-w`, before the Workspace opened.
     pub fn started_in_worktree(&mut self, session: worktree::Session) {
-        self.judged().worktree = Some(session);
+        let mut judged = self.judged();
+        if session.owned() {
+            judged.own_worktree = Some(session.path.clone());
+        }
+        judged.worktree = Some(session);
+    }
+
+    /// A resumed Session goes on in the worktree it was in.
+    pub fn resume_in_worktree(&mut self, session: worktree::Session) {
+        self.set_root(&session.path);
+        self.started_in_worktree(session);
     }
 
     /// The worktree the Session is in, if it is in one.
     fn worktree(&self) -> Option<worktree::Session> {
         self.judged().worktree.clone()
+    }
+
+    /// What the journal keeps of that worktree.
+    pub fn stay(&self) -> Option<Stay> {
+        self.judged().worktree.as_ref().map(Stay::from)
     }
 
     /// This process runs the Session of the background job `job`, its short id and the id of its
@@ -380,7 +396,7 @@ impl<E: Effects> Actions<E> {
                             "message": text,
                         });
                         self.move_to(&made.path, &root, true);
-                        self.judged().worktree = Some(made.entered(root));
+                        self.started_in_worktree(made.entered(root));
                         (ToolResult::ran(&call.id, text, None), report(record))
                     }
                     Err(worktree::Unmade::NotARepository) => {
@@ -502,7 +518,6 @@ impl<E: Effects> Actions<E> {
             repository: found.repository,
             lock: None,
             made_from: None,
-            launched_from: None,
         });
         (
             ToolResult::ran(&call.id, text, None),
@@ -563,7 +578,6 @@ mod tests {
             branch: Some("worktree-test".into()),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         });
         actions.run_in_background(("0c12c12c".into(), "launched".into()), true, None);
         let keep = call("exit", "ExitWorktree", r#"{"action":"keep"}"#);
@@ -591,7 +605,6 @@ mod tests {
             branch: Some("worktree-test".into()),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         });
         let remove = call("exit", "ExitWorktree", r#"{"action":"remove"}"#);
         let check = actions.check(&remove);
@@ -620,7 +633,6 @@ mod tests {
             branch: Some("worktree-test".into()),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         };
         actions.started_in_worktree(entered.clone());
         entered
@@ -713,11 +725,7 @@ mod tests {
         assert_eq!(actions.worktree(), None);
         assert_eq!(actions.take_moved(), None);
 
-        let launched = worktree::Session {
-            made_from: None,
-            launched_from: entered.made_from.clone(),
-            ..entered
-        };
+        let launched = entered;
         actions.started_in_worktree(launched.clone());
         let mut there = places();
         there.working[0] = launched.path.clone();

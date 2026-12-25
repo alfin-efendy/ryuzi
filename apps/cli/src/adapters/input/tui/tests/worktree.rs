@@ -487,8 +487,6 @@ fn remove_is_the_second_choice() {
         (&[Key::Down, Key::Up, Key::Enter], &Parting::Kept),
         (&[Key::Char('2')], &removed),
         (&[Key::Down, Key::Char('1')], &Parting::Kept),
-        // Ctrl+C twice at the question ends the shell without an answer: nothing is deleted.
-        (&[Key::Down, Key::CtrlC, Key::CtrlC], &Parting::Kept),
     ] {
         let mut boot = Boot::default();
         let mut shell = working(&mut boot, Vec::new());
@@ -504,6 +502,19 @@ fn remove_is_the_second_choice() {
         let ending = answered(&mut shell, *last);
         assert_eq!(&parting(ending), chosen, "{keys:?}");
     }
+}
+
+/// Ctrl+C twice at the question ends the shell without an answer: nothing is deleted, unlocked
+/// or said of the worktree (fixtures/background/worktree-resume-120x40.json, ctrlc).
+#[test]
+fn two_ctrl_c_at_the_question_leave_the_worktree_as_it_is() {
+    let mut boot = Boot::default();
+    let mut shell = working(&mut boot, Vec::new());
+    assert!(exit(&mut shell).is_none());
+    for key in [Key::Down, Key::CtrlC] {
+        assert!(shell.key(key).is_empty(), "{key:?}");
+    }
+    assert_eq!(answered(&mut shell, Key::CtrlC).worktree, None);
 }
 
 /// busy-dirty: /exit asks while a Turn runs, which goes on and ends under the question.
@@ -588,7 +599,6 @@ fn session() -> worktree_rules::Session {
         repository: PathBuf::from(WORKSPACE),
         lock: None,
         made_from: Some("base".into()),
-        launched_from: None,
     }
 }
 
@@ -668,6 +678,25 @@ fn a_picked_session_leaves_the_worktree_of_the_one_before_it() {
         assert_eq!(status_folder(&mut shell), WORKSPACE);
         let ending = exit(&mut shell).expect("no question about the worktree");
         assert_eq!(ending.worktree, None);
+    }
+}
+
+/// The printed command names a worktree only when `-w` takes its name (chunk-w5hzhzjk.js, static
+/// reading). A changed journal can name a folder whose name says something to a command line.
+#[test]
+fn the_printed_command_names_no_folder_that_w_refuses() {
+    let scratch = Scratch::new("hint-names");
+    let named = |folder: &str| {
+        let path = scratch.0.join(folder);
+        std::fs::create_dir_all(&path).unwrap();
+        let mut boot = Boot::default();
+        let (shell, record) = worktree_shell(&mut boot, Vec::new());
+        record.judgement.lock().unwrap().own_worktree = Some(path);
+        shell.conversation.own_worktree()
+    };
+    assert_eq!(named("feat+c12").as_deref(), Some("feat/c12"));
+    for folder in ["$(calc)", "a b", "-p"] {
+        assert_eq!(named(folder), None, "{folder}");
     }
 }
 

@@ -495,6 +495,13 @@ impl TurnLog {
                 }
                 record
             }
+            Some(tools::RecordDetail::Moved(stay)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.worktree(stay.as_ref())?;
+                    journal.message(&message)?;
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::PlanWrite(change, owner)) => {
                 let record = Record::PlanWrite(message, owner);
                 if let Some(journal) = &mut recorder {
@@ -1007,7 +1014,7 @@ fn run<E: Effects>(
     };
     // A typed line asks by its words; an expanded command's line starts with `/` and asks for
     // nothing. A Turn that answers a Session handed over added these already.
-    let orchestration = match (session.orchestration.get(), &recorded_before) {
+    let mut orchestration = match (session.orchestration.get(), &recorded_before) {
         (Some(switches), None) if actions.is_some() => {
             let request = &outgoing.request;
             let line = match &recorded {
@@ -1026,6 +1033,13 @@ fn run<E: Effects>(
         _ => Vec::new(),
     };
     let resumed = recorded_before.is_some();
+    // A `!` command of the user leaves the update to the next prompt
+    // (fixtures/background/worktree-resume-120x40.json, kept).
+    let command = matches!(&recorded, Message::UserBlocks(blocks) if matches!(blocks.first(),
+        Some(Content::Text(text)) if text.starts_with("<bash-input>")));
+    if !resumed && !command {
+        orchestration.extend(outgoing.moved());
+    }
     let prepare = || -> Result<_, PromptFailure> {
         if let Some(context) = recorded_before {
             return Ok(context);
@@ -1076,6 +1090,9 @@ fn run<E: Effects>(
         notes.clear();
     }
     if !orchestration.is_empty() {
+        if !command {
+            outgoing.told_of_the_move();
+        }
         let added = orchestration.iter().cloned();
         let request = &mut outgoing.request;
         request.messages.extend(added.clone());

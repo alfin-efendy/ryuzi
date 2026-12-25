@@ -366,6 +366,12 @@ pub fn bind_recorder<E: Effects>(
     turns.journal = Some(journal.clone());
     if let Some(actions) = &turns.actions {
         let mut actions = actions.lock().unwrap_or_else(PoisonError::into_inner);
+        // A Session that starts in a worktree says so in its journal. A folder that could not be
+        // verified leaves what the journal says of it, for the next resume. One that cannot be
+        // written fails the first Turn's record too.
+        if let Some(stay) = actions.stay() {
+            let _ = recorder.worktree(Some(&stay));
+        }
         let results = recorder.tool_results();
         let command = match output {
             CommandOutput::Workspace(id, folders) => actions

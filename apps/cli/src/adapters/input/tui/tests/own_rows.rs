@@ -9,6 +9,7 @@ use crate::application::driver::{Called, Event};
 use crate::application::hooks::Meta;
 use crate::application::tools::Report;
 use crate::domain::permission::Grant;
+use crate::domain::worktree;
 
 const OWN: &str =
     include_str!("../../../../../../../tests/fixtures/terminal/own-tool-rows-120x40.json");
@@ -313,7 +314,9 @@ fn the_screen_reader_reads_the_own_rows_as_calls() {
 }
 
 /// A Session reopened from its journal shows a stopped command and a failed call as they showed
-/// live. The journal keeps no record of a move, so one that succeeded keeps the row of any call.
+/// live, and so does a move into a worktree or out of one that is kept
+/// (fixtures/background/worktree-resume-120x40.json, left). The text of a removal names no
+/// branch, so it keeps the row of any call.
 #[test]
 fn a_reopened_stop_and_a_reopened_error_keep_their_rows() {
     let calls = [
@@ -322,7 +325,12 @@ fn a_reopened_stop_and_a_reopened_error_keep_their_rows() {
         ("c", "ExitWorktree", json!({"action": "remove"})),
         ("d", "EnterWorktree", json!({"name": "probe"})),
         ("e", "EnterWorktree", json!({"name": "probe"})),
+        ("f", "ExitWorktree", json!({"action": "keep"})),
+        ("g", "EnterWorktree", json!({"path": "r/w"})),
+        ("h", "ExitWorktree", json!({"action": "remove"})),
     ];
+    let [made, back] = ["r/w", "r"].map(Path::new);
+    let removed = worktree::removed(made, Default::default(), back);
     let stopped = r#"{"message":"m","task_id":"b1","task_type":"local_bash","command":"sleep 9"}"#;
     let results = [
         ToolResult::ran("a", stopped, None),
@@ -335,7 +343,10 @@ fn a_reopened_stop_and_a_reopened_error_keep_their_rows() {
             "<tool_use_error>No-op: nothing to exit.</tool_use_error>",
         ),
         ToolResult::ran("d", "Cannot create a worktree: no repository", Some(true)),
-        ToolResult::ran("e", "Created worktree at “x”.", None),
+        ToolResult::ran("e", worktree::created(made, "b"), None),
+        ToolResult::ran("f", worktree::kept(made, Some("b"), back), None),
+        ToolResult::ran("g", worktree::entered(made, None), None),
+        ToolResult::ran("h", removed, None),
     ];
     let calls = calls.map(|(id, name, input)| {
         Content::ToolUse(ToolUse {
@@ -365,6 +376,15 @@ fn a_reopened_stop_and_a_reopened_error_keep_their_rows() {
             "  ⎿ \u{a0}Error: No-op: nothing to exit.",
             "● Creating worktree(probe)",
             "  ⎿ \u{a0}Error: Cannot create a worktree: no repository",
+            "● Creating worktree(probe)",
+            "  ⎿ \u{a0}Switched to worktree on branch b",
+            "     r/w",
+            "● Exiting worktree",
+            "  ⎿ \u{a0}Kept worktree (branch b)",
+            "     Returned to r",
+            "● Entering worktree(r/w)",
+            "  ⎿ \u{a0}Switched to worktree",
+            "     r/w",
             "  Ran 1 call",
         ]
     );

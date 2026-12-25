@@ -450,6 +450,12 @@ fn main() -> ExitCode {
                 Ok(launch) => launch,
                 Err(code) => return code,
             };
+            // -w names the worktree before the one the Session was in.
+            let resumed = match launched.is_none().then(|| launch.worktree(&workspace)) {
+                Some(Ok(resumed)) => resumed,
+                Some(Err(code)) => return code,
+                None => None,
+            };
             let mut picked = sources.pick_for(launch.route());
             let journal = launch.take_journal();
             let saved_mode = (journal.as_ref()).and_then(|journal| journal.reopened.saved_mode);
@@ -528,6 +534,17 @@ fn main() -> ExitCode {
             if let Some(launched) = launched {
                 assembled.actions.lock().unwrap_or_else(PoisonError::into_inner)
                     .started_in_worktree(launched);
+            }
+            if let Some(resumed) = resumed {
+                if let Err(error) = env::set_current_dir(&resumed.path) {
+                    return cli::refuse(&format!("Error: {}: {error}", resumed.path.display()), 1);
+                }
+                let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
+                (assembled.chat).set_environment(&instructions::environment(
+                    &resumed.path,
+                    &actions.advertised(),
+                ));
+                actions.resume_in_worktree(resumed);
             }
             let notices = print::notices(
                 opened,
@@ -725,6 +742,7 @@ fn main() -> ExitCode {
                     }
                 },
             };
+            let workspace = env::current_dir().unwrap_or(workspace);
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
             let updates = marketplaces::update_in_background(&workspace);
@@ -1172,8 +1190,8 @@ fn enter_worktree(name: Option<&str>) -> Result<domain::worktree::Session, ExitC
     let workspace = env::current_dir().unwrap_or_default();
     let settings = settings::worktree_settings(&workspace);
     match git::worktree::create(&workspace, name, &settings, std::process::id()) {
-        Ok(made) => env::set_current_dir(&made.path)
-            .map(|()| made.launched(workspace))
+        Ok(entered) => env::set_current_dir(&entered.path)
+            .map(|()| entered)
             .map_err(|error| cli::refuse(&format!("Error creating worktree: {error}"), 1)),
         Err(git::worktree::Refusal::NotARepository) => Err(cli::refuse(
             &format!(

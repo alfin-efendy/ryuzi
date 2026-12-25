@@ -10,7 +10,7 @@ use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
 use super::boot::{count_offer, Boot};
-use super::building::Housekeeping;
+use super::building::{shown_folder, Housekeeping};
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
@@ -64,14 +64,30 @@ const WAKE_UP_CANCELLED: Duration = Duration::from_secs(8);
 /// `.` only when the whole command fits the screen's `columns` (chunk-w5hzhzjk.js, static
 /// reading; evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--plugin-dir ./pd` repeated,
 /// a path that makes the command wider than 120 columns not, and options without either
-/// repeated in a command of 123 columns).
-pub(super) fn resume_hint(session: &str, flags: &str, columns: usize) -> Vec<String> {
-    let plain = format!("{} --resume {session}", view::COMMAND);
-    let repeating = format!("{} {flags} --resume {session}", view::COMMAND);
-    let repeats = !flags.is_empty() && (!flags.contains(['/', '.']) || repeating.len() <= columns);
+/// repeated in a command of 123 columns). It names the Session's `worktree`
+/// (fixtures/background/worktree-resume-120x40.json), with the short options or not at all when
+/// the command is wider than the screen (chunk-w5hzhzjk.js, static reading).
+pub(super) fn resume_hint(
+    session: &str,
+    flags: &str,
+    worktree: Option<&str>,
+    columns: usize,
+) -> Vec<String> {
+    let repeating = format!("{} {flags}", view::COMMAND);
+    let fits = repeating.len() + " --resume ".len() + session.len() <= columns;
+    let command = match !flags.is_empty() && (!flags.contains(['/', '.']) || fits) {
+        true => repeating,
+        false => view::COMMAND.to_owned(),
+    };
+    let named = worktree.and_then(|name| {
+        [("--worktree", "--resume"), ("-w", "-r")]
+            .map(|(tree, resume)| format!("{command} {tree} \"{name}\" {resume} {session}"))
+            .into_iter()
+            .find(|command| command.len() <= columns)
+    });
     vec![
         "Resume this session with:".to_owned(),
-        if repeats { repeating } else { plain },
+        named.unwrap_or_else(|| format!("{command} --resume {session}")),
     ]
 }
 
@@ -1786,11 +1802,14 @@ impl Shell<'_> {
         }
         self.clear_discovered_skills();
         view::set_max_prose_width(settings::max_prose_width(&self.workspace));
+        let notice = (self.conversation).back_to_worktree(&mut opened, &self.workspace);
+        self.shown = shown_folder(&self.folder());
         self.session = opened.id;
         self.conversation.set_session_id(&self.session);
         self.transcript = self
             .conversation
             .open_journal(opened.recorder, &opened.reopened);
+        self.transcript.extend(notice);
         self.conversation
             .session_start(Hook::SessionResume, &mut self.transcript);
         if let Some((_, records)) = &mut self.conversation.mcp_startup {
@@ -2246,9 +2265,14 @@ impl Shell<'_> {
     /// journal keeps it, on a screen `columns` wide; a Session that kept nothing gets no hint
     /// (fixtures/terminal/exit-paths.json).
     pub(super) fn exit(&self, columns: usize) -> Ending {
+        self.ending(self.conversation.own_worktree(), columns)
+    }
+
+    fn ending(&self, worktree: Option<String>, columns: usize) -> Ending {
+        let (session, flags) = (&self.session, &self.resume_flags);
         Ending {
             message: match self.conversation.session_kept() {
-                true => resume_hint(&self.session, &self.resume_flags, columns),
+                true => resume_hint(session, flags, worktree.as_deref(), columns),
                 false => Vec::new(),
             },
             ..quit(0)
@@ -2266,9 +2290,12 @@ impl Shell<'_> {
             return Some(ending);
         };
         let parting = if self.conversation.worktree_exit_open() {
-            // Ctrl+C twice at the question ends the shell without an answer.
-            let answer = self.conversation.worktree_answer();
-            answer.unwrap_or(Parting::Kept)
+            // Ctrl+C twice at the question ends the shell without an answer: the worktree stays
+            // locked and the Session in it (worktree-resume-120x40.json, ctrlc).
+            let Some(answer) = self.conversation.worktree_answer() else {
+                return Some(ending);
+            };
+            answer
         } else {
             let see = || (self.see_worktree)(&session);
             let named = self.conversation.session_name.as_deref();
@@ -2295,6 +2322,12 @@ impl Shell<'_> {
                     return None;
                 }
             }
+        };
+        // The Session is in no worktree from now on (kept, w, path).
+        self.conversation.end_stay();
+        let ending = match &parting {
+            Parting::Removed { .. } => self.ending(None, columns),
+            _ => ending,
         };
         Some(Ending {
             worktree: Some((session, parting)),

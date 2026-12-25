@@ -3,6 +3,7 @@
 use super::*;
 use crate::domain::orchestration::Switches;
 use crate::domain::proactivity;
+use crate::domain::worktree;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The text of the system message that announces working directories added to the Session, as
@@ -141,6 +142,11 @@ pub struct Judgement {
     /// The worktree EnterWorktree put the Session in, or the launch with `-w`, until ExitWorktree
     /// takes it out. The shell asks about it when it ends (F12 R58).
     pub worktree: Option<crate::domain::worktree::Session>,
+    /// The last worktree that was the Session's own in this process, which the command that
+    /// resumes it names (fixtures/background/worktree-resume-120x40.json).
+    pub own_worktree: Option<PathBuf>,
+    /// The environment update a resumed Session's next prompt carries.
+    pub(crate) moved: Option<String>,
     /// In a background Session's own process, what holds its writes (F12 R54). Sub-agents share
     /// it.
     pub(super) background: Option<crate::domain::isolation::Isolation>,
@@ -795,6 +801,8 @@ impl<E: Effects> Actions<E> {
                 persistent_loops: false,
                 proactivity: None,
                 worktree: None,
+                own_worktree: None,
+                moved: None,
                 background: None,
             })),
             effects,
@@ -910,10 +918,15 @@ impl<E: Effects> Actions<E> {
         judged.launch_model = model.filter(|model| !model.is_empty()).map(str::to_owned);
     }
 
-    /// A non-planning launch closes any planning instructions still in history.
-    pub fn reopen_tools(&self, reopened: &crate::domain::journal::Reopened) {
+    /// A non-planning launch closes any planning instructions still in history. The next prompt
+    /// tells where the Session works when the history says elsewhere.
+    pub fn reopen_tools(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.restore_tools(&reopened.records);
+        let entered = self.judged().worktree.clone();
+        let told = &reopened.history;
+        let moved = worktree::resuming::update(told, &self.cwd(), entered.as_ref());
         let mut judged = self.judged();
+        judged.moved = moved;
         judged.task_list = tasks::List::from_saved(reopened.tasks.clone());
         judged.plan.exit_pending =
             judged.shell_mode() != Mode::Plan && plan::reminders(&reopened.history).count > 0;
@@ -1030,7 +1043,7 @@ impl<E: Effects> Actions<E> {
 
     /// Replace grants in place so the policy editor and tool inventory see the
     /// same launch settings as the next Turn. `places` begin in the folder of the launch, so
-    /// the Session is in a worktree only when the launch made it with `-w`.
+    /// the Session is in a worktree only when that is one the launch entered.
     pub fn restore_permissions(
         &mut self,
         policy: Policy,
@@ -1041,7 +1054,7 @@ impl<E: Effects> Actions<E> {
         self.moved = None;
         let mut judged = self.judged();
         let entered = judged.worktree.take();
-        judged.worktree = entered.filter(|entered| entered.launched_from.is_some());
+        judged.worktree = entered.filter(|entered| places.root() == Some(&entered.path));
         judged.policy = policy;
         judged.places = places;
         judged.web_search = service;
@@ -1079,6 +1092,7 @@ impl<E: Effects> Actions<E> {
         }
         self.judged().task_list = Default::default();
         self.judged().plan.clear();
+        self.judged().moved = None;
         if let Some((catalog, _)) = &mut self.judged().skills {
             Arc::make_mut(catalog).clear_discovered();
         }

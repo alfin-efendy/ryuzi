@@ -318,9 +318,9 @@ fn a_restarted_worktree_session_runs_in_its_worktree_again() {
 }
 
 /// A stopped Session that made a worktree is woken in it while the folder exists, and in the
-/// Workspace once it is gone (background-wake-120x40.json `scenarios.launchedWorktree`, whose
-/// notice about a worktree that is gone Ryuzi does not show). The Bash call left waiting at its
-/// prompt is not run and nothing more is sent.
+/// Workspace once it is gone, with a notice that says so (background-wake-120x40.json
+/// `scenarios.launchedWorktree`). The Bash call left waiting at its prompt is not run and nothing
+/// more is sent.
 #[test]
 fn a_woken_worktree_session_runs_in_its_worktree_while_it_exists() {
     let recording = recorded(attach::WAKE);
@@ -350,6 +350,19 @@ fn a_woken_worktree_session_runs_in_its_worktree_while_it_exists() {
         let screen = shown.screen("woken");
         let (index, expected) = header(3, folder);
         assert_eq!(row(screen, index), expected, "{}", rows_of(screen));
+        // The notice ends its rows at other words than the recording's shorter path.
+        let notice = |row: &dyn Fn(usize) -> String| -> String {
+            let rows = (0..SIZE.1).map(row).skip_while(|row| !row.starts_with('∷'));
+            let rows: Vec<String> = rows.take_while(|row| !row.is_empty()).collect();
+            let words: Vec<&str> = rows.iter().flat_map(|row| row.split_whitespace()).collect();
+            words.join(" ")
+        };
+        let recorded = notice(&|at| {
+            let row = rows[at.to_string()].as_str().unwrap_or_default();
+            ours(row).replace("{ws}", &ws).replace("wake-tree", "c12wt")
+        });
+        assert_eq!(notice(&|at| row(screen, at)), recorded);
+        assert_eq!(recorded.contains("no longer exists"), folder == ws);
         let record = bench.status(&short, "idle");
         assert_eq!(s(&record["cwd"]), folder);
         assert_eq!(record["sessionId"], first["sessionId"]);

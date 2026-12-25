@@ -870,6 +870,19 @@ fn fitting(
 }
 
 impl Outgoing {
+    /// The environment update of a resumed Session, which its next prompt carries.
+    pub(super) fn moved(&self) -> Option<Message> {
+        let judgement = &self.inventory.as_ref()?.judgement;
+        tools::judged(judgement).moved.clone().map(Message::System)
+    }
+
+    /// The journal has that update: no other prompt carries it.
+    pub(super) fn told_of_the_move(&self) {
+        if let Some(inventory) = &self.inventory {
+            tools::judged(&inventory.judgement).moved = None;
+        }
+    }
+
     /// Count a saved result only on the account and model that made the call.
     pub fn count_mcp_result(&self, text: String, interrupt: &Interrupt) {
         if let Some((provider, credential, model)) = self.responder() {

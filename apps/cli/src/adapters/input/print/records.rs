@@ -2074,9 +2074,10 @@ fn counted(estimate: f64, delta: f64) -> (f64, Option<Count>) {
     (estimate, Some(Count { estimate, delta }))
 }
 
-/// Startup fails before system/init or any Turn (print/session-open-refusals.json).
-pub(super) fn missing_resume(id: &str, message: &str) {
-    write(&object(&[
+/// Startup fails before system/init or any Turn (print/session-open-refusals.json); only a
+/// Session that is not there has a `reason` (background/worktree-resume-print.json, print-plain).
+pub(super) fn failed_resume(id: &str, message: &str, reason: Option<&str>) {
+    let mut members = vec![
         ("type", string("result")),
         ("subtype", string("error_during_execution")),
         ("duration_ms", "0".into()),
@@ -2091,9 +2092,10 @@ pub(super) fn missing_resume(id: &str, message: &str) {
         ("permission_denials", "[]".into()),
         ("uuid", string(&uuid_v4())),
         ("errors", format!("[{}]", string(message))),
-        ("startup_failure_reason", string("resume_target_not_found")),
-        ("result_index", "0".into()),
-    ]));
+    ];
+    members.extend(reason.map(|reason| ("startup_failure_reason", string(reason))));
+    members.push(("result_index", "0".into()));
+    write(&object(&members));
 }
 
 /// What a sub-agent's tool use does, as its task_progress record describes it: the measured
