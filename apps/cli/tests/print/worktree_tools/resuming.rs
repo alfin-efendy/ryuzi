@@ -99,7 +99,7 @@ impl Case {
         let rows = text
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap());
-        let row = rows.filter(|row| row["type"] == "worktree-state").last()?;
+        let row = rows.rev().find(|row| row["type"] == "worktree-state")?;
         let path = row["worktreeSession"]["worktreePath"].as_str()?;
         Some(self.norm(path))
     }

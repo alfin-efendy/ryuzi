@@ -100,11 +100,11 @@ fn sessions(bench: &Bench) -> Vec<String> {
 fn assert_bound(bench: &Bench, recorded: &Value, context: &str) {
     for (n, journal) in journals(bench).iter().enumerate() {
         let journal = fs::read_to_string(journal).unwrap();
-        let rows = journal
+        let mut rows = journal
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .filter(|row| row["type"] == "worktree-state");
-        let bound = rows.last().map(|row| row["worktreeSession"].clone());
+        let bound = rows.next_back().map(|row| row["worktreeSession"].clone());
         let recorded = recorded[format!("{{session{}}}", n + 1)].as_array();
         let recorded = recorded.and_then(|rows| rows.last()).cloned();
         let path = |bound: Option<Value>| Some(bound?["worktreePath"].as_str()?.to_owned());
