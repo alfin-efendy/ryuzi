@@ -1944,24 +1944,8 @@ fn a_blocking_stop_hook_is_told_and_capped() {
     );
 }
 
-/// The driver counts each saved tool-server result on the Turn's responder.
-#[test]
-fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
-    let provider = provider(Vec::new());
-    let mut chat = signed_in(&provider);
-    let outgoing = chat.submit("hello").unwrap();
-    count_saved(
-        &outgoing,
-        vec!["a long result".into()],
-        &Interrupt::default(),
-    );
-    assert_eq!(provider.counted(), ["a long result"]);
-    count_saved(&outgoing, vec!["another".into()], &Interrupt::default());
-    assert_eq!(provider.counted(), ["a long result", "another"]);
-}
-
-/// A stdio tool server whose single text block reaches the persistence threshold.
-struct LongResult(tools::mcp::Server);
+/// A stdio tool server that answers with one text of so many characters.
+struct LongResult(tools::mcp::Server, usize);
 
 impl tools::mcp::Mcp for LongResult {
     fn servers(&self) -> &[tools::mcp::Server] {
@@ -1974,7 +1958,7 @@ impl tools::mcp::Mcp for LongResult {
 
     fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<tools::mcp::CallResult, String> {
         Ok(tools::mcp::CallResult {
-            content: vec![serde_json::json!({"type": "text", "text": "x".repeat(200_000)})],
+            content: vec![serde_json::json!({"type": "text", "text": "x".repeat(self.1)})],
             is_error: false,
             plain_error: false,
             reconnected_server: None,
@@ -1982,15 +1966,31 @@ impl tools::mcp::Mcp for LongResult {
     }
 }
 
+/// The driver gives a Turn's Actions what counts a result on the account that answers it: a text
+/// of 90,000 characters is asked about once, kept by its estimate and saved for its length. On a
+/// route without a count request nothing is asked, and a text is saved from 200,000 characters on.
 #[test]
 fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
     use crate::domain::permission::{Rule, Source};
 
-    for shell in [false, true] {
-        let provider = provider(vec![
-            vec![call("long", "mcp__peer__read", serde_json::json!({}))],
-            vec![text("Read.")],
-        ]);
+    let cases = [
+        (false, 90_000, true),
+        (true, 199_999, false),
+        (true, 200_000, true),
+    ];
+    let cases = cases.into_iter().flat_map(|c| [(false, c), (true, c)]);
+    for (shell, (uncounted, size, saved)) in cases {
+        let provider = {
+            let models = ["main-model"];
+            let mut provider = Recording::new("anthropic", "Anthropic", &models, Some(models[0]));
+            provider.uncounted = uncounted;
+            provider
+                .turns(vec![
+                    vec![call("long", "mcp__peer__read", serde_json::json!({}))],
+                    vec![text("Read.")],
+                ])
+                .shared()
+        };
         let mut chat = signed_in(&provider);
         let prompts = Prompts::default();
         let mut policy = Policy::default();
@@ -2006,7 +2006,7 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
             actions.for_client(ClientCapabilities::none(), Entrypoint::Print)
         };
         actions.set_session("one", PathBuf::from("one/tool-results"));
-        actions.set_mcp(LongResult(tools::mcp::Server {
+        let server = tools::mcp::Server {
             name: "peer".into(),
             source: "dynamic",
             display_name: Some("Peer".into()),
@@ -2017,7 +2017,8 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
                 description: None,
                 input_schema: serde_json::json!({"type": "object"}),
             }],
-        }));
+        };
+        actions.set_mcp(LongResult(server, size));
         let mut handle = Handle::new(environment());
         let mut turn = recorded_in(&mut chat, "read", &prompts);
         turn.actions = Some(Arc::new(Mutex::new(actions)));
@@ -2027,15 +2028,18 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
             .unwrap();
         assert_eq!(provider.requests().len(), 2);
         let requests = provider.requests();
-        assert!(requests[1].messages.iter().any(|message| matches!(
-            message, Message::UserBlocks(blocks) if blocks.iter().any(|block| matches!(
-                block, Content::ToolResult(result) if result.content.contains("long.json")
-            ))
-        )));
+        let named = requests[1].messages.iter().any(|message| {
+            matches!(
+                message, Message::UserBlocks(blocks) if blocks.iter().any(|block| matches!(
+                    block, Content::ToolResult(result) if result.content.contains("long.json")
+                ))
+            )
+        });
+        assert_eq!(named, saved, "{size}");
         assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default)]);
         let counted = provider.counted();
-        assert_eq!(counted.len(), 1);
-        assert!(counted[0] == "x".repeat(200_000));
+        assert_eq!(counted.len(), usize::from(!uncounted), "{size}");
+        assert!(counted.iter().all(|text| *text == "x".repeat(size)));
     }
 }
 
@@ -2086,9 +2090,9 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     );
 }
 
-/// A Session's successive Turns record the mode and count saved tool-server results.
+/// A Session's successive Turns record the mode.
 #[test]
-fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
+fn a_shell_sessions_turns_record_the_mode() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
@@ -2099,14 +2103,6 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     let submitted = handle.submit(recorded_in(&mut chat, "after", &prompts));
     until_end(&submitted.events, &mut |_| None).1.unwrap();
     assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default); 2]);
-    chat.fail();
-    let outgoing = chat.submit("count").unwrap();
-    count_saved(
-        &outgoing,
-        vec!["a long result".into()],
-        &Interrupt::default(),
-    );
-    assert_eq!(provider.counted(), ["a long result"]);
 }
 
 /// Effects that start every background command as task `b1`, which ends with exit code 0 once

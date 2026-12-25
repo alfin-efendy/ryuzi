@@ -50,7 +50,7 @@ const RESULT_MOST: usize = 100_000;
 const REASON_MOST: usize = 10_000;
 /// The most UTF-16 units of a line that Read's offset and limit still take a part of
 /// (chunk-je48z0w2.js `M`).
-const LINE_MOST: usize = 80_000;
+pub(super) const LINE_MOST: usize = 80_000;
 /// The end of a text that was cut.
 const CUT: &str = "… [truncated]";
 

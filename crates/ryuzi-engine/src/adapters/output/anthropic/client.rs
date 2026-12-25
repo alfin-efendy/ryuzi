@@ -848,6 +848,11 @@ impl Provider for Anthropic {
         }
     }
 
+    /// Subscription access is not an API key for the configured Messages endpoint.
+    fn counts_tokens(&self, key: &Credential) -> bool {
+        !key.is_plan()
+    }
+
     fn count_tokens(
         &self,
         model: &str,
@@ -856,8 +861,7 @@ impl Provider for Anthropic {
         key: &Credential,
         stop: &Interrupt,
     ) -> Result<Option<u64>, TurnError> {
-        // Subscription access is not an API key for the configured Messages endpoint.
-        if key.is_plan() {
+        if !self.counts_tokens(key) {
             return Ok(None);
         }
         super::super::credentials::Protected::open()
@@ -1209,6 +1213,16 @@ mod tests {
             Ok(true),
             "the token count was still waiting"
         );
+    }
+
+    /// A plan's access is no key for the count request: a route with one counts nothing.
+    #[test]
+    fn a_plan_counts_no_tokens() {
+        let mut plan = Credential::api_key("synthetic-plan");
+        plan.authorization = Some(json!({"plan_provider": "anthropic"}).into());
+        let client = Anthropic::new(|_| None);
+        assert!(!client.counts_tokens(&plan));
+        assert!(client.counts_tokens(&Credential::api_key("synthetic")));
     }
 
     const FREE_SESSION: &str = "ses_0123456789ababcdefghijklmn";

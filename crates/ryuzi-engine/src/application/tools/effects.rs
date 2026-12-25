@@ -372,6 +372,16 @@ pub trait Effects {
     ) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// Saves a result of the `server`'s `tool` in `folder` under a new name: the file's path.
+    fn save_mcp_text(
+        &mut self,
+        _folder: &Path,
+        _server: &str,
+        _tool: &str,
+        _text: &str,
+    ) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     fn save_mcp_json(&mut self, _folder: &Path, _id: &str, _data: &[u8]) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -878,6 +888,15 @@ impl Effects for Box<dyn Effects + Send> {
     }
     fn git_status(&self, dir: &Path) -> Option<GitStatus> {
         (**self).git_status(dir)
+    }
+    fn save_mcp_text(
+        &mut self,
+        folder: &Path,
+        server: &str,
+        tool: &str,
+        text: &str,
+    ) -> io::Result<PathBuf> {
+        (**self).save_mcp_text(folder, server, tool, text)
     }
     fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_json(folder, id, data)

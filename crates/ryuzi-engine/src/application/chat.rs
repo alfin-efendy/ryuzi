@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
 use super::tools::{self, agent::Writer, web_search::Search, ToolSpec};
-use crate::domain::action::{Content, ToolUse};
+use crate::domain::action::{Content, ResultBlock, ToolUse};
 use crate::domain::context::{self, Context, Mentioned, SystemBlock};
 use crate::domain::image;
 use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
@@ -284,6 +284,11 @@ pub trait Provider: Send + Sync {
         let mut limits = self.model_limits(model, key);
         limits.context_window = limits.context_window.or(max_context);
         limits
+    }
+
+    /// Whether [`Provider::count_tokens`] asks a server when `key` is used.
+    fn counts_tokens(&self, _key: &Credential) -> bool {
+        false
     }
 
     /// An explicit count request. Providers without an endpoint use the local estimate.
@@ -869,14 +874,39 @@ fn fitting(
     }
 }
 
+/// Counts a tool server's result on the account that answers the Turn.
+#[derive(Clone)]
+pub struct ResultCounter {
+    provider: Arc<dyn Provider>,
+    credential: Credential,
+}
+
+impl ResultCounter {
+    /// The tokens `blocks` take on `model`, or none when the Provider does not say.
+    pub fn count(&self, model: &str, blocks: &[ResultBlock], stop: &Interrupt) -> Option<u64> {
+        let blocks = blocks.iter().cloned().map(|block| match block {
+            ResultBlock::Text(text) => Content::Text(text),
+            ResultBlock::Image(image) => Content::Image(image),
+        });
+        let messages = [Message::UserBlocks(blocks.collect())];
+        let counted = self
+            .provider
+            .count_tokens(model, &messages, &[], &self.credential, stop);
+        counted.ok().flatten()
+    }
+}
+
 impl Outgoing {
-    /// Count a saved result only on the account and model that made the call.
-    pub fn count_mcp_result(&self, text: String, interrupt: &Interrupt) {
-        if let Some((provider, credential, model)) = self.responder() {
-            let messages = [Message::UserBlocks(vec![Content::Text(text)])];
-            // A failed estimate need not discard the already saved result.
-            let _ = provider.count_tokens(model, &messages, &[], credential, interrupt);
-        }
+    /// What counts a tool server's result now: none before a Combo's first answer, and none
+    /// where the Provider has no count request.
+    pub fn result_counter(&self) -> Option<ResultCounter> {
+        let (provider, credential, _) = self.responding()?;
+        provider
+            .counts_tokens(&credential)
+            .then_some(ResultCounter {
+                provider,
+                credential,
+            })
     }
 
     fn helper_turn(&self, role: &'static str) -> Option<Arc<RequestTurn>> {
@@ -901,11 +931,16 @@ impl Outgoing {
     /// route of its own (print mode, [`crate::application::driver::Handle::start_agents_at_launch`]).
     /// None before a Combo's first answer.
     pub fn launching(&self) -> Option<Outgoing> {
-        let target = match &self.attempts {
-            Some(attempts) => attempts.responding()?,
-            None => self.destination(),
-        };
-        Some(self.beside(target))
+        Some(self.beside(self.responding()?))
+    }
+
+    /// The Provider, account and Model that answer the Turn now, none before a Combo's first
+    /// answer.
+    fn responding(&self) -> Option<(Arc<dyn Provider>, Credential, String)> {
+        match &self.attempts {
+            Some(attempts) => attempts.responding(),
+            None => Some(self.destination()),
+        }
     }
 
     /// Where the title request of this Turn's prompt goes ([`TitleRequests::ask_on`]).

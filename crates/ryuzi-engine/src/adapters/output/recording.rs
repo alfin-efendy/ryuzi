@@ -19,6 +19,8 @@ pub struct Recording {
     pub follow_up: bool,
     /// Its requests go to a gateway ([`Provider::serves_own_models`]).
     pub gateway: bool,
+    /// It has no count request ([`Provider::counts_tokens`]).
+    pub uncounted: bool,
     id: &'static str,
     name: &'static str,
     catalog: Catalog,
@@ -63,6 +65,7 @@ impl Recording {
             first_stop_reason: None,
             follow_up: false,
             gateway: false,
+            uncounted: false,
             id,
             name,
             catalog: Catalog {
@@ -179,6 +182,10 @@ impl Provider for Recording {
 
     fn serves_own_models(&self, _key: &Credential) -> bool {
         !self.gateway
+    }
+
+    fn counts_tokens(&self, _key: &Credential) -> bool {
+        !self.uncounted
     }
 
     fn count_tokens(

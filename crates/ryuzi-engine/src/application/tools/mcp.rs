@@ -1,6 +1,8 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
+use super::mcp_result::{too_long, Limits};
 use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
+use crate::application::chat::ResultCounter;
 use crate::domain::action::{Image, ResultBlock};
 use crate::domain::image::{undecoded, Format};
 use crate::domain::permission::McpServer;
@@ -12,7 +14,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub trait Mcp: Send {
@@ -231,9 +233,9 @@ fn definitions(
 
 /// What a call that may move to the background gave.
 enum Called {
-    /// The answer: the result, whether the server is a stdio one, and the blocks its pictures
-    /// made, when it held any.
-    Answered(CallResult, bool, Option<Vec<ResultBlock>>),
+    /// The answer: the result, and its blocks when the Model gets them one by one, as those of a
+    /// picture or of a result that was cut.
+    Answered(CallResult, Option<Vec<ResultBlock>>),
     /// The call moved to the background: the result's text ([`super::mcp_task::moved`]).
     Moved(String),
 }
@@ -268,6 +270,10 @@ fn shown(blocks: &[ResultBlock]) -> Vec<Value> {
 }
 
 pub fn text(blocks: &[Value]) -> Result<String, String> {
+    Ok(texts(blocks)?.join("\n"))
+}
+
+fn texts(blocks: &[Value]) -> Result<Vec<&str>, String> {
     let mut parts = Vec::new();
     for block in blocks {
         let kind = block["type"].as_str().unwrap_or("missing");
@@ -276,7 +282,7 @@ pub fn text(blocks: &[Value]) -> Result<String, String> {
         }
         parts.push(block["text"].as_str().ok_or("Invalid MCP text block")?);
     }
-    Ok(parts.join("\n"))
+    Ok(parts)
 }
 
 impl<E: Effects> Actions<E> {
@@ -409,6 +415,100 @@ impl<E: Effects> Actions<E> {
         Ok(Some(converted))
     }
 
+    /// Fits a result that is no error to what the Model takes (chunk-bh762e2f.js `Lf`, then
+    /// chunk-wfknskkg.js `Ie`). One over the token limit is saved in a file that its text then
+    /// names, or cut when it holds a picture, the saving is off or no file could be written. One
+    /// whose text is still too long is saved with a preview. `pictured` holds the blocks of a
+    /// result with a picture; the blocks come back when the Model gets them one by one.
+    fn fit_mcp(
+        &mut self,
+        call: &ToolUse,
+        (server, tool, stdio): (&str, &str, bool),
+        model: &str,
+        content: &mut Vec<Value>,
+        pictured: Option<Vec<ResultBlock>>,
+        cancel: &Cancel,
+    ) -> Result<Option<Vec<ResultBlock>>, String> {
+        let limits = self.result_limits;
+        let slot = self.result_counter.lock();
+        let counter = slot.unwrap_or_else(|p| p.into_inner()).clone();
+        let mut apart = pictured.is_some();
+        let mut blocks = match pictured {
+            Some(blocks) => blocks,
+            None => texts(content)?
+                .into_iter()
+                .map(|text| ResultBlock::Text(text.to_owned()))
+                .collect(),
+        };
+        if let Some(counter) = &counter {
+            let over = |blocks: &[ResultBlock]| {
+                limits.exceeded(blocks, || counter.count(model, blocks, &cancel.interrupt))
+            };
+            if over(&blocks) {
+                let saved = (limits.saves && !apart)
+                    .then(|| self.save_over_limit(server, tool, &blocks))
+                    .flatten();
+                if let Some(text) = saved {
+                    *content = vec![json!({"type":"text","text":text})];
+                    return Ok(None);
+                }
+                // The Provider is asked again before a cut, as recorded
+                // (mcp-result-forms-print.json, e-false).
+                if over(&blocks) {
+                    blocks = limits.cut(blocks);
+                    apart = true;
+                }
+            }
+        }
+        if apart {
+            *content = shown(&blocks);
+        }
+        if too_long(&blocks, counter.is_some(), stdio) {
+            let json = serde_json::to_string_pretty(&content).unwrap();
+            let folder = self.own_results().into_iter().next();
+            let saved = folder.and_then(|folder| {
+                let saved = self
+                    .effects
+                    .save_mcp_json(&folder, &call.id, json.as_bytes());
+                saved.ok()
+            });
+            if let Some(path) = saved {
+                let text = super::bash::persisted(&path, &json, &json);
+                *content = vec![json!({"type":"text","text":text})];
+                return Ok(None);
+            }
+        }
+        Ok(apart.then_some(blocks))
+    }
+
+    /// Saves a result over the token limit, one text as it is and several as JSON: what the
+    /// Model is told of the file, or none when it could not be written.
+    fn save_over_limit(
+        &mut self,
+        server: &str,
+        tool: &str,
+        blocks: &[ResultBlock],
+    ) -> Option<String> {
+        let (text, several) = match blocks {
+            [ResultBlock::Text(text)] => (text.clone(), false),
+            blocks => (serde_json::to_string_pretty(&shown(blocks)).unwrap(), true),
+        };
+        let folder = self.own_results().into_iter().next()?;
+        let saved = self.effects.save_mcp_text(&folder, server, tool, &text);
+        Some(self.result_limits.told(&saved.ok()?, &text, several))
+    }
+
+    /// Sets how large a tool server's result may be ([`Limits::read`]).
+    pub fn with_result_limits(mut self, limits: Limits) -> Self {
+        self.result_limits = limits;
+        self
+    }
+
+    /// Where the driver puts what counts a tool server's result, for each reply of a Turn.
+    pub(in crate::application) fn result_counter(&self) -> Arc<Mutex<Option<ResultCounter>>> {
+        self.result_counter.clone()
+    }
+
     pub fn with_mcp(mut self, client: impl Mcp + 'static) -> Self {
         self.set_mcp(client);
         self
@@ -497,6 +597,7 @@ impl<E: Effects> Actions<E> {
     fn call_mcp(
         &mut self,
         call: &ToolUse,
+        model: &str,
         cancel: &Cancel,
         (delay, tasks): (Option<Duration>, Tasks),
     ) -> Result<Called, String> {
@@ -548,7 +649,7 @@ impl<E: Effects> Actions<E> {
         // An error result is its text blocks alone: its pictures are not sent and not saved
         // (chunk-bh762e2f.js `sS`). A picture that cannot be read fails the result as a plain
         // error that names the server.
-        let image = if reply.is_error {
+        let blocks = if reply.is_error {
             reply
                 .content
                 .retain(|block| block["type"].as_str().is_none_or(|kind| kind != "image"));
@@ -559,7 +660,10 @@ impl<E: Effects> Actions<E> {
             None
         } else {
             match self.mcp_image(&server, &reply.content) {
-                Ok(blocks) => blocks,
+                Ok(pictured) => {
+                    let from = (server.as_str(), tool.as_str(), stdio);
+                    self.fit_mcp(call, from, model, &mut reply.content, pictured, cancel)?
+                }
                 Err(message) if message.starts_with("MCP server ") => {
                     reply = CallResult {
                         content: vec![json!({"type":"text","text":message})],
@@ -572,7 +676,7 @@ impl<E: Effects> Actions<E> {
                 Err(message) => return Err(message),
             }
         };
-        Ok(Called::Answered(reply, stdio, image))
+        Ok(Called::Answered(reply, blocks))
     }
 
     pub(super) fn run_mcp(
@@ -581,11 +685,10 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
         model: &str,
         announcements: &mut Vec<Message>,
-        count_results: &mut Vec<String>,
         cancel: &Cancel,
     ) -> (ToolResult, Report) {
         let plan = self.mcp_plan();
-        let reply = match self.call_mcp(call, cancel, plan) {
+        let reply = match self.call_mcp(call, model, cancel, plan) {
             // The move's result is the call's, a text block of its own
             // (fixtures/background/bg-mcp-task-print.json, userRecords[0]).
             Ok(Called::Moved(text)) => {
@@ -599,7 +702,7 @@ impl<E: Effects> Actions<E> {
                     },
                 );
             }
-            Ok(Called::Answered(reply, stdio, image)) => Ok((reply, stdio, image)),
+            Ok(Called::Answered(reply, blocks)) => Ok((reply, blocks)),
             Err(error) => Err(error),
         };
         if cancel.stopped() && reply.is_err() {
@@ -618,8 +721,8 @@ impl<E: Effects> Actions<E> {
             announcements.push(Message::System(announcement));
         }
         let mut sent = Vec::new();
-        let reply = reply.and_then(|(mut reply, stdio, saved)| {
-            let text = match &saved {
+        let reply = reply.and_then(|(reply, blocks)| {
+            let text = match &blocks {
                 // The text blocks joined: a result of one picture and its caption has always
                 // said `caption\nsource` here.
                 Some(blocks) => blocks
@@ -632,39 +735,21 @@ impl<E: Effects> Actions<E> {
                     .join("\n"),
                 None => text(&reply.content)?,
             };
-            sent = saved.unwrap_or_default();
-            if !sent.is_empty() {
-                reply.content = shown(&sent);
-            }
-            Ok((text, reply, stdio))
+            sent = blocks.unwrap_or_default();
+            Ok((text, reply))
         });
         // The stdio fault recording uses an explicit rule. Bypass mode keeps
         // its existing pipe diagnostic.
         let closed = matches!(grant, Grant::Rule(_))
             && matches!(&reply, Err(message) if message == "MCP server closed its output");
-        let plain_error = closed || reply.as_ref().is_ok_and(|(_, reply, _)| reply.plain_error);
+        let plain_error = closed || reply.as_ref().is_ok_and(|(_, reply)| reply.plain_error);
         let (text, error, blocks) = match reply {
-            Ok((mut text, mut reply, stdio)) => {
-                // The recording establishes persistence at 200,000 characters, not
-                // the lower bound. Keep smaller results inline.
-                if stdio
-                    && !reply.is_error
-                    && reply.content.len() == 1
-                    && text.chars().count() >= 200_000
-                {
-                    let json = serde_json::to_string_pretty(&reply.content).unwrap();
-                    let saved = self.own_results().first().and_then(|folder| {
-                        self.effects
-                            .save_mcp_json(folder, &call.id, json.as_bytes())
-                            .ok()
-                    });
-                    if let Some(path) = saved {
-                        count_results.push(text);
-                        text = super::bash::persisted(&path, &json, &json);
-                        reply.content = vec![json!({"type":"text","text":text})];
-                    }
+            Ok((mut text, reply)) => {
+                if reply.is_error {
+                    // A failed call's text keeps its first and last characters, as a command's.
+                    text = super::bash::cut_middle(text);
                 }
-                if reply.is_error && stdio && !plain_error {
+                if reply.is_error && !plain_error {
                     let judged = self.judged();
                     if judged.searching(model)
                         && !judged.discovery.loaded.contains(call.name.as_str())

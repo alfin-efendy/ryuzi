@@ -37,7 +37,8 @@ pub struct ToolResult {
     /// the caption and a final line naming the saved file.
     pub image: Option<Image>,
     /// A tool server's result that holds pictures, block by block in the server's order, each
-    /// picture followed by the text that names its saved file. Empty for every other result
+    /// picture followed by the text that names its saved file; or one that was cut, with the
+    /// notice that says so as its last block. Empty for every other result
     /// and for one a journal wrote before this member: `content` and `image` then say it all.
     /// `content` stays the text blocks joined and `image` the first picture.
     pub blocks: Vec<ResultBlock>,

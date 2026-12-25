@@ -1312,6 +1312,9 @@ fn run<E: Effects>(
                 }
             };
             launching(&outgoing);
+            // A tool server's result is counted on the account that answers the Turn then.
+            let counter = actions.result_counter();
+            *lock(&counter) = outgoing.result_counter();
             // The main conversation's observers, if it runs as an agent that declares any.
             actions.observed_turn_begins(&recorded, prompt_hooks_ran);
             let mut messages = outgoing.messages().to_vec();
@@ -1355,7 +1358,6 @@ fn run<E: Effects>(
                             wire,
                             denials,
                             ends,
-                            counts,
                             added,
                             save_compaction,
                         ) => {
@@ -1390,7 +1392,6 @@ fn run<E: Effects>(
                                     return Err(TurnError::Invalid(exceeded(limit)));
                                 }
                             }
-                            count_saved(&outgoing, counts, &ended);
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
                                     reply.content.clear();
@@ -1555,6 +1556,7 @@ fn run<E: Effects>(
                             });
                             let reply = reply?;
                             launching(&outgoing);
+                            *lock(&counter) = outgoing.result_counter();
                             if let Some(event) = summary {
                                 let _ = send.send(event);
                             }
@@ -1873,13 +1875,6 @@ type Reached = (Reply, Vec<Message>, Vec<ToolUse>, Ending);
 /// The Session's running total and the Turn's budget, behind their lock for one charge.
 fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {
     spending.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// Counts the tokens of the saved tool-server results `counts` on the Turn's responder.
-fn count_saved(outgoing: &Outgoing, counts: Vec<String>, interrupt: &Interrupt) {
-    for text in counts {
-        outgoing.count_mcp_result(text, interrupt);
-    }
 }
 
 /// Sends `messages` on `outgoing` as the Turn driver sends print mode's first request, with

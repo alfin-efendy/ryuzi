@@ -115,13 +115,11 @@ pub type SaveCompaction<'a> =
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
-    /// background commands' ends while the request is out, followed by the full text
-    /// of newly persisted MCP results to count before the next print request.
+    /// background commands' ends while the request is out.
     Conversation(
         &'a [Message],
         &'a [ToolUse],
         &'a mut EndsNow<'a>,
-        Vec<String>,
         &'a [Message],
         &'a mut SaveCompaction<'a>,
     ),
@@ -264,7 +262,6 @@ pub fn run_with_hooks<E: Effects>(
     }
     let mut added = Vec::new();
     let mut denials = Vec::new();
-    let mut count_results = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
         // tVi scans before the submitted prompt, even when a files-only
@@ -321,7 +318,6 @@ pub fn run_with_hooks<E: Effects>(
             &wire,
             &denials,
             &mut || actions.ended_now(),
-            std::mem::take(&mut count_results),
             &added,
             &mut save_compaction,
         ))?;
@@ -886,14 +882,7 @@ pub fn run_with_hooks<E: Effects>(
                         &model,
                     )?
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(
-                        call,
-                        grant,
-                        &model,
-                        &mut announcements,
-                        &mut count_results,
-                        cancel,
-                    )
+                    actions.run_mcp(call, grant, &model, &mut announcements, cancel)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);

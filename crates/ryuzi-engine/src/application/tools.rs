@@ -20,6 +20,7 @@ mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod mcp;
+pub mod mcp_result;
 pub mod mcp_task;
 pub mod messaging;
 pub mod monitor;
@@ -109,6 +110,10 @@ pub struct Actions<E: Effects> {
     /// which it moves one. Fields drop in order: those calls end before their servers.
     mcp_tasks: mcp_task::McpTasks,
     mcp: Option<Box<dyn mcp::Mcp>>,
+    /// How large a tool server's result may be.
+    result_limits: mcp_result::Limits,
+    /// What counts a tool server's result: the driver sets it to the account of each reply.
+    result_counter: Arc<Mutex<Option<super::chat::ResultCounter>>>,
     #[cfg(any(test, feature = "testing"))]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     judgement: SharedJudgement,
