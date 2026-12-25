@@ -97,13 +97,25 @@ fn list(folder: &Path, prefix: &str, files: &mut Vec<(String, PathBuf)>) -> io::
     Ok(())
 }
 
-/// Whether `name` stays in the folder it is unpacked to: plain names between slashes.
+/// Whether `name` stays in the folder it is unpacked to: plain names between slashes. Windows takes
+/// the dots and spaces off the end of a name.
 fn stays(name: &str) -> bool {
     name.split('/').all(|part| {
-        !matches!(part, "" | "." | "..")
+        !part.trim_matches(['.', ' ']).is_empty()
             && !part.contains(['\\', ':', '\0'])
             && !part.ends_with(' ')
     })
+}
+
+/// The bytes of the zip file `file`, which may not be larger than what it may hold.
+pub(super) fn read(file: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let file = File::open(file)?;
+    if file.metadata()?.len() > MOST_BYTES {
+        return Err(broken("too large"));
+    }
+    file.take(MOST_BYTES).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Unpacks the zip file `bytes` into the folder `to`. A file with a name that would leave the
@@ -216,7 +228,7 @@ pub(super) fn for_session(key: &str, zip: &Path) -> io::Result<PathBuf> {
         .map(|c| if plain(c) { c } else { '-' })
         .collect();
     let folder = session.folder.join(format!("{key}-{}", random_hex(4)));
-    if let Err(error) = fs::read(zip).and_then(|bytes| unpack(&bytes, &folder)) {
+    if let Err(error) = read(zip).and_then(|bytes| unpack(&bytes, &folder)) {
         let _ = fs::remove_dir_all(&folder);
         return Err(error);
     }
@@ -282,7 +294,7 @@ mod tests {
             assert!(stays(name), "{name}");
         }
         for name in [
-            "", "/a", "a//b", "../a", "a/../b", "a\\b", "C:/a", "a:b", ".",
+            "", "/a", "a//b", "../a", "a/../b", "a\\b", "C:/a", "a:b", ".", "...", ".. ./a",
         ] {
             assert!(!stays(name), "{name}");
         }
@@ -303,5 +315,16 @@ mod tests {
         assert!(unpack(&damaged, &to).is_err());
         assert!(unpack(&bytes[..bytes.len() - 30], &to).is_err());
         assert!(unpack(&bytes, &to).is_ok());
+    }
+
+    #[test]
+    fn a_zip_file_larger_than_what_it_may_hold_is_not_read() {
+        let scratch = Scratch::new("zip-large");
+        let zip = scratch.0.join("a.zip");
+        fs::write(&zip, "PK").unwrap();
+        assert_eq!(read(&zip).unwrap(), b"PK");
+        let file = File::options().write(true).open(&zip).unwrap();
+        file.set_len(MOST_BYTES + 1).unwrap();
+        assert!(read(&zip).is_err());
     }
 }

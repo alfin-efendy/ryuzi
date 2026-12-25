@@ -47,7 +47,7 @@ fn one(dir: &Path, root: &Path, name: &str, key: &str) -> io::Result<()> {
     if !stays_in(&file, root) {
         return Err(io::Error::other("a bundle outside its plugin"));
     }
-    let (bytes, found) = (fs::read(&file)?, fs::metadata(&file)?);
+    let (bytes, found) = (archive::read(&file)?, fs::metadata(&file)?);
     let hash = digest::sha256_hex(&bytes);
     let to = dir.join(&hash[..20]);
     if !to.is_dir() {
