@@ -14,7 +14,7 @@ pub(super) const SETTLE: Duration = Duration::from_millis(300);
 /// What a click on an option of the open prompt or dialog did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Clicked {
-    /// No option was there.
+    /// No option was there, or one that is disabled at first.
     Nothing,
     /// The option ignored it: it came before the panel's frame or too soon after it, or brought
     /// the window to the front.

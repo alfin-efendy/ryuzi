@@ -502,8 +502,8 @@ impl Permissions {
     /// How long after its first frame the shown question takes no click, and what such a click is.
     pub fn settle(&self) -> (Duration, Clicked) {
         match self.step {
-            // The answers are disabled so long and leave the click alone: with the next press
-            // there it makes a double click (chunk-mj5w9p1s.js `Ba`).
+            // Its answers are disabled for that time and leave the click alone, which then counts
+            // towards a double click (chunk-mj5w9p1s.js `Ba`).
             Step::Trust { .. } => (TRUST_SETTLE, Clicked::Nothing),
             _ => (SETTLE, Clicked::Stray),
         }
