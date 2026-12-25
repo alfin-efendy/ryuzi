@@ -61,6 +61,8 @@ pub fn form(source: &str) -> Form {
 /// Why an install link may not name a source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkRefusal {
+    /// It is longer than a link may be: its length.
+    Long(usize),
     /// It holds a percent-encoded character.
     Encoded,
     /// It is not an `owner/repo`, an `https://` URL or an SSH address.
@@ -72,8 +74,13 @@ pub enum LinkRefusal {
 }
 
 /// The marketplace source an install link's `source` names, as `known_marketplaces.json` records
-/// one.
+/// one. White space around it is not left out
+/// (fixtures/extensions/plugin-marketplace-add-forms-print.json, link-padded).
 pub fn link(source: &str) -> Result<Value, LinkRefusal> {
+    let length = source.encode_utf16().count();
+    if length > 256 {
+        return Err(LinkRefusal::Long(length));
+    }
     let (address, reference) = match source.split_once('#') {
         Some((address, reference)) => (address, Some(reference)),
         // Without a ':', which an address has, '@' starts the ref.

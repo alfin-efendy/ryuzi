@@ -529,6 +529,9 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
         Refusal::Link(why) => format!(
             "Invalid marketplace in deep link: {}",
             match why {
+                LinkRefusal::Long(length) => {
+                    return format!("Deep link marketplace exceeds 256 characters (got {length})");
+                }
                 LinkRefusal::Encoded => "percent-encoded characters are not allowed in the source",
                 LinkRefusal::NotAnAddress => {
                     "expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like \

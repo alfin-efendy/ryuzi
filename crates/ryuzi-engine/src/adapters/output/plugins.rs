@@ -496,9 +496,9 @@ pub enum Added {
 /// one already added changes nothing, and any other would have to be fetched.
 /// A source that cannot be read, and then an unknown scope, refuse before anything is read or
 /// written (fixtures/extensions/plugin-marketplace-add-options-print.json). An unreadable
-/// `known_marketplaces.json` refuses before anything is written; a folder without a marketplace manifest, or one whose manifest the schema or the
-/// name rules refuse, after the `marketplaces` folder is made (evidence
-/// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
+/// `known_marketplaces.json` refuses before anything is written; a folder without a marketplace
+/// manifest, or one whose manifest the schema or the name rules refuse, after the `marketplaces`
+/// folder is made (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
 /// 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d).
 pub fn add_marketplace(
     workspace: &Path,
@@ -506,12 +506,11 @@ pub fn add_marketplace(
     scope: &str,
     from_link: bool,
 ) -> Result<Added, Refusal> {
-    let source = source.trim();
-    let location = instructions::normalize(&workspace.join(source));
+    let location = instructions::normalize(&workspace.join(source.trim()));
     let link = match from_link {
         true => Some(market_source::link(source).map_err(Refusal::Link)?),
         false => {
-            check_source(source, &location)?;
+            check_source(source.trim(), &location)?;
             None
         }
     };
@@ -620,7 +619,7 @@ fn check_source(source: &str, location: &Path) -> Result<(), Refusal> {
 /// The name of the added marketplace an install link's `source` would reuse, if one is added from
 /// it. Nothing is written.
 pub fn linked_marketplace(source: &str) -> Result<Option<String>, Refusal> {
-    added_from(&market_source::link(source.trim()).map_err(Refusal::Link)?)
+    added_from(&market_source::link(source).map_err(Refusal::Link)?)
 }
 
 /// The name of the marketplace `known_marketplaces.json` records from the source `link`.
