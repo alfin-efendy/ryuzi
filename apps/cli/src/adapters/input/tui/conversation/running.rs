@@ -757,7 +757,10 @@ impl Running {
         // A worktree call shows its own rows at once: where it moved the Session, or why not, and
         // the interruption under a question that got no Yes
         // (fixtures/background/worktree-shell-120x40.json, tools, rows and discard-no).
-        if let Some(title) = &call.moving {
+        // One of a tool a rule removed has the row of any such call
+        // (fixtures/terminal/grouped-other-tools-120x40.json, denied-others).
+        let removed = call.removed_by_rule(content);
+        if let Some(title) = call.moving.as_ref().filter(|_| !removed) {
             let row = format!("● {title}");
             let result = match report {
                 Report::Worktree { record, .. } if record.is_object() => {
