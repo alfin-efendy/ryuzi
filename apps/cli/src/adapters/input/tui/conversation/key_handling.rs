@@ -200,7 +200,7 @@ impl Conversation {
                         // A rebuild from the journal draws the replaced Turns again: only a
                         // prompt whose entries a rewind summary removed needs one.
                         let replaced = super::super::rewind::starts_at_compaction(transcript);
-                        let above = transcript.iter().take(point_transcript).last();
+                        let above = transcript.iter().take(point_transcript).next_back();
                         let covered = !compacted && matches!(above, Some(Entry::Summary(_)));
                         self.reprint |= replaced;
                         if let Some(branch) = branch.as_ref().filter(|_| {
