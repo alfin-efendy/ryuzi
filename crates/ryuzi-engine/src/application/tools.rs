@@ -4148,6 +4148,10 @@ mod tests {
         impl Attachments for Nested {
             fn clear_session(&mut self) {}
 
+            fn for_sub_agent(&self) -> Box<dyn Attachments + Send> {
+                Box::new(Nested)
+            }
+
             fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
                 vec![(
                     path.with_file_name("AGENTS.md"),

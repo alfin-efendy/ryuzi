@@ -805,7 +805,9 @@ pub fn run_with_hooks<E: Effects>(
                         },
                     )
                 } else if tasks::is_task(&call.name) {
-                    actions.judged().run_task(call, grant, &mut tool_record)
+                    actions
+                        .task_judgement()
+                        .run_task(call, grant, &mut tool_record)
                 } else if cron::is_tool(&call.name) {
                     actions.run_cron(call, grant)
                 } else if call.name == wakeup::NAME {
@@ -1023,7 +1025,7 @@ pub fn run_with_hooks<E: Effects>(
                 }
                 record(&result(&answered), detail)?;
                 if let Some(task) = changed_task {
-                    actions.judged().task_list.apply(task);
+                    actions.task_judgement().task_list.apply(task);
                 }
                 (answered, report)
             };

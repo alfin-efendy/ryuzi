@@ -1009,6 +1009,15 @@ impl<E: Effects> Actions<E> {
         child
     }
 
+    /// The judgement whose task list the calls of these Actions work on: the Session's for a
+    /// sub-agent that shares it.
+    pub(super) fn task_judgement(&self) -> MutexGuard<'_, Judgement> {
+        match &self.agents.live {
+            Some(live) if self.agents.shares_tasks => judged(live),
+            _ => self.judged(),
+        }
+    }
+
     /// Attaches what `attachments` finds after each read that runs.
     pub fn attach_with(&mut self, attachments: Box<dyn Attachments + Send>) {
         self.attachments = Some(attachments);

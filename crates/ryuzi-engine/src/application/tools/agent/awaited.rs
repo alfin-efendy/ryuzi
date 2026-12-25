@@ -306,7 +306,11 @@ pub(super) fn run<E: Effects>(
         denials.extend(launched.denials);
         stats.absorb(&launched.stats);
     }
-    actions.agents.listed.push(listed.ended_within(status));
+    // One that left nothing to go on from, as one that was not started, is not known any more.
+    match listed.inbox().keeps() {
+        true => actions.agents.listed.push(listed.ended_within(status)),
+        false => actions.agents.names.remove(&id),
+    }
     Ok(Some(result))
 }
 

@@ -11,6 +11,8 @@ use super::monitor::{provider, workspace};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
 
 fn fixture(name: &str) -> Value {
     let text = match name {
@@ -971,4 +973,83 @@ fn a_foreground_sub_agent_stays_within_its_call_before_the_two_minutes_or_withou
         let answer = main[1]["messages"].as_array().unwrap().last().unwrap();
         assert!(answer.to_string().contains("CHILD_REPORT"), "{answer}");
     }
+}
+
+/// Runs a Turn whose Agent call, with `more` input, waits for its sub-agent, with and without
+/// the automatic switch, and gives the requests of each run. `prepare` readies the workspace, and
+/// `replies` are the sub-agent's.
+fn beside_and_within(
+    more: Value,
+    prepare: impl Fn(&Path),
+    replies: impl Fn(&Path) -> Vec<String>,
+) -> [Vec<Value>; 2] {
+    [Some("1"), None].map(|auto| {
+        let dirs = workspace(json!({}));
+        prepare(&dirs.workspace);
+        let mut input = json!({"description": "Probe", "prompt": "Look around.",
+            "subagent_type": "general-purpose", "run_in_background": false});
+        for (name, value) in more.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        let call = tool_use_script("msg_call", "toolu_agent", "Agent", &input.to_string());
+        let main = [call, text_script("msg_done", "CALL_DONE")];
+        let rules = |rule: &str, script: &String| format!("@{rule} {CHILD}\n\n{script}");
+        let mut queue: Vec<String> = main.iter().map(|script| rules("unless", script)).collect();
+        let replies = replies(&dirs.workspace);
+        queue.extend(replies.iter().map(|script| rules("match", script)));
+        let case = Case::new(dirs, &queue);
+        let argv = ["-p", "Delegate it.", "--model", MODEL];
+        let output = ["--output-format", "stream-json", "--verbose"];
+        let argv = [&argv[..], &output].concat();
+        let run = case.run_with(&argv, "", true, None, |command| {
+            command.envs(auto.map(|on| ("RYUZI_AUTO_BACKGROUND_TASKS", on)));
+        });
+        let ran = run.finish();
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+        let bodies = case.log().into_iter().filter(|r| r["type"] == "request");
+        let body = |r: Value| serde_json::from_str(r["bodyUtf8"].as_str().unwrap()).unwrap();
+        bodies.map(body).collect()
+    })
+}
+
+/// F12 R34: a file that a sub-agent reads brings it the instructions of the file's folder while
+/// its call waits for it, also on the thread of its own that the automatic switch gives it.
+#[test]
+fn a_waiting_sub_agent_reads_with_the_instructions_of_the_folder() {
+    let prepare = |workspace: &Path| {
+        fs::create_dir(workspace.join("sub")).unwrap();
+        fs::write(workspace.join("sub/AGENTS.md"), "FOLDER_RULE").unwrap();
+        fs::write(workspace.join("sub/note.txt"), "A note.").unwrap();
+    };
+    let runs = beside_and_within(json!({}), prepare, |workspace| {
+        let input = json!({"file_path": workspace.join("sub/note.txt")}).to_string();
+        let read = tool_use_script("msg_read", "toolu_read", "Read", &input);
+        vec![read, text_script("msg_report", "CHILD_REPORT")]
+    });
+    for bodies in runs {
+        assert_eq!(bodies.len(), 4);
+        let told = bodies[2]["messages"].to_string();
+        assert!(told.contains("A note."), "{told}");
+        assert!(told.contains("FOLDER_RULE"), "{told}");
+    }
+}
+
+/// F12 R34: a sub-agent whose worktree cannot be made, here for want of a repository in `.git`,
+/// is not started, and its call says so in the same words with the automatic switch.
+#[test]
+fn a_waiting_sub_agent_without_its_worktree_is_not_started() {
+    let prepare = |workspace: &Path| fs::create_dir(workspace.join(".git")).unwrap();
+    let more = json!({"isolation": "worktree"});
+    let answers = beside_and_within(more, prepare, |_| Vec::new()).map(|bodies| {
+        assert_eq!(bodies.len(), 2);
+        let last = bodies[1]["messages"].as_array().unwrap().last().unwrap();
+        last["content"][0].clone()
+    });
+    assert_eq!(answers[0], answers[1]);
+    let said = answers[0]["content"].as_str().unwrap();
+    assert!(
+        said.starts_with("The sub-agent was not started: "),
+        "{said}"
+    );
+    assert_eq!(answers[0]["is_error"], true);
 }

@@ -458,6 +458,36 @@ fn a_message_resumes_a_sub_agent_that_ended_within_its_call() {
     assert!(starting(&screen, "  ◯ ").is_empty(), "{screen:#?}");
 }
 
+/// What a sub-agent puts on the task list while its call waits for it is on the Session's list,
+/// which the main conversation goes on from.
+#[test]
+fn a_waiting_sub_agent_adds_to_the_task_list_of_the_session() {
+    let case = case("auto-base");
+    let load = |id: &str, name: &str| {
+        let query = serde_json::json!({"query": format!("select:{name}")});
+        vec![tool_call(id, "ToolSearch", query)]
+    };
+    let task = serde_json::json!({"subject": "Check the marker", "description": "Look for it."});
+    let list = serde_json::json!({});
+    let turns = vec![
+        queued(called(&case)),
+        load("toolu_load_1", "TaskCreate"),
+        vec![tool_call("toolu_task", "TaskCreate", task)],
+        text("CHILD_REPORT"),
+        load("toolu_load_2", "TaskList"),
+        vec![tool_call("toolu_list", "TaskList", list)],
+        text("CALL_DONE"),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, anthropic().turns(turns), within());
+    shell.prompt("Delegate it.");
+    let requests = record.provider.requests();
+    let (made, error) = answer(&requests, "toolu_task");
+    assert!(!error, "{made}");
+    let (listed, _) = answer(&requests, "toolu_list");
+    assert!(listed.contains("Check the marker"), "{listed}");
+}
+
 /// F12 R34, AC2: with the disable switch a sub-agent's own sub-agent runs within its call too.
 #[test]
 fn a_nested_sub_agent_runs_within_its_call_with_the_disable_switch() {
@@ -478,14 +508,7 @@ fn a_nested_sub_agent_runs_within_its_call_with_the_disable_switch() {
     shell.prompt("Delegate it.");
     let requests = record.provider.requests();
     let (result, error) = answer(&requests, "toolu_nested");
-    assert!(
-        !error
-            && result.contains(
-                "  BELOW_REPORT
-"
-            ),
-        "{result}"
-    );
+    assert!(!error && result.contains("  BELOW_REPORT\n"), "{result}");
     assert_eq!(requests.len(), 5);
 }
 

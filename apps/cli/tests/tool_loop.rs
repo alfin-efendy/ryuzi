@@ -10236,11 +10236,22 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     }
 
     /// A foreground task names its output independently of creating the empty file
-    /// (chunk-aqsawjv1.js, Sk, and chunk-7667f2b3.js, Ay and P4a).
+    /// (chunk-aqsawjv1.js, Sk, and chunk-7667f2b3.js, Ay and P4a), also where the automatic
+    /// switch may move it to the background (F12 R34).
     #[test]
     fn a_foreground_task_names_its_output_when_creation_fails() {
+        for auto in [false, true] {
+            names_its_output_when_creation_fails(auto);
+        }
+    }
+
+    fn names_its_output_when_creation_fails(auto: bool) {
         let case = task_case("fg-read");
         let mut setup = setup(&case["localSettings"]["permissions"]);
+        if auto {
+            let switch = ("RYUZI_AUTO_BACKGROUND_TASKS", "1".to_owned());
+            setup.env.push(switch);
+        }
         setup.files.push(("root/blocked", "regular file"));
         setup.files.push(("ws/note.txt", "NOTE-SEVENTEEN\n"));
         setup

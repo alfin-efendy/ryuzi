@@ -601,6 +601,8 @@ pub struct Runner {
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
+    /// Whether the task list is that of `live`: a sub-agent of the shell whose call waits for it.
+    pub(super) shares_tasks: bool,
     /// A worker's sub-agent ID and the inbox it takes messages from.
     pub(super) mail: Option<(String, Inbox)>,
     /// The sub-agent's commands that a message moved to the background and whose ends it still
@@ -845,8 +847,11 @@ impl<E: Effects> Actions<E> {
         worker.judgement = child.judgement.clone();
         worker.agents = self.agents.for_worker();
         if child.awaited.is_some() {
-            // A foreground sub-agent has no progress summaries.
+            // A foreground sub-agent has no progress summaries, its reads bring it what a read
+            // brings, and in the shell its tasks are the Session's.
             worker.agents.summaries = None;
+            worker.attachments = (self.attachments.as_ref()).map(|own| own.for_sub_agent());
+            worker.agents.shares_tasks = self.judged().entrypoint == Entrypoint::Shell;
         }
         let inbox = child.inbox.clone();
         worker.agents.mail = Some((child.turn.id.clone(), inbox));
@@ -1241,7 +1246,8 @@ pub struct Subagent {
 
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
 /// number of its answered calls; without one, for this reason; ended by a failed request, with
-/// the comparator's reason ([`TERMINATED`]); or stopped by a refused call or an interrupt.
+/// the comparator's reason ([`TERMINATED`]), or not started, with Ryuzi's; or stopped by a
+/// refused call or an interrupt.
 enum Ended {
     Completed(String, u64, usize),
     Failed(String),
@@ -3361,11 +3367,19 @@ fn launch<E: Effects>(
     let session = actions.session.as_ref().map(|(id, _)| id.clone());
     let cwd = actions.cwd();
     let id = &child.turn.id;
-    let file = (actions.effects).agent_output(id, &cwd, session.as_deref().unwrap_or_default());
-    let file = file.map_err(|error| {
-        actions.agents.stats.failed += 1;
-        format!("The sub-agent could not be launched: {error}")
-    })?;
+    let session = session.as_deref().unwrap_or_default();
+    let file = match actions.effects.agent_output(id, &cwd, session) {
+        Ok(file) => file,
+        // One that its call waits for runs without the file, as within the Turn ([`delegated`]).
+        Err(_) if child.awaited.is_some() => actions
+            .effects
+            .agent_output_path(id, &cwd, session)
+            .unwrap_or_default(),
+        Err(error) => {
+            actions.agents.stats.failed += 1;
+            return Err(format!("The sub-agent could not be launched: {error}"));
+        }
+    };
     let text = launch_text(id, &file, child.continuable);
     // One whose call waits for it counts once it goes on in the background.
     if child.awaited.is_none() {
@@ -3727,7 +3741,7 @@ fn run_launched<E: Effects>(
             Err(reason) => {
                 actions.agents.stats.failed += 1;
                 let reason = format!("The sub-agent was not started: {reason}");
-                (Ok(Ended::Failed(reason)), None)
+                (Ok(Ended::Terminated(reason)), None)
             }
         };
         let child = &queued.child;

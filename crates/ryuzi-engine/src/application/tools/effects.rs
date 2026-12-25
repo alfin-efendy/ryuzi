@@ -587,6 +587,9 @@ pub trait Effects {
 pub trait Attachments {
     /// Forget files attached by Reads in the previous Session.
     fn clear_session(&mut self);
+    /// What the reads of a sub-agent attach, in a conversation of its own that no read has
+    /// attached a file to yet.
+    fn for_sub_agent(&self) -> Box<dyn Attachments + Send>;
     /// The files a read of `path` attaches that were not attached before, each with its text.
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)>;
 }
