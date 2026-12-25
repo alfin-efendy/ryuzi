@@ -1,8 +1,10 @@
 //! The `plugin` forms the comparator's CLI answers offline: adding a directory marketplace and
 //! installing a plugin from it, with the lines they print
 //! (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, case 'marketplace install
-//! from the CLI'; plugin-marketplace-add-options-print.json); and `--plugin-dir`, which loads a
-//! plugin folder for one launch.
+//! from the CLI'; plugin-marketplace-add-options-print.json), and removing one (`removal`); and
+//! `--plugin-dir`, which loads a plugin folder for one launch.
+
+pub mod removal;
 
 use std::path::{Path, PathBuf};
 
@@ -29,10 +31,15 @@ pub struct AddForm {
 
 /// The `plugin` (or `plugins`) forms: `marketplace add <source>` with its `--scope`, `--json`,
 /// `--from-link` and `--resolve-only` options, and `install <plugin>[@<market>]`, with
-/// `--scope user` or `--scope project` after it. Any other form, among them `add`'s `--sparse` and
-/// an install at the `local` scope, is not implemented yet.
+/// `--scope user` or `--scope project` after it, and the removal forms (`removal::parse`). Any other
+/// form, among them `add`'s `--sparse` and an install at the `local` scope, is not implemented yet.
 pub fn parse(rest: &[&str]) -> Result<Invocation, UsageError> {
     let operand = |value: &&str| !value.is_empty() && !value.starts_with('-');
+    if let [verb, words @ ..] = rest {
+        if let Some(invocation) = removal::parse(verb, words) {
+            return Ok(invocation);
+        }
+    }
     Ok(match rest {
         ["marketplace", "add", words @ ..] => return add(words),
         ["install", plugin, scope @ ..] if operand(plugin) => {
@@ -449,28 +456,7 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
             "Marketplace name {} is not a plain directory name; refusing to cache it",
             serde_json::Value::from(market.as_str())
         ),
-        Refusal::Unbacked {
-            kind: Unbacked::Inline,
-            ..
-        } => "This plugin is loaded via --plugin-dir for this session with no marketplace \
-              backing — it cannot be installed. Drop the --plugin-dir flag to stop loading it, or \
-              `ryuzi plugin disable` to turn it off."
-            .into(),
-        Refusal::Unbacked {
-            kind: Unbacked::SkillsDir,
-            skills,
-        } => format!(
-            "This plugin is loaded from {skills} with no marketplace backing — it cannot be \
-             installed. Delete the directory to remove it; `ryuzi plugin disable` to turn it off; \
-             edits there take effect after /reload-plugins."
-        ),
-        Refusal::Unbacked {
-            kind: Unbacked::Synced,
-            ..
-        } => "This plugin is synced from your hosted account with no marketplace backing — it \
-              cannot be installed here. Manage it in your hosted account, or `ryuzi plugin \
-              disable` to turn it off on this machine."
-            .into(),
+        Refusal::Unbacked { kind, skills } => unbacked(kind, skills, "installed"),
         Refusal::NotFound { plugin, market } => {
             let advice = match name::is_typable(market) {
                 true => format!("try `ryuzi plugin marketplace update {market}`"),
@@ -553,6 +539,28 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
     }
 }
 
+/// Why a plugin without a marketplace cannot be `done`, "installed" or "uninstalled"
+/// (fixtures/extensions/plugin-uninstall-print.json for the second).
+fn unbacked(kind: &Unbacked, skills: &str, done: &str) -> String {
+    match kind {
+        Unbacked::Inline => format!(
+            "This plugin is loaded via --plugin-dir for this session with no marketplace backing — \
+             it cannot be {done}. Drop the --plugin-dir flag to stop loading it, or `ryuzi plugin \
+             disable` to turn it off."
+        ),
+        Unbacked::SkillsDir => format!(
+            "This plugin is loaded from {skills} with no marketplace backing — it cannot be \
+             {done}. Delete the directory to remove it; `ryuzi plugin disable` to turn it off; \
+             edits there take effect after /reload-plugins."
+        ),
+        Unbacked::Synced => format!(
+            "This plugin is synced from your hosted account with no marketplace backing — it \
+             cannot be {done} here. Manage it in your hosted account, or `ryuzi plugin disable` to \
+             turn it off on this machine."
+        ),
+    }
+}
+
 /// A marketplace's name as a refusal quotes it, and a version as a repeated install shows it:
 /// shown as a plugin's failure is, cut at 64 UTF-16 units, with typographic quotes for its own
 /// (d07, d08, d09).
@@ -632,7 +640,8 @@ mod tests {
         ));
         for rest in [
             &["install", "p@m", "--scope", "local"][..],
-            &["uninstall", "p@m"],
+            &["update", "p@m"],
+            &["uninstall", "p@m", "--help"],
             &["marketplace", "add"],
             &["marketplace", "add", "./a", "./b"],
             &["marketplace", "add", "./a", "--sparse", "x"],
@@ -640,6 +649,15 @@ mod tests {
         ] {
             assert!(matches!(parse(rest), Invocation::Unsupported), "{rest:?}");
         }
+        assert!(matches!(
+            parse(&["rm", "p@m", "-slocal", "-y"]),
+            Invocation::PluginRemoval(removal::Removal::Uninstall {
+                scope: Scope::Local,
+                yes: true,
+                json: false,
+                ..
+            })
+        ));
     }
 
     #[test]

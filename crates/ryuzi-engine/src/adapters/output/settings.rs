@@ -586,6 +586,40 @@ fn plugin_settings(file: &Path) -> io::Result<Value> {
     serde_json::from_slice(text).map_err(|error| invalid(error.to_string()))
 }
 
+/// The object `member` of the settings file `file`, empty when the file or the member is not there.
+/// A file or a member that is no object is an error of the kind `InvalidData`.
+pub fn member(file: &Path, member: &str) -> io::Result<Map<String, Value>> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    match plugin_settings(file)? {
+        Value::Object(mut settings) => match settings.remove(member) {
+            None => Ok(Map::new()),
+            Some(Value::Object(entries)) => Ok(entries),
+            Some(_) => Err(invalid()),
+        },
+        _ => Err(invalid()),
+    }
+}
+
+/// Applies `edit` to the object `member` of the settings file `file`, an empty one when the file
+/// has none, and writes the file as a `plugin` form changes it (`change_plugins`) when `edit`
+/// returns true. A file that is not JSON is an error of the kind `InvalidData`, and nothing is
+/// written.
+pub fn change_member(
+    file: &Path,
+    member: &str,
+    edit: impl FnOnce(&mut Map<String, Value>) -> bool,
+) -> io::Result<()> {
+    let settings = plugin_settings(file)?;
+    let found = settings.get(member).and_then(Value::as_object);
+    let mut entries = found.cloned().unwrap_or_default();
+    if edit(&mut entries) {
+        change_plugins(file, |settings| {
+            settings.insert(member.to_owned(), Value::Object(entries));
+        })?;
+    }
+    Ok(())
+}
+
 /// Applies `edit` to the settings file `file` as the comparator's `plugin` forms change it, and
 /// says why the file does not load afterwards, if it does not. A missing file, or one that holds
 /// JSON that is neither an object nor an array, is an empty object (d19). One that holds an array
@@ -2933,6 +2967,19 @@ mod tests {
             }
             assert_eq!(fs::read_to_string(&file).unwrap(), expected, "{writes:?}");
         }
+    }
+
+    /// A removal reads the file as an add does: a byte order mark does not keep a plugin on.
+    #[test]
+    fn a_removal_reads_the_files_an_add_reads() {
+        let scratch = profile::tests::Scratch::new("removal-reads");
+        let file = scratch.0.join("settings.json");
+        fs::write(&file, "\u{feff}{\"enabledPlugins\": {\"p@m\": true}}").unwrap();
+        assert!(member(&file, "enabledPlugins").unwrap().contains_key("p@m"));
+        change_member(&file, "enabledPlugins", |on| on.remove("p@m").is_some()).unwrap();
+        assert!(member(&file, "enabledPlugins").unwrap().is_empty());
+        fs::write(&file, " \n").unwrap();
+        assert!(member(&file, "enabledPlugins").unwrap().is_empty());
     }
 
     /// /theme, Ctrl+T in the theme picker and /scroll-speed also write the keys of `permissions`

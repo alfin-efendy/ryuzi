@@ -742,6 +742,9 @@ fn main() -> ExitCode {
                 None => cli::answer(&reply.stdout),
             }
         }
+        Ok(Invocation::PluginRemoval(removal)) => {
+            removal.run(&env::current_dir().unwrap_or_default(), figures())
+        }
         Ok(Invocation::PluginInstall { plugin, scope }) => {
             let workspace = env::current_dir().unwrap_or_default();
             let figures = figures();

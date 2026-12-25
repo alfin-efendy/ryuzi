@@ -192,7 +192,8 @@ pub struct Usage {
 
 #[cfg(windows)]
 pub use windows::{
-    gone, host_name, interrupt_on_console_events, local_file_stamp, local_time, started, usage,
+    end_on_ctrl_c, gone, host_name, interrupt_on_console_events, local_file_stamp, local_time,
+    started, usage,
 };
 
 #[cfg(windows)]
@@ -281,6 +282,23 @@ mod windows {
                 std::process::exit(0)
             }
             _ => 0,
+        }
+    }
+
+    /// Lets Ctrl+C at a question of the CLI end the process with exit status 130, as the
+    /// comparator's does (fixtures/extensions/plugin-prune-question-120x40.json, case `t-ctrl-c`).
+    pub fn end_on_ctrl_c() {
+        unsafe extern "system" fn end(kind: u32) -> i32 {
+            match kind {
+                CTRL_C_EVENT => std::process::exit(130),
+                _ => 0,
+            }
+        }
+        // SAFETY: the handler is a plain function that lives as long as the process. The first call
+        // turns Ctrl+C on, which a process can inherit turned off.
+        unsafe {
+            SetConsoleCtrlHandler(None, 0);
+            SetConsoleCtrlHandler(Some(end), 1);
         }
     }
 
@@ -399,6 +417,10 @@ mod windows {
 /// Console control events are Windows's; elsewhere print mode is not interrupted yet.
 #[cfg(not(windows))]
 pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interrupt) {}
+
+/// Elsewhere the signal ends the process.
+#[cfg(not(windows))]
+pub fn end_on_ctrl_c() {}
 
 #[cfg(not(windows))]
 pub fn gone(pid: u32) -> bool {
