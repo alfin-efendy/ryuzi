@@ -176,6 +176,10 @@ fn launch(dirs: &FreshDirs, case: &Value, recorded: &Value) -> Run {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // A case built from a recorded one may name a switch.
+    if let Some(switch) = case["switch"].as_str() {
+        command.env(switch, "1");
+    }
     let (pid, output) = gates.run(&mut command, |command| {
         let child = command.spawn().expect("launch the packaged binary");
         (child.id(), child.wait_with_output().unwrap())
@@ -574,6 +578,18 @@ fn subagent_worktree_removed_when_unchanged() {
 #[test]
 fn subagent_worktree_kept_with_a_change() {
     replay("fg-write");
+}
+
+/// F12 R34: a foreground sub-agent has the same worktree on the thread of its own that the
+/// automatic switch gives it.
+#[test]
+fn a_waiting_sub_agent_has_its_worktree_with_the_automatic_switch() {
+    let recorded = recording();
+    for name in ["fg-noop", "fg-write"] {
+        let mut case = recorded["cases"][name].clone();
+        case["switch"] = json!("RYUZI_AUTO_BACKGROUND_TASKS");
+        replay_case(name, &case, &recorded);
+    }
 }
 
 /// AC1: the `worktree` settings of ticket 22 apply to the agent's worktree (baseRef head,

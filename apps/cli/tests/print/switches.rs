@@ -1034,6 +1034,30 @@ fn a_waiting_sub_agent_reads_with_the_instructions_of_the_folder() {
     }
 }
 
+/// F12 R34: the user's hooks run for the calls of a sub-agent whose call waits for it, also on
+/// the thread of its own that the automatic switch gives it.
+#[test]
+fn a_waiting_sub_agents_calls_run_the_hooks() {
+    let prepare = |workspace: &Path| {
+        fs::write(workspace.join("note.txt"), "A note.").unwrap();
+        let hook = json!({"type": "command", "command": "echo HOOK_SAID_NO >&2; exit 2"});
+        let hooks = json!({"PreToolUse": [{"matcher": "Read", "hooks": [hook]}]});
+        let settings = json!({"hooks": hooks}).to_string();
+        fs::write(workspace.join(".ryuzi/settings.local.json"), settings).unwrap();
+    };
+    let runs = beside_and_within(json!({}), prepare, |workspace| {
+        let input = json!({"file_path": workspace.join("note.txt")}).to_string();
+        let read = tool_use_script("msg_read", "toolu_read", "Read", &input);
+        vec![read, text_script("msg_report", "CHILD_REPORT")]
+    });
+    for bodies in runs {
+        assert_eq!(bodies.len(), 4);
+        let told = bodies[2]["messages"].to_string();
+        assert!(told.contains("HOOK_SAID_NO"), "{told}");
+        assert!(!told.contains("A note."), "{told}");
+    }
+}
+
 /// F12 R34: a sub-agent whose worktree cannot be made, here for want of a repository in `.git`,
 /// is not started, and its call says so in the same words with the automatic switch.
 #[test]
