@@ -16,9 +16,10 @@ use std::path::Path;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
-    keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, wait_gone,
-    Capture, Probe, Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
+    acting, assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice,
+    fixture_rows, keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
+    wait_for_rows, wait_gone, Capture, Probe, Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT,
+    VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -1025,8 +1026,10 @@ fn check_resume_mode(case: &str, expected: &str) {
         steps.extend([
             wait_for("composer", MODEL),
             raw("other", "Beta two.\r"),
-            wait_for("other reply", "Second reply."),
+            quick(wait_for("other reply", "Second reply.")),
+            wait_gone("other end", INTERRUPT),
             raw("list", "/resume\r"),
+            wait_for("picker", PICKER_END),
             keys("choose", &["Enter"]),
         ]);
     }
@@ -1035,15 +1038,16 @@ fn check_resume_mode(case: &str, expected: &str) {
     } else {
         "Second reply."
     };
-    // Each footer read waits for the restored mode: the transcript can be drawn before the mode,
-    // and the reply before the Turn ends.
+    // Each footer read waits for the restored mode: the transcript can be drawn before the mode.
+    // The reply is drawn before the Turn ends, and until then the footer says more.
     let mode = expected.trim_end();
     steps.extend([
         quick(wait_for("restored", "Saved reply.")),
         wait_for("chosen", mode),
         raw("follow up", "Next.\r"),
         quick(wait_for("replied", reply)),
-        wait_for("done", mode),
+        quick(wait_for("mode", mode)),
+        wait_gone("done", INTERRUPT),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(second, &ws, SIZE, &steps, &env);
@@ -2744,6 +2748,35 @@ fn slash_resume_search_esc_keeps_the_launch_session() {
     assert_drawn_cursor(cancelled, 37, 2, "cancel");
 }
 
+/// `step`, its snapshot taken once the `rows` that hold no recorded placeholder are drawn: each
+/// run of consecutive ones is waited for, as the first new row alone can stand in a half-drawn
+/// frame.
+fn settled(step: Step, rows: &[(usize, String)]) -> Vec<Step> {
+    let label = step.label();
+    let mut runs: Vec<Vec<(usize, String)>> = Vec::new();
+    for (at, text) in rows.iter().filter(|(_, text)| !text.contains('{')) {
+        match runs.last_mut() {
+            Some(run) if run.last().unwrap().0 + 1 == *at => run.push((*at, text.clone())),
+            _ => runs.push(vec![(*at, text.clone())]),
+        }
+    }
+    let mut steps = vec![acting(step)];
+    for (n, run) in runs.iter().enumerate() {
+        steps.push(match n + 1 == runs.len() {
+            true => wait_for_rows(&label, run, SIZE.1),
+            false => quick(wait_for_rows(&format!("{label} {n}"), run, SIZE.1)),
+        });
+    }
+    steps
+}
+
+/// The picker's last words, drawn with the rest of its frame above them. A key read before that
+/// frame is whole is dropped.
+const PICKER_END: &str = "rename · Esc to close";
+
+/// What the footer says more while a Turn runs.
+const INTERRUPT: &str = "esc to interrupt";
+
 /// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -2777,20 +2810,36 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
     }
     // Launch 6's first frame is an ordinary launch. Compare with a shell that
     // never opens the picker, including its existing missing timed notices.
-    let mut control = vec![wait_for("initial", MODEL)];
+    let mut control = vec![wait_for("initial", common::shell::DEFAULT_FOOTER)];
     control.extend(exit_by_ctrl_c_twice());
     let baseline = probe.launch_with(&[], &ws, SIZE, &control, &env);
-    let mut steps = vec![
-        wait_for("composer", MODEL),
-        // Keys in the opening batch precede the first frame and must be dropped.
-        common::shell::raw("list", "/resume\r\x1b[B\r"),
-        keys("cancel", &["Esc"]),
-        text("again", "/resume"),
-        keys("open", &["Enter"]),
-        keys("older", &["Down"]),
-        common::shell::raw("selected", "\rearly\r"),
-        sleep("expired", 10600),
-    ];
+    let recorded = |step: usize| -> Vec<(usize, String)> {
+        let rows = fixture_rows(&launch["steps"][step]["rows"], SIZE.0, "");
+        let overline = "▔".repeat(SIZE.0);
+        (rows.into_iter())
+            .map(|(at, text)| (at, text.replace("{overlineFullWidth}", &overline)))
+            .collect()
+    };
+    let with_footer = |step: usize| {
+        let mut rows = recorded(step);
+        rows.push((39, common::shell::DEFAULT_FOOTER.to_owned()));
+        rows
+    };
+    let mut steps = vec![wait_for("composer", common::shell::DEFAULT_FOOTER)];
+    // Keys in the opening batch precede the first frame and must be dropped.
+    let list = common::shell::raw("list", "/resume\r\x1b[B\r");
+    steps.extend(settled(list, &recorded(0)));
+    steps.extend(settled(keys("cancel", &["Esc"]), &with_footer(1)));
+    steps.extend([
+        acting(text("again", "/resume")),
+        wait_gone("again", "? for shortcuts"),
+        acting(keys("open", &["Enter"])),
+        wait_for("open", PICKER_END),
+    ]);
+    steps.extend(settled(keys("older", &["Down"]), &recorded(2)));
+    let selected = common::shell::raw("selected", "\rearly\r");
+    steps.extend(settled(selected, &with_footer(3)));
+    steps.push(sleep("expired", 10600));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &ws, SIZE, &steps, &env);
     assert_eq!(capture.exit_code(), 0);
@@ -2802,7 +2851,7 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
     }
     for (i, label) in ["list", "cancel", "older", "selected"].iter().enumerate() {
         let screen = capture.screen(label);
-        for (n, expected) in fixture_rows(&launch["steps"][i]["rows"], SIZE.0, "") {
+        for (n, expected) in recorded(i) {
             let actual = row(screen, n);
             if expected.contains("{age}") {
                 let (age, size) = actual.split_once(" · HEAD · ").unwrap();
@@ -2811,7 +2860,6 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
             } else if expected.contains("{verb}") {
                 assert!(actual.contains(" · done "));
             } else {
-                let expected = expected.replace("{overlineFullWidth}", &"▔".repeat(SIZE.0));
                 assert_eq!(actual, expected, "{label} row {n}");
             }
         }
