@@ -1,0 +1,3864 @@
+{
+ "case": "plugin-marketplace-git-sources-print",
+ "family": "F10",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline on 2026-12-25 through the probe harness, git 2.x of the machine. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each case has a fresh home, profile and workspace; its launches share them and start in {ws}, which is trusted. DISABLE_AUTOUPDATER=1.",
+  "PATH contains git's cmd folder, system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at 127.0.0.1:9, where nothing listens. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_CONFIG_NOSYSTEM=1 and an SSH stub (product-parity D38).",
+  "A remote is a bare repository in {home}/remotes/https or {home}/remotes/ssh. {home}/.gitconfig, git's global file, has insteadOf rules that turn https://github.com/, git@github.com:, https://git.example.test/ and git@git.example.test: into file: addresses of those folders, so the command lines are the ones a real address gets and nothing leaves the machine. It names no credential helper.",
+  "A case with allow lets git use that protocol too, for an address at 127.0.0.1 only. A case with ssh has a stand-in ssh.exe first on PATH that says and exits as given; with allow ssh it is git's ssh too. A case with web has a loopback server on {port}; its answers are given per path in order, the last one repeated, and \"silent\" accepts and says nothing for 40 seconds.",
+  "seed and before are what the driver did before the first launch and before that launch: write a file, commit a tree of contributions.trees to a remote's branch and tag, move a folder, remove a folder, or set a member of a JSON file.",
+  "expect.files holds every file of ws/, profile/ and .config/ after the case, without profile/.claude.json, its backups and the comparator's own bookkeeping (plugins/store, .in_use, .last_inuse_sweep); of a checkout's .git only the folder is named, in expect.folders. expect.git lists the clone, ls-remote, sparse-checkout and read-tree commands git traced, expect.requests what the loopback server was asked and expect.ssh the arguments of the stand-in ssh.",
+  "No non-loopback endpoint was observed."
+ ],
+ "contributions": {
+  "trees": {
+   "tree-1": {
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "README.md": "market 1.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "other/note.txt": "note\n"
+   },
+   "tree-2": {
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "README.md": "market 2.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"2.0.0\"\n}",
+    "other/note.txt": "note\n"
+   },
+   "tree-3": {
+    ".claude-plugin/marketplace.json": "{}",
+    "README.md": "market 1.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "other/note.txt": "note\n"
+   },
+   "tree-4": {
+    ".claude-plugin/marketplace.json": "{}",
+    "README.md": "market 2.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"2.0.0\"\n}",
+    "other/note.txt": "note\n"
+   },
+   "tree-9": {
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "README.md": "market 3.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+    "other/note.txt": "note\n"
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "github",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-ssh-follows",
+   "seed": [
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nHTTPS clone failed, retrying with SSH: git@github.com:acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): git@github.com:acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-neither",
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/https/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-tag",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#v1"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git (ref: v1)\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\",\n        \"ref\": \"v1\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch v1 -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-branch",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools@dev"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git (ref: dev)\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\",\n        \"ref\": \"dev\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\",\n      \"ref\": \"dev\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 2.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"2.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch dev -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-ref-missing",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#nope"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: fatal: Remote branch nope not found in upstream origin\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch nope -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch nope -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-ref-dash",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#-x"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: fatal: Remote branch -x not found in upstream origin\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch -x -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch -x -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-prefer-https",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…Cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-prefer-https-missing",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/https/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-page",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://github.com/acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"git\",\n        \"url\": \"https://github.com/acme/tools.git\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://github.com/acme/tools.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "github-page-tree",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://github.com/acme/tools/tree/main"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\nfatal: '{home}/remotes/https/acme/tools/tree/main.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools/tree/main.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-https",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://git.example.test/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"git\",\n        \"url\": \"https://git.example.test/acme/tools.git\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/tools.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-https-ref",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/tools.git#dev"
+     ],
+     "stdoutUtf8": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://git.example.test/acme/tools.git (ref: dev)\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"git\",\n        \"url\": \"https://git.example.test/acme/tools.git\",\n        \"ref\": \"dev\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/tools.git\",\n      \"ref\": \"dev\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 2.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"2.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch dev -- https://git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-https-missing",
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for git.example.test, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\nfatal: '{home}/remotes/https/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-https-user",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://person:s3cr3t-word@git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://git.example.test/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"git\",\n        \"url\": \"https://person:s3cr3t-word@git.example.test/acme/tools.git\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://person:s3cr3t-word@git.example.test/acme/tools.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://person:s3cr3t-word@git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-https-user-missing",
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://person:s3cr3t-word@git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for git.example.test, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\nfatal: '{home}/remotes/https/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://person:s3cr3t-word@git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-ssh",
+   "seed": [
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@git.example.test:acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…Refreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): git@git.example.test:acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"git\",\n        \"url\": \"git@git.example.test:acme/tools.git\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"git@git.example.test:acme/tools.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- git@git.example.test:acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "git-file-address",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "file:///C:/none/tools.git"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "git-dash",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "-u@git.example.test:acme/tools.git"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "error: unknown option '-u@git.example.test:acme/tools.git'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "git-dash-after",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "--",
+      "-u@git.example.test:acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid git URL: “-u@git.example.test:acme/tools.git” (it could not be read as a URL). Supported: https, http, ssh (also written git+ssh or ssh+git), user@host:path, or a local file:// address with no host. git:// isn't supported because it isn't encrypted.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "git-bad-shorthand",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools/deep"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× 'acme/tools/deep' is not a valid GitHub owner/repo shorthand. For a git repo, use the full https:// clone URL from your host (typically ending in .git — some hosts like Azure DevOps omit it). For a hosted marketplace.json, use its https:// URL. For a local path, use ./ or an absolute path.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "json",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\\nRefreshing marketplace cache (timeout: 120s)…\\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\\nClone complete, validating marketplace…\\nCleaning up old marketplace cache…\\nSuccessfully added marketplace: c10-market (declared in user settings)\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "json-missing",
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\\n\\nOriginal error: Cloning into '{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools..~{random}'...\\nfatal: '{home}/remotes/https/acme/tools.git' does not appear to be a git repository\\nfatal: Could not read from remote repository.\\n\\nPlease make sure you have the correct access rights\\nand the repository exists.\\n\\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\\n\\nOriginal error: Cloning into '{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools..~{random}'...\\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\\nfatal: Could not read from remote repository.\\n\\nPlease make sure you have the correct access rights\\nand the repository exists.\",\"failureCode\":\"error_unknown\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/https/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "again",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "scope-project",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "sparse",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-2"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--sparse",
+      ".claude-plugin",
+      "plugins"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\",\n        \"sparsePaths\": [\n          \".claude-plugin\",\n          \"plugins\"\n        ]\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\",\n      \"sparsePaths\": [\n        \".claude-plugin\",\n        \"plugins\"\n      ]\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --filter=blob:none --no-checkout -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "sparse-checkout set --cone -- .claude-plugin plugins",
+     "read-tree -u --reset HEAD"
+    ]
+   }
+  },
+  {
+   "name": "bad-manifest",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-3"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-4"
+     ],
+     "branch": "dev"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to parse marketplace file at {profileDir}\\plugins\\marketplaces\\acme-tools\\.claude-plugin\\marketplace.json: Invalid schema: {profileDir}\\plugins\\marketplaces\\acme-tools\\.claude-plugin\\marketplace.json name: Invalid input: expected string, received undefined, owner: Invalid input: expected object, received undefined, plugins: Invalid input: expected array, received undefined\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "ssh-ready",
+   "ssh": {
+    "says": "Hi acme! You've successfully authenticated, but GitHub does not provide shell access.",
+    "exit": 1,
+    "waitMs": 0
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…Cloning via SSH: git@github.com:acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): git@github.com:acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ],
+    "ssh": [
+     "-T -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=yes git@github.com"
+    ]
+   }
+  },
+  {
+   "name": "ssh-ready-https-follows",
+   "ssh": {
+    "says": "Hi acme! You've successfully authenticated, but GitHub does not provide shell access.",
+    "exit": 1,
+    "waitMs": 0
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…Cloning via SSH: git@github.com:acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): git@github.com:acme/tools.git\nSSH clone failed, retrying with HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ],
+    "ssh": [
+     "-T -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=yes git@github.com"
+    ]
+   }
+  },
+  {
+   "name": "ssh-denied",
+   "ssh": {
+    "says": "git@github.com: Permission denied (publickey).",
+    "exit": 255,
+    "waitMs": 0
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ],
+    "ssh": [
+     "-T -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=yes git@github.com"
+    ]
+   }
+  },
+  {
+   "name": "ssh-silent",
+   "ssh": {
+    "says": "",
+    "exit": 255,
+    "waitMs": 20000
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ],
+    "ssh": [
+     "-T -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=yes git@github.com"
+    ]
+   }
+  },
+  {
+   "name": "ssh-ready-prefer-https",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1"
+   },
+   "ssh": {
+    "says": "Hi acme! You've successfully authenticated, but GitHub does not provide shell access.",
+    "exit": 1,
+    "waitMs": 0
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…Cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "ssh-refused",
+   "allow": "ssh",
+   "ssh": {
+    "says": "git@github.com: Permission denied (publickey).",
+    "exit": 255,
+    "waitMs": 0
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@127.0.0.1:acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for 127.0.0.1, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\ngit@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- git@127.0.0.1:acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "ssh": [
+     "-o BatchMode=yes -o StrictHostKeyChecking=yes -o SendEnv=GIT_PROTOCOL git@127.0.0.1 git-upload-pack 'acme/tools.git'"
+    ]
+   }
+  },
+  {
+   "name": "ssh-unknown-host",
+   "allow": "ssh",
+   "ssh": {
+    "says": "Host key verification failed.",
+    "exit": 255,
+    "waitMs": 0
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@127.0.0.1:acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: SSH host key is not in your known_hosts file. To add it, connect once manually (this will show the fingerprint for you to verify):\n  ssh -T git@127.0.0.1\n\nOr use an HTTPS URL instead (recommended for public repos).\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\nHost key verification failed.\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- git@127.0.0.1:acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "ssh": [
+     "-o BatchMode=yes -o StrictHostKeyChecking=yes -o SendEnv=GIT_PROTOCOL git@127.0.0.1 git-upload-pack 'acme/tools.git'"
+    ]
+   }
+  },
+  {
+   "name": "ssh-no-answer",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS": "2000"
+   },
+   "allow": "ssh",
+   "ssh": {
+    "says": "",
+    "exit": 255,
+    "waitMs": 25000
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@127.0.0.1:acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: Git clone timed out after 2s. The repository may be too large for the current timeout. Set CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS to increase it (e.g., 300000 for 5 minutes).\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- git@127.0.0.1:acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "ssh": [
+     "-o BatchMode=yes -o StrictHostKeyChecking=yes -o SendEnv=GIT_PROTOCOL git@127.0.0.1 git-upload-pack 'acme/tools.git'"
+    ]
+   }
+  },
+  {
+   "name": "http-login",
+   "allow": "http",
+   "web": {
+    "*": [
+     [
+      401,
+      {
+       "WWW-Authenticate": "Basic realm=\"test\""
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: HTTPS authentication failed. Please ensure your git credential helper has valid credentials for 127.0.0.1 (e.g., a personal access token). Claude Code runs this clone with terminal prompts and askpass programs turned off and tells credential helpers not to prompt, so git needs a credential it can get without asking you, such as one a credential helper already holds.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\nfatal: unable to get password from user\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- http://127.0.0.1:{port}/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/acme/tools.git/info/refs?service=git-upload-pack",
+      "userAgent": "git/2.50.1.windows.1",
+      "accept": "*/*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "http-login-user",
+   "allow": "http",
+   "web": {
+    "*": [
+     [
+      401,
+      {
+       "WWW-Authenticate": "Basic realm=\"test\""
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://person:s3cr3t-word@127.0.0.1:{port}/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: HTTPS authentication failed. Please ensure your git credential helper has valid credentials for 127.0.0.1 (e.g., a personal access token). Claude Code runs this clone with terminal prompts and askpass programs turned off and tells credential helpers not to prompt, so git needs a credential it can get without asking you, such as one a credential helper already holds.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\nfatal: Authentication failed for 'http://127.0.0.1:{port}/acme/tools.git/'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- http://person:s3cr3t-word@127.0.0.1:{port}/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/acme/tools.git/info/refs?service=git-upload-pack",
+      "userAgent": "git/2.50.1.windows.1",
+      "accept": "*/*",
+      "authorization": null
+     },
+     {
+      "method": "GET",
+      "path": "/acme/tools.git/info/refs?service=git-upload-pack",
+      "userAgent": "git/2.50.1.windows.1",
+      "accept": "*/*",
+      "authorization": "Basic"
+     }
+    ]
+   }
+  },
+  {
+   "name": "http-missing",
+   "allow": "http",
+   "web": {},
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: fatal: repository 'http://127.0.0.1:{port}/acme/tools.git/' not found\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- http://127.0.0.1:{port}/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/acme/tools.git/info/refs?service=git-upload-pack",
+      "userAgent": "git/2.50.1.windows.1",
+      "accept": "*/*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "http-no-answer",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS": "2000"
+   },
+   "allow": "http",
+   "web": {
+    "*": [
+     "silent"
+    ]
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: Git clone timed out after 2s. The repository may be too large for the current timeout. Set CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS to increase it (e.g., 300000 for 5 minutes).\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- http://127.0.0.1:{port}/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/acme/tools.git/info/refs?service=git-upload-pack",
+      "userAgent": "git/2.50.1.windows.1",
+      "accept": "*/*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "http-no-answer-json",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS": "2000"
+   },
+   "allow": "http",
+   "web": {
+    "*": [
+     "silent"
+    ]
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/acme/tools.git",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Failed to clone marketplace repository: Git clone timed out after 2s. The repository may be too large for the current timeout. Set CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS to increase it (e.g., 300000 for 5 minutes).\\n\\nOriginal error: Cloning into '{profileDir}\\\\plugins\\\\marketplaces\\\\temp_git_{random}..~{random}'...\",\"failureCode\":\"clone_timed_out\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: Git clone timed out after 2s. The repository may be too large for the current timeout. Set CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS to increase it (e.g., 300000 for 5 minutes).\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'...\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- http://127.0.0.1:{port}/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/acme/tools.git/info/refs?service=git-upload-pack",
+      "userAgent": "git/2.50.1.windows.1",
+      "accept": "*/*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "http-nobody",
+   "allow": "http",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:9/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: fatal: unable to access 'http://127.0.0.1:9/acme/tools.git/': Failed to connect to 127.0.0.1 port 9 after 2115 ms: Could not connect to server\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- http://127.0.0.1:9/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "timeout-odd",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS": "61499"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 61s)…\nCloning repository (timeout: 61s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "timeout-zero",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS": "0"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "timeout-word",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS": "soon"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "sparse-first",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "--sparse",
+      ".claude-plugin",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "error: missing required argument 'source'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "sparse-equals",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "--sparse=.claude-plugin",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\",\n        \"sparsePaths\": [\n          \".claude-plugin\"\n        ]\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\",\n      \"sparsePaths\": [\n        \".claude-plugin\"\n      ]\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --filter=blob:none --no-checkout -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "sparse-checkout set --cone -- .claude-plugin",
+     "read-tree -u --reset HEAD"
+    ]
+   }
+  },
+  {
+   "name": "sparse-directory",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--sparse",
+      "x"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× --sparse works only with github and git marketplace sources (got: directory)\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": []
+   }
+  },
+  {
+   "name": "sparse-outside",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--sparse",
+      "../up",
+      "/etc"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: git sparse-checkout failed: fatal: specify directories rather than patterns (no leading slash)\nNo lazy fetch from the promisor remote was attempted: GIT_ALLOW_PROTOCOL admits neither https nor ssh.\n\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --filter=blob:none --no-checkout -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "sparse-checkout set --cone -- ../up /etc",
+     "clone --depth 1 --filter=blob:none --no-checkout -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "sparse-no-manifest",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--sparse",
+      "plugins"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace file not found at {profileDir}\\plugins\\marketplaces\\acme-tools\\.claude-plugin\\marketplace.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --filter=blob:none --no-checkout -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "sparse-checkout set --cone -- plugins",
+     "read-tree -u --reset HEAD"
+    ]
+   }
+  },
+  {
+   "name": "sparse-missing",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--sparse"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "error: option '--sparse <paths...>' argument missing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "sparse-again",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--sparse",
+      ".claude-plugin"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-market\": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --filter=blob:none --no-checkout -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "sparse-checkout set --cone -- .claude-plugin",
+     "read-tree -u --reset HEAD"
+    ]
+   }
+  },
+  {
+   "name": "move-folder-github",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-market\": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.\n",
+     "exitCode": 1
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "update",
+      "c10-market"
+     ],
+     "stdoutUtf8": "Updating marketplace: c10-market...Validating local marketplace\n√ Successfully updated marketplace: c10-market\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-github-folder",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n  Marketplace 'c10-market' was already added from github:acme/tools and now points at dir:{ws}\\market.\n  Plugins already installed from it now update from the new source. To undo, remove 'c10-market' from extraKnownMarketplaces in ~\\profile\\settings.json, then add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-github-github",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "other/hub"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-market\": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.\n",
+     "exitCode": 1
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list"
+     ],
+     "stdoutUtf8": "Configured marketplaces:\n\n  > anthropic-plugin-directory\n    Source: Built in (Anthropic Directory)\n\n  > c10-market\n    Source: GitHub (acme/tools)\n\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/other/hub.git '{profileDir}\\plugins\\marketplaces\\other-hub..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-github-git",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-market\": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- https://git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-github-ref",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#v1"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-market\": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch v1 -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-project",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "other/hub",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/other/hub.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/other/hub.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in project settings)\n  Marketplace 'c10-market' was already added from github:acme/tools and now points at github:other/hub.\n  Plugins already installed from it now update from the new source. To undo, remove 'c10-market' from extraKnownMarketplaces in .claude\\settings.json, then add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"other/hub\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"other/hub\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 3.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/other/hub.git '{profileDir}\\plugins\\marketplaces\\other-hub..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-project-user",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "other/hub"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/other/hub.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/other/hub.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n  Marketplace 'c10-market' was already added from github:acme/tools and now points at github:other/hub.\n  Plugins already installed from it now update from the new source. To undo, remove 'c10-market' from extraKnownMarketplaces in ~\\profile\\settings.json, then add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"other/hub\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"other/hub\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 3.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/other/hub.git '{profileDir}\\plugins\\marketplaces\\other-hub..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-project-user-installed",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/ssh/other/hub.git",
+      "tree-9"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "other/hub"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/other/hub.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/other/hub.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n  Marketplace 'c10-market' was already added from github:acme/tools and now points at github:other/hub.\n  Plugins already installed from it now update from the new source. To undo, remove 'c10-market' from extraKnownMarketplaces in ~\\profile\\settings.json, then add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list"
+     ],
+     "stdoutUtf8": "Configured marketplaces:\n\n  > anthropic-plugin-directory\n    Source: Built in (Anthropic Directory)\n\n  > c10-market\n    Source: GitHub (other/hub)\n\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  },\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"other/hub\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"other/hub\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/3.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 3.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/other/hub.git '{profileDir}\\plugins\\marketplaces\\other-hub..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "move-folder-github-installed",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-market\": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "temp-same-name",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "commit": [
+      "remotes/https/c10/market.git",
+      "tree-1"
+     ],
+     "branch": "main"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "c10/market"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/c10/market.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/c10/market.git\nClone complete, validating marketplace…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"c10/market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"c10/market\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/c10/market.git '{profileDir}\\plugins\\marketplaces\\c10-market..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "odd-dashes",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "--",
+      "--upload-pack=x"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-dash-url",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "--",
+      "https://-u.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: fatal: transport 'https' not allowed\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://-u.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "odd-git-scheme",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git://git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-ssh-scheme",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "ssh://git@git.example.test/acme/tools.git"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-ssh-dash",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "ssh://-oProxyCommand=x/acme/tools.git"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-scp-scheme",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@git.example.test:x://y.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid git URL: an address written as user@host:path can't contain \"://\", because git then reads the text before \"://\" as a protocol name, as in https://. Remove the \"://\".\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-control",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme%00/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid git URL: “https://git.example.test/acme%00/tools.git” — \"%00\" in a git address means different things to different versions of git, so it is not allowed. Remove it.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-bracket",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/[acme]/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid git URL: “https://git.example.test/[acme]/tools.git” — git can read a square bracket (also written %5B or %5D) as marking a server name or where a local path starts, so it could connect to a different server or open a different folder than this address names. In a server address, brackets may only surround an IPv6 address, as in git@[2001:db8::1]:repo.git. Remove them, or rename the folder whose name has them.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "odd-backslash",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test\\@x/acme/tools.git"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid git URL: [redacted URL] — a backslash before the first \"/\" can make git connect to a different server than this address names. Remove it, or write it as %5C if it is part of a user name.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "ref-dash",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#--upload-pack=x"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: fatal: Remote branch --upload-pack=x not found in upstream origin\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch --upload-pack=x -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch --upload-pack=x -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "ref-dash-at",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools@-x"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: fatal: Remote branch -x not found in upstream origin\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch -x -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch -x -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "ref-odd",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#a b"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: fatal: Remote branch a b not found in upstream origin\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch 'a b' -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch 'a b' -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "ref-climb",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#../../x"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: fatal: Remote branch ../../x not found in upstream origin\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: '{home}/remotes/ssh/acme/tools.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch ../../x -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules --branch ../../x -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "ref-git-dash",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/tools.git#--upload-pack=x"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to clone marketplace repository: fatal: Remote branch --upload-pack=x not found in upstream origin\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules --branch --upload-pack=x -- https://git.example.test/acme/tools.git '{profileDir}\\plugins\\marketplaces\\temp_git_{random}..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "link-github",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link"
+     ],
+     "stdoutUtf8": "{\"name\":\"c10-market\",\"added\":true}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "link-github-bad",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/none",
+      "--from-link"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/none.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-none..~{random}'...\nfatal: '{home}/remotes/https/acme/none.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n\nSSH (git@github.com:acme/none.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-none..~{random}'...\nfatal: '{home}/remotes/ssh/acme/none.git' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/none.git '{profileDir}\\plugins\\marketplaces\\acme-none..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/none.git '{profileDir}\\plugins\\marketplaces\\acme-none..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "link-official",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--sparse",
+      "x"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace file not found at {profileDir}\\plugins\\marketplaces\\acme-tools\\.claude-plugin\\marketplace.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --filter=blob:none --no-checkout -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "sparse-checkout set --cone -- x",
+     "read-tree -u --reset HEAD"
+    ]
+   }
+  },
+  {
+   "name": "proxy-github",
+   "env": {
+    "HTTPS_PROXY": "http://127.0.0.1:{port}"
+   },
+   "allow": "https",
+   "web": {},
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/acme/tools.git): Failed to clone marketplace repository: HTTPS authentication failed. Please ensure your credential helper is configured (e.g., gh auth login). Claude Code runs this clone with terminal prompts and askpass programs turned off and tells credential helpers not to prompt, so git needs a credential it can get without asking you, such as one a credential helper already holds.\n\nOriginal error: Cloning into '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'...\nfatal: unable to access 'https://github.com/acme/tools.git/': CONNECT tunnel failed, response 403\n\nSSH (git@github.com:acme/tools.git): Failed to clone marketplace repository: fatal: transport 'ssh' not allowed\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'",
+     "clone --depth 1 --no-recurse-submodules -- git@github.com:acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ],
+    "requests": [
+     {
+      "method": "CONNECT",
+      "path": "github.com:443"
+     }
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "substitutions": {
+   "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ (ADR 0046)",
+   "profile": "profile/ is RYUZI_CONFIG_DIR (ADR 0004)",
+   "projectSettingsPath": "ws/.claude/ becomes ws/.ryuzi/ (ADR 0004, ADR 0005)",
+   "product": "Claude Code becomes Ryuzi in messages, and claude becomes ryuzi in commands (ADR 0003)",
+   "variables": "CLAUDE_CODE_PLUGIN_ becomes RYUZI_PLUGIN_ (ADR 0004)",
+   "vendorDirectory": "the lines of the vendor's built-in directory have no counterpart (R69, withdrawn)"
+  }
+ },
+ "normalizations": [
+  "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, in the spelling of the text around it.",
+  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {port} the loopback server's port and {random} the changing end of a temporary folder's name."
+ ],
+ "coverage": "F10 f10-extensions-and-hooks R56: plugin marketplace add from GitHub and git, --sparse, the time limit, RYUZI_PLUGIN_PREFER_HTTPS, sign-ins, odd addresses and refs, and an add over a marketplace of the same name. proxy-github is the HTTPS attempt as git makes it, through a loopback proxy that refuses it. Not measured: a clone over real https or ssh, and an ssh host key that changed."
+}
