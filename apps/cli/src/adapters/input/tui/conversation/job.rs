@@ -11,11 +11,22 @@ use crate::domain::background::{self, Restarting};
 use crate::domain::job_report;
 use serde_json::Value;
 
+/// How long a changed mode that the job did not take waits for its next try.
+const AGAIN: Duration = Duration::from_secs(5);
+
 #[derive(Default)]
 pub(super) struct JobReports {
     reports: Reports,
     /// The Session the job was launched for, whatever conversation its shell went on to.
     session: String,
+    /// The conversation the shell has open.
+    pub(super) open: String,
+    /// The conversation the job names.
+    named: String,
+    /// The permission mode the Session has, as far as the job is to know.
+    mode: Option<Mode>,
+    /// When a mode the job did not take may be tried again.
+    mode_again: Option<Instant>,
     /// The service restarted the Session, and its job does not say yet that it is at its prompt.
     restarted: bool,
     /// The name the job was given, until the Session's registration takes it.
@@ -65,12 +76,40 @@ impl JobReports {
 }
 
 impl Conversation {
-    /// The job's `record` as the Session `session` found it when its shell opened.
-    pub(in super::super) fn found_job(&mut self, session: &str, record: &Value) {
-        session.clone_into(&mut self.job_reports.session);
+    /// The job's `record` as its shell found it when it opened the conversation `opened`. A job
+    /// that names another conversation is not this Session's, and is left as it is.
+    pub(in super::super) fn found_job(&mut self, opened: &str, record: &Value) {
+        let own = record["sessionId"].as_str();
+        let own = own.filter(|_| background::conversation(record) == Some(opened));
+        own.unwrap_or(opened)
+            .clone_into(&mut self.job_reports.session);
+        opened.clone_into(&mut self.job_reports.open);
+        opened.clone_into(&mut self.job_reports.named);
         self.job_reports.restarted = record["state"] == "resuming";
         let name = record["name"].as_str().filter(|name| !name.is_empty());
         self.job_reports.name = name.map(str::to_owned);
+    }
+
+    /// The id of the Session the job was launched for.
+    pub(in super::super) fn job_session(&self) -> &str {
+        &self.job_reports.session
+    }
+
+    /// Puts the conversation the shell has open on the job, which a wake and a restart then open:
+    /// at once after /clear, and after /resume once a Turn has ended there
+    /// (background-wake-120x40.json `expected.conversation`).
+    pub(super) fn name_conversation(&mut self) {
+        let reports = &mut self.job_reports;
+        let Some(job) = (self.job.as_ref()).filter(|_| reports.open != reports.named) else {
+            return;
+        };
+        match daemon::record_conversation(job, &reports.session, &reports.open) {
+            Ok(()) => reports.named.clone_from(&reports.open),
+            Err(error) => debug::log(
+                Level::Warn,
+                &format!("[job] {job} still names its earlier conversation: {error}"),
+            ),
+        }
     }
 
     /// The name on the composer's rule: the user's, or else the job's (attach-120x40.json
@@ -98,6 +137,25 @@ impl Conversation {
             self.job_reports.write(job, |record, now| {
                 *record = background::restarting(record, Restarting::Running, now);
             });
+        }
+    }
+
+    /// Keeps a permission mode changed since the last call on the job, whose Session a wake or a
+    /// restart then starts in it (background-wake-120x40.json `expected.mode`).
+    pub(in super::super) fn note_mode(&mut self, now: Instant) {
+        let mode = self.mode();
+        let known = *self.job_reports.mode.get_or_insert(mode);
+        let waits = (self.job_reports.mode_again).is_some_and(|again| now < again);
+        let Some(job) = (self.job.as_ref()).filter(|_| known != mode && !waits) else {
+            return;
+        };
+        match daemon::record_mode(job, &self.job_reports.session, mode) {
+            Ok(()) => self.job_reports.mode = Some(mode),
+            Err(error) => {
+                let message = format!("[job] {job} still keeps its earlier mode: {error}");
+                debug::log(Level::Warn, &message);
+                self.job_reports.mode_again = Some(now + AGAIN);
+            }
         }
     }
 
@@ -163,5 +221,46 @@ impl Conversation {
     /// The name the job was given since the last call.
     pub(in super::super) fn take_job_name(&mut self) -> Option<String> {
         self.job_reports.given.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::credentials::Memory;
+    use crate::adapters::output::profile::data_dir;
+    use serde_json::json;
+
+    /// A job that cannot be written is not read again with each frame: a changed mode it did not
+    /// take waits for its next try.
+    #[test]
+    fn a_mode_its_job_did_not_take_is_tried_again_later() {
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        let session = "75000002-1111-4222-8333-000000000075";
+        let job = json!({
+            "short": &session[..8], "sessionId": session, "cwd": "ws", "state": "working",
+            "detail": "", "template": "bg", "intent": "", "createdAt": 1, "updatedAt": 1
+        });
+        view.job = Some(session[..8].to_owned());
+        view.found_job(session, &job);
+        let now = Instant::now();
+        view.note_mode(now);
+        view.cycle_mode();
+        view.note_mode(now);
+
+        // From here on the record can be written.
+        let folder = data_dir().unwrap().join("jobs").join(&session[..8]);
+        std::fs::create_dir_all(&folder).unwrap();
+        let state = folder.join("state.json");
+        std::fs::write(&state, job.to_string()).unwrap();
+        let kept = || {
+            let job = std::fs::read_to_string(&state).unwrap();
+            serde_json::from_str::<Value>(&job).unwrap()["respawnFlags"].clone()
+        };
+        view.note_mode(now + AGAIN - Duration::from_millis(1));
+        assert_eq!(kept(), Value::Null);
+        view.note_mode(now + AGAIN);
+        assert_eq!(kept(), json!(["--permission-mode", "acceptEdits"]));
     }
 }

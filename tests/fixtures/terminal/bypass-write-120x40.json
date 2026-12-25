@@ -1,0 +1,283 @@
+{
+ "case": "bypass-write-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "tip-row-recordings: driver/tr_cases.py, case bypass-write, run-1, pin 22c67de30d21ccd5",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "bypassPermissions"
+ ],
+ "userSettings": {
+  "theme": "auto",
+  "skipDangerousModePermissionPrompt": true
+ },
+ "conditions": [
+  "Offline harness, loopback mock Provider, fresh home, profile and trusted workspace. NO_COLOR is unset. No local settings file.",
+  "Run it. then one reply that calls Write on the absent {workspace}\\note.txt with 'line 00' to 'line 02', each with LF, then CASE-DONE. The screen is taken 2.5 s after CASE-DONE shows."
+ ],
+ "cases": [
+  {
+   "name": "short",
+   "run": "tip-rows/bypass-write/run-1",
+   "steps": [
+    {
+     "label": "before",
+     "atMs": 9049,
+     "rows": [
+      [
+       1,
+       " ▐▛███▛█   Claude Code v2.1.337"
+      ],
+      [
+       2,
+       "▝▜██████▀  Opus 5.5 · API Usage Billing"
+      ],
+      [
+       3,
+       " ▝▝   ▝▝   ~\\ws"
+      ],
+      [
+       6,
+       "❯ Run it."
+      ],
+      [
+       8,
+       "● Write(note.txt)"
+      ],
+      [
+       9,
+       "  ⎿  Wrote 3 lines to note.txt"
+      ],
+      [
+       10,
+       "      1 line 00"
+      ],
+      [
+       11,
+       "      2 line 01"
+      ],
+      [
+       12,
+       "      3 line 02"
+      ],
+      [
+       14,
+       "● CASE-DONE"
+      ],
+      [
+       16,
+       "{completion}"
+      ],
+      [
+       35,
+       "                                                                                                    ◐ medium · /effort"
+      ],
+      [
+       36,
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+      ],
+      [
+       37,
+       "❯"
+      ],
+      [
+       38,
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+      ],
+      [
+       39,
+       "  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents"
+      ]
+     ],
+     "styles": [
+      [
+       1,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       1,
+       2,
+       8,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       1,
+       11,
+       22,
+       "bold"
+      ],
+      [
+       1,
+       23,
+       31,
+       "fg=#999999"
+      ],
+      [
+       2,
+       0,
+       2,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       2,
+       7,
+       "fg=#d77757,bg=#000000"
+      ],
+      [
+       2,
+       7,
+       9,
+       "fg=#d77757"
+      ],
+      [
+       2,
+       11,
+       39,
+       "fg=#999999"
+      ],
+      [
+       3,
+       0,
+       9,
+       "fg=#d77757"
+      ],
+      [
+       3,
+       11,
+       15,
+       "fg=#999999"
+      ],
+      [
+       6,
+       0,
+       2,
+       "fg=#999999,bg=#373737"
+      ],
+      [
+       6,
+       2,
+       120,
+       "fg=#ffffff,bg=#373737"
+      ],
+      [
+       8,
+       0,
+       1,
+       "fg=#4eba65"
+      ],
+      [
+       8,
+       2,
+       7,
+       "bold"
+      ],
+      [
+       9,
+       0,
+       5,
+       "fg=#999999"
+      ],
+      [
+       9,
+       11,
+       12,
+       "bold"
+      ],
+      [
+       9,
+       22,
+       30,
+       "bold"
+      ],
+      [
+       10,
+       5,
+       8,
+       "dim"
+      ],
+      [
+       11,
+       5,
+       8,
+       "dim"
+      ],
+      [
+       12,
+       5,
+       8,
+       "dim"
+      ],
+      [
+       14,
+       0,
+       1,
+       "fg=#ffffff"
+      ],
+      [
+       16,
+       0,
+       1,
+       "fg=#999999"
+      ],
+      [
+       16,
+       2,
+       32,
+       "fg=#999999"
+      ],
+      [
+       35,
+       100,
+       120,
+       "fg=#999999"
+      ],
+      [
+       36,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       37,
+       2,
+       3,
+       "inverse"
+      ],
+      [
+       38,
+       0,
+       120,
+       "fg=#888888"
+      ],
+      [
+       39,
+       2,
+       26,
+       "fg=#ff6b80"
+      ],
+      [
+       39,
+       26,
+       62,
+       "fg=#999999"
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "normalizations": [
+  "Rows and style runs zero based, ends exclusive. Omitted rows blank. The completion row is {completion}."
+ ],
+ "coverage": "A finished Write of a new three-line file under bypassPermissions, fullscreen. One run. Rows 8 to 12 are those of result-kinds-120x40.json, case short, recorded in the default mode."
+}

@@ -500,6 +500,27 @@ macro_rules! strings {
                     $each(row, source);
                 }
             }
+            Entry::OwnCall {
+                title,
+                result,
+                detail,
+                margin: _,
+                failed,
+            } => {
+                $each(title, Source::Output);
+                let source = match *failed {
+                    true => Source::Error,
+                    false => Source::Output,
+                };
+                for row in result {
+                    $each(row, source);
+                }
+                if let Some(rows) = detail {
+                    for row in rows {
+                        $each(row, source);
+                    }
+                }
+            }
             Entry::Reply { text, label } => {
                 $each(text, Source::Reply);
                 if let Some(label) = label {

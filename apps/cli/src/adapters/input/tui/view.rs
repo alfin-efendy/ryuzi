@@ -829,6 +829,18 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    /// A call that is named and joins no group: TaskStop, EnterWorktree or ExitWorktree
+    /// (fixtures/terminal/own-tool-rows-120x40.json). Its row without the mark, what it came to or
+    /// its error, and `detail` where the detailed transcript shows more than `result`, whose last
+    /// line then counts what a cut error leaves out. The rows under it leave `margin` cells free
+    /// at the right edge.
+    OwnCall {
+        title: String,
+        result: Vec<String>,
+        detail: Option<Vec<String>>,
+        margin: usize,
+        failed: bool,
+    },
     FileError {
         rows: Vec<String>,
         path: String,
@@ -1181,6 +1193,24 @@ impl Entry {
                 }
                 laid
             }
+            Entry::OwnCall {
+                title,
+                result,
+                detail,
+                margin,
+                failed,
+            } => {
+                let mut laid = call_rows("● ", title, width).selectable_call();
+                let whole = detail.as_ref().filter(|_| verbose);
+                let shown = whole.unwrap_or(result);
+                laid.append(result_rows(shown, width.saturating_sub(*margin)));
+                if *failed && classic && detail.is_some() && whole.is_none() {
+                    if let Some(count) = laid.rows.last_mut() {
+                        count.push_str(" (ctrl+o to expand)");
+                    }
+                }
+                laid
+            }
             Entry::Shell { line, result } => {
                 let column = width.saturating_sub(ECHO_MARGIN);
                 let mut laid = Laid::wrapped(line, column, "! ", "  ").selectable();
@@ -1447,6 +1477,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
+        | Entry::OwnCall { .. }
         | Entry::Answered { .. } => roles.fill(Role::Calls),
         Entry::Refusal(_) | Entry::CallError { .. } => roles.fill(Role::Result),
         _ => {}
@@ -1552,6 +1583,19 @@ pub fn export(
             Entry::Answered { row, result } => Entry::Answered {
                 row: redact(row),
                 result: result.iter().map(|row| redact(row)).collect(),
+            },
+            Entry::OwnCall {
+                title,
+                result,
+                margin,
+                failed,
+                ..
+            } => Entry::OwnCall {
+                title: redact(title),
+                result: result.iter().map(|row| redact(row)).collect(),
+                detail: None,
+                margin: *margin,
+                failed: *failed,
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),
             Entry::AgentPrompt { from_main, prompt } => Entry::AgentPrompt {

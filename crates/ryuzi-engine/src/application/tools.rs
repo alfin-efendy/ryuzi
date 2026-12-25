@@ -3555,10 +3555,11 @@ mod tests {
         fn record_job_worktree(
             &mut self,
             _job: &str,
-            _session: &str,
+            session: &str,
             _worktree: Option<(&Path, &str)>,
         ) -> Result<(), String> {
-            self.unrecorded.clone().map_or(Ok(()), Err)
+            let unrecorded = self.unrecorded.as_ref();
+            unrecorded.map_or(Ok(()), |why| Err(format!("{why} {session}")))
         }
 
         fn worktree_changes(

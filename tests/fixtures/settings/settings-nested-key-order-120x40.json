@@ -1,0 +1,35 @@
+{
+ "case": "settings-nested-key-order-120x40",
+ "family": "F9",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "ConPTY, 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline through the probe harness: a fresh home, profile and trusted workspace for each case, the user settings file as userSettings, a loopback mock Provider that received no request, no non-loopback endpoint and no process left. The shell starts, takes input and ends with Ctrl+C twice."
+ ],
+ "cases": [
+  {
+   "name": "shell-theme",
+   "input": "/theme, Down, Enter",
+   "userSettings": "{\"theme\":\"auto\",\"permissions\":{\"zOwn\":1,\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"extraKnownMarketplaces\":{\"c10-market\":{\"source\":{\"path\":\"{ws}\\\\market\",\"source\":\"directory\"}}}}",
+   "settingsAfter": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ],\n    \"deny\": [\n      \"Bash\"\n    ],\n    \"zOwn\": 1\n  },\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"theme\": \"dark\"\n}\n"
+  },
+  {
+   "name": "shell-ctrl-t",
+   "input": "/theme, Ctrl+T, Escape",
+   "userSettings": "{\"theme\":\"auto\",\"permissions\":{\"zOwn\":1,\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"extraKnownMarketplaces\":{\"c10-market\":{\"source\":{\"path\":\"{ws}\\\\market\",\"source\":\"directory\"}}}}",
+   "settingsAfter": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ],\n    \"deny\": [\n      \"Bash\"\n    ],\n    \"zOwn\": 1\n  },\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"theme\": \"auto\",\n  \"syntaxHighlightingDisabled\": true\n}\n"
+  },
+  {
+   "name": "shell-scroll-speed",
+   "input": "/scroll-speed, Right, Enter",
+   "userSettings": "{\"theme\":\"auto\",\"permissions\":{\"zOwn\":1,\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"extraKnownMarketplaces\":{\"c10-market\":{\"source\":{\"path\":\"{ws}\\\\market\",\"source\":\"directory\"}}}}",
+   "settingsAfter": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ],\n    \"deny\": [\n      \"Bash\"\n    ],\n    \"zOwn\": 1\n  },\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"theme\": \"auto\",\n  \"env\": {\n    \"{prefix}SCROLL_SPEED\": \"4\"\n  }\n}\n"
+  }
+ ],
+ "normalizations": [
+  "{ws} is the run's workspace with backslashes, doubled inside JSON strings; {prefix} is the comparator's variable prefix."
+ ],
+ "coverage": "The order of permissions' keys and of a declared marketplace's source in the user settings file that /theme, Ctrl+T in the theme picker and /scroll-speed write, one run each. The screens are not kept."
+}

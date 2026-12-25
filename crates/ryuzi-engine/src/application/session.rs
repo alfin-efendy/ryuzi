@@ -908,6 +908,10 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
             return redact(&mut boundary.summary);
         }
         Record::Title(title) | Record::AiTitle(title) => return redact(title),
+        Record::PicturesRemoved { notice, removal } => {
+            redact(notice);
+            return redact(&mut removal.reason);
+        }
         Record::TurnEnded { .. } | Record::NoResponse | Record::QueuedRefusal => return,
     };
     match message {

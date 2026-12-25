@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::action::{Content, Outcome, ToolResult, ToolUse};
 use super::context::{Attachment, Count, Reading, RestoredSkills};
+use super::image::Removal;
 use super::permission::Mode;
 use super::session::{ContextAnchor, Message};
 
@@ -211,6 +212,12 @@ pub enum Record {
         line: String,
         result: Vec<String>,
     },
+    /// The notice that a request went again without a picture, after its reply, with what a
+    /// reopened Session replaces again. It enters no Conversation History.
+    PicturesRemoved {
+        notice: String,
+        removal: Removal,
+    },
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A sent request failed. Its diagnostic closes the Turn without adding a message.
@@ -288,6 +295,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
                 | Record::AiTitle(_)
                 | Record::TurnEnded { .. }
                 | Record::PermissionMode { .. }
+                | Record::PicturesRemoved { .. }
         ) && !matches!(r, Record::RewindSummary(b) if b.before && b.cut.is_some())
     });
     let repairs = if matches!(
@@ -472,7 +480,9 @@ fn project(
                 }
                 message.clone()
             }
-            Record::PermissionMode { .. } | Record::TurnError { .. } => continue,
+            Record::PermissionMode { .. }
+            | Record::TurnError { .. }
+            | Record::PicturesRemoved { .. } => continue,
             Record::PlanWrite(message, _)
             | Record::PlanInterruption(message)
             | Record::PlanExit { message, .. }

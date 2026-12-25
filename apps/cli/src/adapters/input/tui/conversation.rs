@@ -13,6 +13,7 @@ mod key_handling;
 mod list_agents;
 mod login;
 mod loops;
+mod own_calls;
 mod panels;
 mod peers;
 mod permission_rows;
@@ -670,6 +671,28 @@ fn transcript(
                         entries.push(entry_rows(entering));
                         continue;
                     }
+                    // As live, but for a move into or out of a worktree that succeeded: the
+                    // journal keeps no record of where it went.
+                    let own = match result.outcome {
+                        Outcome::Ran(failed) => Some((
+                            Report::Ran {
+                                grant: permission::Grant::Workspace,
+                                shell: None,
+                                change: None,
+                            },
+                            failed == Some(true),
+                        )),
+                        Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
+                            Some((Report::Refused, false))
+                        }
+                        _ => None,
+                    };
+                    if let Some(entry) = own.and_then(|(report, failed)| {
+                        call.own_entry(&report, &result.content, failed)
+                    }) {
+                        entries.push(entry);
+                        continue;
+                    }
                     // As live: a refused Skill call says why, and a Task call, or one of a tool a
                     // rule removed, leaves no row of its own.
                     if result.outcome == Outcome::NotRun {
@@ -742,6 +765,9 @@ fn transcript(
                 line: line.clone(),
                 result: result.clone(),
             }),
+            Record::PicturesRemoved { notice, .. } => {
+                entries.push(Entry::Notice(notice.clone()));
+            }
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
                 if let Some((start, id)) = turn.take() {
@@ -913,7 +939,8 @@ impl Event {
             | driver::Event::Hook(_) => return None,
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)
-            | driver::Event::Reminded(text) => Event::Notice(text),
+            | driver::Event::Reminded(text)
+            | driver::Event::PicturesRemoved(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
@@ -934,12 +961,10 @@ impl Event {
             } => Event::Answered {
                 id,
                 content: if matches!(report, Report::Ran { .. })
-                    && (matches!(
+                    && matches!(
                         called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage"
-                    ) || called.call.name == "TaskStop"
-                        && tools::team::stopped_teammate(&called.result.content).is_some())
-                {
+                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage" | "TaskStop"
+                    ) {
                     called.result.content
                 } else {
                     content
@@ -2129,6 +2154,7 @@ impl Conversation {
 
     pub(super) fn set_session_id(&mut self, id: &str) {
         self.debug_log = None;
+        id.clone_into(&mut self.job_reports.open);
         self.chat.set_session_id(id);
         if let Some(hooks) = &mut self.hooks {
             hooks.set_session(id);
@@ -2275,6 +2301,7 @@ impl Conversation {
         self.workflows.forget_ended();
         self.generate_titles = true;
         self.install_recorder(recorder);
+        self.name_conversation();
     }
 
     /// A picker selection starts with the same grants as a launch of that Session: the Session
@@ -2773,10 +2800,15 @@ impl Conversation {
 
     /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
     /// its state: `Waiting…` until it runs, `Running…` and `Done`
-    /// (fixtures/terminal/screen-reader-120x40.json).
+    /// (fixtures/terminal/screen-reader-120x40.json). A call with a row of its own says no state
+    /// (fixtures/terminal/own-tool-rows-120x40.json, the reader variants).
     pub fn reader_call(&self) -> Option<(String, &'static str)> {
-        let call = self.running.as_ref()?.call.as_ref()?;
+        let running = self.running.as_ref()?;
+        // Such a call is read by its name also while a hook holds it.
+        let held = || running.pending.iter().rev().find(|call| call.own.is_some());
+        let call = running.call.as_ref().or_else(held)?;
         let state = match call.phase {
+            _ if call.own.is_some() => "",
             Phase::Running => "Running…",
             Phase::Ran => "Done",
             Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",

@@ -655,7 +655,8 @@ pub(super) fn session<P: Profile>(
         let named = (record.as_ref())
             .and_then(|record| record["worktreePath"].as_str())
             .map(std::path::Path::new);
-        actions.run_in_background(hosted.job.clone(), required, named);
+        let session = conversation.job_session().to_owned();
+        actions.run_in_background((hosted.job.clone(), session), required, named);
     }
     if handed && hosted.as_ref().is_some_and(|hosted| hosted.reply) {
         unanswered = opened.reopened.take_unanswered_turn();
