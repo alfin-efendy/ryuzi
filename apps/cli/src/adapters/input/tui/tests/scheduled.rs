@@ -699,6 +699,95 @@ fn a_due_loop_command_is_expanded_and_echoed() {
     );
 }
 
+/// loop-lifetime-print.json, changing: a wake-up of a loop over loop.md takes the file up as it is
+/// then. The first tick is given the tasks and an unchanged file is only referred to; a changed
+/// one is given anew; without a file the autonomous check stands in, and the profile's file is
+/// taken once it is there.
+#[test]
+fn a_due_loop_over_loop_md_follows_the_file() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/loop-lifetime-print.json"
+    ))
+    .unwrap();
+    let cases = recorded["cases"].as_array().unwrap();
+    let case = cases
+        .iter()
+        .find(|case| case["name"] == "changing")
+        .unwrap();
+    let replies = case["scriptedReplies"].as_array().unwrap();
+    let turns = replies.iter().map(|reply| match &reply["toolUse"] {
+        serde_json::Value::Null => text(reply["text"].as_str().unwrap()),
+        call => wake(call["id"].as_str().unwrap(), call["input"].clone()),
+    });
+    let scratch = Scratch::new("loop-md-changing");
+    let workspace = scratch.0.join("ws");
+    let profile = crate::adapters::output::profile::data_dir().unwrap();
+    let place = |name: &str| match name.strip_prefix(r"{profile}\") {
+        Some(name) => profile.join(name),
+        None => workspace.join(name.replace(r"{ws}\.claude", ".ryuzi")),
+    };
+    let put = |files: &serde_json::Value| {
+        for (name, content) in files.as_object().unwrap() {
+            let path = place(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            match content.as_str() {
+                Some(text) => std::fs::write(path, text).unwrap(),
+                None => std::fs::remove_file(path).unwrap(),
+            }
+        }
+    };
+    put(&case["workspaceFiles"]);
+    let places = Places {
+        working: vec![workspace.clone()],
+        home: None,
+    };
+    let mut boot = Boot::default();
+    let turns = turns.collect();
+    let (mut shell, record) =
+        tool_shell_in(&mut boot, turns, Policy::default(), None, places, vec![]);
+    shell.prompt("/loop");
+
+    let requests = case["observed"]["requests"].as_array().unwrap();
+    let changes = case["fileChanges"].as_array().unwrap();
+    let mut ticks = 0;
+    for request in requests.iter().skip(2).step_by(2) {
+        let n = request["n"].as_u64().unwrap();
+        for change in changes
+            .iter()
+            .filter(|change| change["afterRequest"] == n - 1)
+        {
+            put(&change["files"]);
+        }
+        fire(&mut shell, &record, n as usize + 1);
+        let sent = &record.provider.requests()[n as usize - 1];
+        let Some(Message::User(sent)) = sent.messages.last() else {
+            panic!("{n}: {:?}", sent.messages.last())
+        };
+        let holds = &request["newMessages"][0]["content"][0]["holds"];
+        let tasks = holds["tasks"].as_array();
+        for (word, task) in [
+            ("WORKSPACE-TASK", "WORKSPACE-TASK: tidy the notes."),
+            ("CHANGED-TASK", "CHANGED-TASK: water the plants."),
+            ("PROFILE-TASK", "PROFILE-TASK: sort the photos."),
+        ] {
+            let given = tasks.is_some_and(|tasks| tasks.iter().any(|task| task == word));
+            assert_eq!(sent.contains(task), given, "{n}: {sent}");
+        }
+        if let Some(file) = holds["file"][0].as_str() {
+            let file = place(file);
+            assert!(sent.contains(&*file.to_string_lossy()), "{n}: {sent}");
+        }
+        let alone = sent.starts_with("# Autonomous loop check");
+        assert_eq!(holds["autonomousCheck"], alone, "{n}: {sent}");
+        let referred = sent.starts_with("# The tasks of this loop, unchanged");
+        assert_eq!(referred, tasks.is_none() && !alone, "{n}: {sent}");
+        assert!(sent.contains("<<loop.md-dynamic>>"), "{n}: {sent}");
+        ticks += 1;
+    }
+    std::fs::remove_file(place(r"{profile}\loop.md")).unwrap();
+    assert_eq!(ticks, 5);
+}
+
 /// A job that comes due while a summary is being written waits for its end, and then runs once.
 #[test]
 fn a_due_job_waits_for_a_compaction() {

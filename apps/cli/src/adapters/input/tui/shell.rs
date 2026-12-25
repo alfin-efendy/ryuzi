@@ -1926,10 +1926,12 @@ impl Shell<'_> {
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
     }
 
-    /// The bundled /loop, whose instruction its arguments alone choose
-    /// (fixtures/background/loop-120x40.json).
+    /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
+    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json).
     fn run_loop(&mut self, invocation: Invocation, now: Instant) {
-        let body = looping::expansion(&invocation.args, self.conversation.persistent_loops());
+        let persistent = self.conversation.persistent_loops();
+        let tasks = || self.conversation.loop_tasks();
+        let body = looping::expansion(&invocation.args, persistent, tasks);
         let metadata = commands::tags(looping::NAME, &invocation.args);
         self.begin_submission();
         self.conversation
@@ -2451,6 +2453,7 @@ impl Shell<'_> {
             }
             self.conversation.note_restarted();
             self.conversation.note_mode(Instant::now());
+            self.conversation.note_wake_up();
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

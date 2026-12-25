@@ -145,14 +145,18 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
-        let submitted = self
-            .chat
-            .submit_message(submission.request.clone(), &mentioned);
+        let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
+        if let Some(notice) = &self.job_reports.passed {
+            request = behind(notice.clone(), request);
+            recorded = behind(notice.clone(), recorded);
+        }
+        let submitted = self.chat.submit_message(request, &mentioned);
         if let (Err(_), Some(images)) = (&submitted, &images) {
             self.chat.withdraw_prompt_context(images);
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
+                self.job_reports.passed = None;
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
@@ -192,7 +196,7 @@ impl Conversation {
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
-                    (submission.recorded, mode, true),
+                    (recorded, mode, true),
                     attached,
                     hooks,
                     now,

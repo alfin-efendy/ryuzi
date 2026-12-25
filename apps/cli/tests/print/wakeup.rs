@@ -1,10 +1,11 @@
 //! ScheduleWakeup and `/loop` in print mode, with the packaged binary against the mock Provider
-//! (seam AS3): the replay of fixtures/background/wakeup-print.json and loop-print.json
-//! (F12 R74). The offer, the call forms with their results and records, a permission rule and
-//! mode, the wait for a pending wake-up and what `/loop` sends. Tool descriptions, the guidance of
-//! a result and the `/loop` instruction are Ryuzi's own (ADR 0025, ADR 0079): they are compared by
-//! the facts listed beside each comparison; names, members and types, the words of a result that
-//! say what was done, the errors and the records follow the recording word for word.
+//! (seam AS3): the replay of fixtures/background/wakeup-print.json, loop-print.json and
+//! loop-lifetime-print.json (F12 R74). The offer, the call forms with their results and records, a
+//! permission rule and mode, the wait for a pending wake-up and what `/loop` sends. Tool
+//! descriptions, the guidance of a result and the `/loop` instruction are Ryuzi's own (ADR 0025,
+//! ADR 0079): they are compared by the facts listed beside each comparison; names, members and
+//! types, the words of a result that say what was done, the errors and the records follow the
+//! recording word for word.
 
 use super::{feed, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
@@ -18,6 +19,9 @@ const STREAM: [&str; 3] = ["--output-format", "stream-json", "--verbose"];
 fn fixture(name: &str) -> Value {
     let text = match name {
         "wakeup" => include_str!("../../../../tests/fixtures/background/wakeup-print.json"),
+        "lifetime" => {
+            include_str!("../../../../tests/fixtures/background/loop-lifetime-print.json")
+        }
         _ => include_str!("../../../../tests/fixtures/background/loop-print.json"),
     };
     serde_json::from_str(text).unwrap()
@@ -37,7 +41,7 @@ struct Run {
 
 impl Run {
     /// Runs the recorded case `case` with its prompt, the arguments `args` after it, its
-    /// environment, its local settings and its workspace files; stderr stays empty.
+    /// environment, its local settings and its loop.md files; stderr stays empty.
     fn of(case: &Value, args: &[&str]) -> Run {
         let (run, stderr) = Run::launch(case, args);
         assert_eq!(stderr, "");
@@ -52,6 +56,18 @@ impl Run {
             let folder = dirs.workspace.join(".ryuzi");
             fs::create_dir_all(&folder).unwrap();
             fs::write(folder.join("settings.local.json"), settings.to_string()).unwrap();
+        }
+        for (file, text) in case["workspaceFiles"].as_object().into_iter().flatten() {
+            // ADR 0005 and ADR 0004: the Workspace's folder and the profile are Ryuzi's.
+            let path = match file.strip_prefix(r"{profile}\") {
+                Some(name) => dirs.dir("config").join(name),
+                None => {
+                    let folder = dirs.workspace.join(".ryuzi");
+                    fs::create_dir_all(&folder).unwrap();
+                    folder.join(file.strip_prefix(r"{ws}\.claude\").unwrap())
+                }
+            };
+            fs::write(path, text.as_str().unwrap()).unwrap();
         }
         let mut mock_args = vec!["--target-model".to_owned(), MODEL.to_owned()];
         for (n, reply) in case["scriptedReplies"]
@@ -641,6 +657,101 @@ fn loop_without_a_task_runs_the_autonomous_check() {
         fixed.contains("CronCreate") && fixed.contains("`<<autonomous-loop>>`"),
         "{fixed}"
     );
+}
+
+/// loop-print.json, bare-loop-md: with a loop.md in the Workspace's .ryuzi folder, /loop without a
+/// task runs the file's tasks in place of the autonomous check, paced with the file's sentinel.
+#[test]
+fn loop_without_a_task_runs_the_tasks_of_loop_md() {
+    let recorded = case("loop", "bare-loop-md");
+    let run = Run::stream(&recorded);
+    let (tags, instruction) = loop_prompt(&run);
+    assert_eq!(tags, recorded_tags(&recorded));
+    assert!(
+        instruction.ends_with("\n\nLOOPMD-TASK: tidy the notes."),
+        "{instruction}"
+    );
+    carries(
+        &instruction,
+        &[
+            ("the file", &[r"\.ryuzi\loop.md"]),
+            ("its sentinel", &["`<<loop.md-dynamic>>`"]),
+            ("dynamic pacing", &["ScheduleWakeup"]),
+            ("an unchanged run", &["noop"]),
+            ("how to stop", &["stop: true"]),
+        ],
+    );
+    for left_out in ["utonomous", "CronCreate"] {
+        assert!(!instruction.contains(left_out), "{left_out}: {instruction}");
+    }
+}
+
+/// loop-lifetime-print.json, bare-profile, bare-both, bare-empty, bare-long, bare-interval and
+/// task-with-file: the Workspace's file comes before the profile's, a blank one counts as none, a
+/// long one is cut after a whole line and says so, an interval schedules the file's own sentinel,
+/// and a named task leaves the file aside.
+#[test]
+fn loop_takes_its_tasks_from_the_workspace_or_the_profile() {
+    for name in [
+        "bare-profile",
+        "bare-both",
+        "bare-empty",
+        "bare-long",
+        "bare-interval",
+        "task-with-file",
+    ] {
+        let recorded = case("lifetime", name);
+        let run = Run::stream(&recorded);
+        let (tags, instruction) = loop_prompt(&run);
+        let messages = &recorded["observed"]["requests"][0]["newMessages"];
+        let blocks = messages[0]["content"].as_array().unwrap();
+        assert_eq!(tags, blocks[1]["text"], "{name}");
+        let holds = &blocks[2]["holds"];
+
+        let recorded_file = holds["file"][0].as_str();
+        for (theirs, ours) in [
+            (r"{ws}\.claude\loop.md", r"\.ryuzi\loop.md`"),
+            (r"{profile}\loop.md", r"\config\loop.md`"),
+        ] {
+            let named = recorded_file == Some(theirs);
+            assert_eq!(instruction.contains(ours), named, "{name}: {ours}");
+        }
+        let lists = |key: &str, word: &str| {
+            let listed = holds[key].as_array();
+            listed.is_some_and(|words| words.iter().any(|listed| listed == word))
+        };
+        for task in [
+            "WORKSPACE-TASK: tidy the notes.",
+            "PROFILE-TASK: sort the photos.",
+        ] {
+            let word = task.split_once(':').unwrap().0;
+            assert_eq!(
+                instruction.contains(task),
+                lists("tasks", word),
+                "{name}: {task}"
+            );
+        }
+        let lines = instruction.matches("- LONG-TASK ").count();
+        assert_eq!(
+            lines as u64,
+            holds["longTasks"]["count"].as_u64().unwrap_or(0)
+        );
+        if let Some(last) = holds["longTasks"]["last"].as_str() {
+            let cut = format!("- LONG-TASK {last}: read the next page.\n\n> loop.md is longer");
+            assert!(instruction.contains(&cut), "{name}: {instruction}");
+        }
+        for sentinel in ["<<loop.md>>", "<<loop.md-dynamic>>"] {
+            let named = lists("sentinels", sentinel);
+            assert_eq!(instruction.contains(sentinel), named, "{name}: {sentinel}");
+        }
+        for (fact, words) in [
+            ("autonomousCheck", "# Autonomous loop check"),
+            ("CronCreate", "CronCreate"),
+            ("ScheduleWakeup", "call ScheduleWakeup"),
+        ] {
+            assert_eq!(holds[fact], instruction.contains(words), "{name}: {fact}");
+        }
+    }
 }
 
 /// loop-print.json, loop-cron-off: with RYUZI_DISABLE_CRON there is no /loop command; the prompt

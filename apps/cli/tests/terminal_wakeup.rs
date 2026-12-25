@@ -3,7 +3,9 @@
 //! replay of fixtures/background/loop-120x40.json (F12 R74). A wake-up that comes while the shell
 //! is idle shows '∷ Ryuzi resuming /loop wakeup (…)' and runs its prompt as a Turn; a tick the
 //! Model marked as unchanged is folded away under the next tick's row, which counts such ticks;
-//! the detailed transcript still shows them all; Esc cancels a pending wake-up.
+//! the detailed transcript still shows them all; Esc cancels a pending wake-up. After
+//! loop-lifetime-120x40.json, a process that takes over a background Session has its pending
+//! wake-up again, and a plain shell that resumes a Session has none.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`. A wake-up waits 60 s at the
@@ -19,10 +21,12 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, row, sleep, text, wait_for, wait_for_within, Probe, Step, PRODUCT,
-    VERSION,
+    exit_by_ctrl_c_twice, keys, row, sleep, terminate, text, wait_for, wait_for_within, Probe,
+    Step, PRODUCT, VERSION,
 };
-use serde_json::Value;
+use ryuzi_engine::adapters::output::process;
+use ryuzi_engine::domain::cron;
+use serde_json::{json, Value};
 
 const SIZE: (usize, usize) = (120, 40);
 const MODEL: &str = "claude-opus-5-5";
@@ -32,7 +36,16 @@ const TICK: u64 = 180_000;
 
 /// The recorded case `name`.
 fn recorded(name: &str) -> Json {
-    let fixture = common::fixture("background/loop-120x40.json");
+    case_of("background/loop-120x40.json", name)
+}
+
+/// The recorded case `name` of a Session another process takes over.
+fn resumed(name: &str) -> Json {
+    case_of("background/loop-lifetime-120x40.json", name)
+}
+
+fn case_of(file: &str, name: &str) -> Json {
+    let fixture = common::fixture(file);
     let cases = fixture["cases"].array();
     cases
         .iter()
@@ -89,9 +102,47 @@ impl Shell {
     }
 
     fn run(&self, steps: &[Step]) -> common::shell::Capture {
-        let extra = [("ANTHROPIC_BASE_URL", self.mock.base_url())];
-        self.probe
-            .launch_with(&["--model", MODEL], &self.ws, SIZE, steps, &extra)
+        self.run_with(&["--model", MODEL], &[], steps)
+    }
+
+    /// A launch with the arguments `args` and the environment `extra`.
+    fn run_with(
+        &self,
+        args: &[&str],
+        extra: &[(&'static str, String)],
+        steps: &[Step],
+    ) -> common::shell::Capture {
+        let mut extra = extra.to_vec();
+        extra.push(("ANTHROPIC_BASE_URL", self.mock.base_url()));
+        self.probe.launch_with(args, &self.ws, SIZE, steps, &extra)
+    }
+
+    /// The folder of the background Session [`SESSION`]'s job, whose processes the launches are
+    /// that [`job`] is given to. The settings name their Model.
+    fn seed_job(&self) -> std::path::PathBuf {
+        let folder = self.probe.profile.join("jobs").join(&SESSION[..8]);
+        fs::create_dir_all(&folder).unwrap();
+        let record = json!({
+            "short": &SESSION[..8], "sessionId": SESSION, "cwd": self.ws, "state": "working",
+            "detail": "", "template": "bg", "intent": "", "createdAt": 1, "updatedAt": 1
+        });
+        fs::write(folder.join("state.json"), record.to_string()).unwrap();
+        self.probe.write_settings(&format!(
+            "{{\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"model\": \"{MODEL}\"}}\n"
+        ));
+        folder
+    }
+
+    /// The Session of the profile's one journal.
+    fn session(&self) -> String {
+        let projects = fs::read_dir(self.probe.profile.join("projects")).unwrap();
+        let mut journals = projects
+            .flat_map(|project| fs::read_dir(project.unwrap().path()).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|kind| kind == "jsonl"));
+        let journal = journals.next().unwrap();
+        assert_eq!(journals.next(), None);
+        journal.file_stem().unwrap().to_string_lossy().into_owned()
     }
 }
 
@@ -104,6 +155,32 @@ fn start_loop() -> Vec<Step> {
         keys("submit-loop", &["Enter"]),
         wait_for("schedule", "SCHEDULED-LOOP"),
     ]
+}
+
+/// The background Session of the launches that take one over, and its job's environment.
+const SESSION: &str = "85000085-1111-4222-8333-000000000085";
+
+fn job() -> [(&'static str, String); 1] {
+    [("RYUZI_BACKGROUND_JOB", SESSION[..8].to_owned())]
+}
+
+/// The reply that schedules the next run of `/loop check the build`, in at most two minutes.
+fn schedule(call: &str) -> String {
+    let input = r#"{"delaySeconds":60,"reason":"Wait.","prompt":"/loop check the build"}"#;
+    tool_use_script("msg_schedule", call, "ScheduleWakeup", input)
+}
+
+/// The reply that ends the loop.
+fn stop(call: &str) -> String {
+    tool_use_script("msg_stop", call, "ScheduleWakeup", r#"{"stop":true}"#)
+}
+
+/// [`start_loop`], and the process ended from outside once the wake-up is set.
+fn start_loop_and_die() -> Vec<Step> {
+    let mut steps = start_loop();
+    steps.push(sleep("scheduled", 1000));
+    steps.push(terminate("die"));
+    steps
 }
 
 /// The rows of the recorded step `label`, by their place.
@@ -296,6 +373,170 @@ fn escape_cancels_the_pending_wake_up() {
     for label in ["escape", "escape-again", "stop"] {
         assert_rows(capture.screen(label), &case, label, &[]);
     }
+    let requests = model_requests(shell.mock);
+    let stopped = last_result(requests.last().unwrap());
+    assert!(
+        stopped.contains("there was no pending wakeup to cancel."),
+        "{stopped}"
+    );
+}
+
+/// The pending wake-up a background Session's job folder keeps.
+fn kept(folder: &std::path::Path) -> Option<Value> {
+    let text = fs::read_to_string(folder.join(".pending-wakeup")).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
+/// loop-lifetime-120x40.json, job-pending: the process of a background Session ends with a
+/// wake-up pending, which its job folder keeps; the process that takes the Session over runs it
+/// at its time, as the shell that set it would have.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_session_taken_over_runs_its_pending_wake_up() {
+    let shell = Shell::new(&[
+        schedule("toolu_p_1"),
+        text_script("msg_p_1", "SCHEDULED-LOOP"),
+        stop("toolu_p_2"),
+        text_script("msg_p_2", "TICK-REPLY"),
+    ]);
+    let folder = shell.seed_job();
+    let before = process::now_ms() as i64;
+    shell.run_with(&["--session-id", SESSION], &job(), &start_loop_and_die());
+    let pending = kept(&folder).expect("no pending wake-up kept");
+    assert_eq!(pending["toolUseId"], "toolu_p_1");
+    let due = pending["scheduledFor"].as_i64().unwrap();
+    let began = pending["chainStartedAt"].as_i64().unwrap();
+    assert!(before <= began && began < due, "{pending}");
+
+    let mut steps = vec![
+        wait_for("resumed", "SCHEDULED-LOOP"),
+        wait_for_within("tick", "TICK-REPLY", TICK),
+        sleep("tick-idle", 1000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run_with(&["--resume", SESSION], &job(), &steps);
+    let ran = cron::fire_time(due, &process::local_offset_ms);
+    assert_eq!(newest_fire(capture.screen("tick")), ran);
+    assert_eq!(kept(&folder), None);
+    let requests = model_requests(shell.mock);
+    assert_eq!(requests.len(), 4);
+    let tick = last_texts(&requests[2]);
+    assert!(
+        tick.last()
+            .unwrap()
+            .ends_with("## Input\n\ncheck the build"),
+        "{tick:?}"
+    );
+}
+
+/// loop-lifetime-120x40.json, job-due: a wake-up whose time passed before another process took
+/// the Session over does not run, and nothing is sent for it; a row says so, and the next prompt
+/// tells the Model once that the loop stopped.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_wake_up_due_before_the_takeover_is_told_with_the_next_prompt() {
+    let shell = Shell::new(&[
+        schedule("toolu_d_1"),
+        text_script("msg_d_1", "SCHEDULED-LOOP"),
+        text_script("msg_d_2", "NEXT-REPLY"),
+        text_script("msg_d_3", "SECOND-REPLY"),
+    ]);
+    let folder = shell.seed_job();
+    shell.run_with(&["--session-id", SESSION], &job(), &start_loop_and_die());
+    // The takeover comes two minutes after the wake-up's time.
+    let mut pending = kept(&folder).expect("no pending wake-up kept");
+    pending["scheduledFor"] = json!(process::now_ms() as i64 - 120_000);
+    fs::write(folder.join(".pending-wakeup"), pending.to_string()).unwrap();
+
+    let mut steps = vec![wait_for("resumed", "SCHEDULED-LOOP"), sleep("quiet", 3000)];
+    for (prompt, reply) in [
+        ("Say the next word.", "NEXT-REPLY"),
+        ("And one more.", "SECOND-REPLY"),
+    ] {
+        steps.push(text(&format!("type-{reply}"), prompt));
+        steps.push(keys(&format!("enter-{reply}"), &["Enter"]));
+        steps.push(wait_for(reply, reply));
+        steps.push(sleep(&format!("idle-{reply}"), 1000));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run_with(&["--resume", SESSION], &job(), &steps);
+    let case = resumed("job-due");
+    let launches = case["observed"]["launches"].array();
+    let quiet = launches[1]["steps"].array();
+    let quiet = quiet.iter().find(|step| step["label"].str() == "quiet");
+    let quiet = &quiet.unwrap()["rows"];
+    let shown = capture.screen("quiet")["rows"].strings();
+    let at = shown
+        .iter()
+        .position(|row| row.starts_with("● This session"));
+    let at = at.unwrap_or_else(|| panic!("{shown:#?}"));
+    let said = [0, 1].map(|n| shown[at + n].trim().to_owned()).join(" ");
+    let recorded = [12, 13].map(|n| quiet[n.to_string().as_str()].str().trim().to_owned());
+    assert_eq!(said, recorded.join(" ").replace("Claude", "Ryuzi"));
+    let rows = capture.screen("SECOND-REPLY")["rows"].strings();
+    assert!(!rows.iter().any(|row| row.starts_with(ROW)), "{rows:#?}");
+    assert_eq!(kept(&folder), Some(pending));
+
+    // Another process is not told again.
+    let mut steps = vec![wait_for("resumed", "SECOND-REPLY"), sleep("quiet", 1000)];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run_with(&["--resume", SESSION], &job(), &steps);
+    let shown = capture.screen("quiet")["rows"].strings();
+    assert!(
+        !shown.iter().any(|row| row.starts_with("● This session")),
+        "{shown:#?}"
+    );
+
+    let requests = model_requests(shell.mock);
+    assert_eq!(requests.len(), 4);
+    let next = requests[2]["messages"].as_array().unwrap().last().unwrap();
+    let [notice, prompt] = next["content"].as_array().unwrap().as_slice() else {
+        panic!("{next}")
+    };
+    assert_eq!(prompt["text"], "Say the next word.");
+    for fact in [
+        "<system-reminder>",
+        "<task-id>toolu_d_1</task-id>",
+        "<tool-use-id>toolu_d_1</tool-use-id>",
+        "<status>stopped</status>",
+        "<summary>This session restarted 2m after its next /loop wakeup was due,",
+    ] {
+        assert!(
+            notice["text"].as_str().unwrap().contains(fact),
+            "{fact}: {notice}"
+        );
+    }
+    for request in &requests[2..] {
+        let sent = request["messages"].to_string();
+        assert_eq!(
+            sent.matches("<task-id>toolu_d_1</task-id>").count(),
+            1,
+            "{sent}"
+        );
+    }
+}
+
+/// loop-lifetime-120x40.json, closed-pending: a plain shell keeps no wake-up. The Session it
+/// left has none pending when another shell resumes it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_plain_shell_that_resumes_a_session_has_no_wake_up() {
+    let shell = Shell::new(&[
+        schedule("toolu_c_1"),
+        text_script("msg_c_1", "SCHEDULED-LOOP"),
+        stop("toolu_c_2"),
+        text_script("msg_c_2", "LOOP-STOPPED"),
+    ]);
+    shell.run(&start_loop_and_die());
+    let session = shell.session();
+    let mut steps = vec![
+        wait_for("resumed", "SCHEDULED-LOOP"),
+        text("type-stop", "Stop it."),
+        keys("submit-stop", &["Enter"]),
+        wait_for("stopped", "LOOP-STOPPED"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    shell.run_with(&["--resume", &session], &[], &steps);
     let requests = model_requests(shell.mock);
     let stopped = last_result(requests.last().unwrap());
     assert!(
