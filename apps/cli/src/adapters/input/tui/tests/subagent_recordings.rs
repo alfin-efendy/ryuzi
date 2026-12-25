@@ -2676,6 +2676,37 @@ fn subagent_footer_row_of_a_named_sub_agent_shows_its_name_and_idle() {
     run.compare(&shell.screen(), "resumed-ended", &[39]);
 }
 
+/// F12 R8: the view of a sub-agent given a name goes by it, in its title and in the composer's
+/// hint, while the sub-agent runs and once it ended.
+#[test]
+fn subagent_view_of_a_named_sub_agent_goes_by_its_name() {
+    for (label, step, replies) in [
+        ("resume-named-run-1", "first-running", 3),
+        ("named-ended-run-1", "ended", 2),
+    ] {
+        let run = RowEnds::new(label);
+        let mut turns: Vec<_> = (0..replies).map(|index| run.main(index)).collect();
+        turns.extend([vec![], run.main(replies)]);
+        let mut provider = row_provider(4000, turns);
+        let first = provider.hold_prompt(ROW_ALPHA);
+        let mut boot = Boot::default();
+        let (mut shell, record, _open) = row_shell(&mut boot, provider);
+        shell.enter("Start the work.");
+        let sent = replies + 1;
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == sent);
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            shell.key(key);
+        }
+        run.compare(&shell.screen(), step, &[6, 7, 33, 34, 35, 36, 38]);
+        if step == "ended" {
+            first.send(run.child("CHILD_ALPHA", 0)).unwrap();
+            shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == sent + 1);
+            let rows = [6, 7, 8, 9, 10, 33, 34, 35, 36, 38, 39];
+            run.compare(&shell.screen(), step, &rows);
+        }
+    }
+}
+
 /// F12 R8: two rows with titles too long for them: each title is cut for the widest status that
 /// stands on any row, the word of a stopped row left out of that width.
 #[test]

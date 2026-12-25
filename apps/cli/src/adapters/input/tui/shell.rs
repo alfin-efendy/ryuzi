@@ -3137,8 +3137,9 @@ impl Shell<'_> {
             group = Some(conversation::teammate_view(member, width));
         } else if let Some(task) = agent {
             if let Some(child) = &task.launched {
-                let kind = conversation::web_permission_text(&child.kind, false);
-                agent_hint = Some(format!("Message @{kind}…"));
+                let name = child.name.as_ref().unwrap_or(&child.kind);
+                let name = conversation::web_permission_text(name, false);
+                agent_hint = Some(format!("Message @{name}…"));
                 let rows = self.conversation.agent_spinner(Instant::now());
                 (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
@@ -3270,9 +3271,12 @@ impl Shell<'_> {
                 footer.push_str(selection::COPY_HINT);
             }
         }
+        // A sub-agent its call named is titled as a teammate is
+        // (fixtures/background/subagent-row-ends-120x40.json, resume-named-run-1).
         shown.draft.agent = agent.map(|task| {
-            let title = match teammate {
-                Some(member) => format!("@{}", member.name),
+            let named = task.launched.as_ref().and_then(|child| child.name.as_ref());
+            let title = match teammate.map(|member| &member.name).or(named) {
+                Some(name) => format!("@{name}"),
                 None => task.shell.description.clone(),
             };
             conversation::web_permission_text(&title, false).into_owned()
