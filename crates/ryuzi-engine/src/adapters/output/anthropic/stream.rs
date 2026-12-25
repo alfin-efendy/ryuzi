@@ -13,16 +13,15 @@ use crate::domain::turn::{
     Block, Connection, Event, Part, Reply, Streamed, Timeline, TurnError, Usage,
 };
 
-/// The reply of a request sent without streaming: one JSON message, whose text blocks are reported
-/// to `delta` and `event` as completed blocks. A body cut before its end is a cut connection.
+/// The reply of a request to `model` sent without streaming: one JSON message, whose blocks are
+/// read into the fresh `stream` and reported to `delta` and `report` as completed ones. A body cut
+/// before its end is a cut connection.
 pub(super) fn unstreamed(
     mut body: Box<dyn BufRead>,
-    sent: Instant,
     model: &str,
-    request_id: Option<String>,
-    search: bool,
+    mut stream: Stream,
     delta: &mut dyn FnMut(Delta),
-    event: &mut dyn FnMut(Event),
+    report: &mut dyn FnMut(Event),
 ) -> Result<Reply, TurnError> {
     let mut text = String::new();
     if body.read_to_string(&mut text).is_err() {
@@ -31,7 +30,6 @@ pub(super) fn unstreamed(
     let message: Value = serde_json::from_str(&text)
         .map_err(|error| failed(format!("unreadable reply: {error}")))?;
     let first_event = Instant::now();
-    let mut stream = Stream::new(sent, model, request_id);
     stream.first_event = Some(first_event);
     stream.started = true;
     if let Some(id) = message["id"].as_str() {
@@ -45,27 +43,13 @@ pub(super) fn unstreamed(
     }
     stream.count(&message["usage"]);
     let blocks = message["content"].as_array().cloned().unwrap_or_default();
-    stream.search = search.then(SearchResults::default);
-    for block in &blocks {
-        if let Some(results) = &mut stream.search {
-            results.observe(block, &mut stream.text);
+    for (index, block) in blocks.iter().enumerate() {
+        for event in [
+            json!({"type": "content_block_start", "index": index, "content_block": block}),
+            json!({"type": "content_block_stop", "index": index}),
+        ] {
+            stream.apply_event(&event, first_event, delta, report)?;
         }
-        if block["type"] != "text" {
-            continue;
-        }
-        let text = block["text"].as_str().unwrap_or_default();
-        delta(Delta::BlockStart { thinking: false });
-        stream.push_text(Some(text), first_event, delta);
-        delta(Delta::BlockEnd);
-        stream.content.push(Content::Text(text.to_owned()));
-        event(Event::Block(Box::new(Part {
-            message_id: stream.message_id.clone(),
-            model: stream.model.clone(),
-            request_id: stream.request_id.clone(),
-            started_usage: stream.started_usage.clone(),
-            usage: stream.usage.clone(),
-            block: Block::Text(text.to_owned()),
-        })));
     }
     stream.stop_reason = message["stop_reason"].as_str().map(str::to_owned);
     stream.complete = true;
@@ -1212,16 +1196,10 @@ mod tests {
         );
 
         let body = json!({"content":blocks,"stop_reason":"end_turn"}).to_string();
-        let reply = unstreamed(
-            Box::new(std::io::Cursor::new(body)),
-            Instant::now(),
-            "m",
-            None,
-            true,
-            &mut |_| {},
-            &mut |_| {},
-        )
-        .unwrap();
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        stream.search = Some(SearchResults::default());
+        let body = Box::new(std::io::Cursor::new(body));
+        let reply = unstreamed(body, "m", stream, &mut |_| {}, &mut |_| {}).unwrap();
         assert_eq!(reply.text, expected);
 
         let mut stream = Stream::new(Instant::now(), "m", None);
@@ -1240,6 +1218,52 @@ mod tests {
         assert_eq!(stream.finish("m").unwrap().text, expected);
     }
 
+    /// Such a message's calls and thinking are the reply's as well: without its call, a reply that
+    /// stopped for one would end a sub-agent before its work is done.
+    #[test]
+    fn an_unstreamed_reply_keeps_its_calls_and_thinking() {
+        let body = json!({"id": "msg_1", "stop_reason": "tool_use", "content": [
+            {"type": "thinking", "thinking": "Read it.", "signature": "sig"},
+            {"type": "text", "text": "Reading."},
+            {"type": "tool_use", "id": "t1", "name": "mapped", "input": {"file_path": "a.txt"}},
+        ]});
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        stream.tool_names = [("mapped".to_owned(), "Read".to_owned())].into();
+        let (mut parts, mut blocks) = (Vec::new(), Vec::new());
+        let reply = unstreamed(
+            Box::new(std::io::Cursor::new(body.to_string())),
+            "m",
+            stream,
+            &mut |delta| parts.push(delta),
+            &mut |event| {
+                if let Event::Block(part) = event {
+                    blocks.push(part.block)
+                }
+            },
+        )
+        .unwrap();
+        let input = json!({"file_path": "a.txt"});
+        let call = ToolUse {
+            id: "t1".into(),
+            name: "Read".into(),
+            input: input.as_object().unwrap().clone(),
+        };
+        let thinking = Content::Thinking {
+            thinking: "Read it.".into(),
+            signature: "sig".into(),
+            origin: None,
+        };
+        let text = Content::Text("Reading.".into());
+        assert_eq!(
+            reply.content,
+            [thinking, text, Content::ToolUse(call.clone())]
+        );
+        assert_eq!(reply.unfinished(), None);
+        assert_eq!(parts.last(), Some(&Delta::ToolUse(call.clone())));
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(blocks[2], Block::ToolUse(call));
+    }
+
     /// A request sent without streaming gets one JSON message: its text blocks are reported as
     /// completed blocks and joined into the reply, with its usage and stop reason.
     #[test]
@@ -1248,10 +1272,8 @@ mod tests {
         let (mut parts, mut blocks) = (Vec::new(), Vec::new());
         let reply = unstreamed(
             Box::new(body.as_bytes()),
-            Instant::now(),
             "m",
-            Some("req_1".into()),
-            false,
+            Stream::new(Instant::now(), "m", Some("req_1".into())),
             &mut |delta| parts.push(delta),
             &mut |event| {
                 if let Event::Block(part) = event {

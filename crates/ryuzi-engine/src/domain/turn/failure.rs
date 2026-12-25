@@ -97,16 +97,20 @@ pub fn reason_in(error: &TurnError, compact: bool) -> Cow<'_, str> {
 /// The comparator's message for a Turn of `model` that ended with an unfinished reply once its
 /// tries were spent (fixtures/print/unfinished-reply.json, main-refusal-thinking-4 and
 /// main-tooluse-thinking-4). A refusal's ends before the comparator's help link and the IDs of
-/// the request and the message.
+/// the request and the message, and names Anthropic's policy for its own Models alone.
 pub fn unfinished(why: Unfinished, model: &str) -> String {
     match why {
         Unfinished::Refused => {
+            let policy = match model.starts_with("claude-") {
+                true => " (https://www.anthropic.com/legal/aup)",
+                false => "",
+            };
             let model = model_name(model);
             format!(
-                "API Error: {model}'s safeguards flagged this message \
-                 (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal \
-                 conversations. Ryuzi can't respond to this message with {model}.\n\nTry \
-                 rephrasing the request in a new session or change your model."
+                "API Error: {model}'s safeguards flagged this message{policy}. This sometimes \
+                 happens with safe, normal conversations. Ryuzi can't respond to this message \
+                 with {model}.\n\nTry rephrasing the request in a new session or change your \
+                 model."
             )
         }
         Unfinished::NoCall => {
@@ -286,6 +290,15 @@ mod tests {
             reason(&stopped(None)),
             "API Error: The stream stopped before the reply was complete."
         );
+    }
+
+    /// The recorded text names Anthropic's policy, which holds for no other Provider's Model.
+    #[test]
+    fn a_refusal_names_anthropics_policy_for_its_own_models_alone() {
+        let text = |model| unfinished(Unfinished::Refused, model);
+        let link = " (https://www.anthropic.com/legal/aup)";
+        assert!(text("claude-opus-5-5").contains(&format!("flagged this message{link}. This")));
+        assert!(text("gpt-5").starts_with("API Error: gpt-5's safeguards flagged this message. "));
     }
 
     #[test]

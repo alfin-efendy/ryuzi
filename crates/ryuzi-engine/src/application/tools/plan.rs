@@ -1573,6 +1573,7 @@ mod exit_plan_tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         let result = turn

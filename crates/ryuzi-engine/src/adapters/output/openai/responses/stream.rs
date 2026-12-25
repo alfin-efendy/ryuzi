@@ -483,6 +483,8 @@ impl<'a> Stream<'a> {
                 gateway: self.gateway,
             });
         };
+        // The Provider's filter stopped the reply; a refusal part is the Model's own words.
+        let refused = stop == "refusal";
         if self.parts.keys().any(|key| key.2 == Kind::Refusal) {
             stop = "refusal";
         }
@@ -582,7 +584,7 @@ impl<'a> Stream<'a> {
             model: self.requested_model.to_owned(),
             text,
             stop_reason: Some(stop.to_owned()),
-            refused: false,
+            refused,
             usage: self.usage,
             timeline: Timeline {
                 sent: self.sent,
@@ -628,6 +630,35 @@ fn incomplete_reason(response: &Value) -> &'static str {
         Some("max_output_tokens") => "max_tokens",
         Some("content_filter") => "refusal",
         _ => "incomplete",
+    }
+}
+
+/// The Provider's filter refuses a reply; a refusal part is the Model's own words, a finished
+/// reply like any other.
+#[test]
+fn a_filtered_response_is_refused_and_a_declining_one_is_not() {
+    let request = Request {
+        model: "m".into(),
+        messages: Vec::new(),
+        tools: Vec::new(),
+        context: Default::default(),
+    };
+    let mut sinks = Sinks {
+        delta: &mut |_| {},
+        event: &mut |_| {},
+    };
+    let filtered = serde_json::json!({"type": "response.incomplete", "response":
+        {"status": "incomplete", "incomplete_details": {"reason": "content_filter"}}});
+    let part = serde_json::json!({"type": "refusal", "refusal": "No."});
+    let item = serde_json::json!({"type": "message", "content": [part]});
+    let declined = serde_json::json!({"type": "response.completed", "response":
+        {"status": "completed", "output": [item]}});
+    for (event, refused) in [(filtered, true), (declined, false)] {
+        let mut stream = Stream::new(Instant::now(), &request, None, Access::Zen);
+        stream.apply(&event.to_string(), &mut sinks).unwrap();
+        let reply = stream.finish(&mut sinks).unwrap();
+        assert_eq!(reply.stop_reason.as_deref(), Some("refusal"));
+        assert_eq!(reply.refused, refused);
     }
 }
 

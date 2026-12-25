@@ -92,7 +92,7 @@ use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 pub use crate::domain::turn::duration;
-use crate::domain::turn::{self, is_blank, Connection, TurnError};
+use crate::domain::turn::{self, is_blank, Connection, TurnError, Unfinished};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
@@ -874,6 +874,8 @@ enum Event {
     },
     /// What keeps a configured tool hook from running, told once.
     Notice(String),
+    /// The Turn goes on from a reply that stopped before it was finished, with the notice of it.
+    GoingOn(Unfinished, String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
     /// A TaskStop call ended a background command; the background commands still running.
@@ -913,7 +915,9 @@ impl Event {
             | driver::Event::StopCapped(text)
             | driver::Event::Reminded(text)
             | driver::Event::PicturesRemoved(text) => Event::Notice(text),
-            driver::Event::GoingOn(why, model) => Event::Notice(failure::going_on(why, &model)),
+            driver::Event::GoingOn(why, model) => {
+                Event::GoingOn(why, failure::going_on(why, &model))
+            }
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(

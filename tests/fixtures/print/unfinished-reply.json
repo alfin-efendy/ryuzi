@@ -6,21 +6,23 @@
   "version": "2.1.337",
   "sha256Prefix": "22c67de30d21ccd5"
  },
- "conditions": "print mode on Windows 11, 2026-12-25, a mock Provider on 127.0.0.1, a fresh profile, a dummy key, no other host; the file a.txt in the working directory holds A and a LF; each case ran once and its replies are the scripts it names, in order; a reply is whole when its message_stop arrives, also when a block of it is still open",
+ "conditions": "print mode on Windows 11, 2026-12-25, a mock Provider on 127.0.0.1, a fresh profile, a dummy key, no other host; the file a.txt in the working directory holds A and a LF; each case ran once and its replies are the scripts it names, in order; a case with a stopHook has it as the command of its Stop hook, bash .claude/hooks/stop.sh; a reply is whole when its message_stop arrives, also when a block of it is still open",
  "facts": {
   "refusal": "A reply that stops with refusal is continued once in its Turn, on the same Model: its thinking is left out of the next request, its text and whole tool calls stay, a call without its end is dropped, and a user message with the note follows. The second refusal of the Turn ends it with an error, also when finished tool calls lie between the two (main-refusal-spaced-3).",
   "toolUseWithoutCall": "A reply that stops with tool_use and holds no whole tool call is withdrawn from the next request, which holds the note once for each such reply in a row. The third in a row ends the Turn with an error; a finished tool call starts the count again (main-tooluse-spaced-4).",
-  "subagent": "In a foreground sub-agent the same holds, and the error is the failed Agent call's result.",
+  "subagent": "In a foreground sub-agent the same holds, and the error is the failed Agent call's result, with advice after it for a refusal. The records name the Provider's error without that advice as the notification's failure and the call's remedy, and neither for a reply without its call (sub-refusal-thinking-4, sub-tooluse-thinking-4).",
+  "stopHooks": "The second refusal of a Turn ends it also when a Stop hook's block lies between the two (stop-refusal, stop-text-refusal). A reply the Turn went on from does not break the streak of blocks that CLAUDE_CODE_STOP_HOOK_BLOCK_CAP counts (stop-tooluse, stop-text-tooluse).",
   "otherStops": "pause_turn and a missing stop reason end the Turn as a finished one, with no further request.",
   "variable": "CLAUDE_CODE_DISABLE_REFUSAL_RETRY=1 ends the Turn at the first refusal."
  },
  "normalizations": [
   "req_mock_NNNNNN is {requestId}",
   "the report frame of a sub-agent's result is {handBack}",
+  "the reminder with a Stop hook's feedback is {stopFeedback}, and its records are left out",
   "message UUIDs, Session IDs and times are left out",
   "the prompt's message and system messages are left out of the requests"
  ],
- "coverage": "Not recorded: the interactive shell, a background sub-agent, a refusal with a fallback Model, the refusal categories beyond cyber and none, --max-turns and --max-budget-usd with such a reply.",
+ "coverage": "A finished tool call between the blocks does break that streak; that run is left out here. Not recorded: the interactive shell, a background sub-agent, a refusal with a fallback Model, the refusal categories beyond cyber and none, --max-turns and --max-budget-usd with such a reply.",
  "scripts": {
   "msg_toolu_read: tool_use, tool_use": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_toolu_read\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"toolu_read\", \"name\": \"Read\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"file_path\\\": \\\"a.txt\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
   "msg_cut1: thinking, refusal": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cut1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\", \"signature\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"This part of the response was interrupted before it finished.\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"signature_delta\", \"signature\": \"c2lnbmF0dXJl\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"refusal\", \"stop_sequence\": null, \"stop_details\": {\"type\": \"refusal\", \"category\": null, \"explanation\": null}}, \"usage\": {\"output_tokens\": 240}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
@@ -45,7 +47,11 @@
   "msg_toolu_agent: tool_use, tool_use": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_toolu_agent\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"toolu_agent\", \"name\": \"Agent\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"description\\\": \\\"Read a file\\\", \\\"prompt\\\": \\\"SUBTASK read a.txt and report.\\\", \\\"subagent_type\\\": \\\"general-purpose\\\", \\\"run_in_background\\\": false}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
   "msg_after2: text, end_turn": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_after2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"AFTER_TWO\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
   "msg_cut3: thinking, refusal": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cut3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\", \"signature\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"This part of the response was interrupted before it finished.\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"signature_delta\", \"signature\": \"c2lnbmF0dXJl\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"refusal\", \"stop_sequence\": null, \"stop_details\": {\"type\": \"refusal\", \"category\": null, \"explanation\": null}}, \"usage\": {\"output_tokens\": 240}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
-  "msg_cut4: thinking, refusal": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cut4\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\", \"signature\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"This part of the response was interrupted before it finished.\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"signature_delta\", \"signature\": \"c2lnbmF0dXJl\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"refusal\", \"stop_sequence\": null, \"stop_details\": {\"type\": \"refusal\", \"category\": null, \"explanation\": null}}, \"usage\": {\"output_tokens\": 240}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  "msg_cut4: thinking, refusal": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cut4\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\", \"signature\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"This part of the response was interrupted before it finished.\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"signature_delta\", \"signature\": \"c2lnbmF0dXJl\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"refusal\", \"stop_sequence\": null, \"stop_details\": {\"type\": \"refusal\", \"category\": null, \"explanation\": null}}, \"usage\": {\"output_tokens\": 240}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+  "msg_text1: text, end_turn": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_text1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"TEXT_1\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+  "msg_text2: text, end_turn": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_text2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"TEXT_2\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+  "msg_text3: text, end_turn": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_text3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"TEXT_3\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+  "msg_text0: text, end_turn": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_text0\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"TEXT_0\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
  },
  "cases": [
   {
@@ -555,6 +561,11 @@
     ],
     "records": [
      {
+      "type": "user",
+      "tool_use_id": "toolu_cut1",
+      "non_execution_kind": "interrupted"
+     },
+     {
       "type": "system",
       "subtype": "informational",
       "content": "Opus 5.5's safeguards stopped the response above · continuing once with that noted",
@@ -826,6 +837,13 @@
       "type": "system",
       "subtype": "model_refusal_no_fallback",
       "content": ""
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "refusal",
+      "error": "invalid_request",
+      "is_api_error_message": true
      }
     ],
     "result": {
@@ -955,6 +973,13 @@
       "type": "system",
       "subtype": "model_refusal_no_fallback",
       "content": ""
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "refusal",
+      "error": "invalid_request",
+      "is_api_error_message": true
      }
     ],
     "result": {
@@ -1031,6 +1056,13 @@
       "type": "system",
       "subtype": "model_refusal_no_fallback",
       "content": ""
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "refusal",
+      "error": "invalid_request",
+      "is_api_error_message": true
      }
     ],
     "result": {
@@ -1551,6 +1583,13 @@
        ]
       },
       "retracted_message_uuids": "one ID"
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "stop_sequence",
+      "api_error": "malformed_tool_use_exhausted",
+      "is_api_error_message": true
      }
     ],
     "result": {
@@ -1559,7 +1598,8 @@
      "num_turns": 4,
      "stop_reason": "stop_sequence",
      "terminal_reason": "malformed_tool_use_exhausted",
-     "result": "The model's tool call could not be parsed (retry also failed)."
+     "result": "The model's tool call could not be parsed (retry also failed).",
+     "api_error": "malformed_tool_use_exhausted"
     }
    }
   },
@@ -2993,7 +3033,17 @@
      {
       "type": "system",
       "subtype": "task_notification",
-      "status": "failed"
+      "status": "failed",
+      "failure": {
+       "message": "API Error: Opus 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nRequest ID: {requestId}\n\nMessage ID: msg_cut2"
+      }
+     },
+     {
+      "type": "user",
+      "tool_use_id": "toolu_agent",
+      "remedy": {
+       "message": "API Error: Opus 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nRequest ID: {requestId}\n\nMessage ID: msg_cut2"
+      }
      },
      {
       "type": "system",
@@ -3020,6 +3070,13 @@
       "type": "system",
       "subtype": "model_refusal_no_fallback",
       "content": ""
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "refusal",
+      "error": "invalid_request",
+      "is_api_error_message": true
      }
     ],
     "result": {
@@ -3640,6 +3697,880 @@
      "stop_reason": "end_turn",
      "terminal_reason": "completed",
      "result": "AFTER_ONE"
+    }
+   }
+  },
+  {
+   "case": "stop-control",
+   "argv": [
+    "-p",
+    "MAINTASK go.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {
+    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "2"
+   },
+   "replies": [
+    "msg_text1: text, end_turn",
+    "msg_text2: text, end_turn",
+    "msg_text3: text, end_turn"
+   ],
+   "stopHook": "printf 'GO_ON' >&2\nexit 2\n",
+   "expected": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_2"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "records": [
+     {
+      "type": "system",
+      "subtype": "informational",
+      "content": "A hook blocked the turn from ending 3 consecutive times—overriding and ending turn. For Stop/SubagentStop hooks, check stop_hook_active in the input and return success while it's true. Set CLAUDE_CODE_STOP_HOOK_BLOCK_CAP to raise this limit.",
+      "level": "warning"
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 4,
+     "stop_reason": "end_turn",
+     "terminal_reason": "completed",
+     "result": ""
+    }
+   }
+  },
+  {
+   "case": "stop-refusal",
+   "argv": [
+    "-p",
+    "MAINTASK go.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {
+    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "2"
+   },
+   "replies": [
+    "msg_cut1: thinking, refusal",
+    "msg_text1: text, end_turn",
+    "msg_cut2: thinking, refusal"
+   ],
+   "stopHook": "printf 'GO_ON' >&2\nexit 2\n",
+   "expected": {
+    "exitCode": 1,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "records": [
+     {
+      "type": "system",
+      "subtype": "informational",
+      "content": "Opus 5.5's safeguards stopped the response above · continuing once with that noted",
+      "level": "notice"
+     },
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Your response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded."
+        }
+       ]
+      },
+      "refusal_retry": true,
+      "refused_message_id": "msg_cut1"
+     },
+     {
+      "type": "system",
+      "subtype": "model_refusal_no_fallback",
+      "content": ""
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "refusal",
+      "error": "invalid_request",
+      "is_api_error_message": true
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": true,
+     "num_turns": 3,
+     "stop_reason": "refusal",
+     "terminal_reason": "api_error",
+     "result": "API Error: Opus 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nRequest ID: {requestId}\n\nMessage ID: msg_cut2"
+    }
+   }
+  },
+  {
+   "case": "stop-text-refusal",
+   "argv": [
+    "-p",
+    "MAINTASK go.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {
+    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "2"
+   },
+   "replies": [
+    "msg_text0: text, end_turn",
+    "msg_cut1: thinking, refusal",
+    "msg_text1: text, end_turn",
+    "msg_cut2: thinking, refusal"
+   ],
+   "stopHook": "printf 'GO_ON' >&2\nexit 2\n",
+   "expected": {
+    "exitCode": 1,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nYour response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded.\n</system-reminder>"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nYour response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded.\n</system-reminder>"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "records": [
+     {
+      "type": "system",
+      "subtype": "informational",
+      "content": "Opus 5.5's safeguards stopped the response above · continuing once with that noted",
+      "level": "notice"
+     },
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Your response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded."
+        }
+       ]
+      },
+      "refusal_retry": true,
+      "refused_message_id": "msg_cut1"
+     },
+     {
+      "type": "system",
+      "subtype": "model_refusal_no_fallback",
+      "content": ""
+     },
+     {
+      "type": "assistant",
+      "model": "<synthetic>",
+      "stop_reason": "refusal",
+      "error": "invalid_request",
+      "is_api_error_message": true
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": true,
+     "num_turns": 4,
+     "stop_reason": "refusal",
+     "terminal_reason": "api_error",
+     "result": "API Error: Opus 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations. Claude Code can't respond to this message with Opus 5.5.\n\nTry rephrasing the request in a new session or change your model.\n\nLearn more: https://support.claude.com/en/articles/8106465\n\nRequest ID: {requestId}\n\nMessage ID: msg_cut2"
+    }
+   }
+  },
+  {
+   "case": "stop-tooluse",
+   "argv": [
+    "-p",
+    "MAINTASK go.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {
+    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "2"
+   },
+   "replies": [
+    "msg_cut1: thinking, tool_use",
+    "msg_text1: text, end_turn",
+    "msg_cut2: thinking, tool_use",
+    "msg_text2: text, end_turn",
+    "msg_cut3: thinking, tool_use",
+    "msg_text3: text, end_turn"
+   ],
+   "stopHook": "printf 'GO_ON' >&2\nexit 2\n",
+   "expected": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_2"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_2"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "records": [
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "The previous response failed to produce a valid tool call. Please retry the tool call now."
+        }
+       ]
+      },
+      "retracted_message_uuids": "one ID"
+     },
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "The previous response failed to produce a valid tool call. Please retry the tool call now."
+        }
+       ]
+      },
+      "retracted_message_uuids": "one ID"
+     },
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "The previous response failed to produce a valid tool call. Please retry the tool call now."
+        }
+       ]
+      },
+      "retracted_message_uuids": "one ID"
+     },
+     {
+      "type": "system",
+      "subtype": "informational",
+      "content": "A hook blocked the turn from ending 3 consecutive times—overriding and ending turn. For Stop/SubagentStop hooks, check stop_hook_active in the input and return success while it's true. Set CLAUDE_CODE_STOP_HOOK_BLOCK_CAP to raise this limit.",
+      "level": "warning"
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 7,
+     "stop_reason": "end_turn",
+     "terminal_reason": "completed",
+     "result": ""
+    }
+   }
+  },
+  {
+   "case": "stop-text-tooluse",
+   "argv": [
+    "-p",
+    "MAINTASK go.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {
+    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "2"
+   },
+   "replies": [
+    "msg_text0: text, end_turn",
+    "msg_cut1: thinking, tool_use",
+    "msg_text1: text, end_turn",
+    "msg_cut2: thinking, tool_use",
+    "msg_text2: text, end_turn"
+   ],
+   "stopHook": "printf 'GO_ON' >&2\nexit 2\n",
+   "expected": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": []
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "from": "main",
+      "model": "claude-opus-5-5",
+      "messagesAfterThePrompt": [
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_0"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "TEXT_1"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "{stopFeedback}"
+         },
+         {
+          "type": "text",
+          "text": "<system-reminder>\nThe previous response failed to produce a valid tool call. Please retry the tool call now.\n</system-reminder>"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "records": [
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "The previous response failed to produce a valid tool call. Please retry the tool call now."
+        }
+       ]
+      },
+      "retracted_message_uuids": "one ID"
+     },
+     {
+      "type": "user",
+      "isSynthetic": true,
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "The previous response failed to produce a valid tool call. Please retry the tool call now."
+        }
+       ]
+      },
+      "retracted_message_uuids": "one ID"
+     },
+     {
+      "type": "system",
+      "subtype": "informational",
+      "content": "A hook blocked the turn from ending 3 consecutive times—overriding and ending turn. For Stop/SubagentStop hooks, check stop_hook_active in the input and return success while it's true. Set CLAUDE_CODE_STOP_HOOK_BLOCK_CAP to raise this limit.",
+      "level": "warning"
+     }
+    ],
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 6,
+     "stop_reason": "end_turn",
+     "terminal_reason": "completed",
+     "result": ""
     }
    }
   }

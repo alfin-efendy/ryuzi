@@ -181,6 +181,7 @@ pub fn run_turn<E: Effects>(
         cancel,
         record,
         &mut |_, _, _| None,
+        &mut 0,
     )
 }
 
@@ -207,7 +208,8 @@ pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks
 ///
 /// A reply that stopped before it was finished ([`Unfinished`]) never ends the Turn as a finished
 /// one: the Turn sends the note about it with the next request, and fails once its tries are
-/// spent (fixtures/print/unfinished-reply.json).
+/// spent (fixtures/print/unfinished-reply.json). `refused` counts the refused replies of the
+/// whole Turn, which a Stop hook's block or a reminder continues with another call of this.
 ///
 /// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
 /// reply's blocks before any of its calls runs, which records each call's start, and each call's
@@ -223,6 +225,7 @@ pub fn run_with_hooks<E: Effects>(
     cancel: &Cancel,
     record: &mut RecordMessage<'_>,
     before: &mut BeforeTool<'_>,
+    refused: &mut usize,
 ) -> Result<Turn, TurnError> {
     use super::super::session::{MessageDetail, Refused, SkillDecision, ToolRecord};
     use crate::domain::journal::PlanDecision;
@@ -283,7 +286,7 @@ pub fn run_with_hooks<E: Effects>(
     let mut denials = Vec::new();
     let mut count_results = Vec::new();
     let mut total: Option<Reply> = None;
-    let (mut refused, mut without_call) = (0, 0);
+    let mut without_call = 0;
     loop {
         // tVi scans before the submitted prompt, even when a files-only
         // rewind put a disk-change note after it. After tools it sees both.
@@ -393,14 +396,15 @@ pub fn run_with_hooks<E: Effects>(
         }
         if let Some(why) = unfinished {
             let tries = match why {
-                Unfinished::Refused => &mut refused,
+                Unfinished::Refused => &mut *refused,
                 Unfinished::NoCall => &mut without_call,
             };
             *tries += 1;
             let goes_on = *tries <= why.tries();
+            let not_run = |call: &ToolUse| ToolResult::not_run(&call.id, REFUSED_CALL);
             let mut answers: Vec<_> = calls
                 .iter()
-                .map(|call| Content::ToolResult(ToolResult::not_run(&call.id, REFUSED_CALL)))
+                .map(|call| Content::ToolResult(not_run(call)))
                 .collect();
             if goes_on {
                 answers.push(Content::Text(turn::reminder(why.note())));
@@ -411,6 +415,10 @@ pub fn run_with_hooks<E: Effects>(
                 record(&answers, None)?;
                 push_message(&mut added, answers.clone());
                 push_message(&mut wire, answers);
+            }
+            for call in &calls {
+                let answer = Step::Answered(call, &not_run(call), &Report::Refused);
+                observe(answer, Meta::Ordinary);
             }
             if !goes_on {
                 return Ok(Turn {
@@ -1344,6 +1352,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         assert_eq!(recorded.len(), 1, "{command}");

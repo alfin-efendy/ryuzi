@@ -1,18 +1,33 @@
-//! A reply the Provider's safety check stopped, in the shell: the Turn says that it goes on, and
-//! a second one ends it with the reason instead of a completed Turn. The requests are compared
-//! with the recording in tests/print/unfinished_reply.rs.
+//! A reply that stopped before it was finished, in the shell: the Turn says that it goes on, and
+//! one it cannot go on from ends it with the reason instead of a completed Turn. The requests are
+//! compared with the recording in tests/print/unfinished_reply.rs.
 use super::*;
 use crate::application::chat::Catalog;
 use crate::application::retry::Interrupt;
 use crate::domain::turn::{Event as Part, Reply};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-/// A Provider whose first `refused` replies are stopped by its safety check.
-struct Refusing {
-    provider: Arc<Recording>,
-    refused: usize,
+/// How a reply ends.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Finished,
+    Refused,
+    /// Refused while a Bash call was streaming.
+    RefusedInCall,
+    /// Withdrawn: it stopped for a tool call and holds none.
+    NoCall,
+    /// Its text arrives, but not its end until the gate opens or the Turn is interrupted.
+    Held,
 }
 
-impl Provider for Refusing {
+/// A Provider whose n-th reply ends as `ends[n]` says, and as a finished one past them.
+struct Steered {
+    provider: Arc<Recording>,
+    ends: Vec<End>,
+    open: Arc<AtomicBool>,
+}
+
+impl Provider for Steered {
     fn id(&self) -> &str {
         self.provider.id()
     }
@@ -33,38 +48,85 @@ impl Provider for Refusing {
         event: &mut dyn FnMut(Part),
         stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let n = self.provider.requests().len();
+        let end = self.ends.get(n).copied().unwrap_or(End::Finished);
         let mut reply = self.provider.stream(request, key, delta, event, stop)?;
-        if self.provider.requests().len() <= self.refused {
-            reply.refused = true;
-            reply.stop_reason = Some("refusal".into());
+        match end {
+            End::Finished => {}
+            End::NoCall => reply.stop_reason = Some("tool_use".into()),
+            End::Held => {
+                while !self.open.load(Ordering::SeqCst) {
+                    if stop.is_set() {
+                        return Err(TurnError::Interrupted);
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+            End::Refused | End::RefusedInCall => {
+                if end == End::RefusedInCall {
+                    delta(Delta::ToolStart("Bash".into()));
+                }
+                reply.refused = true;
+                reply.stop_reason = Some("refusal".into());
+            }
         }
         Ok(reply)
     }
 }
 
-/// A shell with a journal whose Provider refuses the first `refused` of the replies `turns`.
-fn refusing<'a>(
+/// A shell whose Provider's replies end as told, with what a test reads and steers of it.
+struct Steering<'a> {
+    shell: Shell<'a>,
+    provider: Arc<Recording>,
+    judgement: Arc<Mutex<crate::application::tools::Judgement>>,
+    open: Arc<AtomicBool>,
+    ran: Arc<Mutex<Vec<String>>>,
+}
+
+impl Steering<'_> {
+    /// Waits until the screen shows `text`, and gives its rows, joined.
+    fn sees(&mut self, text: &str) -> String {
+        self.shell.wait(|shell| drawn(shell).contains(text));
+        drawn(&self.shell)
+    }
+
+    /// Interrupts the Turn and gives the history the next prompt's request would carry, read
+    /// back from `journal`.
+    fn interrupted(&mut self, journal: &WaitingJournal) -> String {
+        self.shell.key(Key::Esc);
+        self.shell.wait(|shell| !shell.conversation.busy());
+        let records = journal.records.lock().unwrap().clone();
+        format!("{:?}", journal::reopen(records).history)
+    }
+}
+
+/// A shell with a journal whose Provider gives the replies `turns`, ended as `ends` says.
+fn steered<'a>(
     boot: &'a mut Boot,
     journal: &WaitingJournal,
-    refused: usize,
+    ends: &[End],
     turns: Vec<Vec<Content>>,
-) -> (Shell<'a>, Arc<Recording>) {
+) -> Steering<'a> {
     let provider = anthropic().turns(turns).shared();
     let store = Memory::default().with("anthropic", Credential::api_key(ANTHROPIC_KEY));
-    let refusing = Refusing {
+    let open: Arc<AtomicBool> = Arc::default();
+    let steered = Steered {
         provider: provider.clone(),
-        refused,
+        ends: ends.to_vec(),
+        open: open.clone(),
     };
-    let mut chat = Chat::new(vec![Arc::new(refusing)], Box::new(store));
+    let mut chat = Chat::new(vec![Arc::new(steered)], Box::new(store));
     chat.login("anthropic").unwrap();
+    let ran: Arc<Mutex<Vec<String>>> = Arc::default();
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
-        ran: Arc::default(),
+        ran: ran.clone(),
         held: None,
         files: Arc::default(),
         ended: Arc::default(),
     });
     let actions = Actions::new(allow_bash(), read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    let judgement = actions.judgement();
     let conversation = talk(chat)
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
@@ -74,11 +136,17 @@ fn refusing<'a>(
         &Reopened::default(),
     );
     shell.transcript.clear();
-    (shell, provider)
+    Steering {
+        shell,
+        provider,
+        judgement,
+        open,
+        ran,
+    }
 }
 
 /// The rows of `shell`'s screen, joined.
-fn drawn(shell: &mut Shell<'_>) -> String {
+fn drawn(shell: &Shell<'_>) -> String {
     let rows = shell.screen();
     let rows: Vec<_> = rows.iter().map(|row| row.trim()).collect();
     rows.join(" ")
@@ -89,19 +157,19 @@ fn a_refused_reply_says_that_the_turn_goes_on() {
     let mut boot = Boot::default();
     let journal = WaitingJournal::default();
     let turns = vec![text("Half a repo"), text("The whole report.")];
-    let (mut shell, provider) = refusing(&mut boot, &journal, 1, turns);
-    shell.prompt("Report.");
-    let screen = drawn(&mut shell);
+    let mut steering = steered(&mut boot, &journal, &[End::Refused], turns);
+    steering.shell.prompt("Report.");
+    let screen = drawn(&steering.shell);
     let notice = "safeguards stopped the response above · continuing once with that noted";
     let (above, below) = screen.split_once(notice).expect(&screen);
     assert!(above.contains("Half a repo"), "{screen}");
     assert!(below.contains("The whole report."), "{screen}");
-    assert_eq!(provider.requests().len(), 2);
+    assert_eq!(steering.provider.requests().len(), 2);
     // The next prompt's request holds what the Turn left, live and reopened.
     let reopened = journal::reopen(journal.records.lock().unwrap().clone());
     assert!(reopened.repairs.is_empty());
-    shell.prompt("Next.");
-    let sent = provider.requests()[2].messages.clone();
+    steering.shell.prompt("Next.");
+    let sent = steering.provider.requests()[2].messages.clone();
     assert_eq!(sent[..sent.len() - 1], reopened.history);
 }
 
@@ -110,9 +178,9 @@ fn a_second_refused_reply_shows_why_the_turn_failed() {
     let mut boot = Boot::default();
     let journal = WaitingJournal::default();
     let turns = vec![text("Half a repo"), text("Half again"), text("Here.")];
-    let (mut shell, provider) = refusing(&mut boot, &journal, 2, turns);
-    shell.prompt("Report.");
-    let screen = drawn(&mut shell);
+    let mut steering = steered(&mut boot, &journal, &[End::Refused; 2], turns);
+    steering.shell.prompt("Report.");
+    let screen = drawn(&steering.shell);
     assert!(
         screen.contains("safeguards flagged this message"),
         "{screen}"
@@ -121,7 +189,7 @@ fn a_second_refused_reply_shows_why_the_turn_failed() {
         screen.contains("Try rephrasing the request in a new session"),
         "{screen}"
     );
-    assert_eq!(provider.requests().len(), 2);
+    assert_eq!(steering.provider.requests().len(), 2);
     let records = journal.records.lock().unwrap().clone();
     assert!(
         matches!(records.last(), Some(Record::TurnError { text, .. })
@@ -130,7 +198,107 @@ fn a_second_refused_reply_shows_why_the_turn_failed() {
     );
     let reopened = journal::reopen(records);
     assert!(reopened.repairs.is_empty());
-    shell.prompt("Next.");
-    let sent = provider.requests()[2].messages.clone();
+    steering.shell.prompt("Next.");
+    let sent = steering.provider.requests()[2].messages.clone();
     assert_eq!(sent[..sent.len() - 1], reopened.history);
+}
+
+/// Esc after a withdrawn reply: its text was on the screen, but it is not taken for text of the
+/// reply interrupted.
+#[test]
+fn an_interruption_does_not_bring_a_withdrawn_reply_back() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let turns = vec![text("Now the report."), text("Half of it")];
+    let mut steering = steered(&mut boot, &journal, &[End::NoCall, End::Held], turns);
+    steering.shell.enter("Report.");
+    let screen = steering.sees("Half of it");
+    assert!(screen.contains("asking for the call again"), "{screen}");
+    assert!(screen.contains("Now the report."), "{screen}");
+    let history = steering.interrupted(&journal);
+    assert!(history.contains("Half of it"), "{history}");
+    assert!(!history.contains("Now the report."), "{history}");
+}
+
+/// Esc in a later reply of a Turn with a withdrawn one keeps the text that had arrived, as it does
+/// without one.
+#[test]
+fn an_interruption_keeps_the_text_after_a_withdrawn_reply() {
+    for withdrawn in [false, true] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let says = |words: &str, id: &str| {
+            let call = bash_call(id, &format!("echo {id}"), "Print a marker");
+            vec![Content::Text(words.into()), call]
+        };
+        let mut turns = vec![says("Alpha.", "a"), says("Beta.", "b"), text("Gamma")];
+        let mut ends = vec![End::Finished, End::Finished, End::Held];
+        if withdrawn {
+            turns.insert(1, text("Withdrawn."));
+            ends.insert(1, End::NoCall);
+        }
+        let mut steering = steered(&mut boot, &journal, &ends, turns);
+        steering.shell.enter("Report.");
+        steering.sees("Gamma");
+        let history = steering.interrupted(&journal);
+        assert!(history.contains("Gamma"), "{withdrawn}: {history}");
+        assert!(!history.contains("Withdrawn."), "{history}");
+    }
+}
+
+/// A call of a refused reply does not run, whole or cut, and no row says that it does while the
+/// next request is out: a whole one leaves the rows of a call that did not run, a cut one none.
+#[test]
+fn a_refused_replys_call_leaves_no_running_row() {
+    let whole = vec![
+        Content::Text("Now.".into()),
+        bash_call("t1", "echo secret", "Print a marker"),
+    ];
+    for (end, reply) in [(End::Refused, whole), (End::RefusedInCall, text("Now."))] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let turns = vec![reply, text("The report.")];
+        let mut steering = steered(&mut boot, &journal, &[end, End::Held], turns);
+        steering.shell.enter("Report.");
+        let screen = steering.sees("The report.");
+        assert!(!screen.contains("Running"), "{screen}");
+        let not_run = screen.contains("Did not run 1 call");
+        assert_eq!(not_run, end == End::Refused, "{screen}");
+        steering.open.store(true, Ordering::SeqCst);
+        steering.shell.wait(|shell| !shell.conversation.busy());
+        assert!(steering.ran.lock().unwrap().is_empty());
+        assert_eq!(steering.provider.requests().len(), 2);
+    }
+}
+
+/// A tick of a dynamic /loop that failed this way keeps its loop, as one whose request failed.
+#[test]
+fn a_loop_goes_on_after_a_tick_refused_twice() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let input = serde_json::json!({
+        "delaySeconds": 60, "reason": "Watching.", "prompt": "check the build"
+    });
+    let wake = Content::ToolUse(ToolUse {
+        id: "wake".into(),
+        name: "ScheduleWakeup".into(),
+        input: input.as_object().unwrap().clone(),
+    });
+    let turns = vec![
+        vec![wake],
+        text("Scheduled."),
+        text("Half"),
+        text("Half again"),
+    ];
+    let ends = [End::Finished, End::Finished, End::Refused, End::Refused];
+    let mut steering = steered(&mut boot, &journal, &ends, turns);
+    steering.shell.prompt("Watch the build.");
+    crate::application::tools::judged(&steering.judgement).due_wake_ups();
+    steering.shell.tick(Instant::now());
+    let provider = steering.provider.clone();
+    steering
+        .shell
+        .wait(|shell| provider.requests().len() == 4 && !shell.conversation.busy());
+    let left = crate::application::tools::judged(&steering.judgement).cancel_wake_ups();
+    assert_eq!(left, 1);
 }

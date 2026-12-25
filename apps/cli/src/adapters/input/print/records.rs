@@ -883,8 +883,13 @@ impl Records {
                 notification["summary"] = json!(reason);
                 // A failed request's failure is the Provider's error alone
                 // (fixtures/background/failed-subagent-request.json, comparatorPrint.taskEnd).
-                let message = reason.strip_prefix(agent::TERMINATED).unwrap_or(reason);
-                notification["failure"] = json!({"message":message});
+                let message = match reason.starts_with(agent::TERMINATED) {
+                    true => agent::provider_error(reason),
+                    false => Some(reason.as_str()),
+                };
+                if let Some(message) = message {
+                    notification["failure"] = json!({"message":message});
+                }
             }
             None => {
                 notification["summary"] = json!(summary);
@@ -1170,7 +1175,7 @@ impl Records {
                 };
                 // Its meta names the Provider's error as the remedy, without the details the
                 // comparator adds, which Ryuzi has no source for.
-                let meta = match result.content.strip_prefix(agent::TERMINATED) {
+                let meta = match agent::provider_error(&result.content) {
                     Some(message) if shell.is_none() => {
                         let remedy =
                             object(&[("kind", string("api_error")), ("message", string(message))]);

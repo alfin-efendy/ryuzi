@@ -1018,8 +1018,8 @@ impl<'a> Stream<'a> {
             model: model.to_owned(),
             content: self.content,
             text: self.text,
+            refused: self.stop_reason.as_deref() == Some(stop_reason("content_filter")),
             stop_reason: self.stop_reason,
-            refused: false,
             usage: self.usage,
             timeline: Timeline {
                 sent: self.sent,
@@ -1178,6 +1178,19 @@ mod tests {
             ("other", "other"),
         ] {
             assert_eq!(stop_reason(finish), stop);
+        }
+    }
+
+    /// The Provider's content filter is its safety check: the Turn goes on from the reply it cut.
+    #[test]
+    fn a_filtered_reply_is_refused() {
+        for (finish, refused) in [("content_filter", true), ("stop", false)] {
+            let events = [
+                chunk(r#""content":"Half""#, "null"),
+                chunk("", &format!("\"{finish}\"")),
+            ];
+            let reply = read(wire(&events), &mut |_| {}).unwrap();
+            assert_eq!((reply.refused, reply.text.as_str()), (refused, "Half"));
         }
     }
 

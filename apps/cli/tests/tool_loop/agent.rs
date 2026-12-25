@@ -693,6 +693,10 @@ fn a_background_sub_agent_refused_twice_is_told_as_failed() {
         reason.contains("Opus 5.5's safeguards flagged this message"),
         "{reason}"
     );
+    // The advice is for the Model that reads the notification, not a part of the reason.
+    let advice = "The Provider's safety check ended this agent.";
+    assert!(!reason.contains(advice), "{reason}");
+    assert!(prompt.contains(&format!("<note>{advice}")), "{prompt}");
     assert_eq!(run.requests.len(), 5);
 }
 

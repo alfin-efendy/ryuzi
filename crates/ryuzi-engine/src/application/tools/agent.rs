@@ -498,11 +498,20 @@ const NOTE_ENDED: &str = "The user has not seen what it wrote.";
 /// the notification's summary (fixtures/background/failed-subagent-request.json).
 pub const TERMINATED: &str = "Agent terminated early due to an API error: ";
 /// What follows the reason of a sub-agent whose replies the Provider's safety check stopped, for
-/// the conversation that called it: Ryuzi's own words for the comparator's advice (ADR 0025,
+/// the Model that called it alone: Ryuzi's own words for the comparator's advice (ADR 0025,
 /// fixtures/print/unfinished-reply.json, sub-refusal-thinking-4).
 const LEFT_TO_USER: &str = "\n\nThe Provider's safety check ended this agent. Tell the user what \
                             the message above says. Do not take over the agent's task yourself: \
                             the same check applies to this conversation.";
+
+/// The Provider's error in `reason`, why a sub-agent ended or its call's error result, without
+/// the advice after it. None where no failed request ended it, a reply without its tool call
+/// among them (fixtures/print/unfinished-reply.json, sub-tooluse-thinking-4).
+pub fn provider_error(reason: &str) -> Option<&str> {
+    let error = reason.strip_prefix(TERMINATED)?;
+    let error = error.strip_suffix(LEFT_TO_USER).unwrap_or(error);
+    (error != failure::unfinished(Unfinished::NoCall, "")).then_some(error)
+}
 
 /// The calls counted by their run_in_background member (true, false, left out), the sub-agents
 /// launched in the background, and how the sub-agents that ended did.
@@ -1139,11 +1148,12 @@ pub struct Subagent {
 
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
 /// number of its answered calls; without one, for this reason; ended by a failed request, with
-/// the comparator's reason ([`TERMINATED`]); or stopped by a refused call or an interrupt.
+/// the comparator's reason ([`TERMINATED`]) and what the calling Model is told after it; or
+/// stopped by a refused call or an interrupt.
 enum Ended {
     Completed(String, u64, usize),
     Failed(String),
-    Terminated(String),
+    Terminated(String, &'static str),
     Stopped,
 }
 
@@ -1908,13 +1918,14 @@ pub(super) fn launch_record(
 /// sub-agent its final message, when it has one, and its usage
 /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent,
 /// notificationPrompt). The summary and the final message are written with entities
-/// ([`monitor::escape`]; chunk-60gqakxs.js, `gno`). With it, the summary as it reads.
+/// ([`monitor::escape`]; chunk-60gqakxs.js, `gno`). A failed one's `advice` is a note of its
+/// own. With it, the summary as it reads.
 fn notice(
     id: &str,
     call: &str,
     file: &Path,
     description: &str,
-    end: &Result<Final, String>,
+    (end, advice): (&Result<Final, String>, &str),
     kept: Option<&(PathBuf, String)>,
     resumable: bool,
 ) -> (String, String) {
@@ -1947,11 +1958,15 @@ fn notice(
                 after,
             )
         }
-        Err(reason) => (
-            "failed",
-            format!("Agent \"{description}\" failed: {reason}"),
-            vec![note],
-        ),
+        Err(reason) => {
+            let advice = Some(advice.trim_start()).filter(|advice| !advice.is_empty());
+            let advice = advice.map(|advice| format!("<note>{advice}</note>"));
+            (
+                "failed",
+                format!("Agent \"{description}\" failed: {reason}"),
+                std::iter::once(note).chain(advice).collect(),
+            )
+        }
     };
     let shown = monitor::escape(&summary);
     let notice = bash::notice(NOTICE, id, call, file, status, &shown, &after);
@@ -2705,7 +2720,7 @@ fn settle<E: Effects>(
         verify,
     } = checkout?;
     let mut warn = |detail: String| {
-        if let Ok(Ended::Completed(text, ..) | Ended::Failed(text) | Ended::Terminated(text)) =
+        if let Ok(Ended::Completed(text, ..) | Ended::Failed(text) | Ended::Terminated(text, _)) =
             ended
         {
             text.push_str(&format!("\nWorktree cleanup: {detail}"));
@@ -2866,7 +2881,7 @@ fn drive<E: Effects>(
     let mut rounds = 0;
     let mut calls = prior;
     let mut last = Usage::default();
-    let mut terminated = false;
+    let mut terminated = None;
     let mut messages = match (&child.resumed, &child.fork) {
         (Some(resumed), _) => resumed.messages.clone(),
         (None, Some((messages, _))) => messages.clone(),
@@ -2886,6 +2901,7 @@ fn drive<E: Effects>(
     let structured = actions.structured_agent_turn();
     let answered =
         || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
+    let mut refused = 0;
     let result = loop {
         let result = run_with_hooks(
             actions,
@@ -2947,7 +2963,7 @@ fn drive<E: Effects>(
                     // foreground call returns an error result, and a background agent sends its
                     // failure notification (fixtures/background/failed-subagent-request.json).
                     _ if conversation => {
-                        terminated = true;
+                        terminated = Some("");
                         let shell = entrypoint == Entrypoint::Shell;
                         let reason = failure::reason_in(&error, shell);
                         TurnError::Failed(format!("{TERMINATED}{reason}"))
@@ -3001,6 +3017,7 @@ fn drive<E: Effects>(
             cancel,
             record,
             before,
+            &mut refused,
         );
         // Replies that stopped before they were finished end the sub-agent as a failed request
         // does, not as one with nothing to say.
@@ -3008,13 +3025,12 @@ fn drive<E: Effects>(
             let Some(why) = turn.unfinished else {
                 return Ok(turn);
             };
-            terminated = true;
-            let reason = failure::unfinished(why, &turn.reply.model);
-            let advice = match why {
+            terminated = Some(match why {
                 Unfinished::Refused => LEFT_TO_USER,
                 Unfinished::NoCall => "",
-            };
-            Err(TurnError::Failed(format!("{TERMINATED}{reason}{advice}")))
+            });
+            let reason = failure::unfinished(why, &turn.reply.model);
+            Err(TurnError::Failed(format!("{TERMINATED}{reason}")))
         });
         // A teammate tells the lead how its Turn ended and waits for mail: its next Turn has
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
@@ -3035,6 +3051,7 @@ fn drive<E: Effects>(
                 break Err(TurnError::Interrupted);
             };
             messages.push(Message::User(prompt));
+            refused = 0;
             continue;
         }
         // One that ends with text before an accepted call is reminded once, and goes on
@@ -3138,8 +3155,8 @@ fn drive<E: Effects>(
         Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
             actions.agents.stats.failed += counted;
             Ok(match terminated {
-                true => Ended::Terminated(reason),
-                false => Ended::Failed(reason),
+                Some(advice) => Ended::Terminated(reason, advice),
+                None => Ended::Failed(reason),
             })
         }
         Err(error) => Err(error),
@@ -3387,7 +3404,7 @@ pub(super) fn run_with_questions<E: Effects>(
     let kept = settle(actions, &child.turn.id, made, &mut ended);
     let ended = ended?;
     let status = match &ended {
-        Ended::Failed(_) | Ended::Terminated(_) => Status::Failed,
+        Ended::Failed(_) | Ended::Terminated(..) => Status::Failed,
         Ended::Completed(..) | Ended::Stopped => Status::Completed,
     };
     let end = match &ended {
@@ -3398,7 +3415,7 @@ pub(super) fn run_with_questions<E: Effects>(
             tool_uses: *calls,
             duration_ms: child.started.elapsed().as_millis() as u64,
         })),
-        Ended::Failed(reason) | Ended::Terminated(reason) => Some(Err(reason.clone())),
+        Ended::Failed(reason) | Ended::Terminated(reason, _) => Some(Err(reason.clone())),
     };
     if let (Some(mut task), Some(end)) = (delegated, end) {
         if let Some(launched) = &mut task.launched {
@@ -3422,7 +3439,9 @@ pub(super) fn run_with_questions<E: Effects>(
             format!("The sub-agent ended without a final message: {reason}"),
             Some(true),
         ),
-        Ended::Terminated(reason) => ToolResult::ran(&call.id, reason, Some(true)),
+        Ended::Terminated(reason, advice) => {
+            ToolResult::ran(&call.id, format!("{reason}{advice}"), Some(true))
+        }
     };
     // Kept for a message to resume it, hidden from the listings until then
     // (agent-resume-print.json, p-fg).
@@ -3525,6 +3544,10 @@ fn run_launched<E: Effects>(
             }
         };
         let child = &queued.child;
+        let advice = match &ended {
+            Ok(Ended::Terminated(_, advice)) => *advice,
+            _ => "",
+        };
         let end = match ended {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,
@@ -3532,7 +3555,7 @@ fn run_launched<E: Effects>(
                 tool_uses: calls,
                 duration_ms: child.started.elapsed().as_millis() as u64,
             }),
-            Ok(Ended::Failed(reason) | Ended::Terminated(reason)) => Err(reason),
+            Ok(Ended::Failed(reason) | Ended::Terminated(reason, _)) => Err(reason),
             Ok(Ended::Stopped) | Err(_) => {
                 // Stopped, it is kept too (agent-resume-print.json, p-stopped).
                 retain(queued, run, true, kept, apart);
@@ -3552,7 +3575,7 @@ fn run_launched<E: Effects>(
             call,
             &queued.file,
             &queued.description,
-            &end,
+            (&end, advice),
             kept.as_ref(),
             child.continuable,
         );
@@ -3802,7 +3825,7 @@ mod tests {
             "toolu_1",
             file,
             "Say \"it\" & go",
-            &report("1 < 2\nend"),
+            (&report("1 < 2\nend"), ""),
             None,
             true,
         );
@@ -3824,7 +3847,15 @@ mod tests {
             bash::summary_of(&bash::notification(&told)),
             Some(monitor::escape(&summary).as_str())
         );
-        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), None, true);
+        let (told, _) = notice(
+            "a1",
+            "toolu_1",
+            file,
+            "Say it",
+            (&report(""), ""),
+            None,
+            true,
+        );
         assert!(!told.contains("<result>"), "{told}");
         assert!(
             told.contains("</note>\n<usage><subagent_tokens>17"),
@@ -3841,7 +3872,7 @@ mod tests {
             "toolu_1",
             file,
             "Say it",
-            &report(""),
+            (&report(""), ""),
             Some(&kept),
             true,
         );
@@ -3859,7 +3890,7 @@ mod tests {
     fn a_notice_tells_a_failed_sub_agent_with_its_reason_alone() {
         let file = Path::new(r"D:\t\a1.output");
         let end = Err("Error: Reached max turns (2)".to_owned());
-        let (told, summary) = notice("a1", "toolu_1", file, "Say it", &end, None, true);
+        let (told, summary) = notice("a1", "toolu_1", file, "Say it", (&end, ""), None, true);
         assert_eq!(
             summary,
             "Agent \"Say it\" failed: Error: Reached max turns (2)"

@@ -123,6 +123,7 @@ impl Conversation {
                     let received = running.events.try_recv();
                     // The prompt's hooks let it through and the journal has it.
                     if matches!(received, Ok(driver::Event::Requesting)) {
+                        running.earlier = running.reply.len();
                         self.job_reports.turn_sent(self.job.as_deref(), running);
                         if let Some((route, prompt)) = running.unasked_title.take() {
                             self.titles.ask_on(route, &prompt);
@@ -489,11 +490,12 @@ impl Conversation {
         let report = running.report.take();
         self.running = None;
         let done = ended.as_ref().ok().and_then(Option::as_ref);
-        if let Some(turn) = done.filter(|turn| !stopped && turn.unfinished.is_none()) {
+        let unfinished = done.is_some_and(|turn| turn.unfinished.is_some());
+        if let Some(turn) = done.filter(|_| !stopped && !unfinished) {
             self.report_turn(report, turn);
         }
         if let Some(prompt) = woken {
-            self.keep_loop(&prompt, request_failed);
+            self.keep_loop(&prompt, request_failed || unfinished);
         }
         // The first reply may have ended the Turn: the open request keeps the shell polling.
         self.titles.send_awaited();

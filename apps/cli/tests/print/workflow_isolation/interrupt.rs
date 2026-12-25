@@ -147,6 +147,7 @@ fn session(root: &Path) {
         &Cancel::default(),
         &mut |_, _| Ok(()),
         &mut |_, _, _| None,
+        &mut 0,
     )
     .unwrap();
     assert_eq!(round, 3);

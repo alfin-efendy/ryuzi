@@ -675,12 +675,12 @@ impl Anthropic {
                     }
                     return Err(error);
                 }
+                let mut stream = Stream::new(sent, model, request_id);
+                stream.search = request.search.map(|_| SearchResults::default());
+                stream.tools = request.tools.to_vec();
+                stream.tool_names = tool_names.clone();
                 match streaming {
                     Streaming::On => {
-                        let mut stream = Stream::new(sent, model, request_id);
-                        stream.search = request.search.map(|_| SearchResults::default());
-                        stream.tools = request.tools.to_vec();
-                        stream.tool_names = tool_names.clone();
                         let result = read_events(response.body(), |data| {
                             if interrupt.is_set() {
                                 return Err(TurnError::Interrupted);
@@ -703,15 +703,7 @@ impl Anthropic {
                         stream.finish(model)
                     }
                     Streaming::Off => {
-                        let reply = unstreamed(
-                            response.body(),
-                            sent,
-                            model,
-                            request_id,
-                            request.search.is_some(),
-                            delta,
-                            event,
-                        );
+                        let reply = unstreamed(response.body(), model, stream, delta, event);
                         if limit.expired() {
                             return Err(TurnError::Unreachable(Connection::Other(
                                 TIMED_OUT.into(),

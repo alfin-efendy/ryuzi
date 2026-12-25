@@ -54,6 +54,8 @@ pub(super) struct Running {
     /// The text of the block being received, and of the reply's visible blocks.
     pub(super) block: String,
     pub(super) reply: String,
+    /// How much of `reply` came before the request now out.
+    pub(super) earlier: usize,
     /// The prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
     pub(super) waiting: Option<Panel>,
@@ -394,6 +396,16 @@ impl Running {
                 hook,
             } => self.answered(&id, &report, (&content, hook), failed, transcript, usage),
             Event::Notice(text) => transcript.push(Entry::Notice(text)),
+            Event::GoingOn(why, notice) => {
+                self.end_block(transcript, context.model, context.preferences);
+                // The rest of a call it cut does not come.
+                self.call.take_if(|call| call.phase == Phase::Streaming);
+                // A withdrawn reply stays on the screen alone ([`Unfinished::kept`]).
+                if why == Unfinished::NoCall {
+                    self.reply.truncate(self.earlier);
+                }
+                transcript.push(Entry::Notice(notice));
+            }
             Event::Loaded(id, files) => {
                 if let Some(call) = self.select(&id, transcript) {
                     call.loaded.extend(files);

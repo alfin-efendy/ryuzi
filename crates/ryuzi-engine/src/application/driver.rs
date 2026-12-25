@@ -1339,6 +1339,8 @@ fn run<E: Effects>(
             let before_last = RefCell::new(Usage::default());
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
+            // The calls of the batch whose summary was asked for last.
+            let mut summarized = Vec::new();
             let reminders = outgoing.request.context.reminders.len();
             let exceeded = |limit: Usd| format!("Error: Exceeded USD budget ({limit})");
             let limits = Limits {
@@ -1527,7 +1529,9 @@ fn run<E: Effects>(
                                 .tool_use_summaries
                                 .then(|| summary::last_batch(added))
                                 .flatten()
+                                .filter(|batch| batch.ids != summarized)
                                 .and_then(|batch| {
+                                    summarized.clone_from(&batch.ids);
                                     let helper =
                                         outgoing.helper_for("tool-use-summary", &batch.prompt)?;
                                     let reply = helper.send(&ended).ok()?;
@@ -1573,6 +1577,10 @@ fn run<E: Effects>(
                             if let Some(limit) = charged {
                                 // Keep the reply's blocks, but never run or record a tool result
                                 // for an exhausted round (fixtures/print/max-budget-usd.json).
+                                let mut reply = reply;
+                                if let Some(why) = reply.unfinished() {
+                                    reply.content = why.kept(reply.content);
+                                }
                                 let reply = match partial.take() {
                                     Some(previous) => previous.followed_by(reply),
                                     None => reply,
@@ -2019,13 +2027,18 @@ fn tool_rounds<E: Effects>(
     // Drop launches from an unfinished Turn only once, before any Stop continuations.
     actions.agents.discard_launches();
     let mut ending = None;
+    let mut refused = 0;
     loop {
+        let mut gone_on = 0;
         let turn = tools::run_with_hooks(
             actions,
             messages,
             send,
             ask,
-            observe,
+            &mut |step, meta| {
+                gone_on += u64::from(matches!(step, Step::GoingOn(..)));
+                observe(step, meta);
+            },
             cancel,
             record,
             &mut |call, mode, child| {
@@ -2039,12 +2052,15 @@ fn tool_rounds<E: Effects>(
                 }
                 Some(verdict)
             },
+            &mut refused,
         );
         let mut turn = match turn {
             Ok(turn) => turn,
             Err(error) => return Err((error, messages.split_off(prompted))),
         };
-        let tool_round = turn.reply.requests > 1;
+        // A reply the Turn went on from is no tool round: it leaves the blocks consecutive
+        // (fixtures/print/unfinished-reply.json, stop-text-tooluse).
+        let tool_round = turn.reply.requests > 1 + gone_on;
         if let Some(previous) = total.take() {
             turn.reply = previous.followed_by(turn.reply);
         }

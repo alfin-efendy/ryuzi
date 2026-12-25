@@ -268,6 +268,7 @@ fn print_modes_session_offers_no_question_tool_and_refuses_an_asking_bash_call()
                 ..Default::default()
             })
         },
+        &mut 0,
     )
     .unwrap();
     let path = Path::new(WORKSPACE).join(".ryuzi").join("settings.json");
@@ -849,6 +850,7 @@ fn the_shells_session_offers_the_question_tools_and_asks_about_an_asking_bash_ca
         &Cancel::default(),
         &mut |_, _| Ok(()),
         &mut |_, _, _| None,
+        &mut 0,
     )
     .unwrap();
     assert_eq!(asked, [("Bash".to_owned(), true)]);
@@ -1403,6 +1405,7 @@ fn search_records() -> Vec<Record> {
             Ok(())
         },
         &mut |_, _, _| None,
+        &mut 0,
     )
     .unwrap();
     assert!(judged(&actions.judgement())

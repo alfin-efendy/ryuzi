@@ -7,6 +7,8 @@
 use super::*;
 
 const FIXTURE: &str = "print/unfinished-reply.json";
+/// The settings of the recorded cases with a Stop hook.
+const STOP_HOOK: &str = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash .claude/hooks/stop.sh"}]}]}}"#;
 
 /// Runs the recorded case `name` with its argv and replies, and gives the run with what the
 /// recording expects of it.
@@ -35,6 +37,15 @@ fn run(name: &str) -> (Run, Json) {
     }
     let mock = MockProvider::start_with(dirs.harness(), &args);
     let mut command = dirs.command(&case["argv"].strings());
+    if let Some(hook) = case.get("stopHook") {
+        let hooks = dirs.dir("workspace").join(".claude/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("stop.sh"), hook.str()).unwrap();
+        std::fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        std::fs::write(dirs.dir("config").join("settings.json"), STOP_HOOK).unwrap();
+        let cap = case["env"]["CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"].str();
+        command.env("RYUZI_STOP_HOOK_BLOCK_CAP", cap);
+    }
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
@@ -57,13 +68,15 @@ fn reworded(text: &str) -> String {
 
 /// The blocks of one message as (type, words), a tool call's ID and a result's among them. A
 /// text comes without a line break at its end: the comparator adds one to a note that another
-/// note follows, where Ryuzi sends each note as the journal keeps it.
+/// note follows, where Ryuzi sends each note as the journal keeps it. A Stop hook's reminder is
+/// named as in the recording.
 fn blocks(message: &Json) -> Vec<(String, String)> {
     let content = &message["content"];
     let Json::Array(blocks) = content else {
         return vec![("text".to_owned(), content.str().to_owned())];
     };
     let words = |block: &Json| match block["type"].str() {
+        "text" if block["text"].str().contains("Stop hook feedback:") => "{stopFeedback}".into(),
         "text" => block["text"].str().trim_end_matches('\n').to_owned(),
         "tool_use" => format!("{} {}", block["id"].str(), block["name"].str()),
         "tool_result" => {
@@ -103,7 +116,15 @@ fn without_reports(said: Said) -> Said {
         .collect()
 }
 
-/// Compares every request of the run with the recorded one, and the run's end.
+/// The records of the run's stream-json output.
+fn records(run: &Run) -> Vec<Json> {
+    let stdout = String::from_utf8_lossy(&run.output.stdout);
+    stdout.lines().map(Json::parse).collect()
+}
+
+/// Compares every request of the run with the recorded one, and the run's end. The request the
+/// Turn failed with also gives the names of its error, in the result and in the record before it.
+/// That record's own stop reason is f05-turns-and-streaming/23's.
 fn assert_as_recorded(name: &str) -> Run {
     let (run, expected) = run(name);
     let stdout = String::from_utf8_lossy(&run.output.stdout).into_owned();
@@ -123,9 +144,30 @@ fn assert_as_recorded(name: &str) -> Run {
     let result = Json::parse(stdout.lines().last().unwrap());
     let wanted = &expected["result"];
     assert_eq!(result["type"].str(), "result", "{name}");
-    for key in ["subtype", "is_error", "num_turns"] {
+    // Ryuzi's Turn that the cap on Stop blocks ended has its last reply as the result, and does
+    // not count the last block, as before.
+    let capped = wanted["result"].str().is_empty();
+    for key in ["subtype", "is_error", "terminal_reason"] {
         assert_eq!(result[key], wanted[key], "{name}: {key}");
     }
+    if wanted["is_error"].bool() {
+        assert_eq!(result["stop_reason"], wanted["stop_reason"], "{name}");
+        assert_eq!(result.get("api_error"), wanted.get("api_error"), "{name}");
+        let error = |record: &Json| {
+            let names = ["error", "api_error", "is_api_error_message"];
+            names.map(|key| record.get(key).cloned())
+        };
+        let synthetic = records(&run).into_iter().find(|record| {
+            record["type"].str() == "assistant" && record["message"]["model"].str() == "<synthetic>"
+        });
+        let recorded = expected["records"].array().iter();
+        let recorded = recorded.rev().find(|record| record.get("model").is_some());
+        assert_eq!(synthetic.as_ref().map(error), recorded.map(error), "{name}");
+    }
+    if capped {
+        return run;
+    }
+    assert_eq!(result["num_turns"], wanted["num_turns"], "{name}");
     assert_eq!(
         result["result"].str(),
         reworded(wanted["result"].str()),
@@ -167,8 +209,25 @@ fn a_second_refusal_ends_the_turn() {
     }
 }
 
+/// Both hold with a Stop hook that blocks: its blocks do not start the refusals again, and a reply
+/// the Turn went on from does not start the count of consecutive blocks again.
+#[test]
+fn a_turn_that_went_on_stays_bounded_with_a_stop_hook() {
+    for name in [
+        "stop-control",
+        "stop-refusal",
+        "stop-text-refusal",
+        "stop-tooluse",
+        "stop-text-tooluse",
+    ] {
+        assert_as_recorded(name);
+    }
+}
+
 /// A call that was whole when its reply was refused stays with a result. The comparator had
-/// started it; Ryuzi starts no call before its reply ends, so its result says it did not run.
+/// started it; Ryuzi starts no call before its reply ends, so its result says it did not run. The
+/// client is told of the result as well. The comparator counts that result as a turn of its own
+/// (num_turns 4), which Ryuzi does not.
 #[test]
 fn a_refused_replys_whole_call_does_not_run() {
     let (run, expected) = run("main-refusal-text-call-1");
@@ -185,6 +244,10 @@ fn a_refused_replys_whole_call_does_not_run() {
     assert_eq!(kind, "text");
     assert!(note.contains("stopped by a safety classifier"), "{note}");
     assert!(!note.contains("Exception"), "{note}");
+    let told = records(&run);
+    let told = told.iter().filter(|record| record["type"].str() == "user");
+    let told: Vec<_> = told.map(|record| blocks(&record["message"])).collect();
+    assert!(told.iter().any(|blocks| blocks[0].1 == not_run), "{told:?}");
     assert_eq!(run.output.status.code(), Some(0));
 }
 
@@ -211,6 +274,20 @@ fn a_reply_that_paused_or_gave_no_reason_ends_the_turn() {
     }
 }
 
+/// The Provider's errors that the records of a run's failed sub-agent name: as its task's failure
+/// and as the remedy of its Agent call.
+fn provider_errors(records: &[Json]) -> Vec<&Json> {
+    let failures = records.iter().filter_map(|record| record.get("failure"));
+    let metas = records
+        .iter()
+        .filter_map(|record| record.get("tool_result_meta"));
+    let remedies = metas.filter_map(|meta| meta.array()[0].get("remedy"));
+    failures
+        .chain(remedies)
+        .map(|error| &error["message"])
+        .collect()
+}
+
 /// In a sub-agent the same holds: it goes on, and when it cannot, its call failed.
 #[test]
 fn a_sub_agent_goes_on_or_fails() {
@@ -223,13 +300,15 @@ fn a_sub_agent_goes_on_or_fails() {
     ] {
         assert_as_recorded(name);
     }
-    let lost = agent_error(&assert_as_recorded("sub-tooluse-thinking-4"));
+    let run = assert_as_recorded("sub-tooluse-thinking-4");
     assert_eq!(
-        lost,
+        agent_error(&run),
         "Agent terminated early due to an API error: The model's tool call could not be parsed \
          (retry also failed)."
     );
-    let refused = agent_error(&assert_as_recorded("sub-refusal-thinking-4"));
+    assert_eq!(provider_errors(&records(&run)), Vec::<&Json>::new());
+    let run = assert_as_recorded("sub-refusal-thinking-4");
+    let refused = agent_error(&run);
     let opening = "Agent terminated early due to an API error: API Error: Opus 5.5's safeguards \
                    flagged this message";
     assert!(refused.starts_with(opening), "{refused}");
@@ -238,4 +317,20 @@ fn a_sub_agent_goes_on_or_fails() {
     for fact in ["user", "Do not", "this conversation"] {
         assert!(advice.contains(fact), "{advice}");
     }
+    // It is for the Model: the records name the error without it.
+    let fixture = common::fixture(FIXTURE);
+    let (_, error) = refused.split_once("API error: ").unwrap();
+    let error = error.strip_suffix(&format!("\n\n{advice}")).unwrap();
+    assert_eq!(
+        error,
+        reworded(fixture["cases"].find("failure")["message"].str())
+    );
+    let records = records(&run);
+    let named: Vec<_> = provider_errors(&records).iter().map(|e| e.str()).collect();
+    assert_eq!(named, [error, error]);
+    let updated = records
+        .iter()
+        .find_map(|record| record.get("patch")?.get("error"));
+    let reason = updated.unwrap().str();
+    assert_eq!(reason.split_once("API error: ").unwrap().1, error);
 }
