@@ -357,8 +357,9 @@ const WORKING: &str = "Working…";
 /// As [`exit_by_ctrl_c_twice`], after a wait, labelled `idle`, until no Turn runs: for a launch
 /// whose last Turn may still run, such as the one a background sub-agent's notification starts. A
 /// Ctrl+C read while a Turn runs stops that Turn and does not arm the exit, so a pair written then
-/// ends nothing (fixtures/terminal/ctrlc-during-turn-120x40.json, ctrlc-turn-quick). Background
-/// sub-agents may still run: the pair at the idle prompt stops them and exits.
+/// ends nothing (fixtures/terminal/ctrlc-during-turn-120x40.json, ctrlc-turn-quick). A sub-agent
+/// that still runs can end between this wait and the pair, which then meets the Turn of its
+/// notification: wait for that Turn's reply before these steps.
 pub fn exit_when_idle() -> [Step; 5] {
     let [pair, first, again, exit] = exit_by_ctrl_c_twice();
     [wait_gone("idle", WORKING), pair, first, again, exit]
