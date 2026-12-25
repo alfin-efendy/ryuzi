@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
+use crate::common::mock::{text_script, MockProvider};
 use crate::common::plugin::ryuzi_names;
 use crate::common::FreshDirs;
 
@@ -374,9 +375,49 @@ impl<'a> Run<'a> {
                     .iter()
                     .map(|word| self.placed(word.as_str().unwrap(), false))
                     .collect();
-                self.said(self.command(&argv).output().unwrap())
+                match argv[0] == "-p" {
+                    true => self.print(&argv, text(launch, "stdoutUtf8").trim_end()),
+                    false => self.said(self.command(&argv).output().unwrap()),
+                }
             })
             .collect()
+    }
+
+    /// A print run against the mock Provider, which replies `reply`. In a `-long` case the
+    /// automatic update begins at once and the reply is held until it is through; in the others it
+    /// waits as long as it ever does.
+    fn print(&self, argv: &[String], reply: &str) -> (String, String, i64) {
+        let harness = self.dirs.harness();
+        let queue = harness.join("reply.jsonl");
+        fs::write(&queue, text_script("msg_done", reply)).unwrap();
+        let long = text(self.case, "name").ends_with("-long");
+        let mut args = vec!["--queue-events", queue.to_str().unwrap()];
+        args.extend(long.then_some("--manual-ticks"));
+        let mock = MockProvider::start_with(harness, &args);
+        let mut command = self.command(argv);
+        command
+            .env("ANTHROPIC_API_KEY", "sk-ant-dummy")
+            .env("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env(
+                "RYUZI_TEST_PLUGIN_UPDATE_DELAY_MS",
+                if long { "0" } else { "600000" },
+            );
+        let child = command.spawn().unwrap();
+        if long {
+            let forced = self.case["env"].get("FORCE_AUTOUPDATE_PLUGINS").is_some();
+            let old = self.path("profile/plugins/cache/c10-market/c10-plugin/1.0.0/.orphaned_at");
+            // The mark on the old copy is the last thing the pass writes. Without the variable
+            // nothing tells that it did not begin; the forced one is through in less than this.
+            let end = Instant::now() + Duration::from_secs(if forced { 30 } else { 4 });
+            while !old.is_file() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(20));
+            }
+            mock.tick(100);
+        }
+        let said = self.said(child.wait_with_output().unwrap());
+        mock.finish();
+        said
     }
 
     pub fn said(&self, output: Output) -> (String, String, i64) {
@@ -414,6 +455,13 @@ impl<'a> Run<'a> {
         outcome.ssh = read("ssh-asked.log").lines().map(str::to_owned).collect();
         if let Some(web) = &self.web {
             outcome.requests = web.asked.lock().unwrap().clone();
+        }
+        if text(self.case, "name").starts_with("auto-") {
+            // The recording leaves out the files of the print runs' Sessions.
+            let kept = |file: &str| {
+                file.starts_with("profile/plugins/") || file == "profile/settings.json"
+            };
+            outcome.files.retain(|file, _| kept(file));
         }
         outcome
     }

@@ -192,6 +192,7 @@ fn assert_cases(file: &str, count: usize, chosen: impl Fn(&str) -> bool) {
 
 const GIT: &str = "plugin-marketplace-git-sources-print.json";
 const FILES: &str = "plugin-marketplace-url-and-file-sources-print.json";
+const AUTO: &str = "plugin-autoupdate-print.json";
 const MANAGE: &str = "plugin-marketplace-list-remove-update-print.json";
 
 /// Which test compares the git recording's case `name`.
@@ -301,6 +302,14 @@ fn remove_takes_a_marketplace_and_its_plugins() {
 fn update_refreshes_one_marketplace_or_all() {
     let keeps = |name: &str| name.contains("keep");
     assert_cases(MANAGE, 23, |name| name.contains("update") && !keeps(name));
+}
+
+/// The pass that updates plugins by itself waits up to ten minutes and ends with the run: the two
+/// short runs end before it, and the two long ones, whose reply is held until it is through, differ
+/// by `FORCE_AUTOUPDATE_PLUGINS` alone.
+#[test]
+fn force_autoupdate_plugins_updates_a_plugin_when_updates_are_off() {
+    assert_cases(AUTO, 4, |_| true);
 }
 
 #[test]

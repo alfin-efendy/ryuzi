@@ -8,6 +8,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
@@ -633,30 +636,80 @@ fn take(entries: &mut Map<String, Value>, goes: impl Fn(&str, &Value) -> bool) -
     entries.len() != before
 }
 
-/// Whether plugins may update by themselves: always with `FORCE_AUTOUPDATE_PLUGINS`, else unless
-/// `DISABLE_AUTOUPDATER` is set.
-pub fn updates_automatically() -> bool {
-    is_on("FORCE_AUTOUPDATE_PLUGINS") || !is_on("DISABLE_AUTOUPDATER")
+/// The automatic pass of a run, while it waits or works. Dropping it ends it, with its git, before
+/// the run ends: what it was fetching leaves nothing behind.
+pub struct AutomaticUpdates {
+    stop: Interrupt,
+    ending: Option<mpsc::Sender<()>>,
+    pass: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for AutomaticUpdates {
+    fn drop(&mut self) {
+        self.stop.set();
+        self.ending.take();
+        if let Some(pass) = self.pass.take() {
+            let _ = pass.join();
+        }
+    }
+}
+
+/// The longest wait before the automatic pass, so that runs started together do not all ask at
+/// once.
+const LONGEST_DELAY_MS: u32 = 10 * 60 * 1000;
+
+/// Begins the automatic pass beside a run, after a random time of up to ten minutes; a shorter run
+/// ends without it. `None` when plugins do not update by themselves: they do with
+/// `FORCE_AUTOUPDATE_PLUGINS`, and else unless `DISABLE_AUTOUPDATER` is set
+/// (fixtures/extensions/plugin-autoupdate-print.json).
+pub fn update_in_background() -> Option<AutomaticUpdates> {
+    if !is_on("FORCE_AUTOUPDATE_PLUGINS") && is_on("DISABLE_AUTOUPDATER") {
+        return None;
+    }
+    let stop = Interrupt::default();
+    let (ending, ended) = mpsc::channel::<()>();
+    let wanted = stop.clone();
+    let pass = thread::spawn(move || {
+        if ended.recv_timeout(delay()) == Err(mpsc::RecvTimeoutError::Timeout) {
+            update_automatically(&wanted);
+        }
+    });
+    Some(AutomaticUpdates {
+        stop,
+        ending: Some(ending),
+        pass: Some(pass),
+    })
+}
+
+fn delay() -> Duration {
+    #[cfg(feature = "testing")]
+    if let Some(delay) = std::env::var("RYUZI_TEST_PLUGIN_UPDATE_DELAY_MS")
+        .ok()
+        .and_then(|delay| delay.parse().ok())
+    {
+        return Duration::from_millis(delay);
+    }
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 4];
+    let _ = SystemRandom::new().fill(&mut bytes);
+    Duration::from_millis(u64::from(u32::from_le_bytes(bytes) % LONGEST_DELAY_MS))
 }
 
 /// Refreshes each marketplace whose record has `autoUpdate`, and then updates the plugins installed
-/// from those that could be refreshed. A failure ends only what it is a failure of. The plugins
-/// updated, by key.
-pub fn update_automatically(stop: &Interrupt) -> Vec<String> {
+/// from those that could be refreshed. A failure ends only what it is a failure of.
+fn update_automatically(stop: &Interrupt) {
     let Ok(folder) = folder() else {
-        return Vec::new();
+        return;
     };
     let Ok(known) = known_marketplaces(&known_file(&folder)) else {
-        return Vec::new();
+        return;
     };
-    let mut updated = Vec::new();
     for (name, entry) in &known {
         if entry.get("autoUpdate") != Some(&Value::Bool(true)) || stop.is_set() {
             continue;
         }
         if refresh(&folder, name, entry, true, stop).is_ok_and(|refreshed| !refreshed.kept) {
-            updated.extend(super::update_installed(&folder, name));
+            super::update_installed(&folder, name);
         }
     }
-    updated
 }

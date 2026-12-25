@@ -15,7 +15,7 @@ use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::{OpenCode, OpenCodeGo};
-use adapters::output::plugins::Installed;
+use adapters::output::plugins::{marketplaces, Installed};
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
@@ -726,7 +726,9 @@ fn main() -> ExitCode {
             };
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
+            let updates = marketplaces::update_in_background();
             let code = print::run(launch, &notices, configured, &plugins, &attach);
+            drop(updates);
             drop(assembled);
             debug::log(Level::Debug, "Print mode finished");
             code

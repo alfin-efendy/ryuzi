@@ -764,28 +764,27 @@ fn copy_to_cache(
 /// Updates the plugins installed from the marketplace `market` to the version it has now, as the
 /// automatic pass does (fixtures/extensions/plugin-autoupdate-print.json, auto-force-long): the new
 /// copy goes beside the old one, which gets the `.orphaned_at` mark once no record names it, and
-/// the record keeps when it was installed. A plugin that cannot be updated stays as it is. The keys
-/// of those that were.
-fn update_installed(folder: &Path, market: &str) -> Vec<String> {
+/// the record keeps when it was installed. A plugin that cannot be updated stays as it is.
+fn update_installed(folder: &Path, market: &str) {
     let file = folder.join("installed_plugins.json");
     let known = known_marketplaces(&folder.join("known_marketplaces.json")).unwrap_or_default();
     let Some(found) = Market::known(&known, market) else {
-        return Vec::new();
+        return;
     };
     let Ok(InstalledFile {
         object: mut installed,
         unreadable: None,
     }) = installed_plugins(&file)
     else {
-        return Vec::new();
+        return;
     };
     if domain_remove::newer(&installed).is_some() {
-        return Vec::new();
+        return;
     }
     let Some(plugins) = installed.get_mut("plugins").and_then(Value::as_object_mut) else {
-        return Vec::new();
+        return;
     };
-    let (mut updated, mut left) = (Vec::new(), Vec::new());
+    let (mut updated, mut left) = (false, Vec::new());
     for (key, records) in plugins.iter_mut() {
         let Some((name, _)) = key.rsplit_once('@').filter(|(_, from)| *from == market) else {
             continue;
@@ -817,17 +816,16 @@ fn update_installed(folder: &Path, market: &str) -> Vec<String> {
                 record["gitCommitSha"] = commit.into();
             }
         }
-        updated.push(key.clone());
+        updated = true;
     }
-    if updated.is_empty() || write_json(&file, &installed).is_err() {
-        return Vec::new();
+    if !updated || write_json(&file, &installed).is_err() {
+        return;
     }
     let table = installed.get("plugins").and_then(Value::as_object);
     if let Some(table) = table {
         left.iter()
             .for_each(|copy| remove::mark_unused(folder, table, copy));
     }
-    updated
 }
 
 /// The profile's skills folder, with the home folder as `~`, as an `@skills-dir` refusal shows it
