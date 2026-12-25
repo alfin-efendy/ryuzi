@@ -852,8 +852,9 @@ impl Conversation {
         self.agents.visible().find(|a| &a.task.id == id)
     }
 
+    /// Ctrl+C's stop, with no Turn running or while a stopped one still winds down.
     pub(in super::super) fn stop_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
-        !self.busy() && self.stop_agents_by_chord(transcript)
+        (!self.busy() || self.stopping()) && self.stop_agents_by_chord(transcript)
     }
 
     /// The stop chord's stop, also while a Turn runs
