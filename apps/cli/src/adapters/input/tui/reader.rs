@@ -303,8 +303,8 @@ fn entry_lines(
             .map(str::to_owned)
             .collect(),
         Entry::Summary(_) => Vec::new(),
-        // The banner without its mark, and the saved-file line broken at the screen's edge
-        // rather than at its words (compact-classic-120x40.json, the reader launches).
+        // The banner without its mark, and the saved-file line wrapped at the screen's edge with
+        // no indent (compact-classic-120x40.json, the reader launches).
         Entry::Compacted { path, .. } => {
             let banner = rewind::COMPACTED_BANNER.trim_start_matches(view::NOTICE);
             let mut lines = vec![banner.to_owned()];
@@ -1559,6 +1559,37 @@ mod tests {
             level: Level::None,
         };
         entry_lines(entry, 120, code, detailed, false)
+    }
+
+    /// fixtures/context/compact-classic-120x40.json, classic-short-path and reader-short-path: a
+    /// journal's path of 111 cells takes the row under the words before it, in both renderers.
+    #[test]
+    fn a_journals_path_that_fits_a_row_is_not_broken() {
+        let path = format!("~{}", "x".repeat(110));
+        let compacted = Entry::Compacted {
+            path: Some(path.clone()),
+            command: None,
+        };
+        let trimmed = |rows: Vec<String>| -> Vec<String> {
+            rows.iter().map(|row| row.trim_end().to_owned()).collect()
+        };
+        assert_eq!(
+            trimmed(entry(&compacted, false)),
+            [
+                "Conversation compacted (ctrl+o for the summary)",
+                "Earlier messages are saved in",
+                &path,
+            ]
+        );
+        assert_eq!(
+            trimmed(compacted.transcript_rows(120, false, true)),
+            [
+                "∷ Conversation compacted (ctrl+o for the summary)",
+                "  Earlier messages are saved in",
+                &format!("  {path}"),
+                "",
+            ]
+        );
     }
 
     fn change(path: &str, rows: &[&str], full: Option<Vec<String>>) -> Entry {

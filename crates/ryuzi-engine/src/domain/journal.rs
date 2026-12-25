@@ -562,16 +562,17 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     }
 }
 
-/// Whether the classic renderer's screen keeps the last reply, and what follows it, when the
-/// history is compacted: the reply ends the history and the Model had replied before it
+/// The Model's last message, when the classic renderer's screen keeps it and what follows it as
+/// the history is compacted: the next request carries it, and the Model had replied before it
 /// (fixtures/context/compact-classic-120x40.json).
-pub fn shows_last_reply(history: &[Message]) -> bool {
-    history.split_last().is_some_and(|(last, earlier)| {
-        finished_reply(last)
-            && earlier.iter().any(|message| {
-                matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
-            })
-    })
+pub fn shown_reply(history: &[Message]) -> Option<&Message> {
+    let start = paired_tool_tail(history)
+        .or_else(|| finished_reply(history.last()?).then(|| history.len() - 1))?;
+    let replied = |m: &Message| matches!(m, Message::Assistant(_) | Message::AssistantBlocks(_));
+    history[..start]
+        .iter()
+        .any(replied)
+        .then(|| &history[start])
 }
 
 /// A reply in words that calls no tool and is not the one that closes a Turn left without one.
@@ -856,6 +857,7 @@ mod tests {
         let said = || Message::AssistantBlocks(vec![text("Reply.")]);
         let ran = || Message::AssistantBlocks(vec![call("toolu_1")]);
         let result = || Message::UserBlocks(vec![text("Result.")]);
+        let shows_last_reply = |history: &[Message]| shown_reply(history).is_some();
         assert!(!shows_last_reply(&[user(), said()]));
         assert!(shows_last_reply(&[user(), said(), user(), said()]));
         assert!(shows_last_reply(&[user(), ran(), result(), said()]));
@@ -868,6 +870,17 @@ mod tests {
         // No finished reply ends these: there is none to keep.
         assert!(!shows_last_reply(&[user(), said(), user()]));
         assert!(!shows_last_reply(&[user(), said(), user(), ran()]));
+        // An interrupted Turn's finished tool round is sent again: it stays, after a reply.
+        let answer = Content::ToolResult(ToolResult::ran("toolu_1", "ok", None));
+        let stopped = || Message::UserBlocks(vec![answer.clone(), text(INTERRUPTED)]);
+        assert!(shows_last_reply(&[
+            user(),
+            said(),
+            user(),
+            ran(),
+            stopped()
+        ]));
+        assert!(!shows_last_reply(&[user(), ran(), stopped()]));
         let none = Message::AssistantBlocks(vec![text(NO_RESPONSE)]);
         assert!(!shows_last_reply(&[user(), said(), user(), none]));
     }

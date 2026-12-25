@@ -174,7 +174,8 @@ fn replay_skill(resume: bool) {
 /// holds the header, the banner, the saved-file rows of Ryuzi's journal, the last reply where the
 /// recording keeps it and the command, and what follows comes under them. A second `/compact`
 /// leaves one banner, `/export` writes the entries the screen holds, and `/rewind` offers the
-/// `/compact` command and what came after it, whose restore keeps the summary.
+/// `/compact` command and what came after it, whose restore keeps the summary. The tool round of
+/// an interrupted Turn stays as a last reply does.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_classic_renderer_replaces_the_compacted_turns() {
@@ -190,6 +191,8 @@ fn the_classic_renderer_replaces_the_compacted_turns() {
     let third = ("third", "Third prompt.", "Reply three.");
     let export = ("export", "/export first.txt", "Conversation exported to");
     let read = ("two", "Read notes.txt.", "Before the call.");
+    // The Turn is interrupted once its call has run, while the next reply is awaited.
+    let interrupted = ("interrupt", "Read notes.txt.", "{escape}");
     for (name, replies, typed) in [
         (
             "classic-instructions",
@@ -295,6 +298,44 @@ fn the_classic_renderer_replaces_the_compacted_turns() {
                 third,
             ],
         ),
+        (
+            "classic-twice",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                "<summary>SUMMARY-ONE</summary>",
+                "<summary>SUMMARY-TWO</summary>",
+                "Reply three.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                compact("/compact"),
+                ("compact2", "/compact", "-● Reply two."),
+                third,
+            ],
+        ),
+        (
+            "classic-interrupted",
+            vec![
+                "Reply one.",
+                "{read}",
+                "{held}",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![one[0], interrupted, compact("/compact"), third],
+        ),
+        (
+            "classic-interrupted-one",
+            vec![
+                "{read}",
+                "{held}",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![interrupted, compact("/compact"), third],
+        ),
     ] {
         replay_classic(name, &replies, &typed);
     }
@@ -302,7 +343,8 @@ fn the_classic_renderer_replaces_the_compacted_turns() {
 
 /// The launch `name` of compact-classic-120x40.json: each of `typed` is a snapshot's label, the
 /// line sent and the text that ends the step, and `replies` the Model's, `{read}` standing for a
-/// Read of notes.txt. The labels after `/compact` are compared with the recording.
+/// Read of notes.txt and `{held}` for a reply that does not come. The labels after `/compact` are
+/// compared with the recording.
 fn replay_classic(name: &str, replies: &[&str], typed: &[(&str, &str, &str)]) {
     use common::shell::{sleep, tree, wait_gone};
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -332,6 +374,11 @@ fn replay_classic(name: &str, replies: &[&str], typed: &[(&str, &str, &str)]) {
             let path = probe.dir("mock").join(format!("classic-{i}.sse"));
             let script = match *reply {
                 "{read}" => common::mock::tool_use_script("read", "toolu_read", "Read", &read),
+                "{held}" => {
+                    let never = probe.dir("mock").join("never");
+                    let reply = common::mock::text_script("held", "Never shown.");
+                    format!("@hold {}\n\n{reply}", never.display())
+                }
                 reply => common::mock::text_script("reply", reply),
             };
             fs::write(&path, script).unwrap();
@@ -373,8 +420,13 @@ fn replay_classic(name: &str, replies: &[&str], typed: &[(&str, &str, &str)]) {
         }
         steps.push(text(&format!("type-{label}"), line));
         steps.push(keys(&format!("send-{label}"), &["Enter"]));
+        if *until == "{escape}" {
+            steps.push(wait_for("called", "Reading 1 file"));
+            steps.push(keys("escape", &["Esc"]));
+        }
         steps.push(match until.strip_prefix('-') {
             Some(gone) => wait_gone(&format!("end-{label}"), gone),
+            None if *until == "{escape}" => wait_for(&format!("end-{label}"), "Interrupted"),
             None => wait_for(&format!("end-{label}"), until),
         });
         steps.push(wait_gone(&format!("idle-{label}"), "esc to interrupt"));
@@ -419,7 +471,8 @@ fn replay_classic(name: &str, replies: &[&str], typed: &[(&str, &str, &str)]) {
             .unwrap();
         let mut want = vec![String::new(); SIZE.1];
         for (at, line) in snapshot["rows"].as_object().unwrap() {
-            want[at.parse::<usize>().unwrap()] = line.as_str().unwrap().to_owned();
+            let line = line.as_str().unwrap().replace("{assistantName}", PRODUCT);
+            want[at.parse::<usize>().unwrap()] = line;
         }
         // The header's rows are Ryuzi's own logo, name and Model (ADR 0001).
         for (at, line) in common::shell::composer_header(0, SIZE.0, r"~\ws") {

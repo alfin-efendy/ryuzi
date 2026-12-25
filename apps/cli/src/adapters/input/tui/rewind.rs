@@ -5,8 +5,10 @@ use super::draft::Draft;
 use super::keys::Key;
 use super::option_clicks::Options;
 use super::view::Entry as Transcript;
-use crate::domain::journal::RewindSummary;
+use crate::domain::action::Content;
+use crate::domain::journal::{shown_reply, RewindSummary};
 use crate::domain::rewind::Entry;
+use crate::domain::session::Message;
 
 /// Where the Session stood when a prompt was sent.
 pub struct Point {
@@ -433,19 +435,52 @@ pub(super) fn saved_line(location: &str) -> String {
     format!("Earlier messages are saved in {location}")
 }
 
-/// The classic renderer's transcript after a `/compact`: `compacted`, its summary and, with
-/// `keeps_reply`, what stood from the last reply on. The points of the prompts still drawn follow
-/// their entries; those of removed prompts go (fixtures/context/compact-classic-120x40.json).
+/// The first entry the classic renderer keeps when `history` is compacted: the one that draws
+/// the Model's last message, or the end when that message leaves the screen too. A message
+/// without words starts at its last call.
+pub fn kept_from(entries: &[Transcript], history: &[Message]) -> usize {
+    let (mut words, mut calls) = (0, false);
+    match shown_reply(history) {
+        Some(Message::AssistantBlocks(blocks)) => {
+            for block in blocks {
+                match block {
+                    Content::Text(text) => words += usize::from(!text.trim().is_empty()),
+                    Content::ToolUse(_) => calls = true,
+                    _ => {}
+                }
+            }
+        }
+        Some(_) => words = 1,
+        None => {}
+    }
+    let draws = |entry: &Transcript| match entry {
+        Transcript::Reply { .. } => words > 0,
+        Transcript::Group(_)
+        | Transcript::SuccessfulCall(_)
+        | Transcript::Answered { .. }
+        | Transcript::FileChange { .. }
+        | Transcript::FileError { .. }
+        | Transcript::Tool { .. }
+        | Transcript::Workflow { .. }
+        | Transcript::Agent { .. }
+        | Transcript::ApprovedPlan { .. }
+        | Transcript::RejectedPlan { .. } => words == 0 && calls,
+        _ => false,
+    };
+    let mut drawn = (0..entries.len()).rev().filter(|&at| draws(&entries[at]));
+    drawn.nth(words.saturating_sub(1)).unwrap_or(entries.len())
+}
+
+/// The classic renderer's transcript after a `/compact`: `compacted`, its summary and the entries
+/// from `start` on. The points of the prompts still drawn follow their entries; those of removed
+/// prompts go (fixtures/context/compact-classic-120x40.json).
 pub fn replace_compacted(
     entries: &mut Vec<Transcript>,
     points: &mut Vec<Point>,
     compacted: Transcript,
     summary: String,
-    keeps_reply: bool,
+    start: usize,
 ) {
-    let reply = |entry: &Transcript| matches!(entry, Transcript::Reply { .. });
-    let start = keeps_reply.then(|| entries.iter().rposition(reply));
-    let start = start.flatten().unwrap_or(entries.len());
     let head = [compacted, Transcript::Summary(summary)];
     let shift = head.len();
     entries.splice(..start, head);

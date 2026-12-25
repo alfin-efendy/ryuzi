@@ -1729,7 +1729,7 @@ impl Conversation {
                     }
                 }
                 let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
-                let keeps_reply = crate::domain::journal::shows_last_reply(self.chat.history());
+                let start = super::rewind::kept_from(transcript, self.chat.history());
                 let names = self.chat.compact(summary.clone());
                 if !names.is_empty() {
                     result.push(format!("Skills restored ({})", names.join(", ")));
@@ -1756,7 +1756,7 @@ impl Conversation {
                         &mut self.points,
                         compacted,
                         summary.clone(),
-                        keeps_reply,
+                        start,
                     );
                     self.reprint = true;
                 }

@@ -1368,6 +1368,40 @@ fn classic_compaction_drops_a_prompt_that_a_summary_covered() {
     assert!(!screen.iter().any(|r| r.contains("Bravo")), "{screen:#?}");
 }
 
+/// compact-classic-120x40.json, classic-interrupted: the last message of the Model stays with
+/// what follows it. Its words come before its calls.
+#[test]
+fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
+    let call = || read_call("read", "notes.txt");
+    let answer = || {
+        let result = ToolResult::ran("read", "notes", None);
+        Message::UserBlocks(vec![Content::ToolResult(result)])
+    };
+    let row = |text: &str| Entry::Row(text.into());
+    let entries = [
+        row("First"),
+        Entry::reply("One".into()),
+        row("Second"),
+        Entry::reply("I look.".into()),
+        Entry::SuccessfulCall(vec!["Read".into()]),
+        row("Interrupted"),
+    ];
+    let start = |last: Vec<Content>, earlier: bool| {
+        let mut history = vec![user("First"), Message::AssistantBlocks(text("One"))];
+        history.truncate(if earlier { 2 } else { 1 });
+        history.extend([Message::AssistantBlocks(last), answer()]);
+        rewind::kept_from(&entries, &history)
+    };
+    assert_eq!(start(vec![call()], true), 4);
+    assert_eq!(start([text("I look."), vec![call()]].concat(), true), 3);
+    // The Model said nothing before it: the reference keeps nothing.
+    assert_eq!(start(vec![call()], false), entries.len());
+    // A reply of thinking alone draws no entry, so no older one stands for it.
+    let silent = [user("First"), Message::AssistantBlocks(text("One"))];
+    let silent = [&silent[..], &[Message::AssistantBlocks(vec![])]].concat();
+    assert_eq!(rewind::kept_from(&entries, &silent), entries.len());
+}
+
 /// The later Turns are cut from the history by the journal. When it cannot be read, the screen
 /// keeps them, as the next request does.
 #[test]
