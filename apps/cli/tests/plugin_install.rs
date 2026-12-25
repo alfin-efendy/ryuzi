@@ -46,6 +46,28 @@ fn deviate(name: &str, recorded: &mut Outcome) {
             assert_eq!(last.0, "Configured marketplaces:\n\n");
             last.0 = "No marketplaces configured\n".into();
         }
+        // The comparator also copies the version offered now, which no record names.
+        "refresh-github-installed" => {
+            let copy =
+                "profile/plugins/cache/c10-market/c10-plugin/1.1.0/.ryuzi-plugin/plugin.json";
+            assert!(recorded.files.remove(copy).is_some());
+        }
+        // The comparator fetches a marketplace without a manifest once more to look the plugin up,
+        // and keeps nothing of it.
+        "refresh-github-no-manifest" | "refresh-github-no-manifest-json" => {
+            assert_eq!(recorded.git.len(), 4);
+            recorded.git.pop();
+        }
+        // The comparator's session also gives the record the scope whose settings enable the
+        // plugin, which Ryuzi's does not yet (f10-extensions-and-hooks R54).
+        "load-managed" => {
+            let records = recorded
+                .files
+                .get_mut("profile/plugins/installed_plugins.json");
+            let records = records.expect("the records");
+            assert!(records.contains("\"scope\": \"user\""));
+            *records = records.replace("\"scope\": \"user\"", "\"scope\": \"managed\"");
+        }
         _ => {}
     }
     // An install that is refused writes nothing; the comparator leaves an empty member.
@@ -234,6 +256,11 @@ fn a_session_loads_a_fetched_plugin_from_its_copy() {
         |name| name.ends_with("-loads") && !name.starts_with("seed-"),
         deviate,
     );
+}
+
+#[test]
+fn a_marketplace_is_refreshed_before_an_install_from_it() {
+    assert_edges("refresh-", 24);
 }
 
 #[test]

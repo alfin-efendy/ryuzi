@@ -20,7 +20,7 @@ use crate::adapters::output::process;
 use crate::application::retry::Interrupt;
 use crate::domain::plugin::command_source::changed_since;
 use crate::domain::plugin::name::{self, Operand};
-use crate::domain::plugin::Scope;
+use crate::domain::plugin::{shown, Scope};
 
 /// A `plugin install` invocation, as parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +74,9 @@ pub fn parse(rest: &[&str]) -> Invocation {
         Err(invocation) => *invocation,
     }
 }
+
+/// How much of the reason why a marketplace was not refreshed is told.
+const REASON_SHOWN: usize = 200;
 
 /// How the question whether a command may run was answered.
 enum Consent {
@@ -245,6 +248,16 @@ impl Form {
                 shown: None,
             }));
         }
+        let refreshed = match name::operand(&plugin) {
+            Operand::Plugin {
+                market: Some(market),
+                ..
+            } => marketplaces::refresh_first(&market, stop),
+            _ => None,
+        };
+        if stop.is_set() {
+            return Ok(ExitCode::from(130));
+        }
         let Some(reviewed) = self.review(workspace, &plugin) else {
             return Ok(ExitCode::FAILURE);
         };
@@ -267,10 +280,20 @@ impl Form {
                     Refusal::Command(trouble) => (trouble.refused, trouble.failed),
                     _ => (false, false),
                 };
+                let (message, code) = match (&refusal, &refreshed) {
+                    (Refusal::NotFound { plugin, market }, Some(Ok(()))) => (
+                        format!("Plugin \"{plugin}\" not found in marketplace \"{market}\""),
+                        "not_found",
+                    ),
+                    (Refusal::NotFound { .. }, Some(Err(_))) => {
+                        (reason(&refusal), "not_found_stale_catalog")
+                    }
+                    _ => (reason(&refusal), code(&refusal)),
+                };
                 return Err(Box::new(Failure {
                     what: (!refused).then(|| format!("install plugin \"{plugin}\"")),
-                    message: reason(&refusal),
-                    code: code(&refusal),
+                    message,
+                    code,
                     command,
                     shown: reviewed.shown.filter(|_| refused),
                     plugin,
@@ -281,6 +304,13 @@ impl Form {
             let _ = git_ignore::ignore_local_settings();
         }
         let mut told = Told::of(&installed, self.scope, figures);
+        if let (Installed::New { .. }, Some(Err(why))) = (&installed, &refreshed) {
+            told.message += &format!(
+                ". Warning: marketplace not refreshed ({}) — installed from the cached catalog, so \
+                 the version may be stale",
+                shown(&reason(why), REASON_SHOWN)
+            );
+        }
         if self.replace {
             let stop = match told.message.ends_with(['.', '?']) {
                 true => "",

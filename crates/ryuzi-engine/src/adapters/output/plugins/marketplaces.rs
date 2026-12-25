@@ -470,6 +470,29 @@ pub fn update(name: &str, stop: &Interrupt) -> Result<Updated, Refusal> {
     })
 }
 
+/// How long after a refresh an install does without one, in milliseconds.
+const RECENT_MS: u64 = 30_000;
+
+/// Refreshes the marketplace `name` before a plugin is installed from it, unless that was done just
+/// now; `None` for one that is not refreshed by itself: a folder or a file, one of a seed folder,
+/// one that is not added, and any with `RYUZI_DISABLE_NONESSENTIAL_TRAFFIC`
+/// (fixtures/extensions/plugin-install-edges-print.json, refresh-*).
+pub fn refresh_first(name: &str, stop: &Interrupt) -> Option<Result<(), Refusal>> {
+    let known = known_marketplaces(&known_file(&folder().ok()?)).ok()?;
+    let entry = known.get(name)?;
+    let left_alone = seeded(entry).is_some() || market_source::is_local(entry.get("source")?);
+    if left_alone || is_on("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC") {
+        return None;
+    }
+    let now = process::now_ms();
+    let recent = process::iso_time(now.saturating_sub(RECENT_MS))..=process::iso_time(now);
+    let last = entry.get("lastUpdated").and_then(Value::as_str);
+    if last.is_some_and(|last| recent.contains(&last.to_owned())) {
+        return Some(Ok(()));
+    }
+    Some(update(name, stop).map(|_| ()))
+}
+
 /// What refreshing every marketplace came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllUpdated {
