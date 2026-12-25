@@ -1,6 +1,6 @@
 {
   "case": "subagent-row-ends-120x40",
-  "evidenceId": "tip-row-recordings: driver/tr_cases.py, cases failed (run-1), stopped (run-2), resume-called, resume-nocall, resume-unnamed, resume-named, named-ended and two-rows (run-1); driver/rv_cases.py, cases two-rows-second and two-rows-failed (run-1); tip-t-agent-rows: driver/ar_cases.py, cases stopped-busy (run-2), stopped-view, stopped-launch, view-stopped and view-escape (run-1), pin 22c67de30d21ccd5",
+  "evidenceId": "tip-row-recordings: driver/tr_cases.py, cases failed (run-1), stopped (run-2), resume-called, resume-nocall, resume-unnamed, resume-named, named-ended and two-rows (run-1); driver/rv_cases.py, cases two-rows-second and two-rows-failed (run-1); tip-t-agent-rows: driver/ar_cases.py, cases stopped-busy (run-2), stopped-view, stopped-launch, view-stopped and view-escape (run-1); driver/rvw_cases.py, cases view-other-x, stopped-interrupt and stopped-clear (run-2), stopped-lasts, stopped-view-lasts, failed-lasts, view-escape-busy, two-lasts, two-clear and taskstop-x (run-1), pin 22c67de30d21ccd5",
   "family": "F12",
   "status": "characterized",
   "platform": "Windows",
@@ -19,7 +19,7 @@
     "PATH contains only Windows system directories. The HTTP and HTTPS proxies point to an unused loopback endpoint.",
     "The mock (the routing mock of f12-57) keeps one queue for the main conversation and one for each sub-agent or teammate, chosen by a marker (CHILD_ALPHA, CHILD_BETA, MATE_ALPHA) in the request's first message. A status entry is answered with that HTTP status; heldMs is how long the reply waited."
   ],
-  "summary": "A background sub-agent's footer row keeps the arrow and tokens of its last reply when it failed or was stopped: 'failed · 5s · ↓ 1.2k tokens', 'stopped · 6s · ↓ 1.2k tokens'. A resumed one shows the earlier run's arrow and tokens, and its time from the first launch, until its first new reply; a text-only reply leaves the arrow '↓' of an earlier run that called. A sub-agent with a name reads 'idle' once it completed. With two rows, both titles are cut as for the widest of the rows' time, count and queued messages, the words 'stopped ·' and 'failed ·' not counted, so a stopped row's own title is cut shorter and the other's stays. x on a row stops its sub-agent, whose row stays as 'stopped' with 'x to clear' until x again, also when another sub-agent starts; with a Turn running, the notification waits for that Turn's end. In a view x is a letter for the composer. Escape first drops the list's pointer; the next one stops a running sub-agent, whose view stays, and closes the view of an ended one. A stopped or failed row that is narrower than that widest, its word included, keeps its title as long as the other row's.",
+  "summary": "A background sub-agent's footer row keeps the arrow and tokens of its last reply when it failed or was stopped: 'failed · 5s · ↓ 1.2k tokens', 'stopped · 6s · ↓ 1.2k tokens'. A resumed one shows the earlier run's arrow and tokens, and its time from the first launch, until its first new reply; a text-only reply leaves the arrow '↓' of an earlier run that called. A sub-agent with a name reads 'idle' once it completed. With two rows, both titles are cut as for the widest of the rows' time, count and queued messages, the words 'stopped ·' and 'failed ·' not counted, so a stopped row's own title is cut shorter and the other's stays. x on a row stops its sub-agent, whose row stays as 'stopped' with 'x to clear', also when another sub-agent starts, until x again or for 30 s, counted again once a view of it closed; with a Turn running, the notification waits for that Turn's end. In a view x is a letter for the composer with the pointer on the viewed sub-agent's row, on main or on none, and stops or clears another one's row. Escape first drops the list's pointer; the next one stops a running sub-agent, whose view stays, and closes the view of an ended one. A stopped or failed row that is narrower than that widest, its word included, keeps its title as long as the other row's.",
   "launches": [
     {
       "label": "failed-run-1",
@@ -4125,11 +4125,2765 @@
           }
         }
       ]
+    },
+    {
+      "label": "view-other-x-run-2",
+      "case": "view-other-x",
+      "note": "x with a sub-agent's view open and the pointer on another's row, then on its own, then on main.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 60000
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_b1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "BETA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 60000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              },
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_b",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Beta",
+                  "prompt": "CHILD_BETA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "view",
+          "atMs": 15580,
+          "input": "Down, Down, Enter after both sub-agents' Reads, whose next replies are held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "29": "· Seasoning… (9s · ↑ 1.2k tokens)",
+            "30": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "32": "{rule105} Worker Alpha ─",
+            "33": "❯ Message @general-purpose…",
+            "34": "{rule120}",
+            "35": "  ↑/↓ to select · ctrl+x ctrl+k to stop all agents",
+            "37": "  ◯ main",
+            "38": "❯ ● general-purpose  Worker Alpha{pad67}9s · ↓ 1.2k tokens",
+            "39": "  ◯ general-purpose  Worker Beta{pad68}9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta",
+          "atMs": 17614,
+          "input": "Down",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "29": "· Seasoning… (11s · ↑ 1.2k tokens)",
+            "30": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "32": "{rule105} Worker Alpha ─",
+            "33": "❯ Message @general-purpose…",
+            "34": "{rule120}",
+            "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+            "37": "  ◯ main",
+            "38": "  ● general-purpose  Worker Alpha{pad66}11s · ↓ 1.2k tokens",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad67}11s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x",
+          "atMs": 20314,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "29": "✻ Seasoning… (14s · ↑ 1.2k tokens)",
+            "30": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "32": "{rule105} Worker Alpha ─",
+            "33": "❯ Message @general-purpose…",
+            "34": "{rule120}",
+            "35": "  enter to view · x to clear",
+            "37": "  ◯ main",
+            "38": "  ● general-purpose  Worker Alpha{pad66}14s · ↓ 1.2k tokens",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad57}stopped · 11s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x-2",
+          "atMs": 22525,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "30": "✽ Seasoning… (16s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Worker Alpha{pad66}16s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "own-x",
+          "atMs": 24714,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "30": "✽ Seasoning… (18s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ x",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to stop",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  Worker Alpha{pad66}18s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "erased",
+          "atMs": 26722,
+          "input": "Backspace",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "30": "✽ Seasoning… (20s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to stop · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  Worker Alpha{pad66}20s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "again-main",
+          "atMs": 28729,
+          "input": "Down",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "30": "✽ Seasoning… (22s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select · enter to view",
+            "38": "❯ ◯ main",
+            "39": "  ● general-purpose  Worker Alpha{pad66}22s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "main-x",
+          "atMs": 30777,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "30": "✽ Seasoning… (24s · ↑ 1.2k tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ x",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to stop",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  Worker Alpha{pad66}24s · ↓ 1.2k tokens"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "stopped-lasts-run-1",
+      "case": "stopped-lasts",
+      "note": "How long the row of a sub-agent stopped with x stays: the raw output drops it 30.8 s after the key.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 120000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "stopped",
+          "atMs": 17673,
+          "input": "Down, Down, x; the sub-agent's reply after its Read is held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "17": "● MAIN_TAIL_1",
+            "19": "✻ Sautéed for 10s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "kept",
+          "atMs": 45051,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "17": "● MAIN_TAIL_1",
+            "19": "✻ Sautéed for 10s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "gone",
+          "atMs": 48495,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "17": "● MAIN_TAIL_1",
+            "19": "✻ Sautéed for 10s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "label": "stopped-view-lasts-run-1",
+      "case": "stopped-view-lasts",
+      "note": "The same row with its view open for 40 s: the raw output drops it 30.2 s after the view closed.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 120000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "view",
+          "atMs": 22930,
+          "input": "Down, Down, x, Enter; the sub-agent's reply after its Read is held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "view-40",
+          "atMs": 63347,
+          "input": "none; 40 s more",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 65015,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape-2",
+          "atMs": 66658,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Crunched for 1s · done {clock}",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "17": "● MAIN_TAIL_1",
+            "19": "✻ Baked for 10s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "kept",
+          "atMs": 93912,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Crunched for 1s · done {clock}",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "17": "● MAIN_TAIL_1",
+            "19": "✻ Baked for 10s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad57}stopped · 9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "gone",
+          "atMs": 97335,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Crunched for 1s · done {clock}",
+            "15": "● Agent \"Worker Alpha\" was stopped by user",
+            "17": "● MAIN_TAIL_1",
+            "19": "✻ Baked for 10s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "label": "failed-lasts-run-1",
+      "case": "failed-lasts",
+      "note": "How long the row of a failed sub-agent stays with no pointer on it.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "status": 403,
+            "body": {
+              "type": "error",
+              "error": {
+                "type": "permission_error",
+                "message": "BOOM_ROW"
+              }
+            },
+            "heldMs": 5000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "failed",
+          "atMs": 11791,
+          "input": "none; the sub-agent's second request was refused",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" failed: Agent terminated early due to an API error: Please run /login · API Error: 403 BOOM_ROW",
+            "16": "  (error type authentication_failed, HTTP 403, request id req_mock_000005, model sent to the API: claude-opus-5-5)",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Sautéed for 5s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad58}failed · 5s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "kept",
+          "atMs": 39060,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" failed: Agent terminated early due to an API error: Please run /login · API Error: 403 BOOM_ROW",
+            "16": "  (error type authentication_failed, HTTP 403, request id req_mock_000005, model sent to the API: claude-opus-5-5)",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Sautéed for 5s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad58}failed · 5s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "gone",
+          "atMs": 42480,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Worker Alpha\" failed: Agent terminated early due to an API error: Please run /login · API Error: 403 BOOM_ROW",
+            "16": "  (error type authentication_failed, HTTP 403, request id req_mock_000005, model sent to the API: claude-opus-5-5)",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Sautéed for 5s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "label": "view-escape-busy-run-1",
+      "case": "view-escape-busy",
+      "note": "Escape four times from a running sub-agent's view while the main conversation's Turn runs. The request after it holds the notification once.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 60000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "running",
+          "atMs": 18934,
+          "input": "Enter after 'Start the work.'; the sub-agent's reply after its Read is held, and so is the main conversation's next reply",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "✽ Tinkering… (12s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad66}12s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "view",
+          "atMs": 45250,
+          "input": "Down, Down, Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Reading 1 file…",
+            "10": "  ⎿  note.txt",
+            "31": "* Flummoxing… (38s · ↑ 1.2k tokens)",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "  ◯ main",
+            "39": "❯ ● general-purpose  ok{pad76}38s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 54254,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Reading 1 file…",
+            "10": "  ⎿  note.txt",
+            "31": "* Flummoxing… (47s · ↑ 1.2k tokens)",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to stop · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  ok{pad76}47s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape-2",
+          "atMs": 57065,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "› From main",
+            "7": "❯ CHILD_ALPHA: read note.txt, then report.",
+            "9": "  Read 1 file",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "33": "{rule105} Worker Alpha ─",
+            "34": "❯ Message @general-purpose…",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ◯ main",
+            "39": "  ● general-purpose  ok{pad66}stopped · 47s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape-3",
+          "atMs": 62934,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "30": "✽ Tinkering… (56s · ↓ 5 tokens)",
+            "31": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  ok{pad66}stopped · 47s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape-4",
+          "atMs": 65488,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "● Agent \"Worker Alpha\" was stopped by user",
+            "15": "● MAIN_TAIL_1",
+            "17": "✻ Churned for 0s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  ok{pad66}stopped · 47s · ↓ 1.2k tokens"
+          }
+        }
+      ]
+    },
+    {
+      "label": "stopped-interrupt-run-2",
+      "case": "stopped-interrupt",
+      "note": "The main conversation's Turn is interrupted after x. The request the notification starts holds it once, and the next prompt's holds it once still.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 60000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "stopped",
+          "atMs": 43537,
+          "input": "Down, Down, x; the sub-agent's reply after its Read is held, and so is the main conversation's next reply",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "✽ Leavening… (38s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad56}stopped · 29s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 52567,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "· Leavening… (48s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad56}stopped · 29s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "escape-2",
+          "atMs": 56065,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "● Agent \"Worker Alpha\" was stopped by user",
+            "15": "● MAIN_TAIL_1",
+            "17": "✻ Baked for 0s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad56}stopped · 29s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "next",
+          "atMs": 66849,
+          "input": "What now? and Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "● Agent \"Worker Alpha\" was stopped by user",
+            "15": "● MAIN_TAIL_1",
+            "17": "✻ Baked for 0s · done {clock}",
+            "19": "❯ What now?",
+            "21": "● MAIN_TAIL_2",
+            "23": "✻ Worked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "label": "stopped-clear-run-2",
+      "case": "stopped-clear",
+      "note": "/clear waits while the main conversation's Turn runs. The harness's Ctrl+C then interrupted that Turn: the notification started a Turn of the old conversation, and the cleared one's first request, What now?, holds none.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 60000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "stopped",
+          "atMs": 32599,
+          "input": "Down, Down, x; the sub-agent's reply after its Read is held, and so is the main conversation's next reply",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "* Precipitating… (26s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad56}stopped · 20s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "cleared",
+          "atMs": 52340,
+          "input": "Escape, then /clear and Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "❯ /clear",
+            "12": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "31": "· Precipitating… (46s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯ Press up to edit queued messages",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad56}stopped · 20s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "next",
+          "atMs": 62390,
+          "input": "What now? and Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "❯ /clear",
+            "13": "❯ What now?",
+            "14": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "34": "✢ Precipitating… (56s · ↓ 5 tokens)",
+            "36": "{rule120}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "two-lasts-run-1",
+      "case": "two-lasts",
+      "note": "A stopped row that leaves by itself with the pointer on it while another sub-agent runs.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_b1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "BETA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              },
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_b",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Beta",
+                  "prompt": "CHILD_BETA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "beta",
+          "atMs": 13174,
+          "input": "Down, Down, Down after both sub-agents' Reads, whose next replies are held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "32": "{rule120}",
+            "33": "❯",
+            "34": "{rule120}",
+            "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+            "37": "  ● main",
+            "38": "  ◯ general-purpose  Worker Alpha{pad67}8s · ↓ 1.2k tokens",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad68}8s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x",
+          "atMs": 16207,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Beta\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "32": "{rule120}",
+            "33": "❯",
+            "34": "{rule120}",
+            "35": "  enter to view · x to clear",
+            "37": "  ● main",
+            "38": "  ◯ general-purpose  Worker Alpha{pad66}11s · ↓ 1.2k tokens",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad58}stopped · 8s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "kept",
+          "atMs": 43307,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Beta\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "32": "{rule120}",
+            "33": "❯",
+            "34": "{rule120}",
+            "35": "  enter to view · x to clear",
+            "37": "  ● main",
+            "38": "  ◯ general-purpose  ok{pad76}38s · ↓ 1.2k tokens",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad58}stopped · 8s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "gone",
+          "atMs": 46731,
+          "input": "none",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Beta\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "❯ ● main",
+            "39": "  ◯ general-purpose  ok{pad76}41s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "next",
+          "atMs": 55492,
+          "input": "Down",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Beta\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to stop",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  ok{pad76}50s · ↓ 1.2k tokens"
+          }
+        }
+      ],
+      "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "two-clear-run-1",
+      "case": "two-clear",
+      "note": "x twice on each of two sub-agents' rows, no view open.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_b1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "BETA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_a",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              },
+              {
+                "type": "tool_use",
+                "id": "toolu_ag_b",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Beta",
+                  "prompt": "CHILD_BETA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "alpha",
+          "atMs": 11215,
+          "input": "Down, Down after both sub-agents' Reads, whose next replies are held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "32": "{rule120}",
+            "33": "❯",
+            "34": "{rule120}",
+            "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+            "37": "  ● main",
+            "38": "❯ ◯ general-purpose  Worker Alpha{pad67}6s · ↓ 1.2k tokens",
+            "39": "  ◯ general-purpose  Worker Beta{pad68}6s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "alpha-x",
+          "atMs": 13913,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Alpha\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "32": "{rule120}",
+            "33": "❯",
+            "34": "{rule120}",
+            "35": "  enter to view · x to clear",
+            "37": "  ● main",
+            "38": "❯ ◯ general-purpose  Worker Alpha{pad57}stopped · 6s · ↓ 1.2k tokens",
+            "39": "  ◯ general-purpose  Worker Beta{pad68}9s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "alpha-x-2",
+          "atMs": 16010,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Alpha\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ↑/↓ to select",
+            "38": "❯ ● main",
+            "39": "  ◯ general-purpose  Worker Beta{pad67}11s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta",
+          "atMs": 17966,
+          "input": "Down",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Alpha\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to stop",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad67}13s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x",
+          "atMs": 20173,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Alpha\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "22": "● Agent \"Worker Beta\" was stopped by user",
+            "24": "● MAIN_TAIL_2",
+            "26": "✻ Churned for 13s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Beta{pad57}stopped · 13s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "beta-x-2",
+          "atMs": 21948,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● 2 background agents launched (↓ to manage)",
+            "9": "   ├ Worker Alpha",
+            "10": "   └ Worker Beta",
+            "12": "● LAUNCHED",
+            "14": "✻ Waiting for 2 background agents to finish",
+            "16": "● Agent \"Worker Alpha\" was stopped by user",
+            "18": "● MAIN_TAIL_1",
+            "20": "✻ Waiting for 1 background agent to finish",
+            "22": "● Agent \"Worker Beta\" was stopped by user",
+            "24": "● MAIN_TAIL_2",
+            "26": "✻ Churned for 13s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "label": "taskstop-x-run-1",
+      "case": "taskstop-x",
+      "note": "x on the row of a sub-agent the Model's TaskStop stopped, while that Turn runs. No request holds a notification of a stop by the user.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ts",
+                "name": "ToolSearch",
+                "input": {
+                  "query": "select:TaskStop"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_stop",
+                "name": "TaskStop",
+                "input": {
+                  "task_id": "__AGENTID_CHILD_ALPHA__"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "STOPPED_IT"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "killed",
+          "atMs": 22587,
+          "input": "Stop it. and Enter; the reply after the TaskStop is held",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Stop it.",
+            "17": "● Stop Task",
+            "18": "  ⎿  Worker Alpha · stopped",
+            "30": "· Whirlpooling… (13s · ↓ 10 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad57}stopped · 4s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "alpha",
+          "atMs": 40013,
+          "input": "Down, Down",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Stop it.",
+            "17": "● Stop Task",
+            "18": "  ⎿  Worker Alpha · stopped",
+            "30": "✶ Whirlpooling… (30s · ↓ 10 tokens)",
+            "31": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad57}stopped · 4s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "alpha-x",
+          "atMs": 49631,
+          "input": "x",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Stop it.",
+            "17": "● Stop Task",
+            "18": "  ⎿  Worker Alpha · stopped",
+            "33": "✽ Whirlpooling… (40s · ↓ 10 tokens)",
+            "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "label": "escape",
+          "atMs": 53127,
+          "input": "Escape",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Stop it.",
+            "17": "● Stop Task",
+            "18": "  ⎿  Worker Alpha · stopped",
+            "20": "∷ Interrupted · What should Claude do instead?",
+            "22": "● Agent \"Worker Alpha\" was stopped by Claude",
+            "24": "● MAIN_TAIL_1",
+            "26": "✻ Worked for 45s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "next",
+          "atMs": 61853,
+          "input": "What now? and Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "❯ Stop it.",
+            "17": "● Stop Task",
+            "18": "  ⎿  Worker Alpha · stopped",
+            "20": "∷ Interrupted · What should Claude do instead?",
+            "22": "● Agent \"Worker Alpha\" was stopped by Claude",
+            "24": "● MAIN_TAIL_1",
+            "26": "✻ Worked for 45s · done {clock}",
+            "28": "❯ What now?",
+            "30": "● MAIN_TAIL_2",
+            "32": "✻ Cogitated for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
     }
   ],
   "normalizations": [
     "Rows are zero-based in the alternate buffer; blank rows are left out and shown rows are right-trimmed. {ws} is the workspace. {clock} replaces a local time of day. {padN} is N spaces and {ruleN} N box drawing dashes.",
     "The bullet of a running row blinks between '●' and a space. Elapsed seconds, spinner and completion verbs, tips and agent IDs are observations only. Token counts are the mock's reported usage."
   ],
-  "coverage": "One run of each launch. Not recorded: a queued message on one of two rows, a progress summary as a long title, two rows of different agent types, a teammate's row beside a sub-agent's, more rows than the footer lists, a failed row of a named sub-agent, a resumed sub-agent that was stopped, and the classic renderer."
+  "coverage": "One run of each launch. Not recorded: a queued message on one of two rows, a progress summary as a long title, two rows of different agent types, a teammate's row beside a sub-agent's, more rows than the footer lists, a failed row of a named sub-agent, a resumed sub-agent that was stopped, x on one of two failed rows, a terminal too narrow for the hint of ctrl+x ctrl+k, and the classic renderer."
 }
