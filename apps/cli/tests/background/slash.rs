@@ -838,13 +838,14 @@ fn a_backgrounded_sessions_permission_mode_survives_a_stop_and_a_wake() {
         let answer = bench.control(json!({"op": "wake", "short": short, "cols": 120, "rows": 40}));
         assert_eq!(answer["ok"], true, "{answer}");
         let woken = wait_for_value(Duration::from_secs(60), "the woken screen", || {
-            Some(text_of(&bench.console(&short))).filter(|text| text.contains("HELLO-DONE"))
+            // The footer is drawn after the conversation above it.
+            Some(text_of(&bench.console(&short)))
+                .filter(|text| text.contains("HELLO-DONE") && text.contains("plan mode on"))
         });
         seen = Some((first, woken));
     });
     assert_eq!(capture.exit_code(), 0);
-    let (_, woken) = seen.expect("the check ran");
-    assert!(woken.contains("plan mode on"), "{woken}");
+    seen.expect("the check ran");
     owned.end();
 }
 
