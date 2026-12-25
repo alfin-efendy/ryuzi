@@ -1549,7 +1549,7 @@ fn compacted_between_rounds<'a>(
 /// stood before it, one from after it with the summary and what the compaction kept.
 #[test]
 fn rewind_after_a_compaction_between_rounds_restores_the_conversation() {
-    let before = vec![user("First."), Message::AssistantBlocks(text("One."))];
+    let before = [user("First."), Message::AssistantBlocks(text("One."))];
     for (renderer, escape, prompt, up, kept) in [
         (Renderer::Fullscreen, false, "First.", 3, Some(0)),
         (Renderer::Fullscreen, false, "Read them.", 2, Some(2)),
