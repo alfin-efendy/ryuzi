@@ -353,7 +353,11 @@ fn a_refused_path_leaves_the_shell_where_it_was() {
         let rows = screen[at + 1..].iter().take_while(|row| !row.is_empty());
         let rows: Vec<_> = rows.map(|row| row.replace('\u{a0}', " ")).collect();
         let rows: Vec<_> = rows.iter().map(|row| row.trim_start()).collect();
-        let id = if entered { "toolu_w_enter2" } else { "toolu_w_enter1" };
+        let id = if entered {
+            "toolu_w_enter2"
+        } else {
+            "toolu_w_enter1"
+        };
         let told = &cases["cases"][case]["toolResults"][id]["content"];
         let told = ours(told.as_str().unwrap());
         assert_eq!(rows.join(" "), format!("⎿  Error: {told}"), "{case}");
