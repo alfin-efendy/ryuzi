@@ -1,10 +1,12 @@
 //! `/loop [interval] [prompt]` (F12 R74), a bundled prompt command that runs a task again and
 //! again: at a fixed interval as a Cron job, or else at a pace the Model sets with
-//! ScheduleWakeup. Without a prompt it runs the autonomous check. Its name, its argument, the
-//! two sentinels and the facts of what it asks for follow fixtures/background/loop-print.json;
-//! every sentence is Ryuzi's own (ADR 0025, ADR 0079).
+//! ScheduleWakeup. Without a prompt it runs the tasks of the user's loop.md, or else the
+//! autonomous check. Its name, its argument, the sentinels and the facts of what it asks for
+//! follow fixtures/background/loop-print.json and loop-lifetime-print.json; every sentence is
+//! Ryuzi's own (ADR 0025, ADR 0079).
 
 use super::command::Catalog;
+use super::session::Message;
 
 /// The command's name.
 pub const NAME: &str = "loop";
@@ -17,6 +19,86 @@ pub const DYNAMIC: &str = "<<autonomous-loop-dynamic>>";
 
 /// What a fixed-interval autonomous loop passes CronCreate as its prompt.
 pub const CRON: &str = "<<autonomous-loop>>";
+
+/// What a dynamic loop over the tasks of loop.md passes ScheduleWakeup as its prompt.
+pub const FILE_DYNAMIC: &str = "<<loop.md-dynamic>>";
+
+/// What a fixed-interval loop over the tasks of loop.md passes CronCreate as its prompt.
+pub const FILE_CRON: &str = "<<loop.md>>";
+
+/// The name of the file that holds a loop's tasks, in the Workspace's `.ryuzi` folder or in the
+/// profile.
+pub const FILE: &str = "loop.md";
+
+/// How many UTF-16 units of the file are sent (loop-lifetime-print.json, bare-long).
+pub const FILE_LIMIT: usize = 25_000;
+
+/// The tasks a loop.md holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tasks {
+    path: String,
+    text: String,
+}
+
+impl Tasks {
+    /// The tasks `text`, the content of the file at `path`, holds; none when it is blank. A long
+    /// one is cut after its last whole line within the limit, and says so.
+    pub fn of(path: String, text: &str) -> Option<Tasks> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let mut units = 0;
+        let end = text.char_indices().find_map(|(at, c)| {
+            units += c.len_utf16();
+            (units > FILE_LIMIT).then_some(at)
+        });
+        let text = match end {
+            None => text.to_owned(),
+            Some(end) => {
+                // A line that ends right at the limit is whole.
+                let within = &text[..end];
+                let whole = match text[end..].starts_with('\n') {
+                    true => end,
+                    false => within.rfind('\n').filter(|at| *at > 0).unwrap_or(end),
+                };
+                format!(
+                    "{}\n\n> loop.md is longer than {FILE_LIMIT} characters: what follows here \
+                     was left out. Tell the user to shorten it.",
+                    &text[..whole]
+                )
+            }
+        };
+        Some(Tasks { path, text })
+    }
+
+    /// The tasks as a run is given them.
+    fn given(&self) -> String {
+        format!(
+            "{GIVEN}{}\n\nThe user keeps the tasks of this loop in that file. Work through them: \
+             they are what this run and every later one does, until the file changes. A later run \
+             refers back to this message.\n\n---\n\n{}\n\n---",
+            self.path, self.text
+        )
+    }
+
+    /// Whether the last tasks a run was given in `history` are these. A run that found no file
+    /// ends what the runs before it were given.
+    fn known(&self, history: &[Message]) -> bool {
+        let given = history.iter().rev().find_map(|message| match message {
+            Message::User(text) | Message::ExpandedPrompt { body: text, .. } => {
+                (text.starts_with(GIVEN) || text.contains(FILE_GONE)).then_some(text)
+            }
+            _ => None,
+        });
+        // Only how to go on may follow them: what a longer file had after these is a change.
+        let rest = given.and_then(|text| text.strip_prefix(&self.given()));
+        rest.is_some_and(|rest| [AFTER_FILE_DYNAMIC, AFTER_FILE_CRON].contains(&rest.trim_start()))
+    }
+}
+
+/// How the message that gives a run its tasks begins; the file's path follows.
+const GIVEN: &str = "# The tasks of this loop, from ";
 
 /// Whether `catalog` offers the bundled command: not with the Cron tools off, and not where a
 /// file of that name takes its place.
@@ -34,29 +116,57 @@ pub fn invoked(prompt: &str) -> Option<&str> {
 }
 
 /// The prompt `/loop` with `args` after it sends; `persistent` for RYUZI_LOOP_PERSISTENT. Which
-/// of the three it sends follows chunk-05a8fhbe.js, `getPromptForCommand`.
-pub fn expansion(args: &str, persistent: bool) -> String {
+/// of them it sends follows chunk-05a8fhbe.js, `getPromptForCommand`: `tasks` reads the user's
+/// loop.md, whose tasks take the place of the autonomous check where `args` name no task.
+pub fn expansion(args: &str, persistent: bool, tasks: impl FnOnce() -> Option<Tasks>) -> String {
     let args = args.trim();
-    if args.is_empty() {
-        return format!("{AUTONOMOUS_DYNAMIC}\n\n{}", autonomous(persistent));
+    let interval = alone(args);
+    if !args.is_empty() && interval.is_none() {
+        return format!("{TASK}\n\n## Input\n\n{args}");
     }
-    match alone(args) {
-        Some(interval) => {
-            let instruction = AUTONOMOUS_CRON.replace("{interval}", &interval);
-            format!("{instruction}\n\n{}", autonomous(persistent))
-        }
-        None => format!("{TASK}\n\n## Input\n\n{args}"),
+    let tasks = tasks();
+    let instruction = match (&interval, &tasks) {
+        (None, None) => AUTONOMOUS_DYNAMIC,
+        (None, Some(_)) => TASKS_DYNAMIC,
+        (Some(_), None) => AUTONOMOUS_CRON,
+        (Some(_), Some(_)) => TASKS_CRON,
+    };
+    let instruction = instruction.replace("{interval}", &interval.unwrap_or_default());
+    match tasks {
+        // The file's own text comes last, so that no placeholder in it is filled.
+        Some(Tasks { path, text }) => format!(
+            "{}\n\n## The tasks, from {path}\n\n{text}",
+            instruction.replace("{path}", &path)
+        ),
+        None => format!("{instruction}\n\n{}", autonomous(persistent)),
     }
 }
 
-/// What a due prompt that is one of the autonomous loop's sentinels runs.
-pub fn tick(prompt: &str, persistent: bool) -> Option<String> {
+/// What a due prompt that is one of the loops' sentinels runs. `tasks` reads the user's loop.md
+/// for the file's own sentinels: its tasks are sent whole when `history`, the conversation so
+/// far, does not hold them as they are now, and are only referred to when it does; without the
+/// file, the autonomous check stands in (loop-lifetime-print.json, changing).
+pub fn tick(
+    prompt: &str,
+    persistent: bool,
+    tasks: impl FnOnce() -> Option<Tasks>,
+    history: &[Message],
+) -> Option<String> {
     let after = match prompt {
         DYNAMIC => AFTER_DYNAMIC,
         CRON => AFTER_CRON,
+        FILE_DYNAMIC => AFTER_FILE_DYNAMIC,
+        FILE_CRON => AFTER_FILE_CRON,
         _ => return None,
     };
-    Some(format!("{}\n\n{after}", autonomous(persistent)))
+    let of_file = matches!(prompt, FILE_DYNAMIC | FILE_CRON);
+    let run = match of_file.then(tasks) {
+        None => autonomous(persistent),
+        Some(None) => format!("{}\n\n{FILE_GONE}", autonomous(persistent)),
+        Some(Some(tasks)) if tasks.known(history) => FILE_UNCHANGED.to_owned(),
+        Some(Some(tasks)) => tasks.given(),
+    };
+    Some(format!("{run}\n\n{after}"))
 }
 
 /// The interval `args` holds and nothing else: `5m`, or `every 5 minutes`, read as `5m`.
@@ -175,6 +285,65 @@ runs the autonomous check each time, and recurring: true.
 days and that CronDelete with the job ID cancels it sooner.
 4. Run the autonomous check now, without waiting for the first run.";
 
+const TASKS_DYNAMIC: &str = "\
+# /loop: the tasks of loop.md, at your own pace
+
+The user ran /loop without a task or an interval and keeps the tasks of the loop in `{path}`. Work \
+through the tasks below now, then pace the next run with ScheduleWakeup rather than a Cron job.
+
+1. Work through the tasks now.
+2. When the next run waits for something you can watch, such as CI finishing, a review comment or a \
+log line, and no monitor watches for it yet, arm one with Monitor and `timeout_ms: 600000`. Its \
+events reach you as task notifications and wake the loop at once.
+3. If another run is worth it, call ScheduleWakeup with:
+   - `delaySeconds`: with a Monitor armed, a fallback of 1200 to 1800 s; without one, by what you \
+saw: longer when little moves, shorter with much in flight.
+   - `reason`: one short sentence on why that wait.
+   - `prompt`: the literal `<<loop.md-dynamic>>`, which stands for the file's tasks as they are \
+when the wake-up comes; do not pass the tasks yourself.
+   - `noop`: true when this run changed nothing, false when it did something worth keeping.
+   Otherwise stop the loop (step 6).
+4. Then tell the user, as visible response text, that you run the tasks of `{path}` at your own \
+pace, that you ran them now, whether a Monitor wakes the loop and which wait you chose, and end \
+your turn.
+5. When a task notification wakes you instead, handle it and decide the same way: to go on, call \
+ScheduleWakeup again with `<<loop.md-dynamic>>` and a fallback of 1200 to 1800 s.
+6. To stop, because the tasks are done, further runs cannot help or the user asks, call \
+ScheduleWakeup with stop: true and nothing else, end every Monitor you armed with TaskStop, and \
+write the loop's outcome as visible response text. The user can start it again with /loop.";
+
+const TASKS_CRON: &str = "\
+# /loop: schedule the tasks of loop.md
+
+The user ran /loop without a task, at the interval `{interval}`, and keeps the tasks of the loop in \
+`{path}`. Schedule them as a recurring job, then work through them now.
+
+1. Turn `{interval}` into a five-field cron expression: seconds round up to whole minutes, `5m` \
+is `*/5 * * * *`, `1h` is `0 * * * *` and `1d` is `0 0 * * *`. When the interval does not divide \
+its unit evenly, take the nearest one that does and say what you rounded to.
+2. Call CronCreate with that expression, the literal `<<loop.md>>` as the prompt, which stands for \
+the file's tasks as they are at each run, and recurring: true.
+3. Confirm briefly: what is scheduled, the expression, the cadence in words, that it runs the tasks \
+of `{path}`, that it ends after 30 days and that CronDelete with the job ID cancels it sooner.
+4. Work through the tasks below now, without waiting for the first run.";
+
+const FILE_UNCHANGED: &str = "\
+# The tasks of this loop, unchanged
+
+Work through the tasks of loop.md that this conversation holds from an earlier run. If you cannot \
+find them, this run changes nothing.";
+
+const FILE_GONE: &str =
+    "loop.md, which held the tasks of this loop, is not there now, so this run \
+does the autonomous check in their place.";
+
+const AFTER_FILE_DYNAMIC: &str = "This is a run of the loop over loop.md you pace. When you are \
+done, call ScheduleWakeup with `<<loop.md-dynamic>>` as the prompt, which takes up the file as it \
+is then, and noop true when nothing changed, or end the loop with stop: true.";
+
+const AFTER_FILE_CRON: &str = "This is a run of the loop over loop.md its Cron job schedules; the \
+next one comes on its own.";
+
 const AFTER_DYNAMIC: &str = "This is a run of the autonomous loop you pace. When you are done, \
 call ScheduleWakeup with `<<autonomous-loop-dynamic>>` as the prompt, noop true when nothing \
 changed, or end the loop with stop: true.";
@@ -241,6 +410,14 @@ push only where that clearly follows from what they authorized."
 mod tests {
     use super::*;
 
+    fn no_file() -> Option<Tasks> {
+        None
+    }
+
+    fn file(text: &str) -> impl FnOnce() -> Option<Tasks> + '_ {
+        move || Tasks::of(r"D:\p\.ryuzi\loop.md".into(), text)
+    }
+
     fn has(text: &str, facts: &[&str]) {
         for fact in facts {
             assert!(text.contains(fact), "{fact}: {text}");
@@ -260,7 +437,7 @@ mod tests {
     /// interval out of it, what a fixed interval does and what a dynamic loop does.
     #[test]
     fn a_task_is_given_with_both_ways_to_pace_it() {
-        let text = expansion("check the build", false);
+        let text = expansion("check the build", false, no_file);
         assert!(text.ends_with("## Input\n\ncheck the build"), "{text}");
         has(
             &text,
@@ -287,21 +464,21 @@ mod tests {
             ],
         );
         assert_eq!(
-            expansion("check the build every 20 minutes", false),
+            expansion("check the build every 20 minutes", false, no_file),
             text.replace(
                 "## Input\n\ncheck the build",
                 "## Input\n\ncheck the build every 20 minutes"
             )
         );
         // Persistence changes only the autonomous check.
-        assert_eq!(expansion("check the build", true), text);
+        assert_eq!(expansion("check the build", true, no_file), text);
     }
 
     /// loop-print.json, bare and bare-persistent: without a prompt the autonomous check runs now
     /// and paces itself with the dynamic sentinel; persistence changes what it does when quiet.
     #[test]
     fn without_a_prompt_the_autonomous_check_paces_itself() {
-        let text = expansion("", false);
+        let text = expansion("", false, no_file);
         has(
             &text,
             &[
@@ -314,7 +491,7 @@ mod tests {
         );
         assert!(!text.contains("CronCreate"), "{text}");
         assert!(!text.contains("## Input"), "{text}");
-        let persistent = expansion("", true);
+        let persistent = expansion("", true, no_file);
         assert_ne!(persistent, text);
         has(&persistent, &["keep the loop alive"]);
         assert!(!text.contains("keep the loop alive"), "{text}");
@@ -325,7 +502,7 @@ mod tests {
     /// recurring Cron job with its sentinel, then runs it.
     #[test]
     fn an_interval_alone_schedules_the_autonomous_check() {
-        let text = expansion("5m", false);
+        let text = expansion("5m", false, no_file);
         has(
             &text,
             &[
@@ -338,22 +515,146 @@ mod tests {
             ],
         );
         assert!(!text.contains("ScheduleWakeup"), "{text}");
-        assert!(expansion("5m", true).contains("keep the loop alive"));
+        assert!(expansion("5m", true, no_file).contains("keep the loop alive"));
     }
 
     /// chunk-sv9r8vdb.js: a due sentinel stands for the autonomous check and how to go on.
     #[test]
     fn a_due_sentinel_runs_the_autonomous_check() {
-        let dynamic = tick(DYNAMIC, false).unwrap();
+        let dynamic = tick(DYNAMIC, false, no_file, &[]).unwrap();
         has(
             &dynamic,
             &["Autonomous loop check", "ScheduleWakeup", DYNAMIC, "noop"],
         );
-        let cron = tick(CRON, false).unwrap();
+        let cron = tick(CRON, false, no_file, &[]).unwrap();
         has(&cron, &["Autonomous loop check"]);
         assert!(!cron.contains("ScheduleWakeup"), "{cron}");
-        assert!(tick(DYNAMIC, true).unwrap().contains("keep the loop alive"));
-        assert_eq!(tick("check the build", false), None);
-        assert_eq!(tick("/loop check the build", false), None);
+        assert!(tick(DYNAMIC, true, no_file, &[])
+            .unwrap()
+            .contains("keep the loop alive"));
+        assert_eq!(tick("check the build", false, no_file, &[]), None);
+        assert_eq!(tick("/loop check the build", false, no_file, &[]), None);
+    }
+
+    /// loop-print.json, bare-loop-md, and loop-lifetime-print.json, bare-interval and
+    /// task-with-file: a loop.md takes the place of the autonomous check with its path, its
+    /// tasks and a sentinel of its own; a task in the input leaves it unread.
+    #[test]
+    fn the_tasks_of_loop_md_take_the_place_of_the_autonomous_check() {
+        let dynamic = expansion("", true, file(" tidy the {interval} notes\n"));
+        has(
+            &dynamic,
+            &[
+                r"`D:\p\.ryuzi\loop.md`",
+                "`<<loop.md-dynamic>>`",
+                "ScheduleWakeup",
+                "stop: true",
+            ],
+        );
+        assert!(
+            dynamic.ends_with("\n\ntidy the {interval} notes"),
+            "{dynamic}"
+        );
+        let fixed = expansion("every 5 minutes", false, file("tidy the notes"));
+        has(
+            &fixed,
+            &["`5m`", "CronCreate", "`<<loop.md>>`", "CronDelete"],
+        );
+        assert!(fixed.ends_with("\n\ntidy the notes"), "{fixed}");
+        for text in [dynamic, fixed] {
+            assert!(!text.contains("utonomous"), "{text}");
+        }
+        let unread = || panic!("read");
+        let task = expansion("check the build", false, unread);
+        assert!(task.ends_with("## Input\n\ncheck the build"), "{task}");
+    }
+
+    /// loop-lifetime-print.json, bare-empty and bare-long: a blank file holds no tasks; one over
+    /// 25,000 characters is cut after its last whole line within them, and says so.
+    #[test]
+    fn a_blank_file_holds_no_tasks_and_a_long_one_is_cut() {
+        assert_eq!(Tasks::of("p".into(), " \n\t\n"), None);
+        let text = |file: &str| Tasks::of("p".into(), file).unwrap().text;
+        let whole = "é".repeat(FILE_LIMIT);
+        assert_eq!(text(&whole), whole);
+        // Two UTF-16 units each.
+        let wide = "😀".repeat(FILE_LIMIT / 2);
+        assert_eq!(text(&wide), wide);
+        assert!(text(&format!("{wide}a")).starts_with(&format!("{wide}\n\n> loop.md")));
+        let line = "a".repeat(99);
+        let lines = |n: usize| vec![line.as_str(); n].join("\n");
+        let cut = text(&lines(300));
+        let (kept, note) = cut.split_once("\n\n> ").unwrap();
+        assert_eq!(kept, lines(250));
+        assert!(note.contains("25000 characters"), "{note}");
+        // A line whose end is the first character over the limit is whole.
+        let first = "a".repeat(FILE_LIMIT);
+        let cut = text(&format!("{first}\nb"));
+        assert_eq!(cut.split_once("\n\n> ").unwrap().0, first);
+    }
+
+    /// loop-lifetime-print.json, changing: a run is given the tasks when the conversation does not
+    /// hold them as the file has them now, else it is referred to them; without the file it does
+    /// the autonomous check and keeps the file's sentinel, so that a new file is taken up.
+    #[test]
+    fn a_due_file_sentinel_runs_the_tasks_as_the_file_has_them() {
+        let run = |text: &str, history: &[Message]| {
+            tick(FILE_DYNAMIC, false, file(text), history).unwrap()
+        };
+        // The command's own message holds the tasks and is no run.
+        let mut history = vec![Message::ExpandedPrompt {
+            line: "/loop".into(),
+            metadata: String::new(),
+            body: expansion("", false, file("one")),
+        }];
+        let first = run("one", &history);
+        has(&first, &[r"D:\p\.ryuzi\loop.md", "\n\none\n\n"]);
+        has(&first, &["ScheduleWakeup", "`<<loop.md-dynamic>>`", "noop"]);
+        history.push(Message::User(first.clone()));
+        let again = run("one\n", &history);
+        has(&again, &["earlier run", "`<<loop.md-dynamic>>`"]);
+        assert!(!again.contains("\n\none\n\n"), "{again}");
+        history.push(Message::User(again));
+        // Behind the note that counts quiet ticks, a run is an expanded prompt.
+        let changed = run("two", &history);
+        has(&changed, &["\n\ntwo\n\n"]);
+        history.push(Message::ExpandedPrompt {
+            line: FILE_DYNAMIC.into(),
+            metadata: "[1 earlier]\n".into(),
+            body: changed,
+        });
+        assert!(!run("two", &history).contains("\n\ntwo\n\n"));
+        // The first tasks came back: the last ones given are others.
+        assert_eq!(run("one", &history), first);
+        // A compaction left none of them.
+        let summary = [Message::Summary("Summary.".into())];
+        assert_eq!(run("one", &summary), first);
+        let gone = tick(FILE_DYNAMIC, false, no_file, &history).unwrap();
+        has(&gone, &["Autonomous loop check", "`<<loop.md-dynamic>>`"]);
+        assert!(!gone.contains(DYNAMIC), "{gone}");
+        history.push(Message::User(gone));
+        has(&run("two", &history), &["\n\ntwo\n\n"]);
+        let fixed = tick(FILE_CRON, false, file("one"), &[]).unwrap();
+        has(&fixed, &["\n\none\n\n", "Cron job"]);
+        assert!(!fixed.contains("ScheduleWakeup"), "{fixed}");
+    }
+
+    /// loop-lifetime-print.json, shrinking: a file cut down to what it began with holds other
+    /// tasks than before, also where the part left ends before a `---` of its own.
+    #[test]
+    fn a_file_cut_down_to_its_first_tasks_is_given_again() {
+        let run = |text: &str, history: &[Message]| {
+            tick(FILE_DYNAMIC, false, file(text), history).unwrap()
+        };
+        let both = run("one\n\n---\n\ntwo", &[]);
+        has(&both, &["two"]);
+        let history = [Message::User(both)];
+        let first = run("one", &history);
+        has(&first, &["\n\none\n\n"]);
+        assert!(!first.contains("earlier run"), "{first}");
+        // The Cron job's run and the paced one stand for the same tasks.
+        let history = [Message::User(first)];
+        let fixed = tick(FILE_CRON, false, file("one"), &history).unwrap();
+        assert!(!fixed.contains("\n\none\n\n"), "{fixed}");
     }
 }

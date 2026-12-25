@@ -1375,6 +1375,31 @@ struct Submission {
     recorded: Message,
 }
 
+/// The prompt `message` with `notice` as a text of its own before it.
+fn behind(notice: String, message: Message) -> Message {
+    match message {
+        Message::User(text) => Message::ExpandedPrompt {
+            line: text.clone(),
+            metadata: notice,
+            body: text,
+        },
+        Message::ExpandedPrompt {
+            line,
+            metadata,
+            body,
+        } => Message::ExpandedPrompt {
+            line,
+            metadata: format!("{notice}\n{metadata}"),
+            body,
+        },
+        Message::UserBlocks(mut blocks) => {
+            blocks.insert(0, Content::Text(notice));
+            Message::UserBlocks(blocks)
+        }
+        other => other,
+    }
+}
+
 /// What stands in the composer's place.
 enum Panel {
     Background(super::background_panel::Panel),
@@ -2367,7 +2392,7 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
-        self.job_reports.hide_name();
+        self.job_reports.leave_conversation();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;

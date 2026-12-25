@@ -16,6 +16,7 @@ use regex::{Captures, Regex};
 
 use super::{files, front_matter, profile, settings};
 use crate::domain::command::{Command, Origin, PromptFile, SkillError, SkillPrompt};
+use crate::domain::looping::{self, Tasks};
 use crate::domain::plugin;
 
 const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
@@ -205,6 +206,27 @@ fn read_text(path: &Path) -> Option<String> {
             .trim_start_matches('\u{FEFF}')
             .replace("\r\n", "\n"),
     )
+}
+
+/// The tasks a `/loop` without a task runs: those of `loop.md` in the `.ryuzi` folder of the
+/// Workspace root `root`, or else, when that file is missing or blank, of `loop.md` in the profile
+/// (fixtures/background/loop-lifetime-print.json, bare-profile, bare-both and bare-empty).
+pub fn loop_tasks(root: Option<&Path>) -> Option<Tasks> {
+    let own = root.map(|root| root.join(".ryuzi").join(looping::FILE));
+    let shared = profile::data_dir().map(|dir| dir.join(looping::FILE));
+    own.into_iter().chain(shared).find_map(|path| {
+        if !fs::metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        // Enough bytes to tell that a file goes past the limit, whatever its characters.
+        let most = (looping::FILE_LIMIT as u64 + 1) * 3;
+        let mut bytes = Vec::new();
+        let file = fs::File::open(&path).ok()?;
+        file.take(most).read_to_end(&mut bytes).ok()?;
+        let text = String::from_utf8_lossy(&bytes);
+        let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
+        Tasks::of(path.to_string_lossy().into_owned(), &text)
+    })
 }
 
 /// The text blocks a selected Markdown contribution sends to the Active Model.
