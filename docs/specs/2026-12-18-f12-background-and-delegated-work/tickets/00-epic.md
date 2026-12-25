@@ -119,6 +119,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 6 | 75 Wake a background Session where it stood | bug | 18, 19, 40, 64 | M | high | review |
 | 6 | 79 Apply the background switches to sub-agents in the shell | story | 13, 78 | S | medium | review |
 | 6 | 90 Choose and open a Session in the agent view | story | 67, 68 | M | high | review |
+| 6 | 92 Take launch options with --bg, and answer --help | story | 16, 68 | M | high | review |
 | 7 | 21 The disable switch and the launch requests of a background Session | story | 20, 67 | M | high | review |
 | 7 | 31 The workflow switches, the size guideline and the ultracode keyword | story | 43, 44, 53 | M | low | review |
 | 7 | 32 /workflows browses the running and completed workflows | story | 43, 53 | M | low | review |
@@ -175,11 +176,11 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R35 | 14 |
 | R36 | 15, 60, 61, 62, 82, 86 |
 | R37 | 36 |
-| R39 | 16, 63 |
+| R39 | 16, 63, 92 |
 | R40 | 16, 17, 63, 64, 75 |
 | R41 | 17 |
 | R42 | 67, 68, 75, 90, 91 |
-| R43 | 65 |
+| R43 | 65, 92 |
 | R44 | 18, 75, 91 |
 | R45 | 17 |
 | R46 | 23, 91 |
