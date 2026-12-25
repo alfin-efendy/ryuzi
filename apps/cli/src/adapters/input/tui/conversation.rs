@@ -3077,6 +3077,7 @@ impl Conversation {
             .chain(demo)
             .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
+            .chain(self.agents.deadline())
             .chain(self.workflows.deadline(now))
             .chain(self.workflows.dismissed_until.filter(|until| *until > now))
             // The open panel follows the runs that go on.

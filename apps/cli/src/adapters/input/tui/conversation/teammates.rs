@@ -16,9 +16,9 @@ pub(super) const STOPPED_ROW: Duration = Duration::from_secs(3);
 /// shows at `noted`, after the effort notice).
 const NOTICE: Duration = Duration::from_secs(5);
 
-/// A teammate stopped here while it was at work, as its row tells it.
+/// A sub-agent stopped here, or a teammate that was at work then, as its row tells it.
 pub(super) struct Stopped {
-    /// How long its last Turn had run.
+    /// How long it had run, a teammate in its last Turn.
     pub(super) elapsed: Duration,
     /// When its row goes by itself.
     pub(super) until: Instant,

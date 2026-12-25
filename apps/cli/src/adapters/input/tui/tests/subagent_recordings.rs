@@ -2687,6 +2687,71 @@ fn subagent_row_cleared_with_x_leaves_the_pointer_on_the_row_above() {
     assert_eq!(shell.composer.draft().text(), "x");
 }
 
+/// F12 R8: the row of a stopped sub-agent goes by itself 30 s after the stop (stopped-lasts-run-1).
+/// Its open view holds it, and it goes 30 s after that closed (stopped-view-lasts-run-1).
+#[test]
+fn subagent_row_stopped_with_x_goes_after_thirty_seconds() {
+    for (label, viewed) in [
+        ("stopped-lasts-run-1", false),
+        ("stopped-view-lasts-run-1", true),
+    ] {
+        let run = RowEnds::new(label);
+        let turns = vec![run.main(0), run.main(1), vec![], vec![], run.main(2)];
+        let provider = row_provider(1200, turns);
+        let mut boot = Boot::default();
+        let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+        shell.wait(|s| !s.conversation.busy());
+        for key in [Key::Down, Key::Down, Key::Char('x')] {
+            shell.key(key);
+        }
+        let mut since = Instant::now();
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+        if viewed {
+            shell.key(Key::Enter);
+            since += Duration::from_secs(40);
+            shell.tick(since);
+            run.compare(&shell.screen(), "view-40", &[9, 11, 34, 36, 38, 39]);
+            shell.key(Key::Esc);
+            shell.key(Key::Esc);
+            run.compare(&shell.screen(), "escape-2", &[15, 17, 38, 39]);
+        }
+        let gone = since + Duration::from_secs(30);
+        let wake = shell.conversation.deadline(Instant::now());
+        let early = Duration::from_secs(1);
+        assert!(
+            wake.is_some_and(|wake| wake <= gone && wake > gone - early),
+            "{label}"
+        );
+        shell.tick(gone - early);
+        run.compare(&shell.screen(), "kept", &[15, 17, 38, 39]);
+        assert!(shell.tick(gone), "{label}: nothing to draw");
+        run.compare(&shell.screen(), "gone", &[15, 17, 36, 37, 38]);
+        assert_eq!(shell.conversation.kept_agent_views(), 0, "{label}");
+        assert!(shell.conversation.agent_tasks().is_empty(), "{label}");
+    }
+}
+
+/// F12 R8: a stopped row that goes by itself under the pointer leaves it on `main` while another
+/// sub-agent has a row (two-lasts-run-1).
+#[test]
+fn subagent_row_that_goes_by_itself_leaves_the_pointer_on_main() {
+    let run = RowEnds::new("two-lasts-run-1");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
+    for key in [Key::Down, Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    let gone = Instant::now() + Duration::from_secs(30);
+    run.compare(&shell.screen(), "beta-x", &[35, 37, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    shell.tick(gone - Duration::from_secs(1));
+    run.compare(&shell.screen(), "kept", &[35, 37, 39]);
+    shell.tick(gone);
+    run.compare(&shell.screen(), "gone", &[36, 38]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "next", &[36, 38]);
+}
+
 /// F12 R8: `x` while a Turn runs stops the sub-agent at once, and that Turn's end sends the
 /// notification (stopped-busy-run-2).
 #[test]

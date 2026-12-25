@@ -3,6 +3,7 @@ use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, Input};
 use super::subagent_view::{row_count, Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped, STOPPED_ROW};
+use super::workflows::KEPT;
 use super::*;
 use crate::adapters::input::print;
 use crate::adapters::output::workflow::records;
@@ -432,8 +433,44 @@ impl Agents {
         }
     }
 
+    /// Takes away the rows of the stopped sub-agents whose time is up at `now`, and says whether
+    /// it did. An open view holds its row, whose time begins again
+    /// (subagent-row-ends-120x40.json, stopped-lasts-run-1 and stopped-view-lasts-run-1).
+    fn drop_stopped(&mut self, now: Instant) -> bool {
+        let on = self.pointed();
+        let Self {
+            stopped,
+            known,
+            view,
+            ..
+        } = self;
+        let rows = stopped.len();
+        stopped.retain_mut(|(row, stopped)| {
+            let id = &row.task.id;
+            if view.as_ref() == Some(id) {
+                stopped.until = now + KEPT;
+            }
+            let stays = now < stopped.until;
+            if !stays {
+                known.retain(|task| task.id != *id);
+            }
+            stays
+        });
+        let gone = stopped.len() < rows;
+        if gone {
+            self.point_or_main(on);
+        }
+        gone
+    }
+
+    /// When the next row of a stopped sub-agent goes by itself.
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.stopped.iter().map(|(_, stopped)| stopped.until).min()
+    }
+
     /// As [`Self::point`], but on `main` once the row went by itself, and nowhere with no row left
-    /// (teammate-view-tools-120x40.json, mate-work-other-x-run-1 and mate-idle-x-run-1).
+    /// (subagent-row-ends-120x40.json, two-lasts-run-1 and stopped-lasts-run-1;
+    /// teammate-view-tools-120x40.json, mate-work-other-x-run-1 and mate-idle-x-run-1).
     fn point_or_main(&mut self, on: Option<String>) {
         if on.is_some() {
             self.point(on);
@@ -458,9 +495,9 @@ pub(super) struct Agents {
     /// finished one or a key moves the pointer.
     returning: Option<String>,
     view: Option<String>,
-    /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues,
-    /// until `x` clears it.
-    stopped: Vec<(tools::Background, Duration)>,
+    /// The sub-agents stopped here, whose rows stay as stopped for [`KEPT`] or until `x` clears
+    /// them.
+    stopped: Vec<(tools::Background, Stopped)>,
     /// The agents `x` stopped, until the main conversation is told once no Turn runs.
     pub(super) untold: Vec<tools::Background>,
     pub(super) finished: Vec<tools::Background>,
@@ -714,8 +751,9 @@ impl Agents {
     /// How long the stopped agent `id` had run at its stop, a teammate in its last Turn.
     pub(super) fn stopped_at(&self, id: &str) -> Option<Duration> {
         let row = self.stopped.iter().find(|(row, _)| row.task.id == id);
-        let mate = self.mates.stopped.get(id).map(|mate| mate.elapsed);
-        row.map(|(_, elapsed)| *elapsed).or(mate)
+        let stopped = row.map(|(_, stopped)| stopped);
+        let stopped = stopped.or_else(|| self.mates.stopped.get(id));
+        stopped.map(|stopped| stopped.elapsed)
     }
 
     /// Stops the running sub-agent `agent` for the person, whose row stays as a stopped one: the
@@ -742,8 +780,11 @@ impl Agents {
         if let Some(known) = self.known.iter_mut().find(|known| known.id == id) {
             known.status = "killed";
         }
-        let elapsed = task.shell.started.elapsed();
-        self.stopped.push((task, elapsed));
+        let stopped = Stopped {
+            elapsed: task.shell.started.elapsed(),
+            until: Instant::now() + KEPT,
+        };
+        self.stopped.push((task, stopped));
         self.stopped.last().map(|(task, _)| task)
     }
 
@@ -1528,6 +1569,7 @@ impl Conversation {
     pub(super) fn poll_agents(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         // The pointer stays on a teammate, whichever other row comes or goes.
         let mates = self.poll_mates(now, transcript);
+        let went = self.agents.drop_stopped(now) || mates;
         let on = self.agents.pointed();
         let mut changed = false;
         if let Some((shared, _)) = self
@@ -1581,7 +1623,7 @@ impl Conversation {
         }
         changed |= self.launch_resumed(transcript);
         if self.panel.is_some() {
-            return changed || mates;
+            return changed || went;
         }
         while let Ok((id, event)) = self.agents.events.try_recv() {
             // A run that just launched is listed before its agents can ask.
@@ -1631,7 +1673,7 @@ impl Conversation {
             });
             return true;
         }
-        changed || mates
+        changed || went
     }
 }
 
