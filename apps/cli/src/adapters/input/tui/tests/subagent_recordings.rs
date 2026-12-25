@@ -114,7 +114,7 @@ fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'
         switches,
         ..Setup::default()
     };
-    agent_shell_from(boot, provider, setup)
+    background_shell_from(boot, provider, setup)
 }
 
 /// [`agent_shell`] with agent teams on or off.

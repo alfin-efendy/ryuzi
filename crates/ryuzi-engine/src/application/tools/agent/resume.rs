@@ -102,6 +102,8 @@ pub(super) fn keep(mut child: Child, mut left: Left, apart: Apart) {
     child.place.release();
     child.isolated = false;
     child.resumed = None;
+    // Its next run is no call's to wait for.
+    child.awaited = None;
     child.tap = left.ran.tap.take();
     let mut removed = None;
     if let (None, Some((context, places))) = (&left.worktree, apart) {

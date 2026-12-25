@@ -402,3 +402,47 @@ fn escape_stops_a_sub_agent_its_call_waits_for() {
     let screen = shell.screen();
     assert!(starting(&screen, "  ◯ ").is_empty(), "{screen:#?}");
 }
+
+/// The shell where a call with run_in_background false waits for its sub-agent.
+fn within() -> Setup {
+    Setup {
+        policy: allow_bash(),
+        switches: Switches {
+            fork: Fork::Off,
+            ..Switches::default()
+        },
+        ..Setup::default()
+    }
+}
+
+/// A message resumes a sub-agent that ended within its call. Its next run is a background one,
+/// whose end a Turn of its own tells, and which leaves no sub-agent running behind.
+#[test]
+fn a_message_resumes_a_sub_agent_that_ended_within_its_call() {
+    let case = case("auto-base");
+    let mut turns = vec![queued(called(&case)), text("CHILD_REPORT")];
+    turns.extend([text("CALL_DONE"), vec![], text("SENT")]);
+    turns.extend([text("REPORT_TWO"), text("TOLD")]);
+    let mut provider = anthropic().turns(turns);
+    let send = provider.hold_prompt("Go on.");
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, provider, within());
+    shell.prompt("Delegate it.");
+    let id = called(&case)["id"].as_str().unwrap();
+    let (result, _) = answer(&record.provider.requests(), id);
+    let agent = regex::Regex::new(r"agentId: (\w+)").unwrap();
+    let agent = agent.captures(&result).unwrap()[1].to_owned();
+    let message = serde_json::json!({"to": agent, "message": "MORE: look again."});
+    send.send(vec![tool_call("toolu_send", "SendMessage", message)])
+        .unwrap();
+    shell.enter("Go on.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    let requests = record.provider.requests();
+    let Some(Message::User(notice)) = requests[6].messages.last() else {
+        panic!("no notification: {:#?}", requests[6].messages);
+    };
+    assert!(notice.contains("<result>REPORT_TWO</result>"), "{notice}");
+    assert_eq!(shell.conversation.agent_count(), 0);
+    let screen = shell.screen();
+    assert!(starting(&screen, "  ◯ ").is_empty(), "{screen:#?}");
+}
