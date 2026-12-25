@@ -67,6 +67,9 @@ pub enum Event {
     CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
     Delta(Delta),
+    /// A reply of the Turn's conversation is complete: the output tokens its Provider reported,
+    /// 0 where it reported none.
+    Replied(u64),
     /// Print mode writes this notice on its thread before the next target can log anything.
     /// The client acknowledges the write on the sender.
     AccountRefused(String, Sender<()>),
@@ -1245,6 +1248,9 @@ fn run<E: Effects>(
         if unmetered {
             return Err(TurnError::Invalid(pricing::UNMETERED_FOLLOW_UP.into()));
         }
+        if let Ok(reply) = &reply {
+            let _ = send.send(Event::Replied(reply.usage.reported_output()));
+        }
         reply
     };
     let mut spent = Spent::default();
@@ -1501,6 +1507,7 @@ fn run<E: Effects>(
                                             |journal| lock(journal).compaction_boundary(metadata),
                                         );
                                         record.summary = Some(summary.clone());
+                                        record.reply = journal::shown_reply(wire).cloned();
                                         let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();

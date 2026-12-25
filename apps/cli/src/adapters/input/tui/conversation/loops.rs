@@ -55,13 +55,19 @@ impl Conversation {
         tools::judged(&self.judgement).persistent_loops
     }
 
+    /// The tasks of the user's loop.md, as the file is now.
+    pub(in super::super) fn loop_tasks(&self) -> Option<looping::Tasks> {
+        let places = tools::judged(&self.judgement).places.clone();
+        commands::loop_tasks(places.root())
+    }
+
     /// Draws the row of the due job or wake-up `fired` and gives what it sends. A wake-up of an
     /// unchanged tick folds the tick before it, when nothing came since, and its row counts the
     /// ticks folded. A `/loop` prompt, where the command is offered (`loops`), is expanded and
-    /// echoed as a typed one is, and an autonomous sentinel stands for the check it names. The
-    /// last run of a recurring job is sent with the note that the job ended, a text of its own
-    /// after the prompt, which no row shows (fixtures/background/cron-durable-120x40.json,
-    /// last-run).
+    /// echoed as a typed one is, and a sentinel stands for the autonomous check or the tasks of
+    /// loop.md. The last run of a recurring job is sent with the note that the job ended, a text of
+    /// its own after the prompt, which no row shows
+    /// (fixtures/background/cron-durable-120x40.json, last-run).
     pub(super) fn scheduled(
         &mut self,
         fired: Fired,
@@ -107,10 +113,14 @@ impl Conversation {
                 Message::ExpandedPrompt {
                     line: prompt.clone(),
                     metadata: commands::tags(looping::NAME, args),
-                    body: looping::expansion(args, persistent),
+                    body: looping::expansion(args, persistent, || self.loop_tasks()),
                 }
             }
-            None => Message::User(looping::tick(&prompt, persistent).unwrap_or(prompt.clone())),
+            None => {
+                let tasks = || self.loop_tasks();
+                let run = looping::tick(&prompt, persistent, tasks, self.chat.history());
+                Message::User(run.unwrap_or(prompt.clone()))
+            }
         };
         if quiet > 0 {
             let noun = if quiet == 1 { "wakeup" } else { "wakeups" };
@@ -160,6 +170,13 @@ impl Conversation {
             row: at,
             wake_up: fired.wake_up.is_some(),
             missed: Vec::new(),
+        }
+    }
+
+    /// The row of the last tick, if it is the entry `from`, is now the entry `to`.
+    pub(super) fn move_tick(&mut self, from: usize, to: usize) {
+        if let Some(tick) = self.tick.as_mut().filter(|tick| tick.at == from) {
+            tick.at = to;
         }
     }
 

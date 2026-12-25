@@ -1848,6 +1848,8 @@ impl Service {
         let killed = worker.killed.is_some();
         // The job is written once its worker has ended, with the workers locked.
         if acknowledged && killed && !worker.restarting {
+            // A stopped Session's loop is over (chunk-06334fgv.js, the stop handler).
+            let _ = fs::remove_file(self.profile.job(short).join(super::PENDING_WAKE_UP));
             if let Some(job) = self.profile.job_record(short).filter(|job| {
                 job["sessionId"] == worker.entry["sessionId"] && !background::settled(job)
             }) {

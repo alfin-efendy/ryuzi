@@ -7,6 +7,7 @@ mod laid;
 mod results;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -1791,6 +1792,8 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
 thread_local! {
     #[cfg(test)]
     pub(super) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
+    pub(super) static REPLY_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     // Keep only Edit results visible in the last frame drawn by this shell.
@@ -2619,7 +2622,62 @@ pub(super) struct Above {
 /// The last fullscreen layout. Scroll, selection and hover only change which cells of it
 /// are visible or highlighted. Streaming can replace an entry without changing the count.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct LayoutCache(RefCell<Option<CachedLayout>>);
+pub(super) struct LayoutCache {
+    last: RefCell<Option<CachedLayout>>,
+    replies: RefCell<LaidReplies>,
+}
+
+/// A reply's rows, their marks and what a selection copies of them.
+type ReplyRows = (Vec<String>, Vec<Vec<Marked>>, Copying);
+
+/// The rows of the last layout's replies by their text. A new entry has the whole transcript
+/// laid out again, and the Markdown of its replies takes most of that time.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct LaidReplies {
+    /// What the rows depend on besides the text.
+    inputs: Option<(usize, usize, bool, markdown::Code)>,
+    rows: HashMap<String, ReplyRows>,
+    /// Those of the layout before, which the running one takes from.
+    before: HashMap<String, ReplyRows>,
+}
+
+impl LaidReplies {
+    fn start(&mut self) {
+        self.before = std::mem::take(&mut self.rows);
+    }
+
+    fn rows(
+        &mut self,
+        text: &str,
+        width: usize,
+        prose: usize,
+        struck: bool,
+        code: markdown::Code,
+    ) -> ReplyRows {
+        let inputs = Some((width, prose, struck, code));
+        if self.inputs != inputs {
+            *self = Self {
+                inputs,
+                ..Self::default()
+            };
+        }
+        if let Some(rows) = self.rows.get(text) {
+            return rows.clone();
+        }
+        let rows = self.before.remove(text).unwrap_or_else(|| {
+            #[cfg(test)]
+            REPLY_LAYOUTS.set(REPLY_LAYOUTS.get() + 1);
+            markdown::layout(text, width, prose, struck, code, markdown::Tables::Fitted)
+        });
+        self.rows.insert(text.to_owned(), rows.clone());
+        rows
+    }
+
+    /// What the transcript no longer shows is let go.
+    fn end(&mut self) {
+        self.before = HashMap::new();
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct CachedLayout {
@@ -2695,13 +2753,15 @@ impl Frame<'_> {
             spinner: self.spinner.is_some(),
             tip: self.tip.is_some(),
         };
-        if let Some(last) = cache.0.borrow().as_ref() {
+        if let Some(last) = cache.last.borrow().as_ref() {
             if last.inputs == inputs && last.entries == self.transcript {
                 return Rc::clone(&last.above);
             }
         }
+        cache.replies.borrow_mut().start();
         let above = Rc::new(self.above_with(width, reveal, false));
-        cache.0.replace(Some(CachedLayout {
+        cache.replies.borrow_mut().end();
+        cache.last.replace(Some(CachedLayout {
             entries: self.transcript.to_vec(),
             inputs,
             above: Rc::clone(&above),
@@ -2879,14 +2939,17 @@ impl Frame<'_> {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, mut row_marks, soft) = markdown::layout(
-                        text,
-                        width,
-                        prose,
-                        self.colours.struck,
-                        code,
-                        markdown::Tables::Fitted,
-                    );
+                    let struck = self.colours.struck;
+                    let (rows, mut row_marks, soft) = match self.layout {
+                        Some(cache) => {
+                            let mut replies = cache.replies.borrow_mut();
+                            replies.rows(text, width, prose, struck, code)
+                        }
+                        None => {
+                            let tables = markdown::Tables::Fitted;
+                            markdown::layout(text, width, prose, struck, code, tables)
+                        }
+                    };
                     // The reply's rows start after its two cells.
                     copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
@@ -5703,6 +5766,7 @@ pub(super) mod tests {
     #[test]
     fn detailed_classic_cap_counts_calls_in_a_group() {
         let member = grouped::Folded {
+            id: String::new(),
             kind: grouped::Kind::Read,
             path: None,
             failed: false,
@@ -6042,6 +6106,7 @@ pub(super) mod tests {
     fn a_failed_call_of_several_rows_marks_its_error_only() {
         for command in [format!(": {}", "err ".repeat(40)), ": a\n: b".into()] {
             let transcript = [Entry::Group(vec![grouped::Folded {
+                id: String::new(),
                 kind: grouped::Kind::Command,
                 path: None,
                 failed: true,

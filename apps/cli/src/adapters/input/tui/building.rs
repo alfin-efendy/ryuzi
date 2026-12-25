@@ -726,6 +726,7 @@ pub(super) fn session<P: Profile>(
         }
     }
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
+    conversation.take_over_wake_up(&opened.reopened.history, &mut transcript);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
     if handed {
         conversation.keep_copy(&mut transcript);

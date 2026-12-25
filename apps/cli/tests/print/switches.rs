@@ -588,8 +588,16 @@ fn a_stopped_commands_record_is_its_cut_result() {
     let result = run.result(1, call);
     assert_eq!(result["is_error"], true);
     let content = result["content"].as_str().unwrap();
-    assert!(content.starts_with("Exit code 143\nCommand timed out after 3s\nLINE_0001_"));
-    assert!(content.len() < 10_100, "{} bytes", content.len());
+    let cut = recorded["expect"]["toolResults"][0]["content"]
+        .as_str()
+        .unwrap();
+    assert!(
+        content == cut,
+        "{} characters ending {:?}, not {}",
+        content.len(),
+        &content[content.len().saturating_sub(60)..],
+        cut.len()
+    );
     let used = &run.user_record(call)["tool_use_result"];
     let prefix = user["tool_use_result"]["prefix"].as_str().unwrap();
     assert!(

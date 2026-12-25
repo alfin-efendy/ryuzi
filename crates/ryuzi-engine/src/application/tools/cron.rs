@@ -8,7 +8,7 @@
 //! fixtures/background/cron-durable-120x40.json).
 use std::any::Any;
 use std::collections::hash_map::RandomState;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +23,7 @@ use super::search::switch;
 use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse, Work};
 use crate::domain::cron::{self, Maker, Zone};
 use crate::domain::permission::{same_path, Ask, Decision, Denial, Kind, Mode, Policy};
+use crate::domain::wakeup::Chain;
 
 pub const CREATE: ToolSpec = ToolSpec {
     name: "CronCreate",
@@ -200,13 +201,33 @@ struct Found {
     tasks: Vec<Map<String, Value>>,
 }
 
-/// How the Model last paced a dynamic /loop, for the keepalive.
+/// How the Model paces its dynamic loops.
 #[derive(Debug, Default)]
 pub(super) struct Pacing {
     /// Set by a ScheduleWakeup call since the last wake-up was taken up.
     pub(super) paced: AtomicBool,
     /// Set once the keepalive has set a fallback wake-up, until the Model calls ScheduleWakeup.
     pub(super) kept: AtomicBool,
+    /// The dynamic loops by the prompt their wake-ups run.
+    chains: Mutex<HashMap<String, Chain>>,
+    /// The prompt of the last wake-up taken up.
+    pub(super) tick: Mutex<Option<String>>,
+    /// The ScheduleWakeup call that set the pending wake-up; none for the keepalive's.
+    call: Mutex<Option<String>>,
+}
+
+impl Pacing {
+    pub(super) fn chains(&self) -> MutexGuard<'_, HashMap<String, Chain>> {
+        self.chains.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn tick(&self) -> MutexGuard<'_, Option<String>> {
+        self.tick.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn call(&self) -> MutexGuard<'_, Option<String>> {
+        self.call.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl PartialEq for Store {
@@ -986,6 +1007,7 @@ impl<E: Effects> Actions<E> {
         };
         if due.wake_up.is_some() {
             store.pacing.paced.store(false, Ordering::Relaxed);
+            *store.pacing.tick() = Some(due.prompt.clone());
         }
         let aged = |job: &Job| {
             let age = job.max_age.filter(|_| job.recurring)?;

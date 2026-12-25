@@ -557,7 +557,7 @@ pub(super) struct Agents {
     /// What each listed agent said and did so far, for its view, by Task id.
     pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
     /// What the row of each agent whose `said` was dropped counted ([`Said::counted`]).
-    counted: HashMap<String, (u64, bool)>,
+    counted: HashMap<String, Following>,
     /// The viewed agent's conversation as laid out.
     pub(super) viewed: Viewed,
 }
@@ -1242,12 +1242,14 @@ impl Conversation {
         let root = self.places.as_ref().and_then(Places::root);
         let root = root.map(Path::to_owned);
         // No journal holds a teammate's conversation, so nothing else is kept of it.
-        let keep = move |task: &tools::Background, outgoing: &Outgoing| -> Box<dyn Transcript> {
+        let keep = move |task: &tools::Background, outgoing: &Outgoing| {
             let since = task.shell.started;
             let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
             let said = Arc::new(Mutex::new(said.of_a_teammate()));
             let _ = send.send((task.task.id.clone(), said.clone()));
-            Box::new(Watched { said, kept: None })
+            let follows = subagent_view::follows(&said);
+            let watched: Box<dyn Transcript> = Box::new(Watched { said, kept: None });
+            (watched, follows)
         };
         self.turns
             .start_teammates_at_launch(move || factory(), Box::new(keep), ask);
@@ -1494,6 +1496,7 @@ impl Conversation {
         }
         let said = Arc::new(Mutex::new(said));
         self.agents.said.insert(id, said.clone());
+        child = child.followed(subagent_view::follows(&said));
         child = child.with_transcript(Box::new(Watched {
             said,
             kept: journal,

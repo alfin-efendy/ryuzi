@@ -92,6 +92,9 @@ pub struct CompactionBoundary {
     /// The summary that replaced the conversation, as the next request sends it; print mode
     /// writes it as the user record after the boundary.
     pub summary: Option<String>,
+    /// The Model's message that starts what is kept after the summary, when a screen that
+    /// replaces the compacted Turns keeps it ([`crate::domain::journal::shown_reply`]).
+    pub reply: Option<Message>,
 }
 
 impl CompactionBoundary {
@@ -107,6 +110,7 @@ impl CompactionBoundary {
             logical_parent_uuid,
             preserved_uuids: Vec::new(),
             summary: None,
+            reply: None,
         }
     }
 }

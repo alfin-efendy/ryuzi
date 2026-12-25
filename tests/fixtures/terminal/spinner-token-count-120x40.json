@@ -1,0 +1,2856 @@
+{
+  "case": "spinner-token-count-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "1a702a73-62b1-4531-852d-44678719d3c0",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "summary": "What the spinner row, the footer row of a sub-agent or a teammate and the row of its opened view count and say while a reply streams, above all while the Model thinks and the stream reports only estimates of its thinking tokens. The replies are paced by the mock, and the screen is taken about every 0.1 s without waiting for quiet.",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
+    "the workspace holds note.txt with two lines, and its local settings allow Read; the user settings name the theme and turn auto mode off, and in reduced-motion set prefersReducedMotion",
+    "the only Provider is the loopback mock; title requests get a plain reply at once and are not listed",
+    "a second or third reply of a conversation starts 1.5 to 4 s after its request, so that the wait before it is seen",
+    "the sub-agent is started in the background and the teammate in process, each from the first reply of the main conversation; the replies listed for their cases are their own",
+    "in agent-view and teammate-view Down, Down and Enter open the view while the first reply thinks"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "a paced mock on 127.0.0.1",
+    "pacing": "waitMs is the time the mock waits before it writes an event, for the first event of a later reply counted from that reply's request"
+  },
+  "rules": {
+    "count": "Every thinking delta counts for the tokens it estimates, or, with text and no estimate, for a quarter of the text's length rounded up; text and a tool's input count for a quarter of their length. When the block stops, its signature counts for a quarter of three quarters of its length where the block's deltas estimated less, and by itself where they estimated nothing. The reported output takes the place of the reply's count at message_stop on the spinner row and at message_delta on an agent's rows, also when it is less. The next reply of the Turn adds to it.",
+    "running": "The number on the spinner row and on an opened view's row runs after the count in steps, up or down; it jumps when the count is more than 2,000 characters away. A footer row shows the count at once.",
+    "agents": "An agent's rows show its reply's prompt and what came of the reply, a fraction left off. The footer row's arrow is ↑ until a tool call of the agent is complete and ↓ from then on; the opened view's is ↑ while a reply is awaited and ↓ while one comes.",
+    "words": "The row says that the Model thinks from the thinking block's start until other content starts, for 2 s at least: 'thinking', from 10 s 'still thinking', from 20 s 'thinking more', from 30 s 'thinking some more', from 45 s 'deep in thought'. Then it says for 2 s how long it thought, 1 s at least.",
+    "group": "A thinking block without text draws no row. One with text draws its row at its stop; the row's time goes on while the thinking lasts, also over blocks without text, and returns to the block's own once other content starts.",
+    "reducedMotion": "While a reply comes the row stands, its time too; it is drawn again when a block starts or a text or tool block stops, when the reply is complete and when its words about the thinking go.",
+    "screenReader": "The row holds the verb alone."
+  },
+  "variants": [
+    {
+      "variant": "two-requests",
+      "about": "estimates without text, then text, then a tool's input; a second request",
+      "runs": [
+        "two-requests/run-2",
+        "two-requests/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}…"
+          },
+          {
+            "waitMs": 800,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 121 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 251 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 379 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 382 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 510 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 511 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 641 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 771 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 901 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens · still thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.2k tokens · still thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 130,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens · still thinking)"
+          },
+          {
+            "waitMs": 600,
+            "event": "signature_delta",
+            "characters": 400,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens · still thinking)"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens · still thinking)"
+          },
+          {
+            "waitMs": 3000,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens · thought for {t}s)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "I will read the note ",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens · thought for {t}s)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "now, then answer you.",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)"
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)",
+            "group": {
+              "10": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)",
+            "group": {
+              "10": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)",
+            "group": {
+              "10": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "input_json_delta",
+            "characters": 38,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)",
+            "group": {
+              "10": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)",
+            "group": {
+              "10": "{blink}Reading 1 file…",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 1700,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.3k tokens)",
+            "group": {
+              "10": "{blink}Reading 1 file…",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 2000,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "{blink}Reading note.txt",
+              "11": "  ⎿  note.txt"
+            }
+          }
+        ],
+        [
+          {
+            "waitMs": 4000,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "{blink}Reading note.txt",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "{blink}Reading note.txt",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note names alpha and ",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "{blink}Reading note.txt",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "then beta, which is all ",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "{blink}Reading note.txt",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "it holds. DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "{blink}Reading note.txt",
+              "11": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "  Read 1 file"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 60,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.7k tokens)",
+            "group": {
+              "10": "  Read 1 file"
+            }
+          },
+          {
+            "waitMs": 2000,
+            "event": "message_stop",
+            "row": null,
+            "group": {
+              "10": "  Read 1 file"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "tool-after-thinking",
+      "about": "a tool call right after the thinking; the second request thinks again",
+      "runs": [
+        "tool-after-thinking/run-2",
+        "tool-after-thinking/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{frame} {verb}… ({s}s · ↓ 83 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{frame} {verb}… ({s}s · ↓ 172 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 262 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 263 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 339 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 332 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 360 tokens · thinking)"
+          },
+          {
+            "waitMs": 3000,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 360 tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 39,
+            "row": "{frame} {verb}… ({s}s · ↓ 370 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 39,
+            "row": "{frame} {verb}… ({s}s · ↓ 380 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 39,
+            "row": "{frame} {verb}… ({s}s · ↓ 389 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 389 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 420,
+            "row": "{frame} {verb}… ({s}s · ↓ 389 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          }
+        ],
+        [
+          {
+            "waitMs": 1500,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "row": "{frame} {verb}… ({s}s · ↓ 607 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 808 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 807 tokens · thinking)"
+            ],
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 896 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 859 tokens · thinking)"
+            ],
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 300,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 921 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)",
+            "group": {
+              "8": "  Read 1 file"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 150,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)",
+            "group": {
+              "8": "  Read 1 file"
+            }
+          },
+          {
+            "waitMs": 3000,
+            "event": "message_stop",
+            "row": null,
+            "group": {
+              "8": "  Read 1 file"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "other-thinking",
+      "about": "thinking with text and no estimate; a signature alone; an estimate its signature exceeds; one estimate past the distance at which the number no longer runs",
+      "runs": [
+        "other-thinking/run-2",
+        "other-thinking/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "text": "I look at the note first, ok."
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "text": "Then I answer.",
+            "row": "{frame} {verb}… ({s}s · ↓ 12 tokens · thinking)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "signature_delta",
+            "characters": 400,
+            "row": "{frame} {verb}… ({s}s · ↓ 12 tokens · thinking)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 60 tokens · thinking)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · ↓ 75 tokens · thinking)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "signature_delta",
+            "characters": 1600,
+            "row": "{frame} {verb}… ({s}s · ↓ 75 tokens · thinking)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 2000,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 188 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 213 tokens · thinking)"
+            ],
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · ↓ 371 tokens · thinking)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 20,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 392 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 390 tokens · thinking)"
+            ],
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "signature_delta",
+            "characters": 800,
+            "row": "{frame} {verb}… ({s}s · ↓ 395 tokens · still thinking)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 2000,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 507 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 495 tokens · still thinking)"
+            ],
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 524 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 522 tokens · still thinking)"
+            ],
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 900,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.4k tokens · still thinking)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 2500,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 1.4k tokens · thought for {t}s)",
+              "{frame} {verb}… ({s}s · ↓ 1.4k tokens · still thinking)"
+            ],
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.4k tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.4k tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Thinking for {g}s…",
+              "9": "  ⎿  I look at the note first, ok.Then I answer."
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.4k tokens)",
+            "group": {
+              "8": "  Thought for {g}s"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 1500,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.4k tokens)",
+            "group": {
+              "8": "  Thought for {g}s"
+            }
+          },
+          {
+            "waitMs": 2500,
+            "event": "message_stop",
+            "row": null,
+            "group": {
+              "8": "  Thought for {g}s"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "reported-less",
+      "about": "a reply that reports fewer tokens than counted; then thinking with text before a tool call",
+      "runs": [
+        "reported-less/run-1",
+        "reported-less/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "row": "{frame} {verb}… ({s}s · ↓ 92 tokens · thinking)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 189 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 190 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 288 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 291 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 366 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 376 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 388 tokens · thinking)"
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 397 tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 403 tokens · thought for {t}s)",
+              "{frame} {verb}… ({s}s · ↓ 402 tokens · thought for {t}s)"
+            ],
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 412 tokens · thought for {t}s)",
+              "{frame} {verb}… ({s}s · ↓ 410 tokens · thought for {t}s)"
+            ],
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 421 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 419 tokens · thought for {t}s)"
+            ],
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 427 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 426 tokens)"
+            ],
+            "group": {
+              "8": "{blink}Reading 1 file…",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 150,
+            "row": "{frame} {verb}… ({s}s · ↓ 428 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 150 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          }
+        ],
+        [
+          {
+            "waitMs": 2500,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}… ({s}s · ↓ 150 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · ↓ 150 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "text": "I look at the note a second time.",
+            "row": "{frame} {verb}… ({s}s · ↓ 159 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 3000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 159 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  I look at the note a second time."
+            }
+          },
+          {
+            "waitMs": 3000,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 159 tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 700,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{frame} {verb}… ({s}s · ↓ 168 tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 700,
+            "event": "input_json_delta",
+            "characters": 37,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 176 tokens · thought for {t}s)",
+              "{frame} {verb}… ({s}s · ↓ 177 tokens)"
+            ],
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 700,
+            "event": "input_json_delta",
+            "characters": 37,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 185 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 187 tokens)"
+            ],
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 187 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  I look at the note a second time."
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 90,
+            "row": "{frame} {verb}… ({s}s · ↓ 187 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  I look at the note a second time."
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 240 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          }
+        ],
+        [
+          {
+            "waitMs": 2500,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}… ({s}s · ↓ 240 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 240 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 242 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 242 tokens)",
+            "group": {
+              "8": "  Thought for {g}s, read 1 file"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 20,
+            "row": "{frame} {verb}… ({s}s · ↓ 242 tokens)",
+            "group": {
+              "8": "  Thought for {g}s, read 1 file"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "message_stop",
+            "row": null,
+            "group": {
+              "8": "  Thought for {g}s, read 1 file"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "short-thinking",
+      "about": "two thinking blocks shorter than two seconds",
+      "runs": [
+        "short-thinking/run-1",
+        "short-thinking/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}…"
+          },
+          {
+            "waitMs": 800,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 400,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{frame} {verb}… ({s}s · ↓ 11 tokens · thinking)"
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 24 tokens · thinking)"
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 40 tokens · thought for {t}s)"
+          },
+          {
+            "waitMs": 2500,
+            "event": "text_delta",
+            "text": "A first line. ",
+            "row": "{frame} {verb}… ({s}s · ↓ 44 tokens)"
+          },
+          {
+            "waitMs": 2500,
+            "event": "text_delta",
+            "text": "A second one.",
+            "row": "{frame} {verb}… ({s}s · ↓ 47 tokens)"
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 47 tokens)"
+          },
+          {
+            "waitMs": 300,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · ↓ 47 tokens · thinking)"
+          },
+          {
+            "waitMs": 300,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{frame} {verb}… ({s}s · ↓ 58 tokens · thinking)"
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 70 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 71 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 86 tokens · thinking)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 89 tokens)"
+          },
+          {
+            "waitMs": 4000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 89 tokens)"
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 90,
+            "row": "{frame} {verb}… ({s}s · ↓ 89 tokens)"
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "row": null
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "long-thinking",
+      "about": "48 s of thinking",
+      "runs": [
+        "long-thinking/run-1",
+        "long-thinking/run-2"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 25 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 50 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 48 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 75 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 99 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 98 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 125 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 123 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 150 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 149 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 173 tokens · thinking)",
+              "{frame} {verb}… ({s}s · ↓ 174 tokens · thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 200 tokens · still thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 223 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 224 tokens · still thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 250 tokens · still thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 274 tokens · still thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 300 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 299 tokens · still thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 323 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 324 tokens · still thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 350 tokens · still thinking)",
+              "{frame} {verb}… ({s}s · ↓ 349 tokens · still thinking)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 375 tokens · still thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 399 tokens · thinking more)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 423 tokens · thinking more)",
+              "{frame} {verb}… ({s}s · ↓ 425 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 449 tokens · thinking more)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 475 tokens · thinking more)",
+              "{frame} {verb}… ({s}s · ↓ 474 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 493 tokens · thinking more)",
+              "{frame} {verb}… ({s}s · ↓ 499 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 525 tokens · thinking more)",
+              "{frame} {verb}… ({s}s · ↓ 524 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 542 tokens · thinking more)",
+              "{frame} {verb}… ({s}s · ↓ 550 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 575 tokens · thinking more)",
+              "{frame} {verb}… ({s}s · ↓ 573 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 599 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 600 tokens · thinking more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 625 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 624 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 650 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 649 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 674 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 675 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 700 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 699 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 724 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 725 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 748 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 749 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 774 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 775 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 799 tokens · thinking some more)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 825 tokens · thinking some more)",
+              "{frame} {verb}… ({s}s · ↓ 824 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 849 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 850 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 875 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 874 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 899 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 900 tokens · thinking some more)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 923 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 924 tokens · deep in thought)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 949 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 950 tokens · deep in thought)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "row": "{frame} {verb}… ({s}s · ↓ 974 tokens · deep in thought)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 25,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 988 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 987 tokens · deep in thought)"
+            ]
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 995 tokens · deep in thought)",
+              "{frame} {verb}… ({s}s · ↓ 994 tokens · deep in thought)"
+            ]
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens · thought for {t}s)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)"
+          },
+          {
+            "waitMs": 2500,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)"
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 1005,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)"
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "row": null
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "reduced-motion",
+      "about": "tool-after-thinking with prefersReducedMotion",
+      "runs": [
+        "reduced-motion/run-1",
+        "reduced-motion/run-2"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}…"
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · thinking)"
+          },
+          {
+            "waitMs": 3000,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 360 tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{frame} {verb}… ({s}s · ↓ 369 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{frame} {verb}… ({s}s · ↓ 369 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 38,
+            "row": "{frame} {verb}… ({s}s · ↓ 369 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 388 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 420,
+            "row": "{frame} {verb}… ({s}s · ↓ 388 tokens)",
+            "group": {
+              "8": "{blink}Reading 1 file…",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          }
+        ],
+        [
+          {
+            "waitMs": 1500,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 300,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 420 tokens · thinking)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens · thought for {t}s)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)",
+            "group": {
+              "8": "{blink}Reading note.txt",
+              "9": "  ⎿  note.txt"
+            }
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)",
+            "group": {
+              "8": "  Read 1 file"
+            }
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 150,
+            "row": "{frame} {verb}… ({s}s · ↓ 1.0k tokens)",
+            "group": {
+              "8": "  Read 1 file"
+            }
+          },
+          {
+            "waitMs": 3000,
+            "event": "message_stop",
+            "row": null,
+            "group": {
+              "8": "  Read 1 file"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "screen-reader",
+      "about": "tool-after-thinking with --ax-screen-reader",
+      "runs": [
+        "screen-reader/run-2",
+        "screen-reader/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 90,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 3000,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1500,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1000,
+            "event": "content_block_stop",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 420,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 500,
+            "event": "message_stop",
+            "row": "{verb}…"
+          }
+        ],
+        [
+          {
+            "waitMs": 1500,
+            "event": "message_start",
+            "inputTokens": 12,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 200
+          },
+          {
+            "waitMs": 300,
+            "event": "content_block_stop",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "DONE-ALL",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_stop",
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 500,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 150,
+            "row": "{verb}…"
+          },
+          {
+            "waitMs": 3000,
+            "event": "message_stop",
+            "row": null
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "agent-row",
+      "about": "a background sub-agent's footer row",
+      "runs": [
+        "agent-row/run-1",
+        "agent-row/run-2"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 100,
+            "row": "{s}s · ↑ 100 tokens"
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{s}s · ↑ 100 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{s}s · ↑ 140 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{s}s · ↑ 180 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "rowsByRun": [
+              "{s}s · ↑ 180 tokens",
+              "{s}s · ↑ 220 tokens"
+            ]
+          },
+          {
+            "waitMs": 600,
+            "event": "content_block_stop",
+            "row": "{s}s · ↑ 220 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{s}s · ↑ 220 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{s}s · ↑ 250 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{s}s · ↑ 280 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note",
+            "row": "{s}s · ↑ 320 tokens"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{s}s · ↑ 320 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{s}s · ↑ 320 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 35,
+            "row": "{s}s · ↑ 328 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 35,
+            "row": "{s}s · ↑ 337 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{s}s · ↑ 346 tokens"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{s}s · ↓ 346 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 400,
+            "row": "{s}s · ↓ 500 tokens"
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "row": "{s}s · ↓ 500 tokens"
+          }
+        ],
+        [
+          {
+            "waitMs": 2500,
+            "event": "message_start",
+            "inputTokens": 700,
+            "row": "{s}s · ↓ 700 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{s}s · ↓ 700 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The ",
+            "row": "{s}s · ↓ 720 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{s}s · ↓ 750 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "ALPHA_DONE",
+            "row": "{s}s · ↓ 752 tokens"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{s}s · ↓ 752 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 95,
+            "row": "{s}s · ↓ 795 tokens"
+          },
+          {
+            "waitMs": 2000,
+            "event": "message_stop",
+            "row": null
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "agent-less",
+      "about": "a sub-agent whose reply reports fewer tokens than counted",
+      "runs": [
+        "agent-less/run-1",
+        "agent-less/run-3"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 100,
+            "row": "{s}s · ↑ 100 tokens"
+          },
+          {
+            "waitMs": 800,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{s}s · ↑ 100 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "row": "{s}s · ↑ 200 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "row": "{s}s · ↑ 300 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "row": "{s}s · ↑ 400 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "thinking_delta",
+            "estimatedTokens": 100,
+            "row": "{s}s · ↑ 500 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{s}s · ↑ 500 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{s}s · ↑ 500 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{s}s · ↑ 509 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{s}s · ↑ 509 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{s}s · ↑ 527 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_stop",
+            "row": "{s}s · ↓ 527 tokens"
+          },
+          {
+            "waitMs": 600,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 150,
+            "row": "{s}s · ↓ 250 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "message_stop",
+            "row": "{s}s · ↓ 250 tokens"
+          }
+        ],
+        [
+          {
+            "waitMs": 1500,
+            "event": "message_start",
+            "inputTokens": 300,
+            "row": "{s}s · ↓ 300 tokens"
+          },
+          {
+            "waitMs": 800,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{s}s · ↓ 300 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "ALPHA_DONE",
+            "row": "{s}s · ↓ 302 tokens"
+          },
+          {
+            "waitMs": 500,
+            "event": "content_block_stop",
+            "row": "{s}s · ↓ 302 tokens"
+          },
+          {
+            "waitMs": 600,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 20,
+            "row": "{s}s · ↓ 320 tokens"
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "rowsByRun": [
+              null,
+              "{s}s · ↓ 320 tokens"
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "teammate-row",
+      "about": "a teammate's footer row",
+      "runs": [
+        "teammate-row/run-1",
+        "teammate-row/run-2"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 100,
+            "row": "{s}s · ↑ 100 tokens"
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": "{s}s · ↑ 100 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{s}s · ↑ 140 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{s}s · ↑ 180 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{s}s · ↑ 220 tokens"
+          },
+          {
+            "waitMs": 600,
+            "event": "content_block_stop",
+            "row": "{s}s · ↑ 220 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{s}s · ↑ 220 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{s}s · ↑ 250 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{s}s · ↑ 280 tokens"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note",
+            "row": "{s}s · ↑ 320 tokens"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{s}s · ↑ 320 tokens"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{s}s · ↑ 320 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{s}s · ↑ 329 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 36,
+            "row": "{s}s · ↑ 338 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 38,
+            "row": "{s}s · ↑ 347 tokens"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{s}s · ↓ 347 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 400,
+            "row": "{s}s · ↓ 500 tokens"
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "row": "{s}s · ↓ 500 tokens"
+          }
+        ],
+        [
+          {
+            "waitMs": 2500,
+            "event": "message_start",
+            "inputTokens": 700,
+            "row": "{s}s · ↓ 700 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{s}s · ↓ 700 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The ",
+            "row": "{s}s · ↓ 720 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{s}s · ↓ 750 tokens"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "ALPHA_DONE",
+            "row": "{s}s · ↓ 752 tokens"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{s}s · ↓ 752 tokens"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 95,
+            "row": "{s}s · ↓ 795 tokens"
+          },
+          {
+            "waitMs": 2000,
+            "event": "message_stop",
+            "row": "idle"
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "agent-view",
+      "about": "the opened view of a sub-agent",
+      "runs": [
+        "agent-view/run-1",
+        "agent-view/run-2"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 100,
+            "row": null
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": null
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{frame} {verb}… ({s}s · ↓ 140 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{frame} {verb}… ({s}s · ↓ 173 tokens · thinking)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": "{frame} {verb}… ({s}s · ↓ 206 tokens · thinking)"
+          },
+          {
+            "waitMs": 600,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 211 tokens · thinking)"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 220 tokens · thought for {t}s)"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 244 tokens · thought for {t}s)",
+              "{frame} {verb}… ({s}s · ↓ 245 tokens · thought for {t}s)"
+            ]
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 280 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 272 tokens)"
+            ]
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 304 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 308 tokens)"
+            ]
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 313 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 312 tokens)"
+            ]
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 320 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 36,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 328 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 329 tokens)"
+            ]
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 36,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 337 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 338 tokens)"
+            ]
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 36,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 343 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 346 tokens)"
+            ]
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 347 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 400,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 493 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 494 tokens)"
+            ]
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↑ 500 tokens)"
+          }
+        ],
+        [
+          {
+            "waitMs": 2500,
+            "event": "message_start",
+            "inputTokens": 700,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 700 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 686 tokens)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 700 tokens)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The ",
+            "row": "{frame} {verb}… ({s}s · ↓ 717 tokens)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{frame} {verb}… ({s}s · ↓ 747 tokens)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "ALPHA_DONE",
+            "row": "{frame} {verb}… ({s}s · ↓ 752 tokens)"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 752 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 95,
+            "row": "{frame} {verb}… ({s}s · ↓ 795 tokens)"
+          },
+          {
+            "waitMs": 2000,
+            "event": "message_stop",
+            "rowsByRun": [
+              null,
+              "{frame} {verb}… ({s}s · ↓ 795 tokens)"
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "variant": "teammate-view",
+      "about": "the opened view of a teammate",
+      "runs": [
+        "teammate-view/run-1",
+        "teammate-view/run-2"
+      ],
+      "replies": [
+        [
+          {
+            "waitMs": 0,
+            "event": "message_start",
+            "inputTokens": 100,
+            "row": null
+          },
+          {
+            "waitMs": 1500,
+            "event": "content_block_start",
+            "block": "thinking",
+            "row": null
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40,
+            "row": null
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40
+          },
+          {
+            "waitMs": 1200,
+            "event": "thinking_delta",
+            "estimatedTokens": 40
+          },
+          {
+            "waitMs": 600,
+            "event": "content_block_stop"
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "text"
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 241 tokens · thought for {t}s)",
+              "{frame} {verb}… ({s}s · ↓ 244 tokens · thought for {t}s)"
+            ]
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 272 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 274 tokens)"
+            ]
+          },
+          {
+            "waitMs": 1000,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The note",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 306 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 307 tokens)"
+            ]
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 312 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 314 tokens)"
+            ]
+          },
+          {
+            "waitMs": 400,
+            "event": "content_block_start",
+            "block": "tool_use",
+            "row": "{frame} {verb}… ({s}s · ↓ 320 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{frame} {verb}… ({s}s · ↓ 329 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 37,
+            "row": "{frame} {verb}… ({s}s · ↓ 338 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "input_json_delta",
+            "characters": 37,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 345 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 347 tokens)"
+            ]
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 347 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "tool_use",
+            "outputTokens": 400,
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 492 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 496 tokens)"
+            ]
+          },
+          {
+            "waitMs": 1500,
+            "event": "message_stop",
+            "row": "{frame} {verb}… ({s}s · ↑ 500 tokens)"
+          }
+        ],
+        [
+          {
+            "waitMs": 2500,
+            "event": "message_start",
+            "inputTokens": 700,
+            "row": "{frame} {verb}… ({s}s · ↓ 686 tokens)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "content_block_start",
+            "block": "text",
+            "row": "{frame} {verb}… ({s}s · ↓ 700 tokens)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The ",
+            "rowsByRun": [
+              "{frame} {verb}… ({s}s · ↓ 718 tokens)",
+              "{frame} {verb}… ({s}s · ↓ 719 tokens)"
+            ]
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "The note is short. The note is short. The note is short. The note is short. The note is short. The note is short. The no",
+            "row": "{frame} {verb}… ({s}s · ↓ 747 tokens)"
+          },
+          {
+            "waitMs": 1200,
+            "event": "text_delta",
+            "text": "ALPHA_DONE",
+            "row": "{frame} {verb}… ({s}s · ↓ 752 tokens)"
+          },
+          {
+            "waitMs": 700,
+            "event": "content_block_stop",
+            "row": "{frame} {verb}… ({s}s · ↓ 752 tokens)"
+          },
+          {
+            "waitMs": 900,
+            "event": "message_delta",
+            "stopReason": "end_turn",
+            "outputTokens": 95,
+            "row": "{frame} {verb}… ({s}s · ↓ 795 tokens)"
+          },
+          {
+            "waitMs": 2000,
+            "event": "message_stop",
+            "row": null
+          }
+        ]
+      ]
+    }
+  ],
+  "running": {
+    "note": "the number between two estimates, as [milliseconds after it first showed, number], from frames about 100 ms apart; the times are the capture's and are not compared",
+    "runs": {
+      "two-requests/run-2": [
+        [0, 25],
+        [217, 50],
+        [326, 88],
+        [438, 100],
+        [542, 108],
+        [652, 115],
+        [783, 117],
+        [896, 118],
+        [1011, 120],
+        [1122, 121],
+        [1228, 123],
+        [1335, 160],
+        [1444, 185],
+        [1572, 210],
+        [1677, 224],
+        [1791, 239],
+        [1912, 245],
+        [2021, 246],
+        [2126, 248],
+        [2236, 250],
+        [2341, 251],
+        [2450, 253],
+        [2559, 278]
+      ],
+      "two-requests/run-3": [
+        [0, 25],
+        [110, 50],
+        [216, 88],
+        [324, 100],
+        [433, 108],
+        [655, 117],
+        [871, 118],
+        [979, 120],
+        [1088, 121],
+        [1197, 123],
+        [1305, 160],
+        [1414, 185],
+        [1521, 210],
+        [1630, 224],
+        [1738, 239],
+        [1849, 245],
+        [1957, 246],
+        [2066, 248],
+        [2176, 250],
+        [2284, 251],
+        [2393, 276],
+        [2501, 301]
+      ]
+    }
+  },
+  "normalizations": [
+    "{frame} is the spinner's glyph, {verb} its verb, {s} the time shown first, {t} the seconds of 'thought for' and {g} those of a thinking group; {blink} is '● ' or two spaces",
+    "an entry is an event and what stood on the screen just before the next one: `row` where the runs agree, `rowsByRun` where they do not, which is where the number still ran or a boundary fell within a frame; `group` and `groupsByRun` give the rows of the transcript's end the same way. An entry without them came before a film began",
+    "a row that is null was not on the screen, before a view opened or after the Turn or the agent ended"
+  ],
+  "coverage": "Two runs for each case in fresh profiles; no step failed, no process was left and nothing but the loopback mock was reached. The film and the mock keep clocks of their own: the Turn's end, or for an agent's cases the first request, is taken to show within 0.1 s of its event. reported-less also shows thinking text that shares a tool group's row ('Thought for 8s, read 1 file'), and two-requests that the last reply's reported output never shows, since the Turn ends with it. Not covered: a retry inside a thinking, redacted thinking, several agents at once, an agent's rows under reduced motion, a sub-agent that runs in the foreground, the classic renderer, other sizes and Windows Terminal itself."
+}

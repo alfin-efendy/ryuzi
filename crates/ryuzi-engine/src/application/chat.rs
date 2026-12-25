@@ -956,8 +956,20 @@ impl Outgoing {
     /// Never retry across Combo destinations or apply a helper Model override here.
     pub fn isolated(
         &self,
+        request: Request,
+        agent: Option<&AgentTurn>,
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        self.isolated_streaming(request, agent, &mut |_| {}, event, interrupt)
+    }
+
+    /// As [`Outgoing::isolated`], with each part of the reply told to `delta` as it streams.
+    pub fn isolated_streaming(
+        &self,
         mut request: Request,
         agent: Option<&AgentTurn>,
+        delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
@@ -990,7 +1002,7 @@ impl Outgoing {
             credential,
             &mut request,
             &self.removed_images,
-            &mut |_| {},
+            delta,
             event,
             &interrupt.for_turn(turn),
         )
