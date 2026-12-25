@@ -287,6 +287,199 @@ fn escape_in_a_teammates_view_drops_the_pointer_first() {
     }
 }
 
+/// The first prompt of the recorded teammate alpha, and the lead's later message to it.
+const MATE_TASK: &str = "<teammate-message teammate_id=\"team-lead\" summary=\"Worker Alpha\">\n\
+    MATE_ALPHA: report ready.\n</teammate-message>";
+const MATE_MORE: &str = "<teammate-message teammate_id=\"team-lead\" summary=\"More work\">\n\
+    SECOND_TASK: look again.\n</teammate-message>";
+
+/// The shell of `run` with the view of its teammate alpha open, whose first request waits for its
+/// reply.
+fn mate_view(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Sender<()>) {
+    let (mut shell, record, open) = row_shell_with(boot, provider, true);
+    let note = Path::new(r"D:\p\ws\note.txt");
+    put_file(&record.files, note, b"alpha\nbeta\n");
+    shell.enter("Run the team probe.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    let header = shell.screen()[1..4].to_vec();
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    // The splash header stands under what names the view.
+    assert_eq!(shell.screen()[4..7], header);
+    (shell, record, open)
+}
+
+/// F12 R62: the view of a teammate lays out its replies and calls as a sub-agent's view does,
+/// under the message that started its Turn: with its spinner row, its count of tokens and, on
+/// Ctrl+O, each call with its result (teammate-view-run-2).
+#[test]
+fn a_teammates_view_draws_its_calls_and_its_spinner_row() {
+    let run = RowEnds::mate("teammate-view-run-2");
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        vec![],
+        vec![],
+        vec![],
+        run.main(2),
+    ];
+    let mut provider = row_provider(12, turns);
+    let first = provider.hold_prompt(MATE_TASK);
+    let second = provider.hold_prompt("toolu_m_bash");
+    let third = provider.hold_prompt("toolu_m_read");
+    let mut boot = Boot::default();
+    let (mut shell, record, open) = mate_view(&mut boot, provider);
+    let rows = || (1..=3).chain(7..=17);
+    let detailed = || 4..=21;
+    first.send(run.child("MATE_ALPHA", 0)).unwrap();
+    shell.wait(|s| shows(s, "mate-one (2s)"));
+    run.compare_view(&shell.screen(), "running-later", rows());
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "running-detail-open", detailed());
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "running-detail-close", rows());
+    open.send(()).unwrap();
+    shell.wait(|_| record.provider.requests().len() == 4);
+    shell.tick(Instant::now());
+    run.compare_view(&shell.screen(), "bash-returned", rows());
+    second.send(run.child("MATE_ALPHA", 1)).unwrap();
+    shell.wait(|_| record.provider.requests().len() == 5);
+    shell.tick(Instant::now());
+    run.compare_view(&shell.screen(), "read-returned", rows());
+    third.send(run.child("MATE_ALPHA", 2)).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    run.compare_view(&shell.screen(), "ended", rows());
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "ended-detail-open", detailed());
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "ended-detail-close", rows());
+    shell.key(Key::Esc);
+    run.compare_view(&shell.screen(), "escape", rows());
+}
+
+/// F12 R62: a message and a typed line each start a Turn under the earlier ones in the view, whose
+/// spinner row and footer row count that Turn's own time and go on from the tokens and the arrow
+/// of the last one; Ctrl+O shows who sent each message, its summary and its text
+/// (mate-turns-run-1).
+#[test]
+fn a_teammates_view_goes_on_with_each_turn() {
+    let run = RowEnds::mate("mate-turns-run-1");
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        vec![],
+        vec![],
+        // The recording's lead looks SendMessage up first.
+        run.main(3),
+        vec![],
+        run.main(4),
+        run.main(5),
+        vec![],
+        run.main(6),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let first = provider.hold_prompt(MATE_TASK);
+    let report = provider.hold_prompt("toolu_m1");
+    let second = provider.hold_prompt(MATE_MORE);
+    let third = provider.hold_prompt("USER_NOTE_90");
+    let mut boot = Boot::default();
+    let (mut shell, record, _open) = mate_view(&mut boot, provider);
+    let rows = || (1..=3).chain(7..=24);
+    first.send(run.child("MATE_ALPHA", 0)).unwrap();
+    shell.wait(|_| record.provider.requests().len() == 4);
+    shell.tick(Instant::now());
+    shell.conversation.age_viewed_agent(Duration::from_secs(60));
+    assert!(shell.screen()[39].contains("1m "), "{:#?}", shell.screen());
+    report.send(run.child("MATE_ALPHA", 1)).unwrap();
+    let sent = |count: usize| record.provider.requests().len() == count;
+    // The time is the second Turn's, not that of the first, which was made a minute old.
+    let anew = |s: &Shell| shows(s, "s · ↑ 1.2k tokens)") && !shows(s, "1m ");
+    shell.wait(|s| !s.conversation.busy() && sent(7) && anew(s));
+    let screen = shell.screen();
+    run.compare_view(&screen, "second-turn", rows());
+    let spinner = screen.iter().find(|row| row.contains("s · ↑ 1.2k tokens)"));
+    let apart = seconds(spinner.unwrap()).abs_diff(seconds(&screen[39]));
+    assert!(apart <= 1, "{screen:#?}");
+    second.send(run.child("MATE_ALPHA", 2)).unwrap();
+    shell.wait(|s| !s.conversation.busy() && sent(8));
+    run.compare_view(&shell.screen(), "second-ended", rows());
+    shell.enter("USER_NOTE_90");
+    third.send(run.child("MATE_ALPHA", 3)).unwrap();
+    shell.wait(|s| !s.conversation.busy() && sent(10));
+    run.compare_view(&shell.screen(), "third-ended", rows());
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "detail", 4..=27);
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "detail-close", rows());
+}
+
+/// The classic renderer, which no recording has, draws a teammate's view under its transcript,
+/// what names it first.
+#[test]
+fn the_classic_renderer_draws_a_teammates_view_under_what_names_it() {
+    let run = RowEnds::mate("teammate-view-run-2");
+    let turns = vec![run.main(0), run.main(1), vec![], vec![]];
+    let mut provider = row_provider(12, turns);
+    let first = provider.hold_prompt(MATE_TASK);
+    let _second = provider.hold_prompt("toolu_m_read");
+    let mut boot = Boot::default();
+    let (mut shell, _record, _open) = mate_view(&mut boot, provider);
+    first.send(run.child("MATE_ALPHA", 1)).unwrap();
+    shell.wait(|s| shows(s, "Read 1 file"));
+    shell.composer.classic = true;
+    let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
+    let rows = view::classic_frame(WIDTH, HEIGHT, &frame);
+    assert_eq!(
+        rows[..7],
+        [
+            "Viewing @alpha · esc to return",
+            "MATE_ALPHA: report ready.",
+            "",
+            "",
+            "› Message from @team-lead (ctrl+o to expand)",
+            "",
+            "  Read 1 file (ctrl+o to expand)",
+        ],
+        "{rows:#?}"
+    );
+}
+
+/// What the shell keeps for the view of a teammate goes with its row: it stays while the teammate
+/// waits, and for the moment the row of a stopped one does. The view of one stopped at work ends
+/// as a stopped sub-agent's.
+#[test]
+fn what_a_teammates_view_shows_is_kept_with_its_row() {
+    let run = RowEnds::mate("teammate-view-run-2");
+    let turns = vec![run.main(0), run.main(1), vec![], vec![]];
+    let mut provider = row_provider(12, turns);
+    let first = provider.hold_prompt(MATE_TASK);
+    let _second = provider.hold_prompt("toolu_m_read");
+    let mut boot = Boot::default();
+    let (mut shell, record, _open) = mate_view(&mut boot, provider);
+    first.send(run.child("MATE_ALPHA", 1)).unwrap();
+    shell.wait(|_| record.provider.requests().len() == 4);
+    shell.tick(Instant::now());
+    assert_eq!(shell.conversation.kept_agent_views(), 1);
+    // Back to the list, where x stops it.
+    for key in [Key::Up, Key::Enter, Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    assert!(pointed(&shell).contains("stopped"), "{:#?}", agents(&shell));
+    shell.key(Key::Enter);
+    let screen = shell.screen();
+    assert_eq!(screen[12], "  Read 1 file", "{screen:#?}");
+    assert_eq!(
+        screen[14], "∷ Interrupted · What should Ryuzi do instead?",
+        "{screen:#?}"
+    );
+    assert_eq!(spinner_status(&screen), None, "{screen:#?}");
+    // The row's time is up, and the view closes with it.
+    shell.wait(|s| agents(s).is_empty());
+    assert!(!shows(&shell, "Viewing @alpha"), "{:#?}", shell.screen());
+    assert_eq!(shell.conversation.kept_agent_views(), 0);
+}
+
 /// A view closes with its teammate, when the Session is left or when the lead stops it: the next
 /// line is the lead's.
 #[test]

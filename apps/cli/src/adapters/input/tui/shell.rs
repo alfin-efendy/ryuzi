@@ -3115,29 +3115,18 @@ impl Shell<'_> {
             }
         }
         // The cells a selection leaves out of these rows are those their glyphs and indents say,
-        // in a waiting prompt too. A teammate's view, set below, names its own.
+        // in a waiting prompt too.
         if let Some(rows) = &mut group {
             rows.copying.gutters.clear();
         }
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
+        let mut agent_head = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
-        let teammate = self.conversation.viewed_teammate();
-        if let (Some(task), Some(member)) = (agent, teammate) {
-            agent_hint = Some(format!(
-                "Message @{}…",
-                conversation::web_permission_text(&member.name, false)
-            ));
-            tip = None;
-            spinner = (!member.idle).then(|| {
-                let elapsed = conversation::duration(task.shell.started.elapsed());
-                format!("✽ Working… ({elapsed})")
-            });
-            group = Some(conversation::teammate_view(member, width));
-        } else if let Some(task) = agent {
+        if let Some(task) = agent {
             if let Some(child) = &task.launched {
-                let name = child.name.as_ref().unwrap_or(&child.kind);
+                let name = self.conversation.viewed_name().unwrap_or(&child.kind);
                 let name = conversation::web_permission_text(name, false);
                 agent_hint = Some(format!("Message @{name}…"));
                 let rows = self.conversation.agent_spinner(Instant::now());
@@ -3149,12 +3138,13 @@ impl Shell<'_> {
                     .agent_running(Instant::now(), width, verbose);
                 let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
                 let entries = self.conversation.agent_entries(counted);
+                agent_head = self.conversation.teammate_head(width);
                 // The classic renderer prints its own transcript above the frame, so the view
                 // is drawn under it, but for the detailed one, which replaces all of it.
                 if self.composer.classic && !detailed {
-                    let mut rows = view::Laid::default();
-                    for (index, entry) in entries.iter().enumerate() {
-                        if index > 0 {
+                    let mut rows = agent_head.take().unwrap_or_default();
+                    for entry in entries {
+                        if !rows.is_empty() {
                             rows.push(String::new());
                         }
                         rows.append(entry.laid(width, verbose, true));
@@ -3197,8 +3187,8 @@ impl Shell<'_> {
         }
         // What a running Turn shows of tools and files passes the filter the transcript's
         // entries pass ([`printable`]).
-        if let Some(group) = &mut group {
-            group.rows.iter_mut().for_each(printable::row);
+        for rows in [&mut group, &mut agent_head].into_iter().flatten() {
+            rows.rows.iter_mut().for_each(printable::row);
         }
         for text in [&mut spinner, &mut tip].into_iter().flatten() {
             printable::row(text);
@@ -3274,8 +3264,7 @@ impl Shell<'_> {
         // A sub-agent its call named is titled as a teammate is
         // (fixtures/background/subagent-row-ends-120x40.json, resume-named-run-1).
         shown.draft.agent = agent.map(|task| {
-            let named = task.launched.as_ref().and_then(|child| child.name.as_ref());
-            let title = match teammate.map(|member| &member.name).or(named) {
+            let title = match self.conversation.viewed_name() {
                 Some(name) => format!("@{name}"),
                 None => task.shell.description.clone(),
             };
@@ -3283,6 +3272,7 @@ impl Shell<'_> {
         });
         let frame = Frame {
             workspace: &self.shown,
+            head: agent_head,
             message,
             transcript: if agent.is_some() {
                 viewed_entries

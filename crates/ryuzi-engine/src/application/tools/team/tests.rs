@@ -236,6 +236,62 @@ fn a_teammates_message_keeps_its_summary_and_its_text() {
     );
 }
 
+/// A teammate's prompt is told apart for its view: its task, a message with its summary, and a
+/// line the person typed (teammate-view-tools-120x40.json, mate-turns-run-1).
+#[test]
+fn a_teammates_prompt_is_its_mail_or_a_typed_line() {
+    let message = |from: &str, summary: &str, text: &str| Told::Message {
+        from: from.into(),
+        summary: summary.into(),
+        text: text.into(),
+    };
+    let task = Team::first_prompt("Worker Alpha", "report ready.");
+    let first = message(LEAD, "Worker Alpha", "report ready.");
+    assert_eq!(received(&task), Some(vec![first]));
+    let (team, _) = team();
+    team.send(
+        Sender::Lead,
+        "alpha",
+        Some("More work"),
+        "look
+
+again",
+    );
+    team.send(
+        Sender::SubAgent("a1", None),
+        "alpha",
+        None,
+        "BARE
+line",
+    );
+    team.turn_ended(ID, Ok("ALPHA-ONE"));
+    let Next::Prompt(mail) = team.next(ID) else {
+        panic!("the mail");
+    };
+    let more = message(
+        LEAD,
+        "More work",
+        "look
+
+again",
+    );
+    assert_eq!(
+        received(&mail),
+        Some(vec![
+            more,
+            message(
+                "a1",
+                "BARE",
+                "BARE
+line"
+            )
+        ])
+    );
+    team.type_to(ID, "USER_NOTE".into());
+    assert_eq!(team.next(ID), Next::Prompt("USER_NOTE".into()));
+    assert_eq!(received("USER_NOTE"), None);
+}
+
 #[test]
 fn a_message_cannot_close_the_wrapper_it_is_put_in() {
     let (team, _) = team();

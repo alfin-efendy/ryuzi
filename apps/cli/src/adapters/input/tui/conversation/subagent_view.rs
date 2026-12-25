@@ -1,16 +1,19 @@
-//! The view of a background sub-agent (F12 R8): its prompt, the replies and tool calls it has
-//! made so far and its end, laid out as the main transcript lays out a conversation, with a call
-//! that has no result yet drawn as running
-//! (fixtures/background/subagent-view-activity-120x40.json).
+//! The view of a background sub-agent (F12 R8) or of a teammate (R62): its prompt, or the
+//! messages and lines that started the teammate's Turns, the replies and tool calls it has made so
+//! far and its end, laid out as the main transcript lays out a conversation, with a call that has
+//! no result yet drawn as running (fixtures/background/subagent-view-activity-120x40.json and
+//! teammate-view-tools-120x40.json).
 
 use super::super::printable;
 use super::super::view::Laid;
 use super::running::{wrapped, Call};
+use super::teammates::Stopped;
 use super::*;
 use crate::application::driver::launcher::Transcript;
 use crate::application::session::{MessageDetail, Unsaved};
 use crate::application::tools::{RecordDetail, Report};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// What a background agent said and did so far, as the Turn loop records it: kept for its view,
 /// whether or not the Session keeps a journal.
@@ -24,7 +27,7 @@ pub(super) struct Said {
     labels: Vec<String>,
     /// The change each Write or Edit made, by its call's ID.
     changes: HashMap<String, tools::Change>,
-    /// When this run started: at the launch, or at the message that resumed the sub-agent.
+    /// When this run of a sub-agent started: at the launch, or at the message that resumed it.
     started: Instant,
     /// When the last record came: a call with no result yet runs since then.
     since: Instant,
@@ -36,31 +39,34 @@ pub(super) struct Said {
     called: bool,
 }
 
-/// What the footer row of a sub-agent ends its time with: the tokens of its last reply, none
-/// before one came. The arrow is `↓` once the sub-agent asked for a call and `↑` until then
-/// (subagent-view-activity-120x40.json and subagent-navigation-120x40.json; chunk-7efwbsvy.js,
-/// `slt`).
+/// What the footer row of an agent ends its time with: the tokens of its last reply, none before
+/// one came. The arrow is `↓` once the agent asked for a call, in an earlier Turn of a teammate
+/// too, and `↑` until then (subagent-view-activity-120x40.json, subagent-navigation-120x40.json
+/// and teammate-view-tools-120x40.json, mate-turns-run-1; chunk-7efwbsvy.js, `slt`).
 pub(super) fn row_count(tokens: u64, called: bool) -> Option<String> {
     let arrow = if called { '↓' } else { '↑' };
     (tokens > 0).then(|| format!("{arrow} {} tokens", super::workflows::thousands(tokens)))
 }
 
 impl Said {
+    /// Of the agent `task`, whose requests go out on `outgoing`, started in the workspace `root`.
     pub(super) fn new(
-        model: String,
-        preferences: Preferences,
-        look: spinner::Look,
+        task: &tools::Background,
+        outgoing: &Outgoing,
+        preferences: &Preferences,
+        root: Option<&Path>,
         started: Instant,
     ) -> Self {
+        let model = task.launched.as_ref().and_then(|agent| agent.model.clone());
         Self {
-            model,
-            preferences,
+            model: model.unwrap_or_else(|| outgoing.model().id),
+            preferences: preferences.clone(),
             records: Vec::new(),
             labels: Vec::new(),
             changes: HashMap::new(),
             started,
             since: Instant::now(),
-            look,
+            look: spinner::read(root),
             tokens: 0,
             called: false,
         }
@@ -160,20 +166,23 @@ impl Transcript for Watched {
     }
 }
 
-/// What the layout of a sub-agent's records takes besides them ([`transcript`]).
+/// What the layout of an agent's records takes besides them ([`transcript`]).
 pub(super) struct Run<'a> {
+    /// Whether they are a teammate's, whose prompts are its mail and the lines typed to it.
+    pub(super) mate: bool,
     pub(super) changes: &'a HashMap<String, tools::Change>,
-    /// Takes the calls with no result yet while the sub-agent runs; none once it ended, which
+    /// Takes the calls with no result yet while the agent works; none once it is at rest, which
     /// leaves them the rows of calls with no result.
     pub(super) pending: Option<&'a mut Vec<Call>>,
 }
 
-/// The viewed sub-agent's conversation as laid out, rebuilt when it grows or ends.
+/// The viewed agent's conversation as laid out, rebuilt when it grows, ends or, a teammate's,
+/// turns idle.
 #[derive(Default)]
 pub(super) struct Viewed {
     id: String,
     records: usize,
-    ended: bool,
+    resting: bool,
     /// Counts the rebuilds, so that the screen is drawn again.
     revision: u64,
     entries: Vec<Entry>,
@@ -187,14 +196,14 @@ impl Conversation {
         self.agent_view().map(|task| task.task.id.as_str())
     }
 
-    /// Lays the viewed sub-agent's conversation out again once the view, its records or its end
-    /// changed. Whether it did.
+    /// Lays the viewed agent's conversation out again once the view, its records or whether it is
+    /// at rest changed. Whether it did.
     pub(in super::super) fn refresh_agent_view(&mut self) -> bool {
         self.agents.forget_cleared();
         let viewed = self
             .agent_view()
-            .and_then(|task| Some((&task.task.id, task.launched.as_ref()?)));
-        let Some((id, child)) = viewed else {
+            .and_then(|task| Some((task, task.launched.as_ref()?)));
+        let Some((task, child)) = viewed else {
             let open = !self.agents.viewed.id.is_empty();
             if open {
                 self.agents.viewed = Viewed {
@@ -204,25 +213,30 @@ impl Conversation {
             }
             return open;
         };
-        let said = self.agents.said.get(id);
-        let said = said.map(|said| said.lock().unwrap_or_else(|p| p.into_inner()));
+        let id = &task.task.id;
+        let mate = self.agents.mates.lists(id);
+        let said = self.agents.said_by(id);
         let old = &self.agents.viewed;
         let records = said.as_ref().map_or(0, |said| said.records.len());
-        let stopped = self.agents.stopped_at(id).is_some();
-        let ended = child.end.is_some() || stopped;
-        if (&old.id, old.records, old.ended) == (id, records, ended) {
+        let resting = self.agents.at_rest(task);
+        if (&old.id, old.records, old.resting) == (id, records, resting) {
             return false;
         }
-        let mut entries = vec![Entry::AgentPrompt {
-            from_main: super::super::shell::subagent_history(),
-            prompt: web_permission_text(&child.prompt, true).into_owned(),
-        }];
+        let mut entries = Vec::new();
+        // The records of a teammate hold what started each of its Turns.
+        if !mate {
+            entries.push(Entry::AgentPrompt {
+                from_main: super::super::shell::subagent_history(),
+                prompt: web_permission_text(&child.prompt, true).into_owned(),
+            });
+        }
         let mut running = Vec::new();
         if let Some(said) = &said {
             let recorder = Recorder::new(Box::new(Unsaved));
             let run = Run {
+                mate,
                 changes: &said.changes,
-                pending: (!ended).then_some(&mut running),
+                pending: (!resting).then_some(&mut running),
             };
             let mut rows = transcript(
                 &said.records,
@@ -254,7 +268,11 @@ impl Conversation {
             entries.push(Entry::reply(web_permission_text(end, true).into_owned()));
         }
         // The stop ends the conversation as it ends a Turn, under a call it cut within that
-        // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1).
+        // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1). The view of a teammate
+        // stopped at work, which no recording has, ends the same way.
+        let mates = &self.agents.mates;
+        let stopped = self.agents.stopped_at(id).is_some()
+            || mates.stopped.get(id).is_some_and(Stopped::at_work);
         let told = match entries.last() {
             Some(Entry::Rows(rows)) => rows.last().is_some_and(|row| row.ends_with(INTERRUPTION)),
             _ => false,
@@ -265,7 +283,7 @@ impl Conversation {
         let viewed = Viewed {
             id: id.clone(),
             records,
-            ended,
+            resting,
             revision: old.revision + 1,
             entries,
             running,
@@ -280,14 +298,15 @@ impl Conversation {
         self.agents.viewed.revision
     }
 
-    /// Makes the viewed agent as old as if it had been launched `by` earlier. A resumed run
-    /// started when it was resumed all the same.
+    /// Makes the viewed agent as old as if it had been launched `by` earlier, or the Turn of the
+    /// viewed teammate had. A resumed run started when it was resumed all the same.
     #[cfg(test)]
     pub(in super::super) fn age_viewed_agent(&mut self, by: Duration) {
         let id = self.viewed_agent().unwrap().to_owned();
         let agents = &mut self.agents;
         let task = (agents.active.iter_mut())
             .chain(&mut agents.finished)
+            .chain(&mut agents.mates.rows)
             .find(|task| task.task.id == id);
         let launch = &mut task.unwrap().shell.started;
         let first = agents.said.get(&id).map(|said| said.lock().unwrap());
@@ -297,25 +316,30 @@ impl Conversation {
         *launch -= by;
     }
 
-    /// The viewed sub-agent's entries, without the last where the running call's rows count it.
+    /// The viewed agent's entries, without the last where the running call's rows count it.
     pub(in super::super) fn agent_entries(&self, counted: bool) -> &[Entry] {
         let entries = &self.agents.viewed.entries;
         &entries[..entries.len() - usize::from(counted)]
     }
 
-    /// The spinner row of the viewed sub-agent at `now` and the tip row under it, while it runs:
-    /// the time since this run started, which for a resumed one is its resume
-    /// (subagent-row-ends-120x40.json, resume-named-run-1), and the tokens of its last reply,
+    /// The spinner row of the viewed agent at `now` and the tip row under it, while it works: the
+    /// time since this run started, which for a resumed sub-agent is its resume
+    /// (subagent-row-ends-120x40.json, resume-named-run-1) and for a teammate its Turn's start
+    /// (teammate-view-tools-120x40.json, mate-turns-run-1), and the tokens of its last reply,
     /// with `↑` while a reply is awaited and `↓` otherwise. The tip is the one a Turn as old as
     /// the run at its last record shows (subagent-view-activity-120x40.json, the steps enter and
     /// returned).
     pub(in super::super) fn agent_spinner(&self, now: Instant) -> Option<(String, Option<String>)> {
         let task = self.agent_view()?;
-        let stopped = self.agents.stopped_at(&task.task.id).is_some();
-        (task.launched.as_ref()).filter(|child| child.end.is_none() && !stopped)?;
-        let said = self.agents.said.get(&task.task.id)?;
-        let said = said.lock().unwrap_or_else(|p| p.into_inner());
-        let elapsed = now.saturating_duration_since(said.started);
+        if self.agents.at_rest(task) {
+            return None;
+        }
+        let said = self.agents.said_by(&task.task.id)?;
+        let started = match self.agents.mates.lists(&task.task.id) {
+            true => task.shell.started,
+            false => said.started,
+        };
+        let elapsed = now.saturating_duration_since(started);
         let awaited = self.agents.viewed.running.is_empty()
             && !matches!(
                 said.records.last(),
@@ -330,12 +354,12 @@ impl Conversation {
         });
         let glyph = spinner_frame(elapsed, self.reduced_motion);
         let row = spinner_row(glyph, &said.look.verb, elapsed, count, "");
-        let age = said.since.saturating_duration_since(said.started);
+        let age = said.since.saturating_duration_since(started);
         let tip = spinner::tip_row(&said.look, self.picked_tip.as_ref(), age);
         Some((row, tip))
     }
 
-    /// The rows of the viewed sub-agent's running call at `now`, and whether they stand for the
+    /// The rows of the viewed agent's running call at `now`, and whether they stand for the
     /// group that ends its entries too. A running shell command is counted with the group's
     /// commands that returned; `detailed`, it shows its command and that it runs.
     pub(in super::super) fn agent_running(

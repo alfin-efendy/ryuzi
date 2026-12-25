@@ -24,9 +24,8 @@ mod spinner;
 mod subagent_view;
 mod submit;
 mod subtask;
-mod teammates;
-pub(super) use teammates::view_rows as teammate_view;
 mod summarize;
+mod teammates;
 mod usage;
 mod user_shell;
 mod workflow_browser;
@@ -491,6 +490,10 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                if agent.as_ref().is_some_and(|run| run.mate) {
+                    entries.extend(teammates::received(prompt));
+                    continue;
+                }
                 // What a team sent the lead shows as its rows did when it came.
                 if let Some(shown) = teammates::mail_entries(prompt) {
                     entries.extend(shown);

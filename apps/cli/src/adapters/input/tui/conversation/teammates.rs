@@ -2,8 +2,9 @@
 //! sub-agents', the messages and idle notices that start the lead's Turns, the view of one
 //! teammate and the line typed to it (fixtures/background/team-in-process-120x40.json).
 
+use super::subagent_view::Said;
 use super::*;
-use crate::application::tools::team::{self, Said, Team, Teammate};
+use crate::application::tools::team::{self, Team, Teammate};
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -31,6 +32,11 @@ impl Stopped {
         }
     }
 
+    /// Whether the stop cut a Turn.
+    pub(super) fn at_work(&self) -> bool {
+        !self.idle
+    }
+
     pub(super) fn word(&self) -> String {
         match self.idle {
             true => "stopped".to_owned(),
@@ -50,6 +56,8 @@ pub(super) struct Mates {
     /// How many teammates the notice counts, and since when it shows.
     started: usize,
     shown_since: Cell<Option<Instant>>,
+    /// What each teammate with a row said and did so far, for its view, by agent ID.
+    pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
     /// The teammates stopped here whose rows stay for a moment, by agent ID.
     pub(super) stopped: HashMap<String, Stopped>,
     /// When the first Turn began whose completion row waits for the roster to empty.
@@ -183,6 +191,31 @@ impl Conversation {
         self.agents.mates.member(&task.task.id)
     }
 
+    /// The name the viewed agent goes by: a teammate's, or the one its call gave a sub-agent.
+    pub(in super::super) fn viewed_name(&self) -> Option<&str> {
+        let task = self.agent_view()?;
+        let child = task.launched.as_ref()?;
+        match self.agents.mates.lists(&task.task.id) {
+            true => Some(&child.kind),
+            false => child.name.as_deref(),
+        }
+    }
+
+    /// The rows over the splash header of a teammate's view, `width` cells wide: its name and its
+    /// task (team-in-process-120x40.json, t-view `key-view`).
+    pub(in super::super) fn teammate_head(&self, width: usize) -> Option<Laid> {
+        let task = self.agent_view()?;
+        let mate = self.agents.mates.lists(&task.task.id);
+        let child = task.launched.as_ref().filter(|_| mate)?;
+        let name = web_permission_text(&child.kind, false);
+        let mut rows = Laid::from(vec![format!("Viewing @{name} \u{b7} esc to return")]);
+        // A selection takes the task from its first cell
+        // (fixtures/terminal/background-wraps-copy-120x40.json, mate).
+        let prompt = web_permission_text(&child.prompt, true);
+        rows.append(Laid::wrapped(&prompt, width, "", "").selectable());
+        Some(rows)
+    }
+
     /// Sends `line`, typed in the view of a teammate, to it as its next prompt.
     pub(in super::super) fn message_teammate(&mut self, line: String) {
         if let Some(id) = self.viewed_teammate().map(|member| member.id.clone()) {
@@ -210,8 +243,30 @@ impl Conversation {
 
 /// What the team's mail of `prompt` draws in the lead's transcript, when it is such a prompt.
 pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
+    Some(team::mail_rows(prompt)?.into_iter().map(entry).collect())
+}
+
+/// What the prompt of a teammate's Turn draws in its view: the messages it brought, under a blank
+/// row more than an entry has, or the line the person typed (teammate-view-tools-120x40.json,
+/// mate-turns-run-1).
+pub(super) fn received(prompt: &str) -> Vec<Entry> {
+    match team::received(prompt) {
+        Some(told) => {
+            let gap = Entry::Rows(Vec::new());
+            let messages = told.into_iter().map(entry);
+            std::iter::once(gap).chain(messages).collect()
+        }
+        None => {
+            let line = web_permission_text(prompt, true).into_owned();
+            vec![Entry::prompt(line, Vec::new())]
+        }
+    }
+}
+
+/// How a transcript shows one thing a team's mail told.
+fn entry(told: team::Told) -> Entry {
     let shown = |text: &str| web_permission_text(text, true).into_owned();
-    let entry = |told| match told {
+    match told {
         team::Told::Row(row) => Entry::Wrapped(shown(&row)),
         team::Told::Message {
             from,
@@ -233,39 +288,5 @@ pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
                 })
                 .collect(),
         },
-    };
-    Some(team::mail_rows(prompt)?.into_iter().map(entry).collect())
-}
-
-/// The rows of a teammate's view, above the composer: its name, its task and what was said to it
-/// and by it (t-view, `view` and `sent`).
-pub(in super::super) fn view_rows(member: &Teammate, width: usize) -> Laid {
-    let pointer = super::super::glyphs::glyphs().pointer;
-    let message = |from: &str| format!("\u{203a} Message from @{from} (ctrl+o to expand)");
-    let mut rows = Laid::from(vec![format!(
-        "Viewing @{} \u{b7} esc to return",
-        member.name
-    )]);
-    let prompt = web_permission_text(&member.prompt, true);
-    // A selection takes the task and a typed line from their first cell
-    // (fixtures/terminal/background-wraps-copy-120x40.json, mate).
-    rows.append(Laid::wrapped(&prompt, width, "", "").selectable());
-    rows.push(String::new());
-    for said in &member.said {
-        rows.push(String::new());
-        match said {
-            Said::From(from) => rows.push(message(&web_permission_text(from, false))),
-            Said::Typed(line) => {
-                let line = web_permission_text(line, true);
-                let first = format!("{pointer} ");
-                let column = width.saturating_sub(2);
-                rows.append(Laid::wrapped(&line, column, &first, "  ").selectable());
-            }
-            Said::Reply(text) => {
-                let text = web_permission_text(text, true).into_owned();
-                rows.append(Entry::reply(text).laid(width, false, false));
-            }
-        }
     }
-    rows
 }

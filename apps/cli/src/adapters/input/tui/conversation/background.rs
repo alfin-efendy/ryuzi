@@ -12,7 +12,8 @@ use crate::application::driver::launcher::{
 use crate::application::tools::mcp_task::{is_moved_call, McpRow};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::MutexGuard;
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Conversation {
@@ -389,7 +390,12 @@ impl Agents {
     pub(super) fn refresh_mates(&mut self, now: Instant) -> bool {
         let viewing = (self.view.clone()).filter(|id| self.mates.lists(id));
         let on = self.pointed();
+        // Taken up before the roster is read, which a teammate joins before it starts.
+        let started = self.started_mates.iter().flat_map(Receiver::try_iter);
+        self.mates.said.extend(started);
         let changed = self.mates.refresh(now);
+        let Mates { rows, said, .. } = &mut self.mates;
+        said.retain(|id, _| rows.iter().any(|row| row.task.id == *id));
         self.point(on);
         if viewing.is_some_and(|id| !self.mates.lists(&id)) {
             self.view = None;
@@ -457,6 +463,9 @@ pub(super) struct Agents {
     cancels: HashMap<String, tools::Cancel>,
     /// The Session's teammates, listed after the sub-agents.
     pub(super) mates: Mates,
+    /// Each teammate that started since the roster was last read, by agent ID, with what is kept
+    /// of its conversation.
+    started_mates: Option<Receiver<(String, Arc<Mutex<Said>>)>>,
     /// What the last agents were launched on, which one a message resumes outside a Turn is
     /// launched on too.
     outgoing: Option<Arc<Outgoing>>,
@@ -505,6 +514,7 @@ impl Default for Agents {
             decorations: HashMap::new(),
             cancels: HashMap::new(),
             mates: Mates::default(),
+            started_mates: None,
             outgoing: None,
         }
     }
@@ -634,6 +644,23 @@ impl Agents {
             .retain(|id, _| kept.contains(&id) || self.known.iter().any(|task| task.id == *id));
     }
 
+    /// What the listed agent `id`, a sub-agent or a teammate, said and did so far.
+    pub(super) fn said_by(&self, id: &str) -> Option<MutexGuard<'_, Said>> {
+        let said = self.said.get(id).or_else(|| self.mates.said.get(id))?;
+        Some(said.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// Whether the listed agent `task` is at rest: a sub-agent that ended or was stopped, or a
+    /// teammate with no Turn running.
+    pub(super) fn at_rest(&self, task: &tools::Background) -> bool {
+        let id = &task.task.id;
+        if self.mates.lists(id) {
+            return self.mates.member(id).is_none_or(|mate| mate.idle);
+        }
+        let ended = |child: &tools::agent::Launched| child.end.is_some();
+        task.launched.as_ref().is_none_or(ended) || self.stopped_at(id).is_some()
+    }
+
     /// The running sub-agent whose view is open.
     fn viewed_running(&self) -> Option<String> {
         let id = self.view.as_ref()?;
@@ -737,19 +764,13 @@ impl Agents {
         };
         let mate = self.mates.member(&task.task.id);
         let stopped_mate = self.mates.stopped.get(&task.task.id);
-        // The tokens of its last reply, a sub-agent's whether it runs or has ended.
-        let count = (self.said.get(&task.task.id))
-            .and_then(|said| said.lock().unwrap_or_else(|p| p.into_inner()).count());
+        // The tokens of its last reply, whether it runs or has ended.
+        let count = (self.said_by(&task.task.id)).and_then(|said| said.count());
         match &agent.end {
             _ if stopped_mate.is_some() => stopped_mate.map_or_else(String::new, Stopped::word),
-            // A teammate between Turns, or the time of its running one and the tokens of its
-            // last reply (team-in-process-120x40.json, t-life `again`).
+            // A teammate between Turns. The time of one at work is its Turn's
+            // (team-in-process-120x40.json, t-life `again`).
             _ if mate.is_some_and(|mate| mate.idle) => "idle".to_owned(),
-            _ if mate.is_some_and(|mate| mate.tokens > 0) => {
-                let elapsed = duration(task.shell.started.elapsed());
-                let tokens = mate.map_or(0, |mate| mate.tokens);
-                format!("{elapsed} · ↑ {tokens} tokens")
-            }
             Some(Ok(_)) if agent.name.is_some() => "idle".to_owned(),
             // The time stands still from the end on (subagent-view-activity-120x40.json, the steps
             // ended and ended-later; subagent-row-ends-120x40.json, resume-unnamed-run-1).
@@ -1078,13 +1099,9 @@ impl Conversation {
                 }
             }
             Input::Key(Key::Left) if agents.view.is_some() && empty => {}
-            // The detailed transcript of a sub-agent's view leaves the list's pointer
-            // (subagent-view-activity-120x40.json).
-            Input::Key(Key::CtrlO)
-                if (agents.view.as_ref()).is_some_and(|id| agents.mates.member(id).is_none()) =>
-            {
-                return false;
-            }
+            // The detailed transcript of a view leaves the list's pointer
+            // (subagent-view-activity-120x40.json and teammate-view-tools-120x40.json).
+            Input::Key(Key::CtrlO) if agents.view.is_some() => return false,
             // With a view open `x` is a letter for the composer (view-stopped-run-1 and
             // mate-view-x-run-1).
             Input::Key(Key::Char('x'))
@@ -1120,8 +1137,9 @@ impl Conversation {
         true
     }
 
-    /// The team of the Session's Actions starts its teammates on `effects` at their calls, and
-    /// asks the shell what a sub-agent asks it (ADR 0093).
+    /// The team of the Session's Actions starts its teammates on `effects` at their calls, keeps
+    /// what each says and does for its view, and asks the shell what a sub-agent asks it
+    /// (ADR 0093).
     fn start_team(&mut self) {
         let (Some((shared, _)), Some(factory)) = (&self.actions, &self.agents.factory) else {
             return;
@@ -1135,7 +1153,21 @@ impl Conversation {
         self.agents.mates = Mates::new(team);
         let factory = factory.clone();
         let ask = self.agents.send.clone();
-        self.turns.start_teammates_at_launch(move || factory(), ask);
+        let (send, started) = mpsc::channel();
+        self.agents.started_mates = Some(started);
+        let preferences = self.preferences.clone();
+        let root = self.places.as_ref().and_then(Places::root);
+        let root = root.map(Path::to_owned);
+        // No journal holds a teammate's conversation, so nothing else is kept of it.
+        let keep = move |task: &tools::Background, outgoing: &Outgoing| -> Box<dyn Transcript> {
+            let since = task.shell.started;
+            let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
+            let said = Arc::new(Mutex::new(said));
+            let _ = send.send((task.task.id.clone(), said.clone()));
+            Box::new(Watched { said, kept: None })
+        };
+        self.turns
+            .start_teammates_at_launch(move || factory(), Box::new(keep), ask);
     }
 
     #[cfg(test)]
@@ -1151,10 +1183,11 @@ impl Conversation {
             .count()
     }
 
-    /// How many sub-agents' conversations, or labels, are kept for their views and rows.
+    /// How many agents' conversations, or labels, are kept for their views and rows.
     #[cfg(test)]
     pub(in super::super) fn kept_agent_views(&self) -> usize {
-        self.agents.said.len().max(self.agents.summaries.len())
+        let agents = self.agents.said.len().max(self.agents.summaries.len());
+        agents + self.agents.mates.said.len()
     }
 
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
@@ -1317,7 +1350,6 @@ impl Conversation {
         let journal = keep.as_ref().and_then(|keep| keep(&task));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
-        let task_model = launched.and_then(|agent| agent.model.clone());
         let mut started = task.shell.started;
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
@@ -1350,6 +1382,8 @@ impl Conversation {
             Some(summaries) => self.agents.summaries.insert(id.clone(), summaries),
             None => self.agents.summaries.remove(&id),
         };
+        let root = self.places.as_ref().and_then(Places::root);
+        let mut said = Said::new(&task, outgoing, &self.preferences, root, started);
         self.agents.active.push(task);
         self.agents.point(on);
         self.agents.cancels.insert(id.clone(), cancel.clone());
@@ -1365,9 +1399,6 @@ impl Conversation {
             .with_hooks(self.turn_hooks())
             .with_nesting(nesting)
             .with_label_writer(self.chat.label_writer(outgoing));
-        let model = task_model.unwrap_or_else(|| outgoing.model().id);
-        let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
-        let mut said = Said::new(model, self.preferences.clone(), look, started);
         // A resumed run counts what its earlier one did until a reply of its own
         // (subagent-row-ends-120x40.json, resume-called-run-1; chunk-7efwbsvy.js, `slt`).
         let earlier = match self.agents.said.get(&id) {

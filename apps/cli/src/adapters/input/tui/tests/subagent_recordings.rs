@@ -2346,6 +2346,43 @@ impl RowEnds {
             );
         }
     }
+
+    /// Asserts that `rows` of a view on `screen` are the recording's step `label` ones as
+    /// [`Viewed::compare`] compares them, with the status of its spinner row and the footer row
+    /// of its agent.
+    #[track_caller]
+    fn compare_view(&self, screen: &[String], label: &str, rows: impl Iterator<Item = usize>) {
+        let step = (self.launch["steps"].as_array().unwrap().iter())
+            .find(|step| step["label"] == label)
+            .unwrap();
+        let recorded: Vec<String> = (0..=39)
+            .map(|row: usize| expanded(step["rows"][row.to_string()].as_str().unwrap_or("")))
+            .map(|row| row.replace("Claude", "Ryuzi").replace("{ws}", r"D:\p\ws"))
+            .collect();
+        let running = label.starts_with("running");
+        for row in rows {
+            assert_eq!(
+                observed(screen[row].trim_end(), running),
+                observed(&recorded[row], running),
+                "{label} row {row}: {screen:#?}"
+            );
+        }
+        assert_eq!(
+            spinner_status(screen),
+            spinner_status(&recorded),
+            "{label}: {screen:#?}"
+        );
+        if !label.contains("detail") || label.ends_with("close") {
+            self.compare(screen, label, &[33, 34, 35, 36, 38, 39]);
+        }
+    }
+}
+
+/// What the spinner row on `screen`, if there is one, says after its verb, but for the seconds.
+fn spinner_status(screen: &[String]) -> Option<String> {
+    let row = regex::Regex::new(r"^\S \S+… \(\d+s(.*)\)$").unwrap();
+    let status = screen.iter().find_map(|text| row.captures(text))?;
+    Some(status[1].to_owned())
 }
 
 const ROW_ALPHA: &str = "CHILD_ALPHA: read note.txt, then report.";
@@ -2375,12 +2412,21 @@ fn row_provider(input: u64, turns: Vec<Vec<Content>>) -> Recording {
 
 /// A shell whose background sub-agents' commands each wait for the returned sender.
 fn row_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Sender<()>) {
+    row_shell_with(boot, provider, false)
+}
+
+/// [`row_shell`] with agent teams on or off, whose teammates' commands wait too.
+fn row_shell_with(
+    boot: &mut Boot,
+    provider: Recording,
+    teams: bool,
+) -> (Shell<'_>, ToolRecord, Sender<()>) {
     let launch = permission::Launch {
         allow: vec![Rule::parse("Bash(*)").unwrap()],
         ..Default::default()
     };
     let policy = Policy::new(&launch, &[], true);
-    let (mut shell, record) = agent_shell_with(boot, provider, policy, false);
+    let (mut shell, record) = agent_shell_with(boot, provider, policy, teams);
     let (open, gate) = std::sync::mpsc::channel();
     let gate = Arc::new(Mutex::new(gate));
     let (ran, files) = (record.ran.clone(), record.files.clone());

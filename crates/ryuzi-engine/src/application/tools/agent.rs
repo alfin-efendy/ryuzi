@@ -2924,6 +2924,11 @@ fn drive<E: Effects>(
     let answered =
         || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
     let result = loop {
+        if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
+            // What each Turn starts with, for the teammate's view alone: a Client that cannot
+            // keep it says so at the Turn's next message.
+            let _ = record(prompt, None);
+        }
         let result = run_with_hooks(
             actions,
             &messages,
@@ -2992,9 +2997,6 @@ fn drive<E: Effects>(
                     _ => error,
                 })?;
                 last = reply.usage.clone();
-                if child.mate.is_some() && conversation {
-                    team.replied(&child.turn.id, tokens(&last));
-                }
                 let requested = reply.content.iter().filter_map(|content| match content {
                     Content::ToolUse(tool) if conversation && print => Some(tool),
                     _ => None,
