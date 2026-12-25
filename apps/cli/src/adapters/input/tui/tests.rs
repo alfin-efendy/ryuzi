@@ -3434,8 +3434,8 @@ fn a_request_answered_with_400_shows_the_api_error() {
 }
 
 /// A request the Provider refused for a picture over the many-image limit goes again without it,
-/// and the shell then shows the reference's notice under the reply (chunk-apeq4vjx.js, `lue` and
-/// `Vxe`; from the source, not recorded).
+/// and the shell then shows the reference's notice under the reply, where the reopened transcript
+/// has it too (chunk-apeq4vjx.js, `lue` and `Vxe`; from the source, not recorded).
 #[test]
 fn a_request_sent_again_without_a_picture_shows_the_notice() {
     use crate::domain::action::Image;
@@ -3450,7 +3450,7 @@ fn a_request_sent_again_without_a_picture_shows_the_notice() {
     provider.fail_prompt("Look again.", refusal);
     let mut chat = chat(&[provider.shared()]);
     chat.login("anthropic").unwrap();
-    chat.restore(vec![
+    let pictured = [
         user("Look."),
         Message::AssistantBlocks(text("Looking.")),
         Message::UserBlocks(vec![Content::Image(Image {
@@ -3458,9 +3458,14 @@ fn a_request_sent_again_without_a_picture_shows_the_notice() {
             data: "cGljdHVyZQ==".into(),
         })]),
         Message::AssistantBlocks(text("Seen.")),
-    ]);
+    ];
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat).0);
+    let journal = WaitingJournal::default();
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &journal::reopen(pictured.into_iter().map(Record::Message).collect()),
+    );
     shell.transcript.clear();
     shell.prompt("Look again.");
     let screen = shell.screen();
@@ -3481,6 +3486,8 @@ fn a_request_sent_again_without_a_picture_shows_the_notice() {
         ),
         "{screen:#?}"
     );
+    let records = journal.records.lock().unwrap();
+    assert_eq!(conversation::preview(&records), shell.transcript);
 }
 
 /// fixtures/terminal/no-content-block-120x40.json: a text block of whitespace only, as a reply

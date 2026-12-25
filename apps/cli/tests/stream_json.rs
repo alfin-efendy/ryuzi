@@ -5974,3 +5974,21 @@ fn a_request_sent_again_without_a_picture_writes_the_notice_record() {
     assert!(matches!(notice["is_api_error_message"], Json::Bool(true)));
     assert_eq!(records.last().unwrap()["result"].str(), "Seen.");
 }
+
+/// A continued Session replaces from its journal the picture the first run went again without,
+/// so no request of the second run carries it and none is refused (chunk-apeq4vjx.js, `Q2` on
+/// the stored notice; from the source, not recorded).
+#[test]
+fn a_continued_session_sends_no_refused_picture_again() {
+    let dirs = FreshDirs::new();
+    let (base, requests) = refusing_pictures(&dirs);
+    picture_run(&dirs, &base, &["-p", "Look at pic.png."]);
+    let first: Vec<String> = requests.try_iter().collect();
+    assert!(first.iter().any(|b| b.contains(r#""type":"base64""#)));
+    let records = picture_run(&dirs, &base, &["-p", "--continue", "Again."]);
+    assert_eq!(replies(&records), ["Seen."]);
+    let second: Vec<String> = requests.try_iter().collect();
+    assert!(second.iter().any(|b| b.contains("could not process")));
+    let refused = second.iter().any(|b| b.contains(r#""type":"base64""#));
+    assert!(!refused, "{second:?}");
+}

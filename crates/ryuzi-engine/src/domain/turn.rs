@@ -325,7 +325,7 @@ pub enum Event {
     /// 0040).
     Retry(Retrying),
     /// A request refused for a picture went again without it and got this reply.
-    PicturesRemoved,
+    PicturesRemoved(super::image::Removal),
     /// One event of the stream as the Provider sent it, for print mode's partial messages.
     Streamed(Box<Streamed>),
 }

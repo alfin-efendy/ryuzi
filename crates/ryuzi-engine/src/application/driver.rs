@@ -1105,6 +1105,8 @@ fn run<E: Effects>(
             .transcript_path()
     });
     let skill_bodies = Cell::new(0);
+    // Notices of pictures a request went again without, until its reply is recorded.
+    let pictures_removed = RefCell::new(Vec::new());
     // Print mode's journal records a plan's write and review as any other result, and a plan's
     // exit with the mode it leaves for, as print mode's own tool loop recorded them (D5).
     let print = actions.as_ref().is_some_and(|(actions, _)| {
@@ -1148,6 +1150,12 @@ fn run<E: Effects>(
             }
         }
         log.append(journal.as_ref(), message, detail)?;
+        // The notice follows the reply of the request that went again.
+        if let (Message::AssistantBlocks(_), Some(journal)) = (message, &journal) {
+            for notice in pictures_removed.borrow_mut().drain(..) {
+                lock(journal).append(notice)?;
+            }
+        }
         match (exited, &journal) {
             (Some(mode), Some(journal)) => lock(journal).append(Record::PermissionMode {
                 mode,
@@ -1216,9 +1224,13 @@ fn run<E: Effects>(
                 if metered && matches!(part, Part::FollowUp(_)) {
                     unmetered = true;
                     ended.set();
-                } else if part == Part::PicturesRemoved {
-                    let notice = turn::failure::pictures_removed(!print);
-                    let _ = send.send(Event::PicturesRemoved(notice.to_owned()));
+                } else if let Part::PicturesRemoved(removal) = part {
+                    let notice = turn::failure::pictures_removed(!print).to_owned();
+                    pictures_removed.borrow_mut().push(Record::PicturesRemoved {
+                        notice: notice.clone(),
+                        removal,
+                    });
+                    let _ = send.send(Event::PicturesRemoved(notice));
                 } else {
                     let _ = send.send(Event::Part(part));
                 }

@@ -816,16 +816,16 @@ fn fitting(
     let removed = || removed.lock().unwrap_or_else(|p| p.into_inner());
     removed().apply(&mut request.messages);
     let (mut listed, mut latest) = (0, 0);
-    // Whether a picture was replaced by another rule than the listed paths, which the
-    // reference tells apart in a notice of its own.
-    let mut otherwise = false;
+    // What was replaced by the listed paths, and what by the other rules, which the reference
+    // tells apart in a notice of its own.
+    let mut told: [Option<image::Removal>; 2] = [None, None];
     loop {
         let answer = match provider.stream(request, key, delta, event, interrupt) {
             Err(TurnError::Answered(answer)) if !interrupt.is_set() => answer,
             result => {
                 if result.is_ok() {
-                    for _ in [listed > 0, otherwise].iter().filter(|told| **told) {
-                        event(Event::PicturesRemoved);
+                    for removal in told.into_iter().flatten() {
+                        event(Event::PicturesRemoved(removal));
                     }
                 }
                 return result;
@@ -836,27 +836,32 @@ fn fitting(
             let messages = &mut request.messages;
             let pointed = &answer.pictures;
             let paths = (pointed.listed.as_ref()).filter(|_| listed < image::LISTED_REPLACEMENTS);
-            if paths.is_some_and(|paths| {
+            let by_paths = paths.and_then(|paths| {
                 let reason = image::over_side(paths.max_side);
-                removed.these(messages, &paths.pictures, &reason)
-            }) {
-                listed += 1;
-                true
-            } else {
-                let replaced =
-                    image::dimension_limit(&answer.message).is_some_and(|(limit, reason)| {
-                        removed.over(messages, limit, reason)
-                            || pointed.listed.is_none()
-                                && (pointed.named.as_ref().is_some_and(|named| {
-                                    removed.these(messages, std::slice::from_ref(named), reason)
-                                }) || latest < image::LATEST_REPLACEMENTS && {
-                                    latest += 1;
-                                    removed.latest(messages, reason)
-                                })
-                    });
-                otherwise |= replaced;
-                replaced
+                let one = removed.these(messages, &paths.pictures, &reason);
+                one.then_some((0, reason))
+            });
+            let replaced = by_paths.or_else(|| {
+                let (limit, reason) = image::dimension_limit(&answer.message)?;
+                let one = removed.over(messages, limit, reason)
+                    || pointed.listed.is_none()
+                        && (pointed.named.as_ref().is_some_and(|named| {
+                            removed.these(messages, std::slice::from_ref(named), reason)
+                        }) || latest < image::LATEST_REPLACEMENTS && {
+                            latest += 1;
+                            removed.latest(messages, reason)
+                        });
+                one.then(|| (1, reason.to_owned()))
+            });
+            if let Some((rules, reason)) = &replaced {
+                listed += usize::from(*rules == 0);
+                let removal = told[*rules].get_or_insert_with(|| image::Removal {
+                    pictures: Vec::new(),
+                    reason: reason.clone(),
+                });
+                removal.pictures.extend(removed.taken());
             }
+            replaced.is_some()
         };
         if !replaced {
             return Err(TurnError::Answered(answer));
@@ -2585,6 +2590,16 @@ impl Chat {
         self.session
             .restored_skills
             .clone_from(&reopened.restored_skills);
+        // The pictures the journal's notices name stay replaced (chunk-apeq4vjx.js, `Q2`).
+        let mut removed = self
+            .removed_images
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        for record in &reopened.records {
+            if let crate::domain::journal::Record::PicturesRemoved { removal, .. } = record {
+                removed.again(removal);
+            }
+        }
     }
 
     /// The context sizes of a boundary that `summary` is about to make.
@@ -2675,7 +2690,8 @@ impl Chat {
     }
 
     /// The Session reopened from its journal holds `history`, which the next prompt's request
-    /// carries before it, with no picture replaced yet.
+    /// carries before it, with no picture replaced: [`Chat::restore_journal`] then replaces again
+    /// those the journal's records name.
     pub fn restore(&mut self, history: Vec<Message>) {
         self.session.restore(history);
         self.removed_images = RemovedImages::default();

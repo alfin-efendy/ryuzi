@@ -737,6 +737,9 @@ fn transcript(
                 line: line.clone(),
                 result: result.clone(),
             }),
+            Record::PicturesRemoved { notice, .. } => {
+                entries.push(Entry::Notice(notice.clone()));
+            }
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
                 if let Some((start, id)) = turn.take() {

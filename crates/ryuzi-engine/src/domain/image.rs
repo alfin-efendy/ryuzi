@@ -74,6 +74,14 @@ pub struct Listed {
     pub max_side: u64,
 }
 
+/// Pictures a request went again without, with the words of the refusal that each one's text
+/// names. A journal keeps it, so that a reopened Session replaces them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub pictures: Vec<Key>,
+    pub reason: String,
+}
+
 /// The base64 characters of a picture its header is looked for in before all of it
 /// (chunk-649j6vtv.js, `mZo`).
 const HEADER_CHARACTERS: usize = 87_400;
@@ -470,9 +478,24 @@ pub fn removed(reason: &str) -> String {
 #[derive(Debug, Default)]
 pub struct Removed {
     texts: HashMap<Key, String>,
+    /// Those replaced since [`Removed::taken`] last took them.
+    fresh: Vec<Key>,
 }
 
 impl Removed {
+    /// The pictures newly replaced since the last call.
+    pub fn taken(&mut self) -> Vec<Key> {
+        std::mem::take(&mut self.fresh)
+    }
+
+    /// Keeps `removal`'s pictures replaced, as the Session that made it did.
+    pub fn again(&mut self, removal: &Removal) {
+        let text = removed(&removal.reason);
+        for key in &removal.pictures {
+            self.texts.insert(key.clone(), text.clone());
+        }
+    }
+
     /// Replaces in `messages` each picture replaced before.
     pub fn apply(&self, messages: &mut [Message]) {
         if self.texts.is_empty() {
@@ -520,7 +543,9 @@ impl Removed {
     }
 
     fn keep(&mut self, image: &Image, text: &str) -> String {
-        self.texts.insert(Key::of(&image.data), text.to_owned());
+        let key = Key::of(&image.data);
+        self.fresh.push(key.clone());
+        self.texts.insert(key, text.to_owned());
         text.to_owned()
     }
 }

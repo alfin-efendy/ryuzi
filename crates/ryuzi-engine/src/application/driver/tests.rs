@@ -3516,6 +3516,65 @@ fn a_request_sent_again_without_a_picture_tells_the_client_once() {
     }
 }
 
+/// The journal keeps the notice after the reply it came with, and a Session reopened from it
+/// replaces the same pictures again, so its first request is not refused once more
+/// (chunk-apeq4vjx.js, `Q2` on the stored notice). Whichever rule replaced a picture.
+#[test]
+fn a_reopened_session_replaces_the_same_pictures_from_its_journal() {
+    for print in [true, false] {
+        for listed in [true, false] {
+            let inner = provider(vec![
+                vec![read("wide", "wide.png"), read("small", "small.png")],
+                vec![text("Seen.")],
+                vec![text("Still seen.")],
+            ]);
+            let refusing = Arc::new(RefusesPointed {
+                inner: inner.clone(),
+                bad: vec![encoded(100, 100)],
+                listed,
+                refused: Mutex::default(),
+            });
+            let kept = Kept::default();
+            let journal = Recorder::new(Box::new(kept.clone()));
+            let mut chat = signed_in_to(refusing.clone());
+            let actions = bash_actions(Pictures::default(), print);
+            let mut handle = Handle::new(environment());
+            let first = turn_of(
+                &mut chat,
+                "look",
+                Some((actions.clone(), None)),
+                Some(Arc::new(Mutex::new(journal))),
+            );
+            let submitted = handle.submit(first);
+            let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+            result.unwrap();
+            let refusals = *refusing.refused.lock().unwrap();
+            let records = kept.0.lock().unwrap().clone();
+            let kinds: Vec<String> = records.iter().map(|r| format!("{r:?}")).collect();
+            let notice = kinds.iter().position(|r| r.starts_with("PicturesRemoved"));
+            let reply = kinds.iter().rposition(|r| r.contains("Seen."));
+            assert_eq!(notice, reply.map(|at| at + 1), "{kinds:?}");
+
+            let reopened = crate::domain::journal::reopen(records);
+            let mut chat = signed_in_to(refusing.clone());
+            chat.restore_journal(&reopened);
+            let second = turn_of(&mut chat, "again", Some((actions, None)), None);
+            let submitted = handle.submit(second);
+            let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+            let turn = result.unwrap().expect("a Turn with Actions");
+            assert_eq!(turn.reply.text, "Still seen.");
+            assert_eq!(*refusing.refused.lock().unwrap(), refusals, "{seen:?}");
+            let sent = &inner.requests().pop().unwrap().messages;
+            let small = result_of(sent, "small").expect("the small picture's result");
+            let replaced = match listed {
+                true => LISTED_REMOVED,
+                false => WIDE_REMOVED,
+            };
+            assert_eq!(small.content, replaced);
+        }
+    }
+}
+
 /// Effects whose command waits as [`Ran`]'s does and then ends as interrupted when its Cancel was
 /// cancelled meanwhile, as Ryuzi's Bash stops a command.
 #[derive(Clone, Default)]
