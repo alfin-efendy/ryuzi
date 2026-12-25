@@ -12,6 +12,7 @@ use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
@@ -291,7 +292,8 @@ pub trait Provider: Send + Sync {
         false
     }
 
-    /// An explicit count request. Providers without an endpoint use the local estimate.
+    /// An explicit count request, given up after `limit` in all, or after the adapter's own limit
+    /// without one. Providers without an endpoint use the local estimate.
     fn count_tokens(
         &self,
         _model: &str,
@@ -299,6 +301,7 @@ pub trait Provider: Send + Sync {
         _tools: &[ToolSpec],
         _key: &Credential,
         _stop: &Interrupt,
+        _limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
         Ok(None)
     }
@@ -891,7 +894,7 @@ impl ResultCounter {
         let messages = [Message::UserBlocks(blocks.collect())];
         let counted = self
             .provider
-            .count_tokens(model, &messages, &[], &self.credential, stop);
+            .count_tokens(model, &messages, &[], &self.credential, stop, None);
         counted.ok().flatten()
     }
 }

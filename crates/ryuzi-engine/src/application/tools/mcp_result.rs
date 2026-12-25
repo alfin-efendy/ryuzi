@@ -303,6 +303,21 @@ mod tests {
         assert_eq!(kept.len(), 5);
     }
 
+    /// The line in the place of a left-out picture takes its own length off what a later text
+    /// may have, once however many pictures are left out (chunk-3e9cx4es.js `_`).
+    #[test]
+    fn the_line_for_a_left_out_picture_takes_its_own_room() {
+        let line = "[Image left out: it did not fit in the tool output limit]".len();
+        let kept = limit("100").cut(vec![picture(9_000), text(1_000)]);
+        assert_eq!(sizes(&kept)[..2], [(false, line), (false, 400 - line)]);
+        let kept = limit("100").cut(vec![picture(9_000), picture(9_000), text(1_000)]);
+        assert_eq!(sizes(&kept)[1], (false, 400 - line));
+        // The line can take all that is left.
+        let kept = limit("100").cut(vec![text(390), picture(9_000), text(1_000)]);
+        assert_eq!(sizes(&kept)[..2], [(false, 390), (false, line)]);
+        assert_eq!(kept.len(), 3);
+    }
+
     /// A character of two UTF-16 units that the limit falls inside of is left out whole.
     #[test]
     fn a_cut_splits_no_character() {

@@ -4338,6 +4338,21 @@ fn a_combo_counts_a_tool_servers_result_on_the_target_that_answered() {
     }
 }
 
+/// A tool server's result waits 45 seconds in all for its count, as the comparator's does; the
+/// counts of `/context` keep the adapter's own limit.
+#[test]
+fn only_a_tool_servers_result_is_counted_with_a_limit_of_its_own() {
+    let recording = claude().shared();
+    let mut chat = title_team(vec![recording.clone()], &[CLAUDE], None);
+    let outgoing = chat.submit("Alpha topic.").unwrap();
+    run(&outgoing);
+    let blocks = [ResultBlock::Text("A long result".into())];
+    let counter = outgoing.result_counter().unwrap();
+    counter.count("claude-main", &blocks, &Interrupt::default());
+    let limit = Some(std::time::Duration::from_secs(45));
+    assert_eq!(recording.counts(), [("claude-main".to_owned(), limit)]);
+}
+
 #[test]
 fn a_title_is_not_asked_of_a_target_that_refused_the_first_request() {
     let mut first = gpt();

@@ -860,6 +860,7 @@ impl Provider for Anthropic {
         tools: &[ToolSpec],
         key: &Credential,
         stop: &Interrupt,
+        _limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
         if !self.counts_tokens(key) {
             return Ok(None);
@@ -1204,7 +1205,7 @@ mod tests {
         let (done, counted) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let key = Credential::api_key("synthetic");
-            let count = client.count_tokens("fixture", &[], &[], &key, &Interrupt::default());
+            let count = client.count_tokens("fixture", &[], &[], &key, &Interrupt::default(), None);
             let _ = done.send(count.is_err());
         });
         let _silent = listener.accept().unwrap();
@@ -1213,6 +1214,23 @@ mod tests {
             Ok(true),
             "the token count was still waiting"
         );
+    }
+
+    /// A count that is given a limit gives up after it, and not after the adapter's own, which is
+    /// one second in the tests.
+    #[test]
+    fn a_token_count_gives_up_after_the_limit_it_is_given() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut client = Anthropic::new(|_| None);
+        client.endpoint = Ok(Endpoint::parse(&format!("http://{address}")).unwrap());
+        let (key, stop) = (Credential::api_key("synthetic"), Interrupt::default());
+        let limit = Duration::from_millis(2500);
+        let began = std::time::Instant::now();
+        let count = client.count_tokens("fixture", &[], &[], &key, &stop, Some(limit));
+        assert!(count.is_err());
+        assert!(began.elapsed() >= limit, "{:?}", began.elapsed());
+        drop(listener);
     }
 
     /// A plan's access is no key for the count request: a route with one counts nothing.

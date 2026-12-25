@@ -12,6 +12,7 @@ use crate::application::hooks::{Blocked, Context, Responses};
 use crate::application::session::Opened;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{web_fetch, ShellCommand, ShellRun};
+use crate::domain::action::ResultBlock;
 use crate::domain::journal::Reopened;
 use crate::domain::permission::Places;
 use crate::domain::permission::Policy;
@@ -1611,6 +1612,23 @@ impl Provider for Overloaded {
         self.inner.connect(credential)
     }
 
+    fn counts_tokens(&self, key: &Credential) -> bool {
+        self.inner.counts_tokens(key)
+    }
+
+    fn count_tokens(
+        &self,
+        model: &str,
+        messages: &[Message],
+        tools: &[tools::ToolSpec],
+        key: &Credential,
+        stop: &Interrupt,
+        limit: Option<Duration>,
+    ) -> Result<Option<u64>, TurnError> {
+        self.inner
+            .count_tokens(model, messages, tools, key, stop, limit)
+    }
+
     fn stream(
         &self,
         request: &crate::application::chat::Request,
@@ -2052,6 +2070,203 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
     }
 }
 
+/// A Provider that answers as `inner` does under another Model's name, as a gateway may, and that
+/// counts tokens as `answers` says, in order. A count past them waits for its interrupt.
+struct Counting {
+    inner: Arc<Recording>,
+    answers: Mutex<std::collections::VecDeque<u64>>,
+    /// The Model of each count, told when it is asked.
+    asked: Mutex<Sender<String>>,
+    /// Whether its interrupt ended each count that waited.
+    interrupted: Mutex<Vec<bool>>,
+}
+
+impl Counting {
+    fn new(answers: &[u64]) -> (Arc<Counting>, Receiver<String>) {
+        let (asked, heard) = mpsc::channel();
+        let counting = Counting {
+            inner: provider(long_result_turns()),
+            answers: Mutex::new(answers.iter().copied().collect()),
+            asked: Mutex::new(asked),
+            interrupted: Mutex::default(),
+        };
+        (Arc::new(counting), heard)
+    }
+}
+
+impl Provider for Counting {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn counts_tokens(&self, _: &Credential) -> bool {
+        true
+    }
+
+    fn count_tokens(
+        &self,
+        model: &str,
+        _: &[Message],
+        _: &[tools::ToolSpec],
+        _: &Credential,
+        stop: &Interrupt,
+        _: Option<Duration>,
+    ) -> Result<Option<u64>, TurnError> {
+        self.asked.lock().unwrap().send(model.to_owned()).unwrap();
+        if let Some(tokens) = self.answers.lock().unwrap().pop_front() {
+            return Ok(Some(tokens));
+        }
+        let interrupted = stop.sleep_until(Instant::now() + Duration::from_secs(4));
+        self.interrupted.lock().unwrap().push(interrupted);
+        Err(TurnError::Failed("no count".into()))
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let reply = self
+            .inner
+            .stream(request, credential, delta, event, interrupt)?;
+        Ok(Reply {
+            model: "served-model".into(),
+            ..reply
+        })
+    }
+}
+
+/// How large a result may be, with the saving of a larger one off.
+fn uncut_unsaved(name: &str) -> Option<String> {
+    (name == "ENABLE_MCP_LARGE_OUTPUT_FILES").then(|| "false".into())
+}
+
+/// Esc in the shell, and the interrupt of print mode, end the Turn while a result's tokens are
+/// counted: the first count, and the second one, which a result that is cut asks for. Nothing is
+/// asked after it.
+#[test]
+fn an_interrupt_ends_the_turn_while_a_result_is_counted() {
+    // The first count waits, or it says 30,000 tokens and the second waits.
+    for (answers, counts) in [(&[][..], 1), (&[30_000][..], 2)] {
+        for shell in [true, false] {
+            let (counting, asked) = Counting::new(answers);
+            let mut chat = signed_in_to(counting.clone());
+            let actions = long_result(90_000, shell)
+                .with_result_limits(tools::mcp_result::Limits::read(uncut_unsaved));
+            let mut turn = turn(&mut chat, "read", None, &Kept::default());
+            turn.actions = Some(Arc::new(Mutex::new(actions)));
+            let mut handle = Handle::new(environment());
+            let submitted = handle.submit(turn);
+            for _ in 0..counts {
+                asked.recv_timeout(WAIT).expect("a count");
+            }
+            // As conversation/key_handling.rs handles Esc.
+            if !shell || !submitted.cancel.escape(false, false) {
+                handle.interrupt();
+            }
+            let (_, ended) = until_end(&submitted.events, &mut |_| None);
+            let case = format!("count {counts}, shell {shell}");
+            assert_eq!(*counting.interrupted.lock().unwrap(), [true], "{case}");
+            assert!(asked.try_recv().is_err(), "{case}: asked again");
+            assert_eq!(counting.inner.requests().len(), 1, "{case}");
+            assert!(
+                match ended {
+                    Ok(turn) => turn.is_some_and(|turn| turn.stopped),
+                    Err(error) => matches!(error, TurnError::Interrupted),
+                },
+                "{case}: the Turn went on"
+            );
+        }
+    }
+}
+
+/// The count names the Model the request asked for, whatever name the reply gives, as a gateway
+/// that serves an alias knows no other.
+#[test]
+fn a_result_is_counted_on_the_model_the_request_named() {
+    let (counting, asked) = Counting::new(&[12]);
+    let mut chat = signed_in_to(counting.clone());
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.actions = Some(Arc::new(Mutex::new(long_result(90_000, false))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert!(told_of_the_file(&counting.inner));
+    assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["main-model"]);
+}
+
+/// After a fallback the Model that answered is asked, not the one the Turn began with.
+#[test]
+fn a_result_is_counted_on_the_fallback_model_that_answered() {
+    let overloaded = Arc::new(Overloaded {
+        inner: provider(long_result_turns()),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded.clone());
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.input.options.fallback = Some("backup".into());
+    turn.actions = Some(Arc::new(Mutex::new(long_result(90_000, false))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert_eq!(counted_models(&overloaded.inner), ["backup"]);
+}
+
+/// The Model each token count named.
+fn counted_models(provider: &Recording) -> Vec<String> {
+    provider.counts().into_iter().map(|(model, _)| model).collect()
+}
+
+/// A result over the token limit that no file can hold is cut, so that the Model still gets its
+/// start: a chosen difference from the comparator, which sends an error without the result
+/// (chunk-bh762e2f.js, `persist_failed`).
+#[test]
+fn a_result_no_file_can_hold_is_cut() {
+    let provider = provider(long_result_turns());
+    let mut chat = signed_in(&provider);
+    let limit = |name: &str| (name == "MAX_MCP_OUTPUT_TOKENS").then(|| "11".to_owned());
+    // `Ran` saves no text ([`Effects::save_mcp_text`]).
+    let actions =
+        long_result(1_000, false).with_result_limits(tools::mcp_result::Limits::read(limit));
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.actions = Some(Arc::new(Mutex::new(actions)));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    let requests = provider.requests();
+    let results = requests[1].messages.iter().filter_map(|message| match message {
+        Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+            Content::ToolResult(result) => Some(result),
+            _ => None,
+        }),
+        _ => None,
+    });
+    let results: Vec<_> = results.collect();
+    let [result] = results[..] else {
+        panic!("{} results", results.len())
+    };
+    let [ResultBlock::Text(start), ResultBlock::Text(notice)] = &result.blocks[..] else {
+        panic!("not cut: {:?}", result.blocks)
+    };
+    assert_eq!(*start, "x".repeat(44));
+    assert!(notice.contains("[OUTPUT TRUNCATED - exceeded 11 token limit]"));
+    assert_eq!(result.outcome, Outcome::Ran(None));
+}
+
 /// A Combo's Turn counts a result on the target that answered, which no one knew when the Turn
 /// began.
 #[test]
@@ -2063,7 +2278,7 @@ fn a_combos_tool_server_result_is_counted_on_the_target_that_answered() {
     let submitted = handle.submit(turn);
     until_end(&submitted.events, &mut |_| None).1.unwrap();
     assert!(told_of_the_file(&second));
-    assert_eq!(second.counted().len(), 1);
+    assert_eq!(counted_models(&second), ["two"]);
 }
 
 /// A journal that keeps the mode each prompt's record carries.
