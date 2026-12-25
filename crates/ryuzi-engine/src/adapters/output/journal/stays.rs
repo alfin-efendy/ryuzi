@@ -35,10 +35,12 @@ pub(super) fn row(session: &str, stay: Option<&Stay>) -> Value {
 }
 
 /// The worktree the journal of `bytes` says `session` is in, by its last whole row about one.
-/// A row that names no plain absolute folder says nothing.
+/// A row that names no plain absolute folder says nothing. Only a row that holds the kind's name
+/// is parsed: most journals have none, and `-c` asks each one it looks at.
 pub(super) fn last(bytes: &[u8], session: &str) -> Option<Stay> {
     let rows = bytes.split(|byte| *byte == b'\n').rev();
-    let row = rows.filter_map(checked_object).find(|row| {
+    let named = rows.filter(|row| std::str::from_utf8(row).is_ok_and(|row| row.contains(KIND)));
+    let row = named.filter_map(checked_object).find(|row| {
         row.get("type").is_some_and(|kind| kind == KIND)
             && row.get("sessionId").is_some_and(|id| id == session)
     })?;
