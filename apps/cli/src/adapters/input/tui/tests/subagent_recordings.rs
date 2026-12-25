@@ -840,8 +840,8 @@ fn subagent_run() {
         assert_eq!(screen[8], rows["8"]);
         // Its totals, and its report in the detailed transcript
         // (agent-switches-120x40.json, disable-agent).
-        assert!(screen[9].starts_with("  ⎿ \u{a0}Done (0 tool uses · "));
-        assert_eq!(screen[11], steps[8]["rows"]["11"]);
+        assert!(screen[9].starts_with("  ⎿ \u{a0}Done (") && !screen[9].contains("tool use"));
+        assert_eq!(screen[12], steps[8]["rows"]["11"]);
         shell.key(Key::CtrlO);
         let detailed = shell.screen();
         assert_eq!(detailed[8], rows["8"]);
@@ -935,7 +935,7 @@ fn subagent_bash() {
         let rows = &steps[step]["rows"];
         assert_eq!(screen[6], rows["6"]);
         assert_eq!(screen[8], rows["8"]);
-        assert_eq!(screen[11], rows["17"]);
+        assert_eq!(screen[12], rows["17"]);
         if step == 7 {
             shell.key(Key::Enter);
         }
@@ -972,14 +972,14 @@ fn subagent_bash_prompt() {
     for row in [6, 8, 27, 28, 31] {
         assert_eq!(screen[row], rows[row.to_string()]);
     }
-    assert_eq!(screen[9], "  ⎿  Bash(mkdir probe-dir-4)");
+    assert_eq!(screen[9], "  ⎿ \u{a0}Bash(mkdir probe-dir-4)");
     assert!(record.ran().is_empty());
     assert_eq!(record.provider.requests().len(), 2);
     shell.key(Key::Enter);
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(record.ran(), ["mkdir probe-dir-4"]);
     assert!(record.rules().is_empty());
-    assert_eq!(shell.screen()[11], steps[1]["rows"]["17"]);
+    assert_eq!(shell.screen()[12], steps[1]["rows"]["17"]);
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 4);
     assert_eq!(requests[1].messages, [user("Run mkdir probe-dir-4.")]);
@@ -1034,7 +1034,7 @@ fn subagent_write_modes() {
         }
         shell.key(Key::Esc);
         shell.wait(|s| !s.conversation.busy());
-        assert_eq!(shell.screen()[11], fixture["outcomes"][mode]["17"]);
+        assert_eq!(shell.screen()[12], fixture["outcomes"][mode]["17"]);
         assert!(record.rules().is_empty());
         let requests = record.provider.requests();
         assert_eq!(requests.len(), 4);
@@ -1076,7 +1076,7 @@ fn subagent_escape() {
     drop(gate);
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(shell.screen()[8], steps[8]["rows"]["8"]);
-    assert!(shell.screen()[11].contains("Interrupted"));
+    assert!(shell.screen()[12].contains("Interrupted"));
     let next = steps[9]["input"]["text"].as_str().unwrap();
     shell.prompt(next);
     let screen = shell.screen();

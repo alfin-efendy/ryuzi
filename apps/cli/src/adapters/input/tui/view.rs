@@ -1013,6 +1013,11 @@ impl Entry {
                     .unwrap_or("Backgrounded agent (ctrl+o to expand)");
                 let mut laid = Laid::wrapped(row, width, "", "").selectable_call();
                 laid.append(result_rows(&[text.to_owned()], width));
+                // With the blank row between entries, two stand below its totals
+                // (agent-switches-120x40.json, disable-agent).
+                if done.is_some() {
+                    laid.push(String::new());
+                }
                 laid
             }
             Entry::ToolError(lines) => result_rows(lines, width),

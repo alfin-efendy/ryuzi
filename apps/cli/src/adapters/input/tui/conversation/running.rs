@@ -1247,13 +1247,17 @@ impl Call {
     }
 
     /// The result a sub-agent that completed within its call shows under it
-    /// (fixtures/background/agent-switches-120x40.json, disable-agent).
+    /// (fixtures/background/agent-switches-120x40.json, disable-agent; without a call,
+    /// agent-switch-rows-120x40.json, row-end).
     pub(super) fn agent_done(done: &tools::agent::Progress) -> String {
-        let uses = done.tool_uses;
-        let noun = if uses == 1 { "tool use" } else { "tool uses" };
+        let uses = match done.tool_uses {
+            0 => String::new(),
+            1 => "1 tool use · ".to_owned(),
+            uses => format!("{uses} tool uses · "),
+        };
         let tokens = super::workflows::thousands(done.tokens);
         let time = duration(Duration::from_millis(done.duration_ms));
-        format!("Done ({uses} {noun} · {tokens} tokens · {time})")
+        format!("Done ({uses}{tokens} tokens · {time})")
     }
 
     pub(super) fn agent_progress(block: &Content) -> Option<String> {
@@ -1304,12 +1308,15 @@ impl Call {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
-            rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
-            // It stands until the next reply, also once the calls have ended
-            // (fixtures/background/agent-switches-120x40.json, auto-agent `before`).
-            if !self.agent_calls.is_empty() {
-                rows.push("     Running…".into());
-            }
+            let calls = self.agent_calls.iter();
+            rows.extend(calls.map(|line| format!("  ⎿ \u{a0}{line}")));
+            // Before its first call (fixtures/background/agent-switch-rows-120x40.json, esc
+            // `running`). `Running…` stands until the next reply, also once the calls have ended
+            // (agent-switches-120x40.json, auto-agent `before`).
+            rows.push(match self.agent_calls.is_empty() {
+                true => "  ⎿ \u{a0}Initializing…".into(),
+                false => "     Running…".into(),
+            });
             return rows.into();
         }
         // Its mark stays (fixtures/terminal/own-tool-rows-120x40.json, titles).
