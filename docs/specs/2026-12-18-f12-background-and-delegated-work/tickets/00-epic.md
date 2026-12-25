@@ -126,6 +126,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 7 | 73 Stop a workflow run from its row with x | story | 53, 59 | S | medium | review |
 | 7 | 74 Show a running sub-agent's spinner and progress summary in the shell | story | 06, 72 | M | high | review |
 | 7 | 86 List all running work at exit and offer to move it | story | 20, 33, 80 | M | high | review |
+| 7 | 91 Leave for the agent view with ←, and reply or remove there | story | 18, 20, 23, 90 | M | high | review |
 | 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 | 8 | 87 Hand over what the person set in the shell | story | 20, 86 | M | high | review |
 | 8 | 88 Stop, pause and save a run from the workflow panel | story | 32, 73 | M | medium | review |
@@ -177,11 +178,11 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R39 | 16, 63 |
 | R40 | 16, 17, 63, 64, 75 |
 | R41 | 17 |
-| R42 | 67, 68, 75, 90 |
+| R42 | 67, 68, 75, 90, 91 |
 | R43 | 65 |
-| R44 | 18, 75 |
+| R44 | 18, 75, 91 |
 | R45 | 17 |
-| R46 | 23 |
+| R46 | 23, 91 |
 | R47 | 66 |
 | R48 | 19, 75 |
 | R49 | 20, 87 |
