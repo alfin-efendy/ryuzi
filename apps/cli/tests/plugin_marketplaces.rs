@@ -369,6 +369,11 @@ fn update_takes_the_other_address_and_keeps_only_what_is_there() {
     assert_cases(EDGES, 6, |name| name.starts_with("update"));
 }
 
+#[test]
+fn remove_goes_on_beside_a_file_that_does_not_parse() {
+    assert_cases(EDGES, 8, |name| name.starts_with("remove"));
+}
+
 /// A server may send the download on to its own origin or to an https address of the web, and to
 /// nothing else; the user and password of the address go with the first request only.
 #[test]

@@ -579,19 +579,27 @@ pub struct Removed {
 /// Removes the marketplace `name`: its declarations in every settings file of `workspace`, the
 /// plugins installed from it, its record and what was fetched of it. With `scope` only the
 /// declaration there goes while another settings file still declares it. A folder or a file it was
-/// added from stays. The settings files that would have to change are checked first, so that a
-/// broken one keeps everything as it is.
+/// added from stays, and so does a settings file that is not JSON
+/// (fixtures/extensions/plugin-marketplace-edges-print.json, remove-broken-*).
 pub fn remove(workspace: &Path, name: &str, scope: Option<&str>) -> Result<Removed, Refusal> {
     let scope = scope
         .map(|scope| Scope::parse(scope).ok_or_else(|| Refusal::UnknownScope(scope.to_owned())))
         .transpose()?;
     let folder = folder()?;
-    let mut known = known_marketplaces(&known_file(&folder))?;
-    let files: Vec<(Scope, PathBuf)> = [Scope::User, Scope::Project, Scope::Local]
-        .into_iter()
-        .filter_map(|scope| Some((scope, settings::scope_file(scope, workspace)?)))
-        .filter(|(_, file)| file.is_file())
-        .collect();
+    if !known_marketplaces(&known_file(&folder))?.contains_key(name) {
+        return Err(Refusal::NotAdded(name.to_owned()));
+    }
+    let mut files = Vec::new();
+    for scope in [Scope::User, Scope::Project, Scope::Local] {
+        let file = settings::scope_file(scope, workspace).filter(|file| file.is_file());
+        let Some(file) = file else { continue };
+        match settings::changeable(&file) {
+            Ok(()) => files.push((scope, file)),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+            // Nothing is changed yet.
+            Err(error) => return Err(refusal(error)),
+        }
+    }
     let declares = |file: &Path| {
         settings::member(file, "extraKnownMarketplaces")
             .is_ok_and(|declared| declared.contains_key(name))
@@ -601,9 +609,6 @@ pub fn remove(workspace: &Path, name: &str, scope: Option<&str>) -> Result<Remov
         .filter(|(_, file)| declares(file))
         .map(|(scope, _)| *scope)
         .collect();
-    if !known.contains_key(name) && declaring.is_empty() {
-        return Err(Refusal::NotAdded(name.to_owned()));
-    }
     if let Some(scope) = scope {
         if !declaring.contains(&scope) {
             return Err(Refusal::NotDeclared {
@@ -613,18 +618,12 @@ pub fn remove(workspace: &Path, name: &str, scope: Option<&str>) -> Result<Remov
         }
     }
     let only = scope.filter(|_| declaring.len() > 1);
-    for (_, file) in &files {
-        settings::changeable(file).map_err(|error| match error.kind() {
-            io::ErrorKind::InvalidData => Refusal::AddSettings(file.clone()),
-            _ => refusal(error),
-        })?;
-    }
     for (_, file) in files
         .iter()
         .filter(|(at, _)| only.is_none_or(|only| only == *at))
     {
         settings::change_member(file, "extraKnownMarketplaces", |declared| {
-            take(declared, |key, _| key == name)
+            take(declared, |key| key == name)
         })
         .map_err(refusal)?;
     }
@@ -637,16 +636,13 @@ pub fn remove(workspace: &Path, name: &str, scope: Option<&str>) -> Result<Remov
     let plugins = remove::uninstall_market(&folder, &ending)?;
     for (_, file) in &files {
         settings::change_member(file, "enabledPlugins", |enabled| {
-            // A plugin that was only switched off stays so for when the marketplace comes back.
-            take(enabled, |key, on| {
-                key.ends_with(&ending)
-                    && (plugins.iter().any(|plugin| plugin == key) || on != &Value::Bool(false))
-            })
+            take(enabled, |key| key.ends_with(&ending))
         })
         .map_err(refusal)?;
     }
-    if known.contains_key(name) {
-        known.retain(|key, _| key != name);
+    // Another run may have changed the file meanwhile.
+    let mut known = known_marketplaces(&known_file(&folder))?;
+    if take(&mut known, |key| key == name) {
         write_json(&known_file(&folder), &known).map_err(refusal)?;
     }
     if name::is_plain_folder(name) {
@@ -656,9 +652,9 @@ pub fn remove(workspace: &Path, name: &str, scope: Option<&str>) -> Result<Remov
 }
 
 /// Takes the entries that `goes` names out of `entries`; says whether there was one.
-fn take(entries: &mut Map<String, Value>, goes: impl Fn(&str, &Value) -> bool) -> bool {
+fn take(entries: &mut Map<String, Value>, goes: impl Fn(&str) -> bool) -> bool {
     let before = entries.len();
-    entries.retain(|key, value| !goes(key, value));
+    entries.retain(|key, _| !goes(key));
     entries.len() != before
 }
 
