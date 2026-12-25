@@ -384,7 +384,7 @@ impl Picker {
         let room = page_room(room, &rows);
         // The frame that drew the clicked row left the page it stands on.
         let old = list.page(self.top.get(), room);
-        let shown = old.end - old.top;
+        let shown = (old.end - old.top).max(1);
         let top = if more == MORE_BELOW {
             (old.top + shown).min(list.last_top(room))
         } else {
@@ -609,15 +609,24 @@ impl List {
             while top + 1 < count && self.entries.len() - self.start(top) > room {
                 top += 1;
             }
-            let tail = self.entries.len().saturating_sub(room);
+            let first = self.start(top).max(self.entries.len().saturating_sub(room));
+            // No Model is shown where the rows after the last one take the whole room.
+            top += (self.models[top..].iter())
+                .take_while(|(rows, _)| rows.end <= first)
+                .count();
             return Page {
                 top,
                 end: count,
-                lines: self.start(top).max(tail)..self.entries.len(),
+                lines: first..self.entries.len(),
             };
         }
         let end = self.end(top, room);
-        let start = self.start(top);
+        // The headings and notes over a Model leave it the rows it needs.
+        let start = match self.models.get(top) {
+            Some((rows, _)) => rows.end.saturating_sub(room).min(rows.start),
+            None => 0,
+        };
+        let start = self.start(top).max(start);
         // What follows the last Model is shown as far as it fits.
         let last = match self.models.get(end.wrapping_sub(1)) {
             Some((rows, _)) if end < count => rows.end,

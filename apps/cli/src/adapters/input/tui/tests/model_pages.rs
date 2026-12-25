@@ -246,3 +246,120 @@ fn the_focus_of_a_long_wrapped_list_is_always_shown_at_80x24() {
         press(&mut shell, key, 1, SHORT);
     }
 }
+
+/// AC4: the notes of Providers with no Model stand above the first one, and on a short screen they
+/// leave their rows to the focused Model.
+#[test]
+fn the_focus_is_shown_below_the_notes_of_other_providers_on_a_short_screen() {
+    let listed = Recording::new("anthropic", "Anthropic", &["row-01", "row-02"], None);
+    let providers = [
+        Recording::new("openai", "OpenAI", &[], None).shared(),
+        Recording::new("antigravity", "Antigravity", &[], None).shared(),
+        listed.shared(),
+    ];
+    let ids = ["openai", "antigravity", "anthropic"];
+    let store = ids.iter().fold(Memory::default(), |store, id| {
+        store.with(id, Credential::api_key("test-key-0001"))
+    });
+    let providers = providers.map(|provider| provider as Arc<_>).to_vec();
+    let mut chat = Chat::new(providers, Box::new(store));
+    for provider in ids {
+        chat.login(provider).unwrap();
+    }
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    model_picker::open(&mut shell);
+    for height in (11..=24).rev() {
+        for (number, key) in [(1, Key::Down), (2, Key::Up)] {
+            let size = (SHORT.0, height);
+            let focus = focused(&shell, size);
+            assert!(
+                focus.contains(&format!(" {number}. row-")),
+                "{height}: {focus}"
+            );
+            press(&mut shell, key, 1, size);
+        }
+    }
+}
+
+/// AC1 under a filter, whose row stands where the row above the list else does.
+#[test]
+fn a_filtered_long_list_counts_its_hidden_models_under_the_filter() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = opened(&mut boot, &ids(20, ""), SHORT);
+    for c in "/row".chars() {
+        shell.key(Key::Char(c));
+    }
+    for number in 1..=20 {
+        let screen = shell.screen_at(SHORT.0, SHORT.1);
+        let focus = focused(&shell, SHORT);
+        assert!(focus.contains(&format!(" {number}. row-")), "{screen:#?}");
+        assert!(screen.iter().any(|row| row.starts_with("  Filter  row")));
+        assert!(screen.iter().any(|row| row == "  Select model"));
+        let (more, shown) = list(&shell, SHORT);
+        let mut counts = Vec::new();
+        if shown[0] > 1 {
+            counts.push(format!("    ↑ {} more", shown[0] - 1));
+        }
+        if shown[shown.len() - 1] < 20 {
+            counts.push(format!("    ↓ {} more", 20 - shown[shown.len() - 1]));
+        }
+        assert_eq!(more, counts, "{screen:#?}");
+        press(&mut shell, Key::Down, 1, SHORT);
+    }
+}
+
+/// A last page that overlaps the one before keeps a focus it still shows, as the reference's
+/// `scroll-viewport` does (chunk-yvcsrpsf.js), and else gives it to its first Model.
+#[test]
+fn paging_on_keeps_a_focus_that_the_last_page_still_shows() {
+    for (downs, focus) in [(0, "  ❯ 6. row-06"), (7, "  ❯ 8. row-08")] {
+        let mut boot = Boot::default();
+        let (mut shell, saves, shown) = opened(&mut boot, &ids(15, ""), SCREEN);
+        press(&mut shell, Key::Down, downs, SCREEN);
+        click_more(&mut shell, "↓ 5 more", 6, shown + SETTLE);
+        assert_eq!(list(&shell, SCREEN).1, span(6, 15));
+        assert!(focused(&shell, SCREEN).starts_with(focus), "{downs}");
+        assert!(saved(&saves).is_empty());
+    }
+}
+
+/// AC1 and AC4 on short screens: the focus is shown, the Combo builder's row included, and the two
+/// rows count every Model that is not.
+#[test]
+fn a_short_screen_counts_every_model_it_hides() {
+    for height in 11..=24 {
+        let size = (SHORT.0, height);
+        let mut boot = Boot::default();
+        let (mut shell, _, _) = opened(&mut boot, &ids(12, ""), size);
+        for number in 1..=13 {
+            let screen = shell.screen_at(size.0, size.1);
+            let focus = focused(&shell, size);
+            assert!(focus.contains(&format!(" {number}. ")), "{screen:#?}");
+            let (more, shown) = list(&shell, size);
+            let hidden: usize = (more.iter())
+                .map(|row| row.split_whitespace().nth(1).unwrap())
+                .map(|count| count.parse::<usize>().unwrap())
+                .sum();
+            assert_eq!(hidden + shown.len(), 12, "{height}, {number}: {screen:#?}");
+            press(&mut shell, Key::Down, 1, size);
+        }
+    }
+}
+
+/// The row above pages back from the end of the list, also where no Model stands beside the Combo
+/// builder's row.
+#[test]
+fn paging_back_from_the_combo_builder_shows_the_last_models() {
+    let size = (SCREEN.0, 11);
+    let mut boot = Boot::default();
+    let (mut shell, saves, shown) = opened(&mut boot, &ids(12, ""), size);
+    press(&mut shell, Key::Up, 1, size);
+    assert!(focused(&shell, size).contains(" 13. New combo…"));
+    let screen = shell.screen_at(size.0, size.1);
+    let row = screen.iter().position(|row| row.contains("↑ 12 more"));
+    let row = row.unwrap_or_else(|| panic!("{screen:#?}"));
+    click(&mut shell, (row, 6), size, shown + SETTLE);
+    assert!(focused(&shell, size).contains(" 12. row-12"));
+    assert!(saved(&saves).is_empty());
+}
