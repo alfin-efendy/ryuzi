@@ -3,9 +3,12 @@
 //! as a new Session in the view's Workspace, through the launch request of `--bg` (ADR 0089), as
 //! fixtures/background/agent-view-dispatch-120x40.json and agents-filters-120x40.json record. Its
 //! options reach each Session it dispatches, and its footer names them
-//! (agent-view-options-120x40.json). Removal (ticket f12-background-and-delegated-work/23) and the
-//! keys of its other actions (F02) are not built.
+//! (agent-view-options-120x40.json). Up and Down choose a heading or a Session, and Enter hides
+//! the heading's rows or attaches this Client to the Session, which gives it back to the view
+//! when it is left or ends (agent-view-open-120x40.json). Reply and removal (ticket
+//! f12-background-and-delegated-work/91) and the keys of its other actions (F02) are not built.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,7 +32,7 @@ use super::{
 };
 use crate::adapters::input::cli::view_options::ViewOptions;
 use crate::adapters::output::{catalog, daemon, history, settings};
-use crate::domain::background::{shown as plain, Launch, Source};
+use crate::domain::background::{failure, shown as plain, started_in, Launch, Source};
 use crate::domain::permission::{self, Mode};
 
 /// The composer's placeholder.
@@ -69,18 +72,22 @@ impl Section {
     }
 }
 
-/// One listed Session: its job's short id, its name, its section, whether a Turn runs, its
-/// job's detail, when its job was made and, once it ended, when.
+/// One listed Session: its job's short id, its name, its section, whether a Turn runs, whether a
+/// permission question waits for an answer, whether it was started in the view's Workspace, its
+/// job's detail, when its job was made, once it ended, when, and what its section sorts by, the
+/// latest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
     short: String,
     name: String,
     section: Section,
     busy: bool,
+    asks: bool,
+    here: bool,
     detail: String,
     created: u64,
     ended: Option<u64>,
-    last_end: Option<u64>,
+    order: u64,
 }
 
 /// A prompt stands in for a missing label (chunk-d49htyb6.js `on`).
@@ -94,7 +101,8 @@ fn prompt_name(prompt: &str) -> String {
 }
 
 impl Row {
-    /// The row of a listed Session `entry` (`agents --json --all`) and its job's record `job`.
+    /// The row of a listed Session `entry` (`agents --json --all`) and its job's record `job`,
+    /// taken for one of another Workspace.
     fn of(entry: &Value, job: &Value) -> Row {
         // An idle Session launched without a prompt is blocked in the JSON listing,
         // but has no question for the user (chunk-d49htyb6.js `oi`). One a shell handed over
@@ -117,13 +125,14 @@ impl Row {
             Some(status) => status == "busy",
             None => job["tempo"] == "active",
         };
-        let (ended, last_end) = if section == Section::Completed {
+        let created = job["createdAt"].as_u64().unwrap_or_default();
+        let (ended, order) = if section == Section::Completed {
             let first = job["firstTerminalAt"]
                 .as_u64()
                 .or(job["updatedAt"].as_u64());
             (first, job["lastTerminalAt"].as_u64().or(first))
         } else {
-            (None, None)
+            (None, job["updatedAt"].as_u64())
         };
         let name = if let Some(name) = job["name"].as_str().filter(|s| !s.is_empty()) {
             plain(name)
@@ -145,10 +154,12 @@ impl Row {
             name,
             section,
             busy,
+            asks: entry["waitingFor"] == "permission prompt",
+            here: false,
             detail: plain(job["detail"].as_str().unwrap_or_default()),
-            created: job["createdAt"].as_u64().unwrap_or_default(),
+            created,
             ended,
-            last_end,
+            order: order.unwrap_or(created),
         }
     }
 
@@ -198,8 +209,18 @@ enum Notice {
     Clear(Instant),
     /// The draft was cleared; Ctrl+Y puts it back.
     Cleared,
-    /// Why the last prompt was not dispatched.
-    Failed(String),
+    /// What came of the last prompt or of the Session opened last, until the next key.
+    Said(String),
+}
+
+/// What Enter asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Entered {
+    Nothing,
+    /// To open the Session of this short id.
+    Open(String),
+    /// To dispatch this prompt.
+    Dispatch(String),
 }
 
 /// The view's state.
@@ -216,7 +237,12 @@ struct AgentView {
     /// Sessions dispatched from here that the list does not hold yet.
     pending: Vec<Row>,
     selected: Option<Selected>,
-    /// The Session an attached Client came from with `/background`: Enter on its row returns.
+    /// Where the selection stood in [`AgentView::places`].
+    at: usize,
+    /// The sections whose rows are hidden.
+    collapsed: BTreeSet<Section>,
+    /// The Session opened last, or the one an attached Client came from with `/background`:
+    /// Enter on its row returns.
     from: Option<String>,
     draft: Draft,
     cleared: Option<String>,
@@ -234,6 +260,8 @@ impl AgentView {
             elsewhere: 0,
             pending: Vec::new(),
             selected: None,
+            at: 0,
+            collapsed: BTreeSet::new(),
             from: None,
             draft: Draft::default(),
             cleared: None,
@@ -254,27 +282,122 @@ impl AgentView {
         self.pending
             .retain(|pending| !rows.iter().any(|row| row.short == pending.short));
         self.rows = rows;
+        self.settle();
     }
 
-    /// The selection: the one chosen, while it is listed, or else the only Session, or else the
-    /// first section's heading (agents-filters-120x40.json, `agents-all` and `agents-cwd`).
-    fn selection(&self) -> Option<Selected> {
+    /// The rows of `section` in the order they show: the latest first by what it sorts by, then
+    /// the newest.
+    fn members(&self, section: Section) -> Vec<&Row> {
+        let mut members: Vec<&Row> = (self.listed().into_iter())
+            .filter(|row| row.section == section)
+            .collect();
+        members.sort_by_key(|row| std::cmp::Reverse((row.order, row.created)));
+        members
+    }
+
+    /// Whether the Session opened last is the only one: the view then keeps the form of the empty
+    /// one, its row among the described sections (agent-view-open-120x40.json, `alone`).
+    fn alone(&self) -> bool {
         let rows = self.listed();
-        let present = |selected: &Selected| match selected {
-            Selected::Job(short) => rows.iter().any(|row| &row.short == short),
-            Selected::Heading(section) => rows.iter().any(|row| row.section == *section),
+        rows.len() == 1 && self.from.as_ref() == Some(&rows[0].short) && self.draft.is_empty()
+    }
+
+    /// The places the selection can rest on, from the top: each heading and the rows that show
+    /// below it, or only the row of the one Session among the described sections.
+    fn places(&self) -> Vec<Selected> {
+        let alone = self.alone();
+        let mut places = Vec::new();
+        for section in Section::ALL {
+            let members = self.members(section);
+            if !alone && !members.is_empty() {
+                places.push(Selected::Heading(section));
+            }
+            if alone || !self.collapsed.contains(&section) {
+                places.extend(members.iter().map(|row| Selected::Job(row.short.clone())));
+            }
+        }
+        places
+    }
+
+    /// The selection: the one chosen, while it is there, or else what took its place, or the
+    /// last place. Before any choice it is the first Session, when that one was started in the
+    /// view's Workspace, or else the first heading (agents-filters-120x40.json, `agents-all` and
+    /// `agents-cwd`).
+    fn selection(&self) -> Option<Selected> {
+        let places = self.places();
+        let at = match &self.selected {
+            Some(selected) if places.contains(selected) => return Some(selected.clone()),
+            Some(_) => self.at,
+            None => {
+                let mut rows = Section::ALL.into_iter().flat_map(|of| self.members(of));
+                usize::from(rows.next().is_some_and(|row| row.here))
+            }
         };
-        if let Some(selected) = self.selected.clone().filter(present) {
-            return Some(selected);
+        places.get(at).or(places.last()).cloned()
+    }
+
+    /// Makes the selection that shows the one chosen, so that it stays when the list changes.
+    fn settle(&mut self) {
+        let selected = self.selection();
+        let places = self.places();
+        let at = (places.iter()).position(|place| Some(place) == selected.as_ref());
+        self.at = at.unwrap_or_default();
+        self.selected = selected;
+    }
+
+    /// Moves the selection to the place below, or above, round either end. A draft holds it.
+    fn step(&mut self, down: bool) {
+        let places = self.places();
+        if !self.draft.is_empty() || places.is_empty() {
+            return;
         }
-        match rows.as_slice() {
-            [] => None,
-            [only] => Some(Selected::Job(only.short.clone())),
-            _ => Section::ALL
-                .into_iter()
-                .find(|section| rows.iter().any(|row| row.section == *section))
-                .map(Selected::Heading),
+        self.notice = Notice::None;
+        self.settle();
+        let by = if down { 1 } else { places.len() - 1 };
+        self.at = (self.at + by) % places.len();
+        self.selected = places.get(self.at).cloned();
+    }
+
+    /// Takes Enter: a draft is a prompt to dispatch; without one a heading hides its rows or
+    /// shows them again, and a Session opens once the service has it.
+    fn enter(&mut self) -> Entered {
+        self.notice = Notice::None;
+        if !self.draft.is_empty() {
+            let prompt = self.draft.text().trim().to_owned();
+            if prompt.is_empty() {
+                return Entered::Nothing;
+            }
+            self.draft.clear();
+            self.cleared = None;
+            return Entered::Dispatch(prompt);
         }
+        match self.selection() {
+            Some(Selected::Heading(section)) => {
+                if !self.collapsed.remove(&section) {
+                    self.collapsed.insert(section);
+                }
+                self.settle();
+            }
+            Some(Selected::Job(short)) if self.rows.iter().any(|row| row.short == short) => {
+                return Entered::Open(short);
+            }
+            _ => {}
+        }
+        Entered::Nothing
+    }
+
+    /// Selects `row`, dispatched from here, which shows until the list holds it.
+    fn dispatched(&mut self, row: Row) {
+        self.selected = Some(Selected::Job(row.short.clone()));
+        self.pending.push(row);
+        self.settle();
+    }
+
+    /// Takes the view back from the Session `short`, opened from here, with what it says of it.
+    fn returned(&mut self, short: &str, notice: Notice) {
+        self.from = Some(short.to_owned());
+        self.selected = Some(Selected::Job(short.to_owned()));
+        self.notice = notice;
     }
 
     /// The count row beside the logo (chunk-d49htyb6.js).
@@ -311,7 +434,7 @@ impl AgentView {
     fn answer(&mut self, short: &str, failure: Option<String>) {
         self.pending.retain(|row| row.short != short);
         if let Some(reason) = failure {
-            self.notice = Notice::Failed(reason);
+            self.notice = Notice::Said(reason);
         }
     }
 
@@ -357,27 +480,39 @@ impl AgentView {
             }
             Notice::Clear(since) if now < *since + EXIT_WINDOW => "esc again to clear".into(),
             Notice::Cleared => "Cleared · ctrl+y to restore".into(),
-            Notice::Failed(reason) => reason.clone(),
+            Notice::Said(reason) => reason.clone(),
             _ if !self.draft.is_empty() => {
                 keys("enter to create · esc×2 to clear · ctrl+f to find")
             }
             _ => {
                 match self.selection() {
                     None => keys("? for shortcuts"),
-                    Some(Selected::Heading(_)) => {
-                        keys("enter to collapse · ctrl+x to remove all · ? for shortcuts")
+                    Some(Selected::Heading(section)) => {
+                        let enter = match self.collapsed.contains(&section) {
+                            true => "expand",
+                            false => "collapse",
+                        };
+                        keys(&format!(
+                            "enter to {enter} · ctrl+x to remove all · ? for shortcuts"
+                        ))
                     }
                     Some(Selected::Job(short)) => {
-                        let ended = (self.listed().iter())
-                            .any(|row| row.short == short && row.section == Section::Completed);
+                        let rows = self.listed();
+                        let row = rows.iter().find(|row| row.short == short);
                         // fixtures/background/slash-background-120x40.json, `idle`.
                         let enter = match () {
                             _ if self.from.as_ref() == Some(&short) => "return",
-                            _ if ended => "resume",
+                            _ if row.is_some_and(|row| row.section == Section::Completed) => {
+                                "resume"
+                            }
                             _ => "open",
                         };
+                        let space = match row.is_some_and(|row| row.asks) {
+                            true => "see more",
+                            false => "reply",
+                        };
                         keys(&format!(
-                            "enter to {enter} · space to reply · ctrl+x to remove · ? for shortcuts"
+                            "enter to {enter} · space to {space} · ctrl+x to remove · ? for shortcuts"
                         ))
                     }
                 }
@@ -404,15 +539,48 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     // The body runs from row 5 to the blank row above the composer's first rule.
     let end = height.saturating_sub(5);
     let listed = view.listed();
+    // The sections with their descriptions and the introduction, while there is little to list.
+    let guide = view.draft.is_empty() && (listed.is_empty() || view.alone());
+    let selection = view.selection().filter(|_| view.draft.is_empty());
+    let mark = |selected: bool| if selected { "❯ " } else { "  " };
+    let names = (listed.iter()).map(|row| wrap::cells(&row.name)).max();
+    let names = names.unwrap_or_default().max(12).min(40.max(width / 3));
+    let frame = spinner_frame(
+        at.saturating_duration_since(view.opened),
+        view.reduced_motion,
+    );
     let mut body = Vec::new();
-    if listed.is_empty() && view.draft.is_empty() {
-        for section in Section::ALL {
-            if !body.is_empty() {
-                body.push(String::new());
-            }
-            body.push(format!("  {}", section.title()));
+    let mut marked = 0;
+    for section in Section::ALL {
+        let members = view.members(section);
+        if members.is_empty() && !guide {
+            continue;
+        }
+        if !body.is_empty() {
+            body.push(String::new());
+        }
+        let heading = selection == Some(Selected::Heading(section));
+        if heading {
+            marked = body.len();
+        }
+        let hidden = !guide && view.collapsed.contains(&section);
+        let count = match hidden {
+            true => format!(" {}", members.len()),
+            false => String::new(),
+        };
+        body.push(format!("{}{}{count}", mark(heading), section.title()));
+        if guide {
             body.push(format!("  {}", section.description()));
         }
+        for row in members.into_iter().filter(|_| !hidden) {
+            let selected = selection == Some(Selected::Job(row.short.clone()));
+            if selected {
+                marked = body.len();
+            }
+            body.push(entry(row, mark(selected), names, width, now, frame));
+        }
+    }
+    if guide {
         let introduction = wrap::words(INTRODUCTION, width.saturating_sub(4));
         let first = end.saturating_sub(introduction.len());
         if first >= 5 + body.len() {
@@ -421,33 +589,10 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
             }
         }
     }
-    let selection = view.selection();
-    let mark = |selected: bool| if selected { "❯ " } else { "  " };
-    let names = (listed.iter()).map(|row| wrap::cells(&row.name)).max();
-    let names = names.unwrap_or_default().max(12).min(40.max(width / 3));
-    let frame = spinner_frame(
-        at.saturating_duration_since(view.opened),
-        view.reduced_motion,
-    );
-    for section in Section::ALL {
-        let mut members: Vec<&Row> = (listed.iter().copied())
-            .filter(|row| row.section == section)
-            .collect();
-        if members.is_empty() {
-            continue;
-        }
-        members.sort_by_key(|row| std::cmp::Reverse(row.last_end.unwrap_or(row.created)));
-        if !body.is_empty() {
-            body.push(String::new());
-        }
-        let heading = selection == Some(Selected::Heading(section));
-        body.push(format!("{}{}", mark(heading), section.title()));
-        for row in members {
-            let selected = selection == Some(Selected::Job(row.short.clone()));
-            body.push(entry(row, mark(selected), names, width, now, frame));
-        }
-    }
-    for (offset, line) in body.into_iter().enumerate().take(end.saturating_sub(5)) {
+    // A list longer than the screen moves up as far as the selected row needs.
+    let room = end.saturating_sub(5);
+    let above = (marked + 1).saturating_sub(room);
+    for (offset, line) in body.into_iter().skip(above).enumerate().take(room) {
         put(5 + offset, line);
     }
     let rule = "─".repeat(width);
@@ -521,26 +666,20 @@ fn named(options: &ViewOptions) -> Vec<String> {
 /// `agents` on a terminal: the view of the profile's Sessions under `cwd`, dispatching with
 /// `options`, until two Ctrl+C or an Escape with an empty composer end it with status 0.
 pub fn open(cwd: Option<String>, options: ViewOptions) -> ExitCode {
-    match shown(cwd, None, options) {
-        Ok(_) => ExitCode::SUCCESS,
-        Err(code) => code,
-    }
+    shown(cwd, None, options)
 }
 
-/// The view an attached Client of the Session `short` goes to with `/background`
-/// (fixtures/background/slash-background-120x40.json, `idle`): `true` when Enter returns to that
-/// Session.
-pub fn from_session(short: &str) -> Result<bool, ExitCode> {
+/// The view an attached Client of the Session `short` goes to with `/background`, that Session
+/// selected (fixtures/background/slash-background-120x40.json, `idle`). The Client is the view's
+/// from then on (agent-view-open-120x40.json, `attached`).
+pub fn from_session(short: &str) -> ExitCode {
     shown(None, Some(short), ViewOptions::default())
 }
 
-fn shown(
-    cwd: Option<String>,
-    from: Option<&str>,
-    mut options: ViewOptions,
-) -> Result<bool, ExitCode> {
+/// Shows the view and attaches this Client to each Session it opens, until the view ends.
+fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> ExitCode {
     let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
-        return Err(cli::unsupported());
+        return cli::unsupported();
     };
     let filter = cwd.map(|cwd| workspace.join(cwd));
     let user_file = settings::user_settings_file();
@@ -556,26 +695,71 @@ fn shown(
     }
     let ended = Console::open().and_then(|mut console| {
         let consented = consent(&mut console, &sources, stored, &mut options);
-        let ran = consented.and_then(|ending| match ending {
-            Some(ending) => Ok(Err(ending.code)),
-            None => {
-                let mut view = AgentView::new(new_sessions(&workspace, &options));
-                view.options = options;
-                view.reduced_motion = settings::reduced_motion(&workspace);
-                view.from = from.map(str::to_owned);
-                view.selected = view.from.clone().map(Selected::Job);
-                run(&mut console, &profile, &workspace, filter.as_deref(), view).map(Ok)
-            }
-        });
-        console.close(&[], false)?;
-        ran
+        if !matches!(consented, Ok(None)) {
+            console.close(&[], false)?;
+            return consented.map(|ending| ending.map_or(0, |ending| ending.code));
+        }
+        let mut view = AgentView::new(new_sessions(&workspace, &options));
+        view.options = options;
+        view.reduced_motion = settings::reduced_motion(&workspace);
+        if let Some(short) = from {
+            view.returned(short, Notice::None);
+        }
+        let dispatches = mpsc::channel();
+        loop {
+            let ran = run(
+                &mut console,
+                &profile,
+                &workspace,
+                filter.as_deref(),
+                &mut view,
+                &dispatches,
+            );
+            console.close(&[], false)?;
+            let Some(short) = ran? else {
+                return Ok(0);
+            };
+            // The console's reader leaves its input to the Client of the Session.
+            drop(console);
+            view.returned(&short, visit(&profile, &short));
+            console = Console::open()?;
+        }
     });
     match ended {
-        Ok(ran) => ran.map_err(ExitCode::from),
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             cli::report(format_args!("{COMMAND}: {error}"));
-            Err(ExitCode::FAILURE)
+            ExitCode::FAILURE
         }
+    }
+}
+
+/// Attaches this Client to the Session `short` until it is left or ends, and what the view then
+/// says.
+fn visit(profile: &daemon::Profile, short: &str) -> Notice {
+    use daemon::Attached;
+    Notice::Said(
+        match daemon::attach(profile, short, super::takes_colours()) {
+            Attached::Detached | Attached::Left => return Notice::None,
+            Attached::Replaced(notice) => notice,
+            Attached::Ended | Attached::NoSession => ended(daemon::job(profile, short).as_ref()),
+            Attached::Failed(reason) => format!("Couldn't attach to {short} — {reason}"),
+        },
+    )
+}
+
+/// What the view says of the Session it opened once that one ended, whose job is `job` now
+/// (chunk-yw9syv6a.js `Gr`).
+fn ended(job: Option<&Value>) -> String {
+    let Some(job) = job else {
+        return "That session was removed".into();
+    };
+    if let Some(why) = failure(job) {
+        return format!("Session can't start — {why}");
+    }
+    match job["state"].as_str() {
+        Some("stopped") => "That session was stopped".into(),
+        _ => "That session exited. Press Enter to resume it".into(),
     }
 }
 
@@ -649,17 +833,19 @@ fn new_sessions(workspace: &Path, options: &ViewOptions) -> String {
 /// The answer of a dispatch thread: the short id and why it was not dispatched, if it was not.
 type Dispatched = (String, Option<String>);
 
+/// Shows `view` until it ends, or until it opens a Session: that one's short id, once the
+/// service runs it.
 fn run(
     console: &mut Console,
     profile: &daemon::Profile,
     workspace: &Path,
     filter: Option<&Path>,
-    mut view: AgentView,
-) -> io::Result<bool> {
+    view: &mut AgentView,
+    (sender, answers): &(mpsc::Sender<Dispatched>, mpsc::Receiver<Dispatched>),
+) -> io::Result<Option<String>> {
     console.enter_alternate()?;
     terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
     let mut terminal = Terminal::new(backend())?;
-    let (sender, answers) = mpsc::channel::<Dispatched>();
     let mut refreshed: Option<Instant> = None;
     loop {
         while let Ok((short, failure)) = answers.try_recv() {
@@ -672,7 +858,10 @@ fn run(
                 let sessions = daemon::sessions(profile, filter);
                 sessions
                     .iter()
-                    .map(|(entry, job)| Row::of(entry, job))
+                    .map(|(entry, job)| Row {
+                        here: started_in(job, &workspace.to_string_lossy()),
+                        ..Row::of(entry, job)
+                    })
                     .collect()
             };
             let listed = rows(filter);
@@ -689,7 +878,7 @@ fn run(
         let at_ms = process::now_ms();
         terminal.draw(|frame| {
             let area = frame.area();
-            let rows = screen(&view, area.width.into(), area.height.into(), at_ms, now);
+            let rows = screen(view, area.width.into(), area.height.into(), at_ms, now);
             let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
             frame.render_widget(Paragraph::new(lines), area);
         })?;
@@ -700,10 +889,10 @@ fn run(
         let now = Instant::now();
         match input {
             Input::Key(Key::CtrlC) => match view.notice {
-                Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(false),
+                Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(None),
                 _ => view.notice = Notice::Exit(now),
             },
-            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(false),
+            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(None),
             Input::Key(Key::Esc) => match view.notice {
                 Notice::Clear(since) if now < since + EXIT_WINDOW => {
                     view.cleared = Some(view.draft.text());
@@ -717,23 +906,22 @@ fn run(
                 view.draft.set(&text, true);
                 view.notice = Notice::None;
             }
-            Input::Key(Key::Enter) => {
-                view.notice = Notice::None;
-                let prompt = view.draft.text().trim().to_owned();
-                if prompt.is_empty() {
-                    let from = view.from.clone().map(Selected::Job);
-                    if from.is_some() && view.selection() == from {
-                        return Ok(true);
+            Input::Key(Key::Enter) => match view.enter() {
+                Entered::Nothing => {}
+                Entered::Open(short) => match cli::background::ready(profile, &short) {
+                    Ok(()) => return Ok(Some(short)),
+                    Err(why) => {
+                        view.notice = Notice::Said(why);
+                        refreshed = None;
                     }
-                    continue;
+                },
+                Entered::Dispatch(prompt) => {
+                    let options = view.options.words.clone();
+                    let row = dispatch(workspace, prompt, options, sender, console.waker());
+                    view.dispatched(row);
                 }
-                view.draft.clear();
-                view.cleared = None;
-                let options = view.options.words.clone();
-                let row = dispatch(workspace, prompt, options, &sender, console.waker());
-                view.selected = Some(Selected::Job(row.short.clone()));
-                view.pending.push(row);
-            }
+            },
+            Input::Key(key @ (Key::Up | Key::Down)) => view.step(key == Key::Down),
             Input::Key(Key::Backspace) => {
                 view.notice = Notice::None;
                 view.draft.backspace();
@@ -776,10 +964,12 @@ fn dispatch(
         name: prompt_name(&plain(&prompt)),
         section: Section::Working,
         busy: true,
+        asks: false,
+        here: true,
         detail: plain(&prompt),
         created: launch.created_at,
         ended: None,
-        last_end: None,
+        order: launch.created_at,
     };
     let answers = answers.clone();
     let workspace: PathBuf = workspace.to_path_buf();
@@ -814,6 +1004,8 @@ mod tests {
         include_str!("../../../../../../tests/fixtures/background/agent-view-dispatch-120x40.json");
     const FILTERS: &str =
         include_str!("../../../../../../tests/fixtures/background/agents-filters-120x40.json");
+    const OPEN: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-open-120x40.json");
     const OPTIONS: &str =
         include_str!("../../../../../../tests/fixtures/background/agent-view-options-120x40.json");
     /// What the tests' new Sessions start with, in place of the recording's `Opus 5.5 · medium
@@ -878,7 +1070,7 @@ mod tests {
     #[test]
     fn no_control_character_reaches_the_view() {
         let mut view = AgentView::new("m\x1b]52;c;cnl1emk=\x07 \u{202e}ws".into());
-        view.notice = Notice::Failed("no\x1b[7Copen".into());
+        view.notice = Notice::Said("no\x1b[7Copen".into());
         let rows = shown(&view, 0, Instant::now());
         assert_eq!(
             rows[2],
@@ -963,10 +1155,12 @@ mod tests {
                         name: "ok".into(),
                         section: Section::Working,
                         busy: false,
+                        asks: false,
+                        here: true,
                         detail: "AVO_DONE".into(),
                         created: 0,
                         ended: None,
-                        last_end: None,
+                        order: 0,
                     }),
                     _ => continue,
                 }
@@ -995,10 +1189,12 @@ mod tests {
                 name: prompt.into(),
                 section: Section::Working,
                 busy: false,
+                asks: false,
+                here: true,
                 detail: prompt.into(),
                 created: 10_000,
                 ended: None,
-                last_end: None,
+                order: 10_000,
             };
             view.pending.push(row);
             view.selected = Some(Selected::Job("0c12c12c".into()));
@@ -1011,6 +1207,418 @@ mod tests {
         assert_eq!(shown(&view, 0, at + EXIT_WINDOW)[39], "  ? for shortcuts");
     }
 
+    /// A Session of agent-view-open-120x40.json, made at `created` and changed then last, its id
+    /// its name's first word in the recording.
+    fn session(short: &str, section: Section, created: u64) -> Row {
+        let (name, detail) = match short {
+            "ask" => ("ASK_PROMPT", "approve Bash: mkdir open-marker"),
+            "late" => ("LATE_PROMPT", "approve Bash: mkdir late-marker"),
+            "busy" => ("BUSY_PROMPT", "starting…"),
+            "new" => ("NEW_PROMPT", "NEW_REPLY"),
+            _ => ("ok", "IDLE_REPLY"),
+        };
+        let detail = match section {
+            Section::NeedsInput => detail,
+            Section::Working if ["ask", "late"].contains(&short) => "starting…",
+            Section::Working => detail,
+            Section::Completed => "stopped",
+        };
+        Row {
+            short: short.into(),
+            name: name.into(),
+            section,
+            busy: detail == "starting…",
+            asks: section == Section::NeedsInput,
+            here: true,
+            detail: detail.into(),
+            created,
+            ended: (section == Section::Completed).then_some(created + 1),
+            order: created,
+        }
+    }
+
+    /// The four Sessions the launches `arrows`, `headings` and `open` start with.
+    fn four() -> Vec<Row> {
+        vec![
+            session("idle", Section::Working, 1),
+            session("done", Section::Completed, 2),
+            session("ask", Section::NeedsInput, 3),
+            session("busy", Section::Working, 4),
+        ]
+    }
+
+    fn opened() -> Vec<Value> {
+        fixture(OPEN)["launches"].as_array().unwrap().clone()
+    }
+
+    /// Whether `view` shows the recorded screen `label` of `launch`: every row but the ages and
+    /// the star's frame, which tests of their own compare.
+    fn assert_shows(view: &AgentView, launch: &str, label: &str) {
+        let launches = opened();
+        let of = (launches.iter()).find(|of| of["label"] == launch).unwrap();
+        let plain = |rows: Vec<String>| -> Vec<String> {
+            let still = |(at, c): (usize, char)| match at == 2 && "·✢*✶✻✽".contains(c) {
+                true => '✻',
+                false => c,
+            };
+            (rows.iter())
+                .map(|row| {
+                    let row: String = row.chars().enumerate().map(still).collect();
+                    let (rest, age) = row.rsplit_once(' ').unwrap_or(("", &row));
+                    let number = age.strip_suffix(['s', 'm']).unwrap_or_default();
+                    match number.parse::<u64>() {
+                        Ok(_) if wrap::cells(&row) == 120 => rest.trim_end().to_owned(),
+                        _ => row,
+                    }
+                })
+                .collect()
+        };
+        let got = plain(shown(view, 10, Instant::now()));
+        let want = plain(recorded(of, label));
+        for (index, (got, want)) in got.iter().zip(&want).enumerate() {
+            assert_eq!(got, want, "{launch} {label}: row {index}");
+        }
+    }
+
+    /// AC2, `arrows`: Up and Down go over the headings and the rows, wrapping round at both ends,
+    /// and the footer names what Enter and Space do with each.
+    #[test]
+    fn up_and_down_go_over_headings_and_sessions_and_wrap_round() {
+        let mut view = view();
+        view.update(four());
+        assert_shows(&view, "arrows", "start");
+        for n in 1..=8 {
+            view.step(true);
+            assert_shows(&view, "arrows", &format!("down-{n}"));
+        }
+        for n in 1..=3 {
+            view.step(false);
+            assert_shows(&view, "arrows", &format!("up-{n}"));
+        }
+    }
+
+    /// `headings`: Enter on a heading hides its rows behind their number, the arrows pass them
+    /// over, and Enter shows them again.
+    #[test]
+    fn enter_on_a_heading_hides_its_rows_and_shows_them_again() {
+        let mut view = view();
+        view.update(four());
+        view.step(false);
+        assert_shows(&view, "headings", "heading");
+        assert_eq!(view.enter(), Entered::Nothing);
+        assert_shows(&view, "headings", "collapsed");
+        view.step(true);
+        assert_shows(&view, "headings", "below");
+        view.step(false);
+        assert_shows(&view, "headings", "back");
+        assert_eq!(view.enter(), Entered::Nothing);
+        assert_shows(&view, "headings", "expanded");
+    }
+
+    /// AC2, `moves`: the selected Session stays selected when another one's question moves that
+    /// one above it, and when its own question moves it to another section.
+    #[test]
+    fn the_selected_session_stays_selected_when_sessions_change_their_section() {
+        let mut view = view();
+        let mut rows = vec![
+            session("idle", Section::Working, 1),
+            session("ask", Section::Working, 2),
+            session("late", Section::Working, 3),
+        ];
+        view.update(rows.clone());
+        assert_shows(&view, "moves", "start");
+        view.step(true);
+        assert_shows(&view, "moves", "to-ask");
+        view.step(true);
+        assert_shows(&view, "moves", "to-idle");
+        rows[1] = session("ask", Section::NeedsInput, 2);
+        view.update(rows.clone());
+        assert_shows(&view, "moves", "first-asks");
+        view.step(false);
+        assert_shows(&view, "moves", "up-late");
+        rows[2] = session("late", Section::NeedsInput, 3);
+        view.update(rows);
+        assert_shows(&view, "moves", "late-asks");
+    }
+
+    /// AC2, `changes`: a Session started elsewhere leaves the selection where it is; a selected
+    /// heading stays while its section lists a Session; once the selected Session is removed the
+    /// one that took its place is selected, or else the last one.
+    #[test]
+    fn the_selection_stays_while_sessions_come_stop_and_go() {
+        let mut view = view();
+        let idle = session("idle", Section::Working, 2);
+        let done = session("done", Section::Completed, 1);
+        let busy = session("busy", Section::Working, 3);
+        view.update(vec![idle.clone(), done.clone()]);
+        assert_shows(&view, "changes", "start");
+        view.update(vec![idle, done.clone(), busy.clone()]);
+        assert_shows(&view, "changes", "started-elsewhere");
+        for step in ["up-1", "up-2"] {
+            view.step(false);
+            assert_shows(&view, "changes", step);
+        }
+        let stopped = session("idle", Section::Completed, 2);
+        view.update(vec![stopped, done.clone(), busy.clone()]);
+        assert_shows(&view, "changes", "stopped-elsewhere");
+        for step in ["down-1", "down-2", "down-3"] {
+            view.step(true);
+            assert_shows(&view, "changes", step);
+        }
+        view.update(vec![done, busy.clone()]);
+        assert_shows(&view, "changes", "selected-removed");
+        view.update(vec![busy]);
+        assert_shows(&view, "changes", "removed-last");
+        view.update(vec![session("busy", Section::Completed, 3)]);
+        assert_shows(&view, "changes", "selected-stopped");
+    }
+
+    /// AC5, `draft`: with a draft no row is marked and the arrows move nothing; the mark is back
+    /// once the draft is cleared, and Enter dispatches a draft and selects its Session, whatever
+    /// was selected.
+    #[test]
+    fn a_draft_holds_the_selection_and_enter_dispatches_it() {
+        let mut view = view();
+        let rows = vec![
+            session("done", Section::Completed, 1),
+            session("idle", Section::Working, 2),
+            session("ask", Section::NeedsInput, 3),
+        ];
+        view.update(rows.clone());
+        assert_shows(&view, "draft", "start");
+        view.draft.insert("NEW_PROMPT");
+        assert_shows(&view, "draft", "draft");
+        view.step(true);
+        view.step(true);
+        assert_shows(&view, "draft", "draft-down");
+        view.step(false);
+        assert_shows(&view, "draft", "draft-up");
+        view.notice = Notice::Clear(Instant::now());
+        assert_shows(&view, "draft", "esc-1");
+        view.draft.clear();
+        view.notice = Notice::Cleared;
+        assert_shows(&view, "draft", "esc-2");
+        view.draft.insert(" NEW_PROMPT ");
+        assert_eq!(view.enter(), Entered::Dispatch("NEW_PROMPT".into()));
+        view.dispatched(session("new", Section::Working, 4));
+        assert_shows(&view, "draft", "dispatched");
+        view.answer("new", None);
+        let listed = rows
+            .into_iter()
+            .chain([session("new", Section::Working, 4)]);
+        view.update(listed.collect());
+        assert_shows(&view, "draft", "dispatched");
+    }
+
+    /// Enter with a blank draft, and on a prompt the service has not taken yet, does nothing.
+    #[test]
+    fn enter_opens_neither_a_blank_draft_nor_a_session_that_is_not_there_yet() {
+        let mut view = view();
+        view.update(four());
+        view.draft.insert("  ");
+        assert_eq!(view.enter(), Entered::Nothing);
+        view.draft.clear();
+        view.dispatched(session("new", Section::Working, 5));
+        assert_eq!(view.enter(), Entered::Nothing);
+        view.answer("new", None);
+        view.update(vec![session("new", Section::Working, 5)]);
+        assert_eq!(view.enter(), Entered::Open("new".into()));
+    }
+
+    /// AC3 and AC4, `open`: Enter opens the selected Session, waiting, busy or stopped, and the
+    /// view comes back with it selected and `enter to return` in the footer, above the others of
+    /// its section once it was woken; after its /stop the footer says so until the next key.
+    #[test]
+    fn enter_opens_the_selected_session_and_the_view_comes_back_with_it() {
+        let mut view = view();
+        let mut rows = four();
+        view.update(rows.clone());
+        assert_shows(&view, "open", "start");
+        let back = |view: &mut AgentView, short: &str, rows: &[Row], label: &str| {
+            assert_eq!(view.enter(), Entered::Open(short.into()), "before {label}");
+            view.returned(short, Notice::None);
+            view.update(rows.to_vec());
+            assert_shows(view, "open", label);
+        };
+        let down = |view: &mut AgentView, label: &str| {
+            view.step(true);
+            assert_shows(view, "open", label);
+        };
+        back(&mut view, "ask", &rows, "ask-left");
+        down(&mut view, "to-working");
+        down(&mut view, "to-busy");
+        back(&mut view, "busy", &rows, "busy-left");
+        for step in ["to-idle", "to-completed", "to-done"] {
+            down(&mut view, step);
+        }
+        // Woken: its job changed last, its detail is empty.
+        rows[1] = Row {
+            detail: String::new(),
+            busy: false,
+            order: 5,
+            ..session("done", Section::Working, 0)
+        };
+        back(&mut view, "done", &rows, "done-left");
+        rows[1].detail = "ok".into();
+        back(&mut view, "done", &rows, "done-exited");
+        back(&mut view, "done", &rows, "ctrl-c-2");
+        assert_eq!(view.enter(), Entered::Open("done".into()));
+        rows[1] = Row {
+            detail: "stopped from session".into(),
+            ..session("done", Section::Completed, 6)
+        };
+        view.returned("done", Notice::Said("That session was stopped".into()));
+        view.update(rows.clone());
+        assert_shows(&view, "open", "done-stopped");
+        view.step(false);
+        assert_shows(&view, "open", "away");
+        down(&mut view, "returned");
+        rows[1] = Row {
+            detail: String::new(),
+            busy: false,
+            order: 7,
+            ..session("done", Section::Working, 0)
+        };
+        back(&mut view, "done", &rows, "woken-left");
+    }
+
+    /// AC3 and AC4, `alone`, and `back-view` of agent-view-options-120x40.json: while the Session
+    /// opened last is the only one, the view shows every section with its description, as when it
+    /// is empty, and the arrows pass the headings over.
+    #[test]
+    fn the_only_session_comes_back_among_the_described_sections() {
+        let mut view = view();
+        let idle = session("idle", Section::Working, 1);
+        view.update(vec![idle.clone()]);
+        assert_shows(&view, "alone", "start");
+        view.step(false);
+        assert_shows(&view, "alone", "before-up");
+        view.step(true);
+        assert_shows(&view, "alone", "before-down");
+        assert_eq!(view.enter(), Entered::Open("idle".into()));
+        view.returned("idle", Notice::None);
+        view.update(vec![idle.clone()]);
+        for (step, down) in [("left", None), ("down", Some(true)), ("up", Some(false))] {
+            down.into_iter().for_each(|down| view.step(down));
+            assert_shows(&view, "alone", step);
+        }
+        assert_eq!(view.enter(), Entered::Open("idle".into()));
+        view.returned("idle", Notice::Said("That session was stopped".into()));
+        let stopped = Row {
+            detail: "stopped from session".into(),
+            ..session("idle", Section::Completed, 1)
+        };
+        view.update(vec![stopped]);
+        assert_shows(&view, "alone", "stopped");
+        assert_eq!(view.enter(), Entered::Open("idle".into()));
+        view.returned("idle", Notice::None);
+        view.update(vec![Row {
+            detail: String::new(),
+            ..idle.clone()
+        }]);
+        assert_shows(&view, "alone", "woken-left");
+        for step in ["ctrl-z", "left", "background"] {
+            view.update(vec![idle.clone()]);
+            assert_shows(&view, "leave", step);
+        }
+
+        let options = fixture(OPTIONS);
+        let launches = options["launches"].as_array().unwrap();
+        let control = (launches.iter()).find(|of| of["label"] == "control");
+        let want = recorded(control.unwrap(), "back-view");
+        view.update(vec![Row {
+            detail: "AVO_DONE".into(),
+            ..idle
+        }]);
+        let got = shown(&view, 0, view.opened);
+        for index in [5, 6, 8, 9, 12, 13, 33, 34, 39] {
+            assert_eq!(got[index], want[index], "back-view: row {index}");
+        }
+        assert!(
+            got[10].starts_with("❯ ✻ ok            AVO_DONE"),
+            "{}",
+            got[10]
+        );
+    }
+
+    /// chunk-yw9syv6a.js `Gr`: what the view says of an opened Session that ended, the stopped one
+    /// as `done-stopped` of agent-view-open-120x40.json records it.
+    #[test]
+    fn the_view_says_how_the_opened_session_ended() {
+        let job = |state: &str| serde_json::json!({"state": state, "detail": "exit 1 before init"});
+        for (job, want) in [
+            (Some(job("stopped")), "That session was stopped"),
+            (
+                Some(job("working")),
+                "That session exited. Press Enter to resume it",
+            ),
+            (
+                Some(job("failed")),
+                "Session can't start — exit 1 before init",
+            ),
+            (None, "That session was removed"),
+        ] {
+            assert_eq!(ended(job.as_ref()), want);
+        }
+    }
+
+    /// On a screen too short for the list, the rows above the selected one make room for it.
+    #[test]
+    fn a_short_screen_scrolls_to_the_selected_session() {
+        let mut view = view();
+        view.update(four());
+        let marked = |view: &AgentView| {
+            let rows = screen(view, 120, 14, 10, Instant::now());
+            let body = rows[5..9].to_vec();
+            assert_eq!(rows[9], "", "{rows:#?}");
+            let marks = body.iter().filter(|row| row.starts_with('❯')).count();
+            assert_eq!(marks, 1, "{rows:#?}");
+            body
+        };
+        assert!(marked(&view)[0].starts_with("  Needs input"));
+        for _ in 0..5 {
+            view.step(true);
+            marked(&view);
+        }
+        assert!(marked(&view)[3].starts_with("❯ ∙ ok"));
+    }
+
+    /// A Session that waits for an answer to a permission question offers to see more, one that
+    /// waits for anything else does not (agent-view-open-120x40.json, `arrows`); a section that
+    /// has not ended sorts by its jobs' last change, the newer Session first when two changed at
+    /// once.
+    #[test]
+    fn a_row_takes_its_question_and_its_order_from_its_records() {
+        let entry = |id: &str, waiting: Option<&str>| {
+            let mut entry = serde_json::json!({"id": id, "state": "blocked", "status": "waiting"});
+            if let Some(waiting) = waiting {
+                entry["waitingFor"] = waiting.into();
+            }
+            entry
+        };
+        let job = |created: u64, updated: u64| {
+            serde_json::json!({"createdAt": created, "updatedAt": updated, "state": "working",
+                "name": "n", "detail": "d"})
+        };
+        assert!(Row::of(&entry("a", Some("permission prompt")), &job(1, 1)).asks);
+        assert!(!Row::of(&entry("a", Some("input needed")), &job(1, 1)).asks);
+        assert!(!Row::of(&entry("a", None), &job(1, 1)).asks);
+        let mut view = view();
+        view.update(vec![
+            Row::of(&entry("old-changed", None), &job(1, 9)),
+            Row::of(&entry("older", None), &job(2, 5)),
+            Row::of(&entry("newer", None), &job(3, 5)),
+        ]);
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            view.step(true);
+            if let Some(Selected::Job(short)) = view.selection() {
+                order.push(short);
+            }
+        }
+        assert_eq!(order, ["old-changed", "newer", "older"]);
+    }
+
     /// The seeded Sessions of agents-filters-120x40.json as rows: `{short}` in `{ws}`, idle,
     /// named by its label, and `{short2}` in `{ws2}`, eight seconds younger.
     fn filtered(short_stopped: bool) -> Vec<Row> {
@@ -1019,20 +1627,24 @@ mod tests {
             name: "ok".into(),
             section: Section::Working,
             busy: false,
+            asks: false,
+            here: true,
             detail: "BG_FILTER_DONE".into(),
             created: 100_000,
             ended: None,
-            last_end: None,
+            order: 100_000,
         };
         let second = Row {
             short: "1d23d23d".into(),
             name: "BG_FILTER_ACTIVE".into(),
             section: Section::Working,
             busy: true,
+            asks: false,
+            here: false,
             detail: "starting…".into(),
             created: 108_000,
             ended: None,
-            last_end: None,
+            order: 108_000,
         };
         match short_stopped {
             false => vec![short, second],

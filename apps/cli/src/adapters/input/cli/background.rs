@@ -961,12 +961,7 @@ pub fn attach(words: &[String]) -> ExitCode {
     loop {
         match daemon::attach(&profile, &short, super::super::tui::takes_colours()) {
             daemon::Attached::Detached => return ExitCode::SUCCESS,
-            // The view returns to the Session with Enter, or ends the Client.
-            daemon::Attached::Left => match super::super::tui::agent_view_from(&short) {
-                Ok(true) => {}
-                Ok(false) => return ExitCode::SUCCESS,
-                Err(code) => return code,
-            },
+            daemon::Attached::Left => return super::super::tui::agent_view_from(&short),
             daemon::Attached::Replaced(notice) => {
                 report(notice);
                 return ExitCode::SUCCESS;
@@ -980,14 +975,7 @@ pub fn attach(words: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::NoSession if !woken => {
-                // One the service gave up is not woken (chunk-06334fgv.js, the failed job), unless
-                // its Workspace was not trusted: the service checks that again.
-                let why = daemon::failure(&profile, &short);
-                if let Some(why) = why.filter(|why| why != background::UNTRUSTED) {
-                    let why = match why.is_empty() {
-                        true => "it crashed repeatedly",
-                        false => &why,
-                    };
+                if let Some(why) = given_up(&profile, &short) {
                     return refuse(&format!("Session {short} can't start — {why}"), 1);
                 }
                 if named.is_some() {
@@ -1098,6 +1086,26 @@ fn serving(profile: &daemon::Profile) -> Result<(), daemon::Failure> {
     }
     let workspace = env::current_dir().map_err(daemon::Failure::Start)?;
     daemon::start(profile, &workspace, "transient")
+}
+
+/// Why the service gave the Session `short` up, when it did: such a one is not woken
+/// (chunk-06334fgv.js, the failed job), unless its Workspace was not trusted, which the service
+/// checks again.
+fn given_up(profile: &daemon::Profile, short: &str) -> Option<String> {
+    let why = daemon::failure(profile, short).filter(|why| why != background::UNTRUSTED)?;
+    Some(match why.is_empty() {
+        true => "it crashed repeatedly".into(),
+        false => why,
+    })
+}
+
+/// Has the service run the Session `short`, which the agent view opens: one that no worker holds
+/// is woken as [`attach`] wakes it. Why it cannot, as the view says it.
+pub fn ready(profile: &daemon::Profile, short: &str) -> Result<(), String> {
+    match given_up(profile, short) {
+        Some(why) => Err(format!("Session can't start — {why}")),
+        None => wake(profile, short).map_err(|reason| format!("Couldn't wake {short} — {reason}")),
+    }
 }
 
 /// Wakes the stopped Session `short`, asking again while the service is starting or shutting

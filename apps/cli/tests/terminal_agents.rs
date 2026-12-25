@@ -2,8 +2,9 @@
 //! `tools/conpty-capture` (seam AS2), its Sessions checked at AS4 in a temporary profile and
 //! Workspace against the mock Provider: the replay of fixtures/background/agents-filters-120x40.json
 //! over seeded jobs (their names stand for the label's), and of agent-view-dispatch-120x40.json, one prompt
-//! dispatched from the view in a profile of its own; and of agent-view-options-120x40.json, the
-//! view's options at the Session it dispatches.
+//! dispatched from the view in a profile of its own; of agent-view-options-120x40.json, the
+//! view's options at the Session it dispatches and the Session it opens; and of
+//! agent-view-open-120x40.json, a Session that ends while the view has it open.
 //!
 //! A dispatch test stops its one Session with `stop` while the view shows it (removal from the
 //! view is ticket 23's) and waits for the profile's service to exit by itself before the view
@@ -38,6 +39,7 @@ const MODEL: &str = "claude-opus-5-5";
 const DISPATCH: &str =
     include_str!("../../../tests/fixtures/background/agent-view-dispatch-120x40.json");
 const FILTERS: &str = include_str!("../../../tests/fixtures/background/agents-filters-120x40.json");
+const OPEN: &str = include_str!("../../../tests/fixtures/background/agent-view-open-120x40.json");
 const OPTIONS: &str =
     include_str!("../../../tests/fixtures/background/agent-view-options-120x40.json");
 const OTHER: &str = "claude-sonnet-4-6";
@@ -645,8 +647,9 @@ fn the_view_lists_the_sessions_by_section_and_filters_by_folder() {
     assert!(case.main_requests().is_empty());
 }
 
-/// A resize keeps the list and composer. Jobs disappearing between refreshes leave the
-/// remaining Session selected and finally bring back the empty view.
+/// A resize keeps the list and composer. Jobs disappearing between refreshes leave the heading
+/// the view started on selected while its section lists a Session (agent-view-open-120x40.json,
+/// `changes`) and finally bring back the empty view.
 #[test]
 #[ignore = "needs the pseudo-console harness"]
 fn resizing_and_losing_the_listed_sessions_with_reduced_motion() {
@@ -688,11 +691,235 @@ fn resizing_and_losing_the_listed_sessions_with_reduced_motion() {
     assert!(row(small, 6).starts_with("  ● BG_FILTER_ACTIVE"));
     assert_eq!(row(small, 14), "─".repeat(48));
     assert!(row(small, 15).contains("describe a task"));
-    assert!(row(capture.screen("one"), 6).starts_with("❯ ✻ ok"));
+    assert_eq!(row(capture.screen("one"), 5), "❯ Working");
+    assert!(row(capture.screen("one"), 6).starts_with("  ✻ ok"));
     assert_eq!(row(capture.screen("empty"), 5), "  Needs input");
     let fixture: Value = serde_json::from_str(DISPATCH).unwrap();
     let screens = recorded(&fixture["launches"][0]);
     assert_rows(&capture, "back", &screen_of(&screens, "empty-view"));
+}
+
+/// Starts a Session with `--bg <prompt>` and waits until `count` Sessions are listed as idle; its
+/// short id.
+fn started(case: &Case, prompt: &str, count: usize) -> String {
+    let (status, said) = case.piped(&["--bg", prompt]);
+    assert_eq!(status, 0, "{said}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let (_, listed) = case.piped(&["agents", "--json"]);
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        let entries = listed.as_array().unwrap();
+        let idle = entries.iter().filter(|entry| entry["status"] == "idle");
+        if idle.count() == count && case.main_requests().len() >= count {
+            let new = entries.iter().find(|entry| entry["name"] == prompt);
+            return new.unwrap()["id"].as_str().unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "waiting for idle: {listed}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The footer row after step `step` of launch `open` of agent-view-open-120x40.json.
+fn opened_footer(step: &str) -> String {
+    let fixture: Value = serde_json::from_str(OPEN).unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    let open = launches.iter().find(|of| of["label"] == "open").unwrap();
+    screen_of(&recorded(open), step)[39].clone()
+}
+
+/// The view shows on `label`'s screen in its own terminal modes and with its title.
+fn assert_view_modes(capture: &Capture, label: &str) {
+    let screen = capture.screen(label);
+    assert_shell_modes(screen, true, label);
+    assert_eq!(screen["title"].str(), "ryuzi agents", "{label}");
+}
+
+/// AC3 and AC4 against `session` and `back-view` of agent-view-options-120x40.json `control`:
+/// Enter opens the selected Session at the size of the view, and Ctrl+Z brings the view back with
+/// it selected among the described sections, `enter to return` in the footer and the view's
+/// terminal modes; so does a second opening, after a resize. Neither sends a request.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn enter_opens_the_selected_session_and_leaving_it_brings_the_view_back() {
+    let options: Value = serde_json::from_str(OPTIONS).unwrap();
+    let launches = options["launches"].as_array().unwrap();
+    let control = launches.iter().find(|of| of["label"] == "control");
+    let screens = recorded(control.unwrap());
+    let case = Case::new("AVO_DONE");
+    let short = started(&case, "AVO_PROMPT", 1);
+    let steps = [
+        wait_for("view", "enter to open"),
+        keys("open", &["Enter"]),
+        wait_for("session", "● AVO_DONE"),
+        keys("leave", &["Ctrl+Z"]),
+        wait_for("back-view", "enter to return"),
+        resize("smaller", 100, 30),
+        keys("open-again", &["Enter"]),
+        wait_for("session-again", "● AVO_DONE"),
+        keys("leave-again", &["Ctrl+Z"]),
+        wait_for("back-again", "enter to return"),
+        keys("exit-view", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.launch(&[], &steps, |_| {});
+    assert_eq!(capture.exit_code(), 0);
+    // Without a helper Model the prompt stays the name and the launch's detail stays.
+    let listed = |label: &str, index: usize| {
+        let row = row(capture.screen(label), index);
+        assert!(
+            row.starts_with("❯ ✻ AVO_PROMPT    starting…  "),
+            "{label}: {row}"
+        );
+    };
+    listed("view", 6);
+    listed("back-view", 10);
+    listed("back-again", 10);
+    for (label, step) in [("session", "session"), ("back-view", "back-view")] {
+        let want = screen_of(&screens, step);
+        let screen = capture.screen(label);
+        let indexes: &[usize] = match label {
+            "session" => &[6, 8, 37],
+            _ => &[1, 2, 3, 5, 6, 8, 9, 12, 13, 33, 34, 36, 37, 38, 39],
+        };
+        for index in indexes {
+            let got = row(screen, *index);
+            assert_eq!(got.trim_end(), want[*index], "{label}: row {index}");
+        }
+    }
+    // The Session draws its composer across the view's screen, at either size.
+    for (label, width, height) in [("session", 120, 40), ("session-again", 100, 30)] {
+        let screen = capture.screen(label);
+        assert_shell_modes(screen, true, label);
+        for index in [height - 4, height - 2] {
+            assert_eq!(row(screen, index), "─".repeat(width), "{label}");
+        }
+    }
+    let again = capture.screen("back-again");
+    assert_eq!(row(again, 29), screen_of(&screens, "back-view")[39]);
+    for label in ["back-view", "back-again"] {
+        assert_view_modes(&capture, label);
+    }
+    assert_eq!(case.main_requests().len(), 1);
+    case.stop(&short);
+}
+
+/// AC3 and AC4 against agent-view-open-120x40.json `open`: Down moves to the second of two
+/// Sessions and Enter opens it. After its /stop the view shows it stopped and selected and says
+/// so; Enter wakes it with its conversation, and it comes back above the other. A prompt typed in
+/// it is a Turn of that conversation. After its /exit, which ends a Session in Ryuzi, the view
+/// says how to go on with it.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_stopped_or_ended_from_within_is_selected_and_woken_again() {
+    let case = Case::new("AVO_DONE");
+    let first = started(&case, "AVO_PROMPT", 1);
+    let second = started(&case, "AVO_OTHER", 2);
+    let line = |label: &str, line: &str| {
+        [
+            text(&format!("{label}-type"), line),
+            keys(&format!("{label}-enter"), &["Enter"]),
+        ]
+    };
+    let mut steps = vec![
+        wait_for("view", "2 working"),
+        keys("down", &["Down"]),
+        wait_for("chosen", "❯ ✻ AVO_PROMPT"),
+        keys("open", &["Enter"]),
+        wait_for("session", "● AVO_DONE"),
+    ];
+    steps.extend(line("stop", "/stop"));
+    steps.extend([
+        wait_for("stopped", "That session was stopped"),
+        keys("wake", &["Enter"]),
+        wait_for("woken", "● AVO_DONE"),
+        keys("leave", &["Ctrl+Z"]),
+        wait_for("back", "enter to return"),
+        keys("open-again", &["Enter"]),
+        wait_for("again", "● AVO_DONE"),
+    ]);
+    steps.extend(line("prompt", "AVO_AGAIN"));
+    steps.push(wait_for("answered", "● ok"));
+    steps.extend(line("exit", "/exit"));
+    steps.extend([
+        wait_for("ended", "That session exited. Press Enter to resume it"),
+        // A job without a worker is listed as working for its first five seconds.
+        wait_for("exited", "1 working · 1 completed"),
+        keys("exit-view", &["Esc"]),
+        wait_exit("exit"),
+    ]);
+    let extra = case.extra();
+    let capture = (case.probe).launch_with(&["agents"], &case.ws, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    // The shell's own words at its /exit are all that is left below the view.
+    let exit = capture.screen("exit");
+    assert_restored(exit, "agent view exit");
+    let mut left = exit["rows"].strings();
+    left.retain(|line| !line.trim().is_empty());
+    let job = case.read(&format!("jobs/{first}/state.json")).unwrap();
+    let resume = format!("ryuzi --resume {}", job["sessionId"].as_str().unwrap());
+    assert_eq!(left, ["Resume this session with:", &resume]);
+    let listed = |label: &str, index: usize| row(capture.screen(label), index);
+    assert!(listed("view", 6).starts_with("❯ ✻ AVO_OTHER"));
+    assert_eq!(listed("view", 39), opened_footer("to-idle"));
+    assert_eq!(listed("chosen", 39), opened_footer("to-idle"));
+    assert_eq!(listed("stopped", 5), "  Working");
+    assert!(listed("stopped", 6).starts_with("  ✻ AVO_OTHER"));
+    assert_eq!(listed("stopped", 8), "  Completed");
+    assert!(listed("stopped", 9).starts_with("❯ ∙ AVO_PROMPT    stopped from session  "));
+    assert_eq!(listed("stopped", 39), opened_footer("done-stopped"));
+    assert!(listed("back", 6).starts_with("❯ ✻ AVO_PROMPT"));
+    assert!(listed("back", 7).starts_with("  ✻ AVO_OTHER"));
+    assert_eq!(listed("back", 39), opened_footer("woken-left"));
+    assert!(listed("exited", 9).starts_with("❯ ∙ AVO_PROMPT"));
+    for label in ["stopped", "back", "ended"] {
+        assert_view_modes(&capture, label);
+    }
+    let requests = case.main_requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(last_user_text(&requests[2]), "AVO_AGAIN");
+    assert!(requests[2].to_string().contains("AVO_DONE"));
+    let (_, left) = case.piped(&["agents", "--json"]);
+    assert!(left.contains(&second) && !left.contains(&first), "{left}");
+    case.stop(&second);
+}
+
+/// A Session the service gave up stays in the view, which says why it does not open, in the words
+/// of `attach` (chunk-yw9syv6a.js `Gr`), until the next key. No service is started.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_that_was_given_up_tells_the_view_why() {
+    let case = Case::new("unused");
+    let ws2 = case.probe.home.join("ws2");
+    fs::create_dir_all(&ws2).unwrap();
+    let shorts = seed_filters(&case, &ws2, Stage::Before);
+    let [first, second] = [0, 1].map(|n| format!("jobs/{}/state.json", shorts[n]));
+    let mut job = case.read(&first).unwrap();
+    job["state"] = "failed".into();
+    job["detail"] = "its job record is gone".into();
+    fs::write(case.probe.profile.join(first), job.to_string()).unwrap();
+    fs::remove_file(case.probe.profile.join(second)).unwrap();
+    fs::remove_dir_all(case.probe.profile.join("sessions")).unwrap();
+    fs::remove_file(case.probe.profile.join("daemon/roster.json")).unwrap();
+    let steps = [
+        wait_for("view", "enter to resume"),
+        keys("open", &["Enter"]),
+        wait_for("refused", "Session can't start — its job record is gone"),
+        keys("up", &["Up"]),
+        wait_for("heading", "enter to collapse"),
+        keys("collapse", &["Enter"]),
+        wait_for("collapsed", "❯ Completed 1"),
+        keys("exit-view", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.launch(&[], &steps, |_| {});
+    assert_eq!(capture.exit_code(), 0);
+    assert!(row(capture.screen("refused"), 6).starts_with("❯ ∙ ok"));
+    assert_view_modes(&capture, "refused");
+    assert_eq!(
+        row(capture.screen("collapsed"), 39),
+        "  enter to expand · ctrl+x to remove all · ? for shortcuts"
+    );
+    assert!(!case.probe.profile.join("daemon.lock").exists());
 }
 
 #[test]
