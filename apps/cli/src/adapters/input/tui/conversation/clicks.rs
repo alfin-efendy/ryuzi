@@ -27,7 +27,7 @@ impl Conversation {
             | Panel::BackgroundExit(_)
             | Panel::Offer(_) => 0,
             Panel::AddDir { dialog, .. } => dialog.question()?,
-            Panel::Permissions { panel, .. } if panel.saving() => 0,
+            Panel::Permissions { panel, .. } => panel.question()?,
             Panel::Rewind(picker) if picker.confirming() => 0,
             _ => return None,
         };
@@ -101,8 +101,8 @@ impl Conversation {
     /// Takes a click read at `read` on the open panel's `cell`, its row counted from the panel's
     /// first; `read` is `None` for a click that brought the window to the front or was read before
     /// the panel's frame. Such a click chooses nothing, nor does one on a prompt or dialog newer
-    /// than [`SETTLE`], nor one on a plan prompt that shows no line of its plan, which takes no
-    /// key either.
+    /// than its settle time, nor one on a plan prompt that shows no line of its plan, which takes
+    /// no key either.
     pub(in super::super) fn click_option(
         &mut self,
         cell: (usize, usize),
@@ -129,12 +129,16 @@ impl Conversation {
         let Some(option) = self.options(width, height).at(cell) else {
             return Clicked::Nothing;
         };
+        let (settle, dropped) = match &self.panel {
+            Some(Panel::Permissions { panel, .. }) => panel.settle(),
+            _ => (SETTLE, Clicked::Stray),
+        };
         let settled = read
             .zip(appeared)
-            .is_some_and(|(read, appeared)| read.saturating_duration_since(appeared) >= SETTLE);
+            .is_some_and(|(read, appeared)| read.saturating_duration_since(appeared) >= settle);
         let unread = matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get());
         if self.undrawn_prompt() || !settled || unread {
-            return Clicked::Stray;
+            return dropped;
         }
         match &mut self.panel {
             // A choice that is an input, as Tab makes one or as the rule that can be edited is,
@@ -192,7 +196,7 @@ impl Conversation {
                 return Clicked::Enter;
             }
             Some(Panel::Permissions { panel, .. }) => {
-                panel.focus_destination(option);
+                panel.focus_on(option);
                 return Clicked::Enter;
             }
             Some(Panel::BackgroundExit(dialog)) => {

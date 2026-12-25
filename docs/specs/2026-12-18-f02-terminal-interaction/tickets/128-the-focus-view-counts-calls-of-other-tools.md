@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/128
 type: story
 title: "The focus view counts calls of other tools"
-status: ready-for-agent
+status: done
 blocked_by: [127]
 covers: [R18]
 areas: [focus-view/other-tools]

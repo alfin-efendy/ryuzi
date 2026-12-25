@@ -1087,6 +1087,16 @@ impl Records {
             }
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {
+                    // A command that failed or was ended at its timeout: its result's text, cut
+                    // as that is (fixtures/background/bg-switch-long-output-print.json, long-stop).
+                    Some(_)
+                        if matches!(
+                            result.outcome,
+                            crate::domain::action::Outcome::Ran(Some(true))
+                        ) =>
+                    {
+                        string(&format!("Error: {}", result.content))
+                    }
                     Some(run) => object(&[
                         // Standard output and standard error are one stream, which the
                         // comparator reports as stdout (evidence

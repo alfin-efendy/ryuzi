@@ -5,8 +5,10 @@ use super::draft::Draft;
 use super::keys::Key;
 use super::option_clicks::Options;
 use super::view::Entry as Transcript;
-use crate::domain::journal::RewindSummary;
+use crate::domain::action::Content;
+use crate::domain::journal::{shown_reply, RewindSummary};
 use crate::domain::rewind::Entry;
+use crate::domain::session::Message;
 
 /// Where the Session stood when a prompt was sent.
 pub struct Point {
@@ -417,10 +419,76 @@ impl Picker {
     }
 }
 
-const COMPACTED_BANNER: &str = "∷ Conversation compacted (ctrl+o for the summary)";
+pub(super) const COMPACTED_BANNER: &str = "∷ Conversation compacted (ctrl+o for the summary)";
 
 pub fn is_compacted_banner(entry: &Transcript) -> bool {
     matches!(entry, Transcript::Rows(rows) if rows.first().is_some_and(|row| row == COMPACTED_BANNER))
+}
+
+/// Whether the classic renderer's screen starts at a compaction.
+pub(super) fn starts_at_compaction(entries: &[Transcript]) -> bool {
+    matches!(entries.first(), Some(Transcript::Compacted { .. }))
+}
+
+/// The line under the banner that names the journal shown as `location`.
+pub(super) fn saved_line(location: &str) -> String {
+    format!("Earlier messages are saved in {location}")
+}
+
+/// The first entry the classic renderer keeps when `history` is compacted: the one that draws
+/// the Model's last message, or the end when that message leaves the screen too. A message
+/// without words starts at its last call.
+pub fn kept_from(entries: &[Transcript], history: &[Message]) -> usize {
+    let (mut words, mut calls) = (0, false);
+    match shown_reply(history) {
+        Some(Message::AssistantBlocks(blocks)) => {
+            for block in blocks {
+                match block {
+                    Content::Text(text) => words += usize::from(!text.trim().is_empty()),
+                    Content::ToolUse(_) => calls = true,
+                    _ => {}
+                }
+            }
+        }
+        Some(_) => words = 1,
+        None => {}
+    }
+    let draws = |entry: &Transcript| match entry {
+        Transcript::Reply { .. } => words > 0,
+        Transcript::Group(_)
+        | Transcript::SuccessfulCall(_)
+        | Transcript::Answered { .. }
+        | Transcript::FileChange { .. }
+        | Transcript::FileError { .. }
+        | Transcript::Tool { .. }
+        | Transcript::Workflow { .. }
+        | Transcript::Agent { .. }
+        | Transcript::ApprovedPlan { .. }
+        | Transcript::RejectedPlan { .. } => words == 0 && calls,
+        _ => false,
+    };
+    let mut drawn = (0..entries.len()).rev().filter(|&at| draws(&entries[at]));
+    drawn.nth(words.saturating_sub(1)).unwrap_or(entries.len())
+}
+
+/// The classic renderer's transcript after a `/compact`: `compacted`, its summary and the entries
+/// from `start` on. The points of the prompts still drawn follow their entries; those of removed
+/// prompts go (fixtures/context/compact-classic-120x40.json).
+pub fn replace_compacted(
+    entries: &mut Vec<Transcript>,
+    points: &mut Vec<Point>,
+    compacted: Transcript,
+    summary: String,
+    start: usize,
+) {
+    let head = [compacted, Transcript::Summary(summary)];
+    let shift = head.len();
+    entries.splice(..start, head);
+    // A prompt that a rewind summary covered has no entry left: it points at the end.
+    points.retain(|point| point.transcript > start);
+    for point in points {
+        point.transcript = point.transcript - start + shift;
+    }
 }
 
 /// Apply the same transcript edit live and while reading a journal.
@@ -471,19 +539,22 @@ pub fn show_summary(
         return;
     }
     entries.truncate(points[at].transcript);
-    let mut banner = vec![COMPACTED_BANNER.into()];
-    if let Some(path) = path {
-        let location = super::view::shown_workspace(path, home);
-        let line = format!("Earlier messages are saved in {location}");
-        banner.extend(
-            super::wrap::graphemes(&line, 57)
-                .into_iter()
-                .map(|row| format!("  {row}")),
-        );
-    }
-    entries.insert(0, Transcript::Rows(banner));
-    for point in &mut points[..at] {
-        point.transcript += 1;
+    // A compaction's banner stays the only one.
+    if !starts_at_compaction(entries) {
+        let mut banner = vec![COMPACTED_BANNER.into()];
+        if let Some(path) = path {
+            let location = super::view::shown_workspace(path, home);
+            let line = saved_line(&location);
+            banner.extend(
+                super::wrap::graphemes(&line, 57)
+                    .into_iter()
+                    .map(|row| format!("  {row}")),
+            );
+        }
+        entries.insert(0, Transcript::Rows(banner));
+        for point in &mut points[..at] {
+            point.transcript += 1;
+        }
     }
     entries.push(Transcript::Rows(rows));
     entries.push(Transcript::Summary(boundary.summary.clone()));

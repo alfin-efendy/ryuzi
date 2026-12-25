@@ -6,9 +6,10 @@
 //! tab, and Allow's description is that state's (evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::keys::Key;
-use super::option_clicks::Options;
+use super::option_clicks::{Clicked, Options, SETTLE};
 use super::view::{shown_workspace, PRODUCT};
 use super::wrap;
 use crate::application::policy::{Editor, NotSaved};
@@ -158,6 +159,9 @@ const DESTINATIONS: [(Source, &str, &str); 3] = [
 
 const UPPER_RULE: char = '▔';
 const DIRECTORY_PLACEHOLDER: &str = "../other-project";
+/// The panel's question that trusts a directory takes no click this long (chunk-5evxgd5d.js `Fpe`;
+/// fixtures/terminal/permissions-answer-clicks-120x40.json, the t-at cases).
+const TRUST_SETTLE: Duration = Duration::from_millis(500);
 
 /// The /permissions panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,10 +367,12 @@ impl Permissions {
                         "Removed directory {} from workspace",
                         folder.display()
                     ));
-                    let last = self.items(host).len().saturating_sub(1);
-                    self.back_to_list(self.selected.min(last));
+                    self.back_to_list(0);
                 }
-                Key::Enter | Key::Esc => self.back_to_list(0),
+                // The tab marks the folder it asked about for as long as it lists it
+                // (chunk-tghfrfc6.js; fixtures/terminal/permissions-answer-clicks-120x40.json,
+                // r-yes-enter and r-no-enter).
+                Key::Enter | Key::Esc => self.back_to_list(self.selected),
                 _ => self.step = Step::Remove { folder, focus },
             },
         }
@@ -482,14 +488,34 @@ impl Permissions {
         self.focus == Focus::List || self.focus == Focus::Field { searching: false }
     }
 
-    /// Whether the destinations of a new rule are shown.
-    pub fn saving(&self) -> bool {
-        matches!(self.step, Step::Destination { .. })
+    /// Which question with answers to click is shown.
+    pub fn question(&self) -> Option<usize> {
+        match self.step {
+            Step::Destination { .. } => Some(0),
+            Step::Delete { .. } => Some(1),
+            Step::Trust { .. } => Some(2),
+            Step::Remove { .. } => Some(3),
+            Step::List | Step::AddRule { .. } | Step::AddDirectory(_) => None,
+        }
     }
 
-    pub fn focus_destination(&mut self, option: usize) {
-        if let Step::Destination { focus, .. } = &mut self.step {
-            *focus = option;
+    /// How long after its first frame the shown question takes no click, and what such a click is.
+    pub fn settle(&self) -> (Duration, Clicked) {
+        match self.step {
+            // Its answers are disabled for that time and leave the click alone, which then counts
+            // towards a double click (chunk-mj5w9p1s.js `Ba`).
+            Step::Trust { .. } => (TRUST_SETTLE, Clicked::Nothing),
+            _ => (SETTLE, Clicked::Stray),
+        }
+    }
+
+    pub fn focus_on(&mut self, option: usize) {
+        match &mut self.step {
+            Step::Destination { focus, .. }
+            | Step::Delete { focus, .. }
+            | Step::Trust { focus, .. }
+            | Step::Remove { focus, .. } => *focus = option,
+            Step::List | Step::AddRule { .. } | Step::AddDirectory(_) => {}
         }
     }
 
@@ -498,7 +524,7 @@ impl Permissions {
         self.rows_in(width, host, &mut Options::default())
     }
 
-    /// The panel's rows, and in `options` the cells of a new rule's destinations.
+    /// The panel's rows, and in `options` the cells of the shown question's answers.
     pub fn rows_in(&self, width: usize, host: &dyn View, options: &mut Options) -> Vec<String> {
         let mut rows = vec![UPPER_RULE.to_string().repeat(width)];
         let kind = match self.tab() {
@@ -553,8 +579,6 @@ impl Permissions {
                     String::new(),
                     "  ↑/↓ to navigate · Enter to select · Esc to cancel".to_owned(),
                 ]);
-                #[cfg(test)]
-                super::option_clicks::row_below(&mut rows);
             }
             Step::Delete {
                 rule,
@@ -572,12 +596,11 @@ impl Permissions {
                     String::new(),
                     format!("  {PRODUCT} stops applying this rule."),
                 ]);
-                rows.extend(yes_no(*focus, "Yes, delete"));
+                yes_no(&mut rows, width, *focus, "Yes, delete", options);
             }
             Step::AddDirectory(form) => rows.extend(directory_form(width, form)),
-            // This tab's trust question takes no click.
             Step::Trust { folder, focus } => {
-                trust_question(&mut rows, width, folder, *focus, &mut Options::default());
+                trust_question(&mut rows, width, folder, *focus, options);
             }
             Step::Remove { folder, focus } => {
                 rows.extend([
@@ -587,8 +610,12 @@ impl Permissions {
                     String::new(),
                     format!("  {PRODUCT} will no longer have access to files in this directory."),
                 ]);
-                rows.extend(yes_no(*focus, "Yes, remove"));
+                yes_no(&mut rows, width, *focus, "Yes, remove", options);
             }
+        }
+        #[cfg(test)]
+        if self.question().is_some() {
+            super::option_clicks::row_below(&mut rows);
         }
         rows
     }
@@ -938,15 +965,18 @@ fn indented(text: &str, width: usize, indent: usize) -> Vec<String> {
         .collect()
 }
 
-/// A Yes and No pair with `focus` on Yes (0) or No (1), and the dialog footer, after a blank row.
-fn yes_no(focus: usize, yes: &str) -> Vec<String> {
-    vec![
-        String::new(),
-        format!("  {} {yes}", marker(focus == 0)),
-        format!("  {} No, cancel", marker(focus == 1)),
+/// Draws a Yes and No pair with `focus` on Yes (0) or No (1), and the dialog footer, after a blank
+/// row. `options` takes the cells of the two answers.
+fn yes_no(rows: &mut Vec<String>, width: usize, focus: usize, yes: &str, options: &mut Options) {
+    rows.push(String::new());
+    for (option, answer) in [yes, "No, cancel"].into_iter().enumerate() {
+        let row = format!("  {} {answer}", marker(focus == option));
+        options.draw(rows, row, width, 2, option);
+    }
+    rows.extend([
         String::new(),
         "  Enter to confirm · Esc to cancel".to_owned(),
-    ]
+    ]);
 }
 
 /// What a rule covers, in the comparator's words (static reading of its bundle; 'The Bash

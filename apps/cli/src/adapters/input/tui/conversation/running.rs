@@ -403,6 +403,14 @@ impl Running {
         }
     }
 
+    /// The call whose rows the running Turn shows.
+    pub(super) fn shown_call(&self) -> Option<&Call> {
+        let mut pending = self.pending.iter().rev();
+        (self.call.as_ref())
+            .or_else(|| pending.find(|call| !grouped::is_task(&call.tool)))
+            .filter(|call| call.shows_running())
+    }
+
     pub(super) fn close_log(&self) -> Vec<Message> {
         let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
         log.closed = true;
@@ -1394,6 +1402,16 @@ impl Call {
                     | "SendMessage"
                     | "ScheduleWakeup"
             )
+    }
+
+    /// How the focus view's summary takes this call while it runs.
+    pub(super) fn live(&self) -> view::LiveCall {
+        match self.tool.as_str() {
+            _ if self.server.is_some() || self.phase == Phase::Declined => view::LiveCall::Apart,
+            "Agent" | "NotebookEdit" | "Workflow" => view::LiveCall::Apart,
+            "Bash" | "Read" | "Grep" | "Glob" | "Write" | "Edit" => view::LiveCall::Joins,
+            _ => view::LiveCall::Other,
+        }
     }
 
     /// The errors of Task calls answered while this call is drawn go under its rows.

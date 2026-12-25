@@ -317,12 +317,8 @@ fn yolo_read_edit_and_write_rows_are_the_recorded_ones() {
         ]
     });
 
-    // No recording holds a finished Write under bypassPermissions: its rows are those of
-    // result-kinds-120x40.json, case short, recorded in the default mode. The permission mode
-    // does not change a finished call's rows: in the settings recording above, the screens
-    // bypassDone and acceptEditsDone draw the same rows 8 to 15 and differ only in the footer,
-    // row 39.
-    let kinds = common::fixture("terminal/result-kinds-120x40.json");
+    // The rows of a Write under bypassPermissions, recorded in that mode.
+    let kinds = common::fixture("terminal/bypass-write-120x40.json");
     let before = kinds["cases"]
         .array()
         .iter()

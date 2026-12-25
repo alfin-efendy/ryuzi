@@ -111,8 +111,8 @@ pub enum Invocation {
         provider: Option<String>,
         json: bool,
     },
-    /// `plugin marketplace add <source>`: a directory marketplace, with the form's options.
-    MarketplaceAdd(plugin::AddForm),
+    /// `plugin marketplace add`, `list`, `update` or `remove`.
+    Marketplace(plugin::marketplace::Form),
     /// `plugin uninstall`, `prune` or `restore-set-aside`.
     PluginRemoval(plugin::removal::Removal),
     /// `plugin install <plugin>@<market>`, at the scope `--scope` names.
