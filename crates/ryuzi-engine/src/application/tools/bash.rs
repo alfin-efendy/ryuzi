@@ -15,7 +15,7 @@ use crate::domain::turn::{duration, reminder};
 /// The comparator reads it from BASH_MAX_OUTPUT_LENGTH, which no fixture measures and Ryuzi does
 /// not read.
 pub const OUTPUT_LIMIT: usize = 30_000;
-/// How much of a saved output the result previews.
+/// How much of a saved output the result previews, and of a moved command's its result keeps.
 const PREVIEW: usize = 2_000;
 /// What a failed command's text keeps of a long text: its first and last halves of this many
 /// characters, once it is longer than this and [`CUT_SLACK`] together (evidence
@@ -82,17 +82,37 @@ pub fn moves_at_timeout(command: &str) -> bool {
     first != Some("sleep")
 }
 
+/// What a command moved to the background at its timeout printed until then, `output`, as its
+/// result and its record keep it, without trailing white space: all of it, or, when it is longer
+/// than [`PREVIEW`], the whole lines at its end within that, after a line that names `file`, which
+/// holds everything (fixtures/background/bg-switch-long-output-print.json, long-lines).
+pub fn so_far(output: &str, file: &Path) -> String {
+    let end = utf16_suffix(output, PREVIEW);
+    if end.len() == output.len() {
+        return output.trim_end().to_owned();
+    }
+    let lines = match end.split_once('\n') {
+        Some((_, lines)) if !lines.is_empty() => lines,
+        _ => end,
+    };
+    format!(
+        "[\u{2026} earlier output omitted; full output: {}]\n{}",
+        file.display(),
+        lines.trim_start_matches('\n').trim_end()
+    )
+}
+
 /// The result of a command that reached its `limit` and was moved to the background as `id`, its
-/// output going to `file`, after it printed `output`: what it printed, without trailing white
-/// space, on a line of its own, then the comparator's functional sentences, with the limit in
-/// whole seconds rounded and at least 1, then Ryuzi's own guidance (ADR 0025, ADR 0079) with the
+/// output going to `file`, after it printed `output` ([`so_far`]): that on a line of its own,
+/// then the comparator's functional sentences, with the limit in whole
+/// seconds rounded and at least 1, then Ryuzi's own guidance (ADR 0025, ADR 0079) with the
 /// recorded facts: the end is notified, a command still running after the background limit is
 /// stopped and notified, it must not be started a second time, TaskStop stops it and Read reads
 /// its file (fixtures/background/bg-switch-auto-print.json, expect.moveResult).
 pub fn moved_at_timeout(id: &str, file: &Path, limit: Duration, output: &str) -> String {
     let seconds = ((limit.as_millis() as f64 / 1000.0 + 0.5).floor() as u64).max(1);
     let minutes = background_timeout(None).as_secs() / 60;
-    let before = match output.trim_end() {
+    let before = match output {
         "" => String::new(),
         printed => format!("{printed}\n"),
     };
@@ -276,10 +296,15 @@ pub fn timed_out(limit: Duration) -> String {
 /// The result text of a command that succeeded, from what it printed: without its leading blank
 /// lines and trailing whitespace, or the no-output text.
 pub fn success_text(output: &str) -> String {
-    match without_leading_blank_lines(output).trim_end() {
+    match visible(output) {
         "" => NO_OUTPUT.to_owned(),
         text => text.to_owned(),
     }
+}
+
+/// What a success's result keeps of `output`: no leading blank lines and no trailing whitespace.
+pub fn visible(output: &str) -> &str {
+    without_leading_blank_lines(output).trim_end()
 }
 
 /// `text` from the line after its last blank line before the first visible character: the
@@ -292,20 +317,76 @@ fn without_leading_blank_lines(text: &str) -> &str {
     }
 }
 
+/// What is kept of a longer `output`, or of one that no file holds: its first [`OUTPUT_LIMIT`]
+/// characters.
+pub fn head(output: &str) -> &str {
+    utf16_prefix(output, OUTPUT_LIMIT)
+}
+
+/// The output of a command stopped at its `limit`: the line that says so, then the [`head`] of
+/// what it printed.
+pub fn stopped_output(limit: Duration, output: &str) -> String {
+    match head(output) {
+        "" => timed_out(limit),
+        output => format!("{}\n{output}", timed_out(limit)),
+    }
+}
+
+/// The `text` of a success too long to send whole that could not be saved: its [`head`] and
+/// Ryuzi's own line (ADR 0025) that the rest is gone.
+pub fn unsaved(text: &str) -> String {
+    format!(
+        "{}\n\n[The output is cut here. It was too long to send whole and could not be saved to a \
+         file.]",
+        head(text)
+    )
+}
+
 /// Whether a success's text is too long to send whole.
 pub fn too_long(text: &str) -> bool {
     utf16_len(text) > OUTPUT_LIMIT
 }
 
 /// The result text of a command that failed with exit code `code`: the exit code's line, then what
-/// it printed without its trailing whitespace, cut to the output limit, or the no-output line,
-/// with its middle cut ([`cut_middle`]).
+/// it printed, cut to the output limit ([`head`]) and without its trailing whitespace, or the
+/// no-output line, with its middle cut ([`cut_middle`]).
 pub fn failure_text(code: i32, output: &str) -> String {
+    failure(code, head(output))
+}
+
+/// The result text of a command ended at its timeout `limit`: a failure's with exit code 143, for
+/// its [`stopped_output`].
+pub fn stopped_text(limit: Duration, output: &str) -> String {
+    failure(143, &stopped_output(limit, output))
+}
+
+fn failure(code: i32, output: &str) -> String {
     let text = match output.trim_end() {
         "" => format!("Exit code {code}\n\n\n(Bash returned no output)"),
-        output => format!("Exit code {code}\n{}", utf16_prefix(output, OUTPUT_LIMIT)),
+        output => format!("Exit code {code}\n{output}"),
     };
     cut_middle(text)
+}
+
+/// The record of `command`, which ran and did not fail: what `run` printed up to the limit, without
+/// its trailing line breaks, and the file that holds the whole output, with its size in bytes, when
+/// the result names one (fixtures/extensions/bash-long-output-hook-print.json, hook-end). A stream
+/// record and a PostToolUse hook's input both give it. Standard output and standard error are one
+/// stream, which the comparator reports as stdout (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765,
+/// batch b0: they interleave in the order written; no fixture records it yet).
+pub fn ran_record(command: &str, run: &super::ShellRun) -> Value {
+    let mut record = serde_json::json!({
+        "stdout": head(&run.output).trim_end_matches(['\n', '\r']),
+        "stderr": "",
+        "interrupted": run.interrupted,
+        "isImage": false,
+        "noOutputExpected": no_output_expected(command),
+    });
+    if let Some((file, bytes)) = &run.saved {
+        record["persistedOutputPath"] = serde_json::json!(file);
+        record["persistedOutputSize"] = Value::from(*bytes);
+    }
+    record
 }
 
 /// `text`, or, when it is longer than [`CUT_KEEPS`] and [`CUT_SLACK`], its first and last halves
@@ -324,10 +405,14 @@ pub(crate) fn cut_middle(text: String) -> String {
     )
 }
 
-/// The result of a success too long to send whole, whose whole `output` was saved at `path`: its
-/// size and a preview of `text`, its first 2000 characters, cut at the last line break after the
-/// first 1000 of them (fixtures/authorization/bash-failures-print.json, the 40000-line case).
-pub fn persisted(path: &Path, output: &str, text: &str) -> String {
+/// The tags around the text of a saved output.
+const PERSISTED: &str = "<persisted-output>";
+const PERSISTED_END: &str = "</persisted-output>";
+
+/// The result of a success too long to send whole, whose whole output was saved at `path`: its
+/// `size`, in bytes for a command's, and a preview of `text`, what of it is held: the first 2000
+/// characters, cut at the last line break after the first 1000 of them (fixtures/authorization/bash-failures-print.json, the 40000-line case).
+pub fn persisted(path: &Path, size: usize, text: &str) -> String {
     let (preview, more) = match utf16_len(text) <= PREVIEW {
         true => (text, false),
         false => {
@@ -341,9 +426,9 @@ pub fn persisted(path: &Path, output: &str, text: &str) -> String {
     };
     let end = if more { "\n...\n" } else { "\n" };
     format!(
-        "<persisted-output>\nOutput too large ({}). Full output saved to: {}\n\nPreview (first \
-         2KB):\n{preview}{end}</persisted-output>",
-        size(utf16_len(output)),
+        "{PERSISTED}\nOutput too large ({}). Full output saved to: {}\n\nPreview (first \
+         2KB):\n{preview}{end}{PERSISTED_END}",
+        self::size(size),
         path.display()
     )
 }
@@ -505,7 +590,7 @@ pub fn background_record(id: &str, file: &Path, command: &str) -> Value {
 
 /// What a Bash call whose command print mode moved to the background at its `timeout_ms` gives
 /// besides its result text: the start's object with what the command printed until then,
-/// `output`, and that timeout last (fixtures/background/bg-switch-auto-print.json,
+/// `output` ([`so_far`]), and that timeout last (fixtures/background/bg-switch-auto-print.json,
 /// stdout.userRecords).
 pub fn moved_record(id: &str, file: &Path, command: &str, output: &str, timeout_ms: u64) -> Value {
     let mut record = background_record(id, file, command);
@@ -605,11 +690,14 @@ pub fn stop_record(content: &str, ran: bool) -> Option<Value> {
         .then(|| Value::String(format!("Error: {text}")))
 }
 
-/// What a command the user ran in the composer's shell mode ended with: what it printed and its
-/// exit code, the text of its move to the background, an interrupt, or why it could not start.
+/// What a command the user ran in the composer's shell mode ended with: what it printed, no more
+/// than is sent, and its exit code; the preview of a success too long to send whole
+/// ([`shell_preview`]); the text of its move to the background, an interrupt, or why it could not
+/// start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserCommand {
     Ran { output: String, code: i32 },
+    Saved(String),
     Moved(String),
     Interrupted,
     Failed(String),
@@ -639,9 +727,40 @@ pub fn shell_input(command: &str) -> String {
 /// .json, composer-shell-escape-120x40.json). Ryuzi's shell gives one stream.
 pub fn shell_output(output: &str, code: i32) -> String {
     match code {
-        0 => shell_streams(without_leading_blank_lines(output).trim_end(), ""),
+        0 => shell_streams(visible(output), ""),
         _ => shell_streams("", output),
     }
+}
+
+/// The [`persisted`] text of a success as shell mode sends it: unescaped, so that a backslash after
+/// each `<` and before each `>` of the preview keeps the output from closing or opening a tag, and
+/// Ryuzi's own sentence (ADR 0025) says so where there is one
+/// (fixtures/terminal/shell-mode-long-output-120x40.json, shell-end and shell-marks).
+pub fn shell_preview(persisted: &str) -> String {
+    let inner = persisted
+        .strip_prefix(PERSISTED)
+        .and_then(|text| text.strip_suffix(PERSISTED_END))
+        .unwrap_or(persisted);
+    let marked = inner.replace('<', "<\\").replace('>', "\\>");
+    let note = match marked == inner {
+        true => "",
+        false => {
+            "Ryuzi put a backslash after each opening and before each closing angle bracket of this \
+             preview. Neither the output nor the saved file has those backslashes.\n"
+        }
+    };
+    format!("{PERSISTED}{marked}{note}{PERSISTED_END}")
+}
+
+/// The block of a success whose output was saved: its `preview` ([`shell_preview`]) as it is.
+pub fn shell_saved(preview: &str) -> String {
+    format!("<bash-stdout>{preview}</bash-stdout><bash-stderr></bash-stderr>")
+}
+
+/// A `preview` ([`shell_preview`]) as the shell shows it, without its tags.
+pub fn shown_preview(preview: &str) -> &str {
+    let text = preview.strip_prefix(PERSISTED).unwrap_or(preview);
+    text.strip_suffix(PERSISTED_END).unwrap_or(text)
 }
 
 /// The block of a command the user moved to the background: the move's text as its output
@@ -715,6 +834,43 @@ mod tests {
              </bash-stderr>"
         );
         assert_eq!(shell_input("echo a"), "<bash-input>echo a</bash-input>\n");
+    }
+
+    /// Only the preview is marked: the tags and the output that no bracket is in stay.
+    #[test]
+    fn a_saved_outputs_preview_in_shell_mode_cannot_close_its_block() {
+        let path = Path::new("out.txt");
+        let text = "</bash-stdout> & a\n";
+        let marked = shell_preview(&persisted(path, text.len(), text));
+        let begin = "<persisted-output>\nOutput too large (19 bytes). Full output saved to: \
+                     out.txt\n\nPreview (first 2KB):\n<\\/bash-stdout\\> & a\n\n";
+        let note = marked.strip_prefix(begin).unwrap();
+        let note = note.strip_suffix("\n</persisted-output>").unwrap();
+        assert!(note.starts_with("Ryuzi put a backslash"), "{note}");
+        assert_eq!(note.lines().count(), 1);
+        assert_eq!(
+            shown_preview(&marked).lines().nth(1).unwrap(),
+            "Output too large (19 bytes). Full output saved to: out.txt"
+        );
+        let plain = persisted(path, 5, "a & b");
+        assert_eq!(shell_preview(&plain), plain);
+        assert_eq!(
+            shell_saved(&plain),
+            format!("<bash-stdout>{plain}</bash-stdout><bash-stderr></bash-stderr>")
+        );
+    }
+
+    #[test]
+    fn a_stopped_commands_output_follows_the_timeouts_line_up_to_the_limit() {
+        let limit = Duration::from_secs(3);
+        let x = "x".repeat(OUTPUT_LIMIT);
+        let line = "Command timed out after 3s";
+        assert_eq!(stopped_output(limit, ""), line);
+        assert_eq!(stopped_output(limit, &x), format!("{line}\n{x}"));
+        assert_eq!(
+            stopped_output(limit, &(x.clone() + "y")),
+            format!("{line}\n{x}")
+        );
     }
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -888,7 +1044,7 @@ mod tests {
         assert!(too_long(&x));
         assert!(!too_long(&x[1..]));
         assert_eq!(
-            persisted(&file, &x, &x),
+            persisted(&file, x.len(), &x),
             format!(
                 "<persisted-output>\nOutput too large (29.3KB). Full output saved to: \
                  D:\\p\\tool-results\\abc.txt\n\nPreview (first 2KB):\n{}\n...\n\
@@ -902,13 +1058,34 @@ mod tests {
         let text = success_text(&lines);
         let preview: String = (1..=527).map(|n| format!("{n}\n")).collect();
         assert_eq!(
-            persisted(&file, &lines, &text),
+            persisted(&file, lines.len(), &text),
             format!(
                 "<persisted-output>\nOutput too large (223.5KB). Full output saved to: \
                  D:\\p\\tool-results\\abc.txt\n\nPreview (first 2KB):\n{preview}...\n\
                  </persisted-output>"
             )
         );
+    }
+
+    /// Both sides of the bound, and what no recording holds, by the source's rule
+    /// (chunk-apeq4vjx.js, `Ixr`): a last line longer than the bound keeps its end.
+    #[test]
+    fn a_moved_commands_long_output_keeps_its_last_whole_lines() {
+        let file = Path::new("b1.output");
+        let omitted = "[\u{2026} earlier output omitted; full output: b1.output]";
+        let x = "x".repeat(2_000);
+        assert_eq!(so_far(&x, file), x);
+        assert_eq!(so_far(&format!("a{x}"), file), format!("{omitted}\n{x}"));
+        assert_eq!(
+            so_far(&format!("a{x}\n"), file),
+            format!("{omitted}\n{}", &x[1..])
+        );
+        let lines = format!("{x}\n\nlast one\nlast two\n");
+        assert_eq!(
+            so_far(&lines, file),
+            format!("{omitted}\nlast one\nlast two")
+        );
+        assert_eq!(so_far("\n", file), "");
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! The background task switches in print mode (F12 R34), with the packaged binary against the
 //! mock Provider and a real shell, replayed against the comparator's recordings:
 //! fixtures/background/bg-switch-disable-print.json, bg-switch-auto-print.json,
-//! bg-switch-report-running-print.json and bg-switch-quiet-wait-print.json. A recording sets the
-//! comparator's `CLAUDE_CODE_*` or `CLAUDE_*` name; a run here sets its `RYUZI_*` name (ADR 0004).
+//! bg-switch-long-output-print.json, bg-switch-report-running-print.json and
+//! bg-switch-quiet-wait-print.json. A recording sets the comparator's `CLAUDE_CODE_*` or `CLAUDE_*` name; a run here sets its `RYUZI_*` name (ADR 0004).
 
 use super::monitor::{provider, workspace};
 use super::{feed, FreshDirs, DUMMY_KEY};
@@ -15,6 +15,9 @@ fn fixture(name: &str) -> Value {
             include_str!("../../../../tests/fixtures/background/bg-switch-disable-print.json")
         }
         "auto" => include_str!("../../../../tests/fixtures/background/bg-switch-auto-print.json"),
+        "long" => {
+            include_str!("../../../../tests/fixtures/background/bg-switch-long-output-print.json")
+        }
         "report" => include_str!(
             "../../../../tests/fixtures/background/bg-switch-report-running-print.json"
         ),
@@ -532,6 +535,76 @@ fn a_foreground_command_moves_at_its_own_timeout() {
     );
     assert_eq!(run.bodies.len(), 3);
     assert_background(&run, &recorded["expect"], call);
+}
+
+/// bg-switch-long-output-print.json, long-lines: a command that printed 100,000 characters
+/// before its timeout moved it. Its result and its record keep the recorded end of that output,
+/// after the line that names the output file.
+#[test]
+fn a_moved_commands_long_output_is_cut_in_its_result_and_its_record() {
+    let fixture = fixture("long");
+    let recorded = case(&fixture, "long-lines");
+    let expect = &recorded["expect"];
+    let run = replay(recorded, &[], false, &|input| {
+        input.replace("sleep 12", &wait_for_turn(30))
+    });
+    let call = expect["toolResults"][0]["tool_use_id"].as_str().unwrap();
+    let used = &run.user_record(call)["tool_use_result"];
+    let file = used["backgroundOutputPath"].as_str().unwrap();
+    let printed = expect["moveResult"]["outputBefore"]
+        .as_str()
+        .unwrap()
+        .replace(
+            r"{temp}\claude\{hex16}\{sessionId}\tasks\{taskId}.output",
+            file,
+        );
+    let result = run.result(1, call);
+    assert_eq!(result["is_error"], false);
+    let content = result["content"].as_str().unwrap();
+    let (before, _) = content
+        .split_once("\nCommand did not complete within its 3s timeout")
+        .unwrap();
+    // The lengths alone: a failure must not print the whole output.
+    let kept = used["stdout"].as_str().unwrap();
+    assert!(
+        before == printed && kept == printed,
+        "{} bytes in the result and {} in the record, for {}",
+        before.len(),
+        kept.len(),
+        printed.len()
+    );
+    assert_background(&run, expect, call);
+}
+
+/// bg-switch-long-output-print.json, long-stop: the record of a command ended at its timeout,
+/// its first word being `sleep`, is the cut text of its result after `Error: `.
+#[test]
+fn a_stopped_commands_record_is_its_cut_result() {
+    let fixture = fixture("long");
+    let recorded = case(&fixture, "long-stop");
+    let user = &recorded["expect"]["stdout"]["userRecords"][0];
+    let run = replay(recorded, &[], false, &|input| input);
+    let call = user["tool_use_id"].as_str().unwrap();
+    let result = run.result(1, call);
+    assert_eq!(result["is_error"], true);
+    let content = result["content"].as_str().unwrap();
+    let cut = recorded["expect"]["toolResults"][0]["content"]
+        .as_str()
+        .unwrap();
+    assert!(
+        content == cut,
+        "{} characters ending {:?}, not {}",
+        content.len(),
+        &content[content.len().saturating_sub(60)..],
+        cut.len()
+    );
+    let used = &run.user_record(call)["tool_use_result"];
+    let prefix = user["tool_use_result"]["prefix"].as_str().unwrap();
+    assert!(
+        *used == json!(format!("{prefix}{content}")),
+        "{} bytes in the record",
+        used.to_string().len()
+    );
 }
 
 /// The start, running list, end and notification Turn must all refer to the same Task.

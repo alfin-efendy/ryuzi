@@ -483,7 +483,7 @@ impl<E: Effects> Actions<E> {
                 saved.ok()
             });
             if let Some(path) = saved {
-                let text = super::bash::persisted(&path, &json, &json);
+                let text = super::bash::persisted(&path, super::bash::utf16_len(&json), &json);
                 *content = vec![json!({"type":"text","text":text})];
                 return Ok(None);
             }
