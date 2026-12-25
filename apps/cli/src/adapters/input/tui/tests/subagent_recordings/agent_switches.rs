@@ -446,3 +446,28 @@ fn a_message_resumes_a_sub_agent_that_ended_within_its_call() {
     let screen = shell.screen();
     assert!(starting(&screen, "  ◯ ").is_empty(), "{screen:#?}");
 }
+
+/// F12 R34, AC2: with the disable switch a sub-agent's own sub-agent runs within its call too.
+#[test]
+fn a_nested_sub_agent_runs_within_its_call_with_the_disable_switch() {
+    let case = case("disable-agent");
+    let nested = tool_call(
+        "toolu_nested",
+        "Agent",
+        serde_json::json!({"description": "Below", "prompt": "BELOW: report."}),
+    );
+    let mut turns = vec![queued(called(&case)), vec![nested], text("BELOW_REPORT")];
+    turns.extend([text("CHILD_REPORT"), text("CALL_DONE"), text("MORE")]);
+    let setup = Setup {
+        switches: switches(&case),
+        ..Setup::default()
+    };
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, anthropic().turns(turns), setup);
+    shell.prompt("Delegate it.");
+    let requests = record.provider.requests();
+    let (result, error) = answer(&requests, "toolu_nested");
+    assert!(!error && result.contains("  BELOW_REPORT
+"), "{result}");
+    assert_eq!(requests.len(), 5);
+}
