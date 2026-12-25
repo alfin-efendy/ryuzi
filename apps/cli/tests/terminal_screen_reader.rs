@@ -1818,41 +1818,273 @@ fn a_summary_and_a_validation_error_are_read_only_where_recorded() {
             ("/compact", "Compacted (ctrl+o to see full summary)"),
         ],
     );
-    // The recording's banner over the command and the words around the summary are not this
-    // screen's: the lines both have are compared, in the recorded order.
+    // The words around the summary are Ryuzi's own: of the detailed transcript, the lines both
+    // screens have are compared, in the recorded order.
     let fixture = common::fixture(DETAILS);
     let recorded = question_launch(&fixture, "compact");
+    for label in ["before", "back"] {
+        let saved = saved_rows(&capture, label, &ws);
+        let snapshot = with_saved(snapshot(&recorded, label), &saved);
+        assert_rows(&capture, label, &snapshot, &ws);
+    }
+    // The summary's words name the journal too: the saved-file rows are compared above it.
     let shared = [
+        "Conversation compacted (ctrl+o for the summary)",
         "Compact summary",
         "SUMMARY-FIRST: the user said hello.",
         "SUMMARY-SECOND: the reply greeted them.",
         "you: /compact",
         "Compacted (ctrl+o to see full summary)",
     ];
-    for label in ["before", "detail", "back"] {
-        let want: Vec<String> = expected_rows(snapshot(&recorded, label), &ws)
-            .into_iter()
-            .map(|(_, text)| text)
-            .filter(|text| shared.contains(&text.as_str()))
-            .collect();
-        let rows: Vec<String> = capture.screen(label)["rows"]
-            .array()
+    let saved = saved_rows(&capture, "detail", &ws);
+    let detail = with_saved(snapshot(&recorded, "detail"), &saved);
+    let above = |rows: Vec<String>| -> Vec<String> {
+        let summary = rows
             .iter()
-            .map(|row| row.str().trim_end().to_owned())
-            .filter(|row| !row.is_empty())
-            .collect();
-        let read: Vec<String> = rows
-            .iter()
-            .filter(|row| shared.contains(&row.as_str()))
-            .cloned()
-            .collect();
-        assert_eq!(read, want, "{label}: {rows:?}");
-        let last = rows.last().expect("a line");
-        assert_eq!(
-            last.ends_with(&format!("{DETAILED} verbose")),
-            label == "detail",
-            "{label}: {rows:?}"
-        );
+            .position(|row| row == "Compact summary")
+            .expect("the summary");
+        rows.into_iter()
+            .enumerate()
+            .filter(|(at, row)| {
+                shared.contains(&row.as_str()) || *at < summary && saved.contains(row)
+            })
+            .map(|(_, row)| row)
+            .collect()
+    };
+    let want = expected_rows(&detail, &ws);
+    let want = above(want.into_iter().map(|(_, text)| text).collect());
+    let rows: Vec<String> = capture.screen("detail")["rows"]
+        .array()
+        .iter()
+        .map(|row| row.str().trim_end().to_owned())
+        .filter(|row| !row.is_empty())
+        .collect();
+    assert_eq!(above(rows.clone()), want, "detail: {rows:?}");
+    let last = rows.last().expect("a line");
+    assert!(
+        last.ends_with(&format!("{DETAILED} verbose")),
+        "detail: {rows:?}"
+    );
+}
+
+/// The rows of the saved-file line on the screen after `label`: Ryuzi's words and the path of its
+/// own journal in the run's profile, broken at the screen's edge.
+fn saved_rows(capture: &Capture, label: &str, ws: &Path) -> Vec<String> {
+    let rows: Vec<String> = capture.screen(label)["rows"]
+        .array()
+        .iter()
+        .map(|row| row.str().trim_end().to_owned())
+        .collect();
+    let words = "Earlier messages are saved in ";
+    let from = rows
+        .iter()
+        .position(|row| row.starts_with(words))
+        .unwrap_or_else(|| panic!("{label}: no saved-file line: {rows:?}"));
+    let to = rows[from..]
+        .iter()
+        .position(|row| row.ends_with(".jsonl"))
+        .unwrap_or_else(|| panic!("{label}: no journal's name: {rows:?}"));
+    let saved = rows[from..=from + to].to_vec();
+    // The probe's root holds the workspace at home\ws and the profile beside home.
+    let root = ws.parent().and_then(Path::parent).expect("the probe's root");
+    let projects = root.join("profile").join("projects");
+    assert!(
+        saved
+            .concat()
+            .starts_with(&format!("{words}{}\\", projects.display())),
+        "{label}: {saved:?}"
+    );
+    assert!(
+        saved[..to].iter().all(|row| row.chars().count() == SIZE.0),
+        "{label}: {saved:?}"
+    );
+    saved
+}
+
+/// `snapshot` with `saved` in place of the two rows of the recorded saved-file line, the rows and
+/// the cursor after them moved to match.
+fn with_saved(snapshot: &Json, saved: &[String]) -> Json {
+    let Json::Object(rows) = &snapshot["rows"] else {
+        panic!("rows is an object")
+    };
+    let mut lines: Vec<String> = rows.iter().map(|(_, text)| text.str().to_owned()).collect();
+    let at = lines
+        .iter()
+        .position(|line| line == "Earlier messages are saved in {transcriptPath}")
+        .expect("the recorded saved-file line");
+    lines.splice(at..at + 2, saved.iter().cloned());
+    let (mut row, column, visible) = recorded_cursor(snapshot);
+    if row > at {
+        row = row + saved.len() - 2;
+    }
+    let rows = lines
+        .into_iter()
+        .enumerate()
+        .map(|(at, line)| (at.to_string(), Json::String(line)))
+        .collect();
+    let cursor = [
+        ("row", Json::Number(row as f64)),
+        ("col", Json::Number(column as f64)),
+        ("visible", Json::Bool(visible)),
+    ];
+    let cursor = cursor.map(|(name, value)| (name.to_owned(), value));
+    Json::Object(vec![
+        ("rows".to_owned(), Json::Object(rows)),
+        ("cursor".to_owned(), Json::Object(cursor.into())),
+    ])
+}
+
+/// The screen-reader launches of compact-classic-120x40.json: after `/compact`, after what
+/// follows it, at `/rewind`'s list and after a restore of the `/compact` command the flat screen
+/// reads the recorded lines, with the path of Ryuzi's own journal.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn compaction_is_read_as_the_classic_recording_reads_it() {
+    let long: &'static str = (1..=30)
+        .map(|n| format!("Line {n:02}.\n\n"))
+        .chain(["Reply one.".to_owned()])
+        .collect::<String>()
+        .leak();
+    let one = [
+        ("one", "First prompt.", "Reply one."),
+        ("two", "Second prompt.", "Reply two."),
+    ];
+    let compact = |line| ("compact", line, "Compacted (ctrl+o to see full summary)");
+    let third = ("third", "Third prompt.", "Reply three.");
+    let export = ("export", "/export first.txt", "Conversation exported to");
+    let summary = "<summary>SUMMARY-ONE</summary>";
+    let fixture = common::fixture("context/compact-classic-120x40.json");
+    for (name, replies, typed) in [
+        (
+            "reader-instructions",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                summary,
+                "Reply three.",
+                "Reply four.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                compact("/compact Keep the outcome."),
+                ("export", "/export after.txt", "Conversation exported to"),
+                third,
+                ("rewind", "{restore}", ""),
+                ("fourth", "Fourth prompt.", "Reply four."),
+            ],
+        ),
+        (
+            "reader-plain",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                summary,
+                "Reply three.",
+                "<summary>SUMMARY-TWO</summary>",
+                "Reply four.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                compact("/compact"),
+                third,
+                export,
+                // "-": the step ends when the text has left the screen.
+                ("compact2", "/compact", "-Reply two."),
+                ("fourth", "Fourth prompt.", "Reply four."),
+            ],
+        ),
+        (
+            "reader-long",
+            vec![long, "Reply two.", summary, "Reply three."],
+            vec![one[0], one[1], compact("/compact"), third],
+        ),
+        (
+            "reader-one",
+            vec!["Reply one.", summary, "Reply two."],
+            vec![
+                one[0],
+                compact("/compact"),
+                export,
+                ("third", "Third prompt.", "Reply two."),
+            ],
+        ),
+    ] {
+        let replies: Vec<Reply> = replies.into_iter().map(Reply::Text).collect();
+        // The snapshots from `/compact` on are compared.
+        let mut compared = Vec::new();
+        let (capture, ws, _) = reader_run(Launch::new(name), &replies, |_| {
+            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            for (label, line, until) in &typed {
+                if *line == "{restore}" {
+                    steps.extend([
+                        text("type-rewind", "/rewind"),
+                        keys("send-rewind", &["Enter"]),
+                        wait_for("rewind", "(current)"),
+                        // The list is not numbered here, as the recording's is.
+                        keys("oldest", &["Up"; 3]),
+                        keys("choose", &["Enter"]),
+                        wait_for("choices", "Restore conversation"),
+                        // The digit chooses at once here; the recording's Enter followed it.
+                        text("restore", "1"),
+                        wait_gone("restored", "Select with numbers"),
+                        sleep("confirm", 500),
+                        keys("clear", &["Ctrl+A", "Ctrl+K"]),
+                    ]);
+                    compared.extend(["rewind", "confirm"]);
+                    continue;
+                }
+                if *label == "compact" || !compared.is_empty() {
+                    compared.push(*label);
+                }
+                steps.push(text(&format!("type-{label}"), line));
+                steps.push(keys(&format!("send-{label}"), &["Enter"]));
+                steps.push(match until.strip_prefix('-') {
+                    Some(gone) => wait_gone(&format!("end-{label}"), gone),
+                    None => wait_for(&format!("end-{label}"), until),
+                });
+                steps.push(wait_gone(&format!("idle-{label}"), "esc to interrupt"));
+                steps.push(sleep(label, 500));
+            }
+            steps.extend(exit_by_ctrl_c_twice());
+            steps
+        });
+        let recorded = question_launch(&fixture, name);
+        for label in compared {
+            if label == "rewind" {
+                // The entries the list reads: the recording numbers them, Ryuzi's list does not.
+                let listed = |lines: Vec<String>| -> Vec<String> {
+                    let from = lines.iter().position(|line| line == "Rewind").unwrap();
+                    lines[from..]
+                        .iter()
+                        .map(|line| match line.split_once(". ") {
+                            Some((n, rest)) if n.parse::<u8>().is_ok() => rest.to_owned(),
+                            _ => line.clone(),
+                        })
+                        .take_while(|line| line != "(current)")
+                        .collect()
+                };
+                let want = expected_rows(snapshot(&recorded, label), &ws);
+                let mut want = listed(want.into_iter().map(|(_, text)| text).collect());
+                // Ryuzi's list holds no local command but `/compact` and `/clear`.
+                let export = want
+                    .iter()
+                    .position(|line| line == "/export after.txt")
+                    .expect("the recorded export");
+                want.drain(export..export + 2);
+                let shown = capture.screen(label)["rows"]
+                    .array()
+                    .iter()
+                    .map(|row| row.str().trim_end().to_owned())
+                    .collect();
+                assert_eq!(listed(shown), want, "{name} {label}");
+                continue;
+            }
+            let saved = saved_rows(&capture, label, &ws);
+            let snapshot = with_saved(snapshot(&recorded, label), &saved);
+            assert_rows(&capture, label, &snapshot, &ws);
+        }
     }
 }
 

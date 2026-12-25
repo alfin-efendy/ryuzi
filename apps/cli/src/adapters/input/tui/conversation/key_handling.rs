@@ -118,6 +118,12 @@ impl Conversation {
                     conversation,
                 } => {
                     let point = &self.points[at];
+                    // The `/compact` command whose earlier Turns left the classic screen is gone
+                    // back to just after: its summary stays (compact-classic-120x40.json).
+                    let compacted = transcript.iter().any(|e| {
+                        matches!(e, Entry::Compacted { command, .. } if *command == Some(point.index))
+                    });
+                    let index = point.index + usize::from(compacted);
                     let mut failure = None;
                     let mut restored = None;
                     let mut branch = None;
@@ -130,12 +136,14 @@ impl Conversation {
                             }
                         }
                         if conversation {
-                            branch = journal.rewind(point.index);
+                            // Nothing may follow the command: the history then stands as it is.
+                            branch = journal.rewind(index);
                         }
                     }
                     // If the journal cannot supply an earlier turn, the successful
                     // file restore still needs the same notes as Restore code.
                     let missing_history = branch.is_none()
+                        && !compacted
                         && (point.history.is_none()
                             || self.journal.as_ref().is_some_and(|j| {
                                 j.lock().unwrap_or_else(|p| p.into_inner()).kept()
@@ -183,10 +191,16 @@ impl Conversation {
                         self.restored_prompt = Some(point.line.clone());
                         let point_history = point.history;
                         let point_transcript = point.transcript;
-                        self.prompts = point.index;
+                        self.prompts = index;
                         self.omitted.retain(|&index| index < self.prompts);
+                        // A rebuild from the journal would draw the replaced Turns again.
+                        let replaced = transcript
+                            .iter()
+                            .any(|e| matches!(e, Entry::Compacted { .. }));
+                        self.reprint |= replaced;
                         if let Some(branch) = branch.as_ref().filter(|_| {
-                            point_history.is_none()
+                            !replaced
+                                && point_history.is_none()
                                 && transcript.iter().any(|e| matches!(e, Entry::Summary(_)))
                         }) {
                             let journal = self

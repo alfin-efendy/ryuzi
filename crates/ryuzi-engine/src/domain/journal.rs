@@ -562,12 +562,24 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     }
 }
 
-/// A finished text reply after a paired tool round is retained outside the summary request.
-pub fn completed_tool_reply(history: &[Message]) -> bool {
-    let Some((last, earlier)) = history.split_last() else {
-        return false;
-    };
-    let text_reply = match last {
+/// Whether the classic renderer's screen keeps the last reply, and what follows it, when the
+/// history is compacted: the reply ends the history and the Model had replied before it
+/// (fixtures/context/compact-classic-120x40.json).
+pub fn shows_last_reply(history: &[Message]) -> bool {
+    history.split_last().is_some_and(|(last, earlier)| {
+        finished_reply(last)
+            && earlier.iter().any(|message| {
+                matches!(
+                    message,
+                    Message::Assistant(_) | Message::AssistantBlocks(_)
+                )
+            })
+    })
+}
+
+/// A reply in words that calls no tool and is not the one that closes a Turn left without one.
+fn finished_reply(message: &Message) -> bool {
+    match message {
         Message::Assistant(text) => text != NO_RESPONSE,
         Message::AssistantBlocks(blocks) => {
             !matches!(blocks.as_slice(), [Content::Text(text)] if text == NO_RESPONSE)
@@ -576,8 +588,15 @@ pub fn completed_tool_reply(history: &[Message]) -> bool {
                     .any(|block| matches!(block, Content::ToolUse(_)))
         }
         _ => false,
+    }
+}
+
+/// A finished text reply after a paired tool round is retained outside the summary request.
+pub fn completed_tool_reply(history: &[Message]) -> bool {
+    let Some((last, earlier)) = history.split_last() else {
+        return false;
     };
-    text_reply && paired_tool_tail(earlier).is_some()
+    finished_reply(last) && paired_tool_tail(earlier).is_some()
 }
 
 /// Rebuild the Read attachments from the completed calls and their recorded results, as a
@@ -830,6 +849,30 @@ mod tests {
             ]
         );
         assert_eq!(reopened.starts.get(&5), Some(&3));
+    }
+
+    /// fixtures/context/compact-classic-120x40.json: after one Turn with one reply the classic
+    /// screen keeps nothing; after two, or a Turn with a tool round, it keeps the last reply.
+    #[test]
+    fn a_compaction_shows_the_last_reply_only_after_an_earlier_one() {
+        let user = || Message::User("Prompt.".into());
+        let said = || Message::AssistantBlocks(vec![text("Reply.")]);
+        let ran = || Message::AssistantBlocks(vec![call("toolu_1")]);
+        let result = || Message::UserBlocks(vec![text("Result.")]);
+        assert!(!shows_last_reply(&[user(), said()]));
+        assert!(shows_last_reply(&[user(), said(), user(), said()]));
+        assert!(shows_last_reply(&[user(), ran(), result(), said()]));
+        assert!(shows_last_reply(&[
+            Message::Summary("Before.".into()),
+            said(),
+            user(),
+            said()
+        ]));
+        // No finished reply ends these: there is none to keep.
+        assert!(!shows_last_reply(&[user(), said(), user()]));
+        assert!(!shows_last_reply(&[user(), said(), user(), ran()]));
+        let none = Message::AssistantBlocks(vec![text(NO_RESPONSE)]);
+        assert!(!shows_last_reply(&[user(), said(), user(), none]));
     }
 
     #[test]

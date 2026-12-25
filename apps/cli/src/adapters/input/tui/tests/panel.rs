@@ -1246,6 +1246,105 @@ fn rewind_compact_restores_the_original_messages() {
     rewind_launch_rows(&shell, EDGES, 3, 5, 29);
 }
 
+/// compact-classic-120x40.json, classic-instructions: the classic renderer's screen starts at
+/// the compaction, so /rewind offers the `/compact` command and what came after it, and restoring
+/// that command keeps the summary.
+#[test]
+fn classic_rewind_restores_the_compact_command_with_its_summary() {
+    for later in [true, false] {
+        let scratch = Scratch::new("rewind-compact-classic");
+        let mut boot = Boot::default();
+        let (mut shell, record) = rewind_turns(
+            &mut boot,
+            &scratch,
+            2,
+            vec![
+                text("<summary>The user asked for an edit of notes.txt, and it was made.</summary>"),
+                text("Charlie reply."),
+                text("Delta reply."),
+            ],
+        );
+        shell.composer.set_renderer(Renderer::Classic);
+        shell.prompt("/compact");
+        if later {
+            shell.prompt("Charlie topic.");
+        }
+        let before = std::fs::read(rewind_path(&scratch.0)).unwrap();
+        let banner = "∷ Conversation compacted (ctrl+o for the summary)";
+        shell.enter("/rewind");
+        let screen = shell.screen();
+        assert!(
+            !screen
+                .iter()
+                .any(|r| r.contains("Alpha topic.") || r.contains("Edit the notes.")),
+            "{screen:#?}"
+        );
+        shell.key(Key::Home);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ /compact"));
+        shell.key(Key::Enter);
+        shell.key(Key::Enter);
+        assert_eq!(shell.composer.draft().text().trim_end(), "/compact");
+        let screen = shell.screen();
+        assert!(
+            screen.iter().any(|r| r == banner) && screen.iter().any(|r| r == "● Bravo reply."),
+            "{screen:#?}"
+        );
+        assert!(
+            !screen
+                .iter()
+                .any(|r| r.contains("Compacted (") || r.contains("Charlie")),
+            "{screen:#?}"
+        );
+        assert_eq!(std::fs::read(rewind_path(&scratch.0)).unwrap(), before);
+        shell.key(Key::Esc);
+        shell.key(Key::Esc);
+        shell.prompt("After restore.");
+        let requests = record.provider.requests();
+        let messages = &requests.last().unwrap().messages;
+        assert_eq!(messages.len(), 3, "{later}: {messages:#?}");
+        assert!(matches!(&messages[0], Message::Summary(s) if s.contains("notes.txt")));
+        assert!(
+            matches!(&messages[1], Message::AssistantBlocks(blocks) if blocks == &text("Bravo reply."))
+        );
+        assert_eq!(messages[2], Message::User("After restore.".into()));
+    }
+}
+
+/// A Session without a journal has no saved file: the classic renderer draws the banner alone,
+/// and a second compaction leaves one.
+#[test]
+fn classic_compaction_without_a_journal_draws_the_banner_alone() {
+    let mut boot = Boot::default();
+    let summary = "<summary>Condensed.</summary>";
+    let (mut shell, _) = tool_shell_in(
+        &mut boot,
+        ["One.", summary, "Two.", summary].map(text).into(),
+        allow_bash(),
+        None,
+        Places {
+            working: vec![],
+            home: None,
+        },
+        vec![],
+    );
+    shell.composer.set_renderer(Renderer::Classic);
+    for line in ["First.", "/compact", "Second.", "/compact"] {
+        shell.prompt(line);
+    }
+    let screen = shell.screen();
+    let banners = screen
+        .iter()
+        .filter(|r| *r == "∷ Conversation compacted (ctrl+o for the summary)");
+    assert_eq!(banners.count(), 1, "{screen:#?}");
+    assert!(
+        !screen
+            .iter()
+            .any(|r| r.contains("Earlier messages are saved in") || r.contains("First.")),
+        "{screen:#?}"
+    );
+    assert!(screen.iter().any(|r| r == "● Two."), "{screen:#?}");
+}
+
 /// rewind-edges-120x40.json, oneprompt.
 #[test]
 fn rewind_empty_and_one_prompt() {
@@ -4174,7 +4273,13 @@ fn rewind_summary_keeps_tool_pairs() {
 
 #[test]
 fn rewind_summary_after_full_compaction() {
-    for restart in [false, true] {
+    use Renderer::{Classic, Fullscreen};
+    for (restart, renderer) in [
+        (false, Fullscreen),
+        (true, Fullscreen),
+        (false, Classic),
+        (true, Classic),
+    ] {
         let scratch = Scratch::new("summary-compact");
         let path = rewind_path(&scratch.0);
         let mut boot = Boot::default();
@@ -4185,6 +4290,7 @@ fn rewind_summary_after_full_compaction() {
             None,
             &path,
         );
+        shell.composer.set_renderer(renderer);
         shell.prompt("Before");
         shell.prompt("/compact");
         if restart {
@@ -4197,13 +4303,23 @@ fn rewind_summary_after_full_compaction() {
                 &path,
             )
             .0;
+            shell.composer.set_renderer(renderer);
         }
         shell.prompt("After");
         shell.enter("/rewind");
-        // Before and /compact both precede the retained prompt After.
+        // Before and /compact both precede the retained prompt After. The classic renderer's
+        // own compaction removed Before (compact-classic-120x40.json); a reopened Session
+        // still draws it.
+        let removed = renderer == Classic && !restart;
+        assert_eq!(
+            shell.screen().iter().any(|r| r.contains("Before")),
+            !removed,
+            "{restart} {renderer:?}"
+        );
         shell.key(Key::Home);
-        shell.key(Key::Down);
-        shell.key(Key::Down);
+        for _ in 0..2 - usize::from(removed) {
+            shell.key(Key::Down);
+        }
         assert!(shell.screen().iter().any(|r| r == "  ❯ After"));
         shell.key(Key::Esc);
         shell.enter("/rewind");

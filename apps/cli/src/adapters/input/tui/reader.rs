@@ -13,6 +13,7 @@ use super::glyphs::glyphs;
 use super::grouped::{self, Folded, Kind};
 use super::markdown;
 use super::printable;
+use super::rewind;
 use super::theme::Level;
 use super::view::{self, Entry, Frame, COMMAND, DETAILED_FOOTER, PRODUCT, VERSION};
 use super::wrap;
@@ -302,6 +303,16 @@ fn entry_lines(
             .map(str::to_owned)
             .collect(),
         Entry::Summary(_) => Vec::new(),
+        // The banner without its mark, and the saved-file line broken at the screen's edge
+        // rather than at its words (compact-classic-120x40.json, the reader launches).
+        Entry::Compacted { path, .. } => {
+            let banner = rewind::COMPACTED_BANNER.trim_start_matches(view::NOTICE);
+            let mut lines = vec![banner.to_owned()];
+            if let Some(path) = path {
+                lines.extend(wrap::hard(&rewind::saved_line(path), width));
+            }
+            lines
+        }
         // A folded /loop tick is read only with the detailed transcript, as it is drawn.
         Entry::Folded(folded) if detailed => entry_lines(folded, width, code, detailed, verbose),
         Entry::ToolError(error) if detailed => error.clone(),

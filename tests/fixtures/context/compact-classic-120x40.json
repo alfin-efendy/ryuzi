@@ -1,0 +1,2713 @@
+{
+  "case": "compact-classic-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "b49370ef-7be1-41a7-9df0-dd028bf2fba7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set by the harness.",
+  "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "placeholders": "{productName} v{version} is the reference's name and version; {workspacePath} is the run's working folder as a full Windows path; {pastVerb} a random past-tense verb; {seconds} elapsed whole seconds; {clock} the local time as h:mm AM/PM; {age} whole seconds since a prompt; {sessionId} the Session's id; {transcriptPath} the Session's file under the profile (shown with ~ for the home folder), which the screen wraps onto the row {transcriptPathRest}; {exportPath} and {exportPathRest} the two rows of an exported file's wrapped path.",
+  "recording": "driver/cases_classic.py of the comparator harness's case folder tip-t-f07-35, one run per case with pwsh -NoProfile -File stock-run.ps1 -Dir <case folder> -File driver/cases_classic.py -Case <case>; smoke check pin 22c67de30d21ccd5; built by driver/build_fixture.py. Snapshots hold the non-blank rows of the whole screen (trimmed at the end), the cursor, the number of lines in the scrollback and, in scrolledOff, the lines that entered the scrollback since the snapshot before. exports are the files /export wrote. requests are, for each request to the Model in order, each message's role and which of the case's marker strings it holds. The mock answers other requests with 'ok'.",
+  "findings": [
+    "A /compact in the classic renderer and in the screen-reader mode draws the conversation again: the header, 'Conversation compacted (ctrl+o for the summary)', the saved-file line (wrapped at 118 cells and continued two cells in when decorated, at 120 cells without an indent in the screen-reader mode), two blank rows when decorated, then what is kept and the /compact row with its result.",
+    "Kept: the last reply and everything after it (its completion row, local commands and their results), when the conversation held an earlier reply of the Model (two Turns, three Turns, one Turn with a tool round). After one Turn with one reply nothing is kept, and the next request leaves that reply out too.",
+    "A second /compact leaves one banner.",
+    "/export writes the screen's entries with 'Conversation compacted (ctrl+o for history)' and no saved-file line.",
+    "/rewind offers only what is still on the screen: the /compact command and what followed it. Restoring the /compact row puts it back in the draft and keeps the summary: the next request still starts with it.",
+    "The lines already in the scrollback stay; the screen is drawn again from its top.",
+    "A compaction after a Read also draws '⎿  Read notes.txt (1 line)' under the result."
+  ],
+  "coverage": "Recorded: two, one and three Turns, a Turn with a Read call, replies longer than the screen; /compact plain, with instructions and twice; /export, /rewind and a restore of the /compact row; the classic renderer and the screen-reader mode. Not recorded: the fullscreen renderer (compact-120x40.json), Ctrl+O (screen-reader-details-120x40.json records it after one Turn), an automatic compaction, a Session reopened after a compaction, a failed or interrupted summary, a compaction after an interrupted Turn, /rewind's summarize choices, other sizes and Windows Terminal itself.",
+  "launches": [
+    {
+      "name": "classic-plain",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "Reply one.",
+        "Reply two.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three.",
+        "<summary>SUMMARY-TWO</summary>",
+        "Reply four."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', '/compact', 'Third prompt.', '/export first.txt', '/compact', 'Fourth prompt.', '/export second.txt', '/rewind', Up three times, Escape",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 14,
+            "col": 118,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "12": "❯",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "two",
+          "cursor": {
+            "row": 20,
+            "col": 118,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Second prompt.",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 20,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 1,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}"
+          ]
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 26,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 1,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "❯ Third prompt.",
+            "19": "● Reply three.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "❯",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "export",
+          "cursor": {
+            "row": 32,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 1,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "❯ Third prompt.",
+            "19": "● Reply three.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ /export first.txt",
+            "24": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "❯",
+            "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "29": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "compact2",
+          "cursor": {
+            "row": 35,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply three.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /export first.txt",
+            "15": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "17": "❯ /compact",
+            "18": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "21": "❯",
+            "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "23": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}",
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            " ▝▝   ▝▝   ~\\ws",
+            "",
+            "",
+            "∷ Conversation compacted (ctrl+o for the summary)",
+            "  Earlier messages are saved in {transcriptPath}",
+            "  {transcriptPathRest}",
+            "",
+            ""
+          ]
+        },
+        {
+          "label": "fourth",
+          "cursor": {
+            "row": 29,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply three.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /export first.txt",
+            "15": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "17": "❯ /compact",
+            "18": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "20": "❯ Fourth prompt.",
+            "22": "● Reply four.",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "❯",
+            "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "29": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "export2",
+          "cursor": {
+            "row": 35,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply three.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /export first.txt",
+            "15": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "17": "❯ /compact",
+            "18": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "20": "❯ Fourth prompt.",
+            "22": "● Reply four.",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "26": "❯ /export second.txt",
+            "27": "  ⎿  Conversation exported to {workspacePath}\\second.txt",
+            "29": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "30": "❯",
+            "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "32": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "rewind",
+          "cursor": {
+            "row": 31,
+            "col": 19,
+            "visible": false
+          },
+          "scrollbackLines": 24,
+          "rows": {
+            "1": "❯ /export first.txt",
+            "2": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "4": "❯ /compact",
+            "5": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "7": "❯ Fourth prompt.",
+            "9": "● Reply four.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ /export second.txt",
+            "14": "  ⎿  Conversation exported to {workspacePath}\\second.txt",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Rewind",
+            "19": "  Restore the code and/or conversation to the point before…",
+            "21": "    /export first.txt",
+            "22": "    No code changes",
+            "24": "    /compact",
+            "25": "    No code changes",
+            "27": "    Fourth prompt.",
+            "28": "    No code changes",
+            "30": "    /export second.txt",
+            "31": "    No code changes",
+            "33": "  ❯ (current)",
+            "37": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}",
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            " ▝▝   ▝▝   ~\\ws",
+            "",
+            "",
+            "∷ Conversation compacted (ctrl+o for the summary)",
+            "  Earlier messages are saved in {transcriptPath}",
+            "  {transcriptPathRest}",
+            "",
+            "",
+            "● Reply three.",
+            "",
+            "✻ {pastVerb} for {seconds}s · done {clock}"
+          ]
+        },
+        {
+          "label": "up3",
+          "cursor": {
+            "row": 27,
+            "col": 3,
+            "visible": false
+          },
+          "scrollbackLines": 24,
+          "rows": {
+            "1": "❯ /export first.txt",
+            "2": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "4": "❯ /compact",
+            "5": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "7": "❯ Fourth prompt.",
+            "9": "● Reply four.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ /export second.txt",
+            "14": "  ⎿  Conversation exported to {workspacePath}\\second.txt",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Rewind",
+            "19": "  Restore the code and/or conversation to the point before…",
+            "21": "    /export first.txt",
+            "22": "    No code changes",
+            "24": "  ❯ /compact",
+            "25": "    No code changes",
+            "27": "    Fourth prompt.",
+            "28": "    No code changes",
+            "30": "    /export second.txt",
+            "31": "    No code changes",
+            "33": "    (current)",
+            "37": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          }
+        },
+        {
+          "label": "esc",
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 24,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply three.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /export first.txt",
+            "15": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "17": "❯ /compact",
+            "18": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "20": "❯ Fourth prompt.",
+            "22": "● Reply four.",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "26": "❯ /export second.txt",
+            "27": "  ⎿  Conversation exported to {workspacePath}\\second.txt",
+            "29": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "30": "❯",
+            "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "32": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: ",
+          "assistant: Reply three.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-TWO",
+          "system: ",
+          "assistant: Reply three.",
+          "user: Fourth prompt.",
+          "system: "
+        ]
+      ],
+      "exports": {
+        "first.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "● Reply two.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}",
+          "",
+          "❯ /compact",
+          "  ⎿  Compacted (ctrl+o to see full summary)",
+          "",
+          "❯ Third prompt.",
+          "",
+          "● Reply three.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}"
+        ],
+        "second.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "● Reply three.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}",
+          "",
+          "❯ /export first.txt",
+          "  ⎿  Conversation exported to {exportPath}",
+          "     {exportPathRest}",
+          "",
+          "❯ /compact",
+          "  ⎿  Compacted (ctrl+o to see full summary)",
+          "",
+          "❯ Fourth prompt.",
+          "",
+          "● Reply four.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}"
+        ]
+      }
+    },
+    {
+      "name": "classic-instructions",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "Reply one.",
+        "Reply two.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three.",
+        "Reply four."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', '/compact Keep the outcome.', '/export after.txt', 'Third prompt.', '/rewind', Up to the oldest entry, Enter, Enter on 'Restore conversation' (with the screen-reader mode 1 and Enter twice), the restored draft cleared, 'Fourth prompt.'",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 14,
+            "col": 118,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "12": "❯",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "two",
+          "cursor": {
+            "row": 20,
+            "col": 118,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Second prompt.",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 20,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact Keep the outcome.",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "export",
+          "cursor": {
+            "row": 26,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact Keep the outcome.",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "❯ /export after.txt",
+            "18": "  ⎿  Conversation exported to",
+            "19": "     {workspacePath}\\after.txt",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 30,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact Keep the outcome.",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "❯ /export after.txt",
+            "18": "  ⎿  Conversation exported to",
+            "19": "     {workspacePath}\\after.txt",
+            "21": "❯ Third prompt.",
+            "23": "● Reply three.",
+            "25": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "❯",
+            "29": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "30": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "rewind",
+          "cursor": {
+            "row": 28,
+            "col": 19,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "1": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "3": "❯ /compact Keep the outcome.",
+            "4": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "6": "❯ /export after.txt",
+            "7": "  ⎿  Conversation exported to",
+            "8": "     {workspacePath}\\after.txt",
+            "10": "❯ Third prompt.",
+            "12": "● Reply three.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Rewind",
+            "19": "  Restore the code and/or conversation to the point before…",
+            "21": "    /compact Keep the outcome.",
+            "22": "    No code changes",
+            "24": "    /export after.txt",
+            "25": "    No code changes",
+            "27": "    Third prompt.",
+            "28": "    No code changes",
+            "30": "  ❯ (current)",
+            "34": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}",
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            " ▝▝   ▝▝   ~\\ws",
+            "",
+            "",
+            "∷ Conversation compacted (ctrl+o for the summary)",
+            "  Earlier messages are saved in {transcriptPath}",
+            "  {transcriptPathRest}",
+            "",
+            "",
+            "● Reply two."
+          ]
+        },
+        {
+          "label": "up4",
+          "cursor": {
+            "row": 24,
+            "col": 3,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "1": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "3": "❯ /compact Keep the outcome.",
+            "4": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "6": "❯ /export after.txt",
+            "7": "  ⎿  Conversation exported to",
+            "8": "     {workspacePath}\\after.txt",
+            "10": "❯ Third prompt.",
+            "12": "● Reply three.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Rewind",
+            "19": "  Restore the code and/or conversation to the point before…",
+            "21": "  ❯ /compact Keep the outcome.",
+            "22": "    No code changes",
+            "24": "    /export after.txt",
+            "25": "    No code changes",
+            "27": "    Third prompt.",
+            "28": "    No code changes",
+            "30": "    (current)",
+            "34": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          }
+        },
+        {
+          "label": "choose",
+          "cursor": {
+            "row": 35,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "1": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "3": "❯ /compact Keep the outcome.",
+            "4": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "6": "❯ /export after.txt",
+            "7": "  ⎿  Conversation exported to",
+            "8": "     {workspacePath}\\after.txt",
+            "10": "❯ Third prompt.",
+            "12": "● Reply three.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Rewind",
+            "19": "  Restore to the point before you sent this message:",
+            "21": "  │ /compact Keep the outcome.",
+            "22": "  │ ({age} ago)",
+            "24": "  The conversation goes back to before this message.",
+            "25": "  The code will be unchanged.",
+            "27": "  ❯ 1. Restore conversation",
+            "28": "    2. Summarize from here",
+            "29": "    3. Summarize up to here",
+            "30": "    4. Never mind"
+          }
+        },
+        {
+          "label": "confirm",
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯ /compact Keep the outcome.",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "label": "fourth",
+          "cursor": {
+            "row": 23,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 11,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Fourth prompt.",
+            "16": "● Reply four.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "21": "❯",
+            "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "23": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Fourth prompt.",
+          "system: "
+        ]
+      ],
+      "exports": {
+        "after.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "● Reply two.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}",
+          "",
+          "❯ /compact Keep the outcome.",
+          "  ⎿  Compacted (ctrl+o to see full summary)"
+        ]
+      }
+    },
+    {
+      "name": "classic-long",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "'Line 01.' to 'Line 30.' as paragraphs, then 'Reply one.'",
+        "Reply two.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', '/compact', 'Third prompt.'",
+      "snapshots": [
+        {
+          "label": "two",
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 42,
+          "rows": {
+            "1": "  Line 19.",
+            "3": "  Line 20.",
+            "5": "  Line 21.",
+            "7": "  Line 22.",
+            "9": "  Line 23.",
+            "11": "  Line 24.",
+            "13": "  Line 25.",
+            "15": "  Line 26.",
+            "17": "  Line 27.",
+            "19": "  Line 28.",
+            "21": "  Line 29.",
+            "23": "  Line 30.",
+            "25": "  Reply one.",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "29": "❯ Second prompt.",
+            "31": "● Reply two.",
+            "33": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "❯",
+            "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "38": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}",
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            " ▝▝   ▝▝   ~\\ws",
+            "",
+            "",
+            "❯ First prompt.",
+            "",
+            "● Line 01.",
+            "",
+            "  Line 02.",
+            "",
+            "  Line 03.",
+            "",
+            "  Line 04.",
+            "",
+            "  Line 05.",
+            "",
+            "  Line 06.",
+            "",
+            "  Line 07.",
+            "",
+            "  Line 08.",
+            "",
+            "  Line 09.",
+            "",
+            "  Line 10.",
+            "",
+            "  Line 11.",
+            "",
+            "  Line 12.",
+            "",
+            "  Line 13.",
+            "",
+            "  Line 14.",
+            "",
+            "  Line 15.",
+            "",
+            "  Line 16.",
+            "",
+            "  Line 17.",
+            "",
+            "  Line 18."
+          ]
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 20,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 61,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "scrolledOff": [
+            "",
+            "  Line 19.",
+            "",
+            "  Line 20.",
+            "",
+            "  Line 21.",
+            "",
+            "  Line 22.",
+            "",
+            "  Line 23.",
+            "",
+            "  Line 24.",
+            "",
+            "  Line 25.",
+            "",
+            "  Line 26.",
+            "",
+            "  Line 27.",
+            ""
+          ]
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 26,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 61,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply two.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "❯ Third prompt.",
+            "19": "● Reply three.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "❯",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: "
+        ]
+      ]
+    },
+    {
+      "name": "classic-one",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "Reply one.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply two."
+      ],
+      "steps": "'First prompt.', '/compact', '/export first.txt', 'Third prompt.'",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 14,
+            "col": 118,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "12": "❯",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 16,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "❯ /compact",
+            "11": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "❯",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "export",
+          "cursor": {
+            "row": 22,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "❯ /compact",
+            "11": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "13": "❯ /export first.txt",
+            "14": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "❯",
+            "18": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "19": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 25,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "❯ /compact",
+            "11": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "13": "❯ /export first.txt",
+            "14": "  ⎿  Conversation exported to {workspacePath}\\first.txt",
+            "16": "❯ Third prompt.",
+            "18": "● Reply two.",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "23": "❯",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: "
+        ],
+        [
+          "user: Third prompt., SUMMARY-ONE",
+          "system: "
+        ]
+      ],
+      "exports": {
+        "first.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "❯ /compact",
+          "  ⎿  Compacted (ctrl+o to see full summary)"
+        ]
+      }
+    },
+    {
+      "name": "classic-three",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "Reply one.",
+        "Reply two.",
+        "Reply three.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply four."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', 'Third prompt.', '/compact', 'Fourth prompt.'",
+      "snapshots": [
+        {
+          "label": "three",
+          "cursor": {
+            "row": 26,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Second prompt.",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Third prompt.",
+            "19": "● Reply three.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "❯",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 32,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 7,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply three.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}",
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            " ▝▝   ▝▝   ~\\ws",
+            "",
+            "",
+            "❯ First prompt.",
+            ""
+          ]
+        },
+        {
+          "label": "fourth",
+          "cursor": {
+            "row": 26,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 7,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Reply three.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "17": "❯ Fourth prompt.",
+            "19": "● Reply four.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "❯",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: Third prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "assistant: Reply three.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply three.",
+          "user: Fourth prompt.",
+          "system: "
+        ]
+      ]
+    },
+    {
+      "name": "classic-tool",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "Reply one.",
+        "a Read of notes.txt, which holds 'TOOL-CONTENT'",
+        "Before the call.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three."
+      ],
+      "steps": "'First prompt.', 'Read notes.txt.', '/compact', 'Third prompt.'",
+      "snapshots": [
+        {
+          "label": "two",
+          "cursor": {
+            "row": 22,
+            "col": 52,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ First prompt.",
+            "7": "● Reply one.",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Read notes.txt.",
+            "13": "  Read 1 file (ctrl+o to expand)",
+            "15": "● Before the call.",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "❯",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 21,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 3,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Before the call.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "16": "  ⎿  Read notes.txt (1 line)",
+            "18": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "19": "❯",
+            "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "21": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "scrolledOff": [
+            " ▐▛███▛█   {productName} v{version}",
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            " ▝▝   ▝▝   ~\\ws"
+          ]
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 27,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 3,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Before the call.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "16": "  ⎿  Read notes.txt (1 line)",
+            "18": "❯ Third prompt.",
+            "20": "● Reply three.",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "❯",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Read notes.txt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Read notes.txt.",
+          "assistant: ",
+          "user: TOOL-CONTENT"
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Read notes.txt.",
+          "assistant: ",
+          "user: TOOL-CONTENT"
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Before the call.",
+          "user: ",
+          "user: Third prompt., TOOL-CONTENT",
+          "system: "
+        ]
+      ]
+    },
+    {
+      "name": "classic-one-tool",
+      "renderer": "\"tui\": \"default\"",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default"
+      },
+      "replies": [
+        "a Read of notes.txt, which holds 'TOOL-CONTENT'",
+        "Before the call.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three."
+      ],
+      "steps": "'Read notes.txt.', '/compact', 'Third prompt.'",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 16,
+            "col": 118,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "❯ Read notes.txt.",
+            "7": "  Read 1 file (ctrl+o to expand)",
+            "9": "● Before the call.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "❯",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 21,
+            "col": 119,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Before the call.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "16": "  ⎿  Read notes.txt (1 line)",
+            "18": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "19": "❯",
+            "20": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "21": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 27,
+            "col": 36,
+            "visible": false
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "● Before the call.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ /compact",
+            "15": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "16": "  ⎿  Read notes.txt (1 line)",
+            "18": "❯ Third prompt.",
+            "20": "● Reply three.",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "❯",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: Read notes.txt.",
+          "system: "
+        ],
+        [
+          "user: Read notes.txt.",
+          "system: ",
+          "assistant: ",
+          "user: TOOL-CONTENT"
+        ],
+        [
+          "user: Read notes.txt.",
+          "system: ",
+          "assistant: ",
+          "user: TOOL-CONTENT"
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Before the call.",
+          "user: ",
+          "user: Third prompt., TOOL-CONTENT",
+          "system: "
+        ]
+      ]
+    },
+    {
+      "name": "reader-plain",
+      "renderer": "--ax-screen-reader",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "userSettings": {
+        "theme": "auto"
+      },
+      "replies": [
+        "Reply one.",
+        "Reply two.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three.",
+        "<summary>SUMMARY-TWO</summary>",
+        "Reply four."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', '/compact', 'Third prompt.', '/export first.txt', '/compact', 'Fourth prompt.', '/export second.txt', '/rewind', Up three times, Escape",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 9,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "you: First prompt.",
+            "5": "claude: Reply one.",
+            "6": "{pastVerb} for {seconds}s · done {clock}",
+            "7": "manual mode on",
+            "8": "effort: medium · /effort",
+            "9": "$"
+          }
+        },
+        {
+          "label": "two",
+          "cursor": {
+            "row": 11,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "you: First prompt.",
+            "5": "claude: Reply one.",
+            "6": "{pastVerb} for {seconds}s · done {clock}",
+            "7": "you: Second prompt.",
+            "8": "claude: Reply two.",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "manual mode on",
+            "11": "$"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "manual mode on",
+            "12": "$"
+          }
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 15,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "you: Third prompt.",
+            "12": "claude: Reply three.",
+            "13": "{pastVerb} for {seconds}s · done {clock}",
+            "14": "manual mode on",
+            "15": "$"
+          }
+        },
+        {
+          "label": "export",
+          "cursor": {
+            "row": 17,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "you: Third prompt.",
+            "12": "claude: Reply three.",
+            "13": "{pastVerb} for {seconds}s · done {clock}",
+            "14": "you: /export first.txt",
+            "15": "Conversation exported to {workspacePath}\\first.txt",
+            "16": "manual mode on",
+            "17": "$"
+          }
+        },
+        {
+          "label": "compact2",
+          "cursor": {
+            "row": 14,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply three.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: /compact",
+            "12": "Compacted (ctrl+o to see full summary)",
+            "13": "manual mode on",
+            "14": "$"
+          }
+        },
+        {
+          "label": "fourth",
+          "cursor": {
+            "row": 17,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply three.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: /compact",
+            "12": "Compacted (ctrl+o to see full summary)",
+            "13": "you: Fourth prompt.",
+            "14": "claude: Reply four.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "manual mode on",
+            "17": "$"
+          }
+        },
+        {
+          "label": "export2",
+          "cursor": {
+            "row": 19,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply three.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: /compact",
+            "12": "Compacted (ctrl+o to see full summary)",
+            "13": "you: Fourth prompt.",
+            "14": "claude: Reply four.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "you: /export second.txt",
+            "17": "Conversation exported to {workspacePath}\\second.txt",
+            "18": "manual mode on",
+            "19": "$"
+          }
+        },
+        {
+          "label": "rewind",
+          "cursor": {
+            "row": 29,
+            "col": 49,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply three.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: /compact",
+            "12": "Compacted (ctrl+o to see full summary)",
+            "13": "you: Fourth prompt.",
+            "14": "claude: Reply four.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "you: /export second.txt",
+            "17": "Conversation exported to {workspacePath}\\second.txt",
+            "18": "Rewind",
+            "19": "Restore the code and/or conversation to the point before…",
+            "20": "1. /export first.txt",
+            "21": "No code changes",
+            "22": "2. /compact",
+            "23": "No code changes",
+            "24": "3. Fourth prompt.",
+            "25": "No code changes",
+            "26": "4. /export second.txt",
+            "27": "No code changes",
+            "28": "5. (current)",
+            "29": "Select with numbers [1-5]. Then Enter to submit:",
+            "30": "Esc to cancel"
+          }
+        },
+        {
+          "label": "up3",
+          "cursor": {
+            "row": 29,
+            "col": 49,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply three.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: /compact",
+            "12": "Compacted (ctrl+o to see full summary)",
+            "13": "you: Fourth prompt.",
+            "14": "claude: Reply four.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "you: /export second.txt",
+            "17": "Conversation exported to {workspacePath}\\second.txt",
+            "18": "Rewind",
+            "19": "Restore the code and/or conversation to the point before…",
+            "20": "1. /export first.txt",
+            "21": "No code changes",
+            "22": "2. /compact",
+            "23": "No code changes",
+            "24": "3. Fourth prompt.",
+            "25": "No code changes",
+            "26": "4. /export second.txt",
+            "27": "No code changes",
+            "28": "5. (current)",
+            "29": "Select with numbers [1-5]. Then Enter to submit:",
+            "30": "Esc to cancel"
+          }
+        },
+        {
+          "label": "esc",
+          "cursor": {
+            "row": 19,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply three.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: /compact",
+            "12": "Compacted (ctrl+o to see full summary)",
+            "13": "you: Fourth prompt.",
+            "14": "claude: Reply four.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "you: /export second.txt",
+            "17": "Conversation exported to {workspacePath}\\second.txt",
+            "18": "manual mode on",
+            "19": "$"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: ",
+          "assistant: Reply three.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-TWO",
+          "system: ",
+          "assistant: Reply three.",
+          "user: Fourth prompt.",
+          "system: "
+        ]
+      ],
+      "exports": {
+        "first.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "● Reply two.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}",
+          "",
+          "❯ /compact",
+          "  ⎿  Compacted (ctrl+o to see full summary)",
+          "",
+          "❯ Third prompt.",
+          "",
+          "● Reply three.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}"
+        ],
+        "second.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "● Reply three.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}",
+          "",
+          "❯ /export first.txt",
+          "  ⎿  Conversation exported to {exportPath}",
+          "     {exportPathRest}",
+          "",
+          "❯ /compact",
+          "  ⎿  Compacted (ctrl+o to see full summary)",
+          "",
+          "❯ Fourth prompt.",
+          "",
+          "● Reply four.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}"
+        ]
+      }
+    },
+    {
+      "name": "reader-instructions",
+      "renderer": "--ax-screen-reader",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "userSettings": {
+        "theme": "auto"
+      },
+      "replies": [
+        "Reply one.",
+        "Reply two.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three.",
+        "Reply four."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', '/compact Keep the outcome.', '/export after.txt', 'Third prompt.', '/rewind', Up to the oldest entry, Enter, Enter on 'Restore conversation' (with the screen-reader mode 1 and Enter twice), the restored draft cleared, 'Fourth prompt.'",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 9,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "you: First prompt.",
+            "5": "claude: Reply one.",
+            "6": "{pastVerb} for {seconds}s · done {clock}",
+            "7": "manual mode on",
+            "8": "effort: medium · /effort",
+            "9": "$"
+          }
+        },
+        {
+          "label": "two",
+          "cursor": {
+            "row": 11,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "you: First prompt.",
+            "5": "claude: Reply one.",
+            "6": "{pastVerb} for {seconds}s · done {clock}",
+            "7": "you: Second prompt.",
+            "8": "claude: Reply two.",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "manual mode on",
+            "11": "$"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact Keep the outcome.",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "manual mode on",
+            "12": "$"
+          }
+        },
+        {
+          "label": "export",
+          "cursor": {
+            "row": 14,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact Keep the outcome.",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "you: /export after.txt",
+            "12": "Conversation exported to {workspacePath}\\after.txt",
+            "13": "manual mode on",
+            "14": "$"
+          }
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 17,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact Keep the outcome.",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "you: /export after.txt",
+            "12": "Conversation exported to {workspacePath}\\after.txt",
+            "13": "you: Third prompt.",
+            "14": "claude: Reply three.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "manual mode on",
+            "17": "$"
+          }
+        },
+        {
+          "label": "rewind",
+          "cursor": {
+            "row": 25,
+            "col": 49,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact Keep the outcome.",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "you: /export after.txt",
+            "12": "Conversation exported to {workspacePath}\\after.txt",
+            "13": "you: Third prompt.",
+            "14": "claude: Reply three.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "Rewind",
+            "17": "Restore the code and/or conversation to the point before…",
+            "18": "1. /compact Keep the outcome.",
+            "19": "No code changes",
+            "20": "2. /export after.txt",
+            "21": "No code changes",
+            "22": "3. Third prompt.",
+            "23": "No code changes",
+            "24": "4. (current)",
+            "25": "Select with numbers [1-4]. Then Enter to submit:",
+            "26": "Esc to cancel"
+          }
+        },
+        {
+          "label": "choose",
+          "cursor": {
+            "row": 26,
+            "col": 69,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: /compact Keep the outcome.",
+            "10": "Compacted (ctrl+o to see full summary)",
+            "11": "you: /export after.txt",
+            "12": "Conversation exported to {workspacePath}\\after.txt",
+            "13": "you: Third prompt.",
+            "14": "claude: Reply three.",
+            "15": "{pastVerb} for {seconds}s · done {clock}",
+            "16": "Rewind",
+            "17": "Restore to the point before you sent this message:",
+            "18": "/compact Keep the outcome.",
+            "19": "({age} ago)",
+            "20": "The conversation goes back to before this message.",
+            "21": "The code will be unchanged.",
+            "22": "1. Restore conversation",
+            "23": "2. Summarize from here",
+            "24": "3. Summarize up to here",
+            "25": "4. Never mind",
+            "26": "Select with numbers [1-4]. Then Enter to submit or Escape to cancel:"
+          }
+        },
+        {
+          "label": "confirm",
+          "cursor": {
+            "row": 10,
+            "col": 29,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "manual mode on",
+            "10": "$  /compact Keep the outcome."
+          }
+        },
+        {
+          "label": "fourth",
+          "cursor": {
+            "row": 13,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "claude: Reply two.",
+            "8": "{pastVerb} for {seconds}s · done {clock}",
+            "9": "you: Fourth prompt.",
+            "10": "claude: Reply four.",
+            "11": "{pastVerb} for {seconds}s · done {clock}",
+            "12": "manual mode on",
+            "13": "$"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Fourth prompt.",
+          "system: "
+        ]
+      ],
+      "exports": {
+        "after.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "● Reply two.",
+          "",
+          "✻ {pastVerb} for {seconds}s · done {clock}",
+          "",
+          "❯ /compact Keep the outcome.",
+          "  ⎿  Compacted (ctrl+o to see full summary)"
+        ]
+      }
+    },
+    {
+      "name": "reader-long",
+      "renderer": "--ax-screen-reader",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "userSettings": {
+        "theme": "auto"
+      },
+      "replies": [
+        "'Line 01.' to 'Line 30.' as paragraphs, then 'Reply one.'",
+        "Reply two.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply three."
+      ],
+      "steps": "'First prompt.', 'Second prompt.', '/compact', 'Third prompt.'",
+      "snapshots": [
+        {
+          "label": "two",
+          "cursor": {
+            "row": 38,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 33,
+          "rows": {
+            "0": "Line 15.",
+            "2": "Line 16.",
+            "4": "Line 17.",
+            "6": "Line 18.",
+            "8": "Line 19.",
+            "10": "Line 20.",
+            "12": "Line 21.",
+            "14": "Line 22.",
+            "16": "Line 23.",
+            "18": "Line 24.",
+            "20": "Line 25.",
+            "22": "Line 26.",
+            "24": "Line 27.",
+            "26": "Line 28.",
+            "28": "Line 29.",
+            "30": "Line 30.",
+            "32": "Reply one.",
+            "33": "{pastVerb} for {seconds}s · done {clock}",
+            "34": "you: Second prompt.",
+            "35": "claude: Reply two.",
+            "36": "{pastVerb} for {seconds}s · done {clock}",
+            "37": "manual mode on",
+            "38": "$"
+          },
+          "scrolledOff": [
+            "[Screen Reader Mode: on via flag]",
+            "{productName} v{version}",
+            "Opus 5.5 · API Usage Billing",
+            "~\\ws",
+            "you: First prompt.",
+            "claude: Line 01.",
+            "",
+            "Line 02.",
+            "",
+            "Line 03.",
+            "",
+            "Line 04.",
+            "",
+            "Line 05.",
+            "",
+            "Line 06.",
+            "",
+            "Line 07.",
+            "",
+            "Line 08.",
+            "",
+            "Line 09.",
+            "",
+            "Line 10.",
+            "",
+            "Line 11.",
+            "",
+            "Line 12.",
+            "",
+            "Line 13.",
+            "",
+            "Line 14.",
+            ""
+          ]
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 51,
+          "rows": {
+            "0": "Conversation compacted (ctrl+o for the summary)",
+            "1": "Earlier messages are saved in {transcriptPath}",
+            "2": "{transcriptPathRest}",
+            "3": "claude: Reply two.",
+            "4": "{pastVerb} for {seconds}s · done {clock}",
+            "5": "you: /compact",
+            "6": "Compacted (ctrl+o to see full summary)",
+            "7": "manual mode on",
+            "8": "$"
+          },
+          "scrolledOff": [
+            "Line 15.",
+            "",
+            "Line 16.",
+            "",
+            "Line 17.",
+            "",
+            "Line 18.",
+            "",
+            "Line 19.",
+            "",
+            "Line 20.",
+            "",
+            "Line 21.",
+            "",
+            "Line 22.",
+            "",
+            "Line 23.",
+            ""
+          ]
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 11,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 51,
+          "rows": {
+            "0": "Conversation compacted (ctrl+o for the summary)",
+            "1": "Earlier messages are saved in {transcriptPath}",
+            "2": "{transcriptPathRest}",
+            "3": "claude: Reply two.",
+            "4": "{pastVerb} for {seconds}s · done {clock}",
+            "5": "you: /compact",
+            "6": "Compacted (ctrl+o to see full summary)",
+            "7": "you: Third prompt.",
+            "8": "claude: Reply three.",
+            "9": "{pastVerb} for {seconds}s · done {clock}",
+            "10": "manual mode on",
+            "11": "$"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt."
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: Second prompt.",
+          "assistant: Reply two.",
+          "user: "
+        ],
+        [
+          "user: SUMMARY-ONE",
+          "system: ",
+          "assistant: Reply two.",
+          "user: Third prompt.",
+          "system: "
+        ]
+      ]
+    },
+    {
+      "name": "reader-one",
+      "renderer": "--ax-screen-reader",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default",
+        "--ax-screen-reader"
+      ],
+      "userSettings": {
+        "theme": "auto"
+      },
+      "replies": [
+        "Reply one.",
+        "<summary>SUMMARY-ONE</summary>",
+        "Reply two."
+      ],
+      "steps": "'First prompt.', '/compact', '/export first.txt', 'Third prompt.'",
+      "snapshots": [
+        {
+          "label": "one",
+          "cursor": {
+            "row": 9,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "you: First prompt.",
+            "5": "claude: Reply one.",
+            "6": "{pastVerb} for {seconds}s · done {clock}",
+            "7": "manual mode on",
+            "8": "effort: medium · /effort",
+            "9": "$"
+          }
+        },
+        {
+          "label": "compact",
+          "cursor": {
+            "row": 10,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "you: /compact",
+            "8": "Compacted (ctrl+o to see full summary)",
+            "9": "manual mode on",
+            "10": "$"
+          }
+        },
+        {
+          "label": "export",
+          "cursor": {
+            "row": 12,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "you: /compact",
+            "8": "Compacted (ctrl+o to see full summary)",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "manual mode on",
+            "12": "$"
+          }
+        },
+        {
+          "label": "third",
+          "cursor": {
+            "row": 15,
+            "col": 1,
+            "visible": true
+          },
+          "scrollbackLines": 0,
+          "rows": {
+            "0": "[Screen Reader Mode: on via flag]",
+            "1": "{productName} v{version}",
+            "2": "Opus 5.5 · API Usage Billing",
+            "3": "~\\ws",
+            "4": "Conversation compacted (ctrl+o for the summary)",
+            "5": "Earlier messages are saved in {transcriptPath}",
+            "6": "{transcriptPathRest}",
+            "7": "you: /compact",
+            "8": "Compacted (ctrl+o to see full summary)",
+            "9": "you: /export first.txt",
+            "10": "Conversation exported to {workspacePath}\\first.txt",
+            "11": "you: Third prompt.",
+            "12": "claude: Reply two.",
+            "13": "{pastVerb} for {seconds}s · done {clock}",
+            "14": "manual mode on",
+            "15": "$"
+          }
+        }
+      ],
+      "requests": [
+        [
+          "user: First prompt.",
+          "system: "
+        ],
+        [
+          "user: First prompt.",
+          "system: ",
+          "assistant: Reply one.",
+          "user: "
+        ],
+        [
+          "user: Third prompt., SUMMARY-ONE",
+          "system: "
+        ]
+      ],
+      "exports": {
+        "first.txt": [
+          " ▐▛███▛█   {productName} v{version}",
+          "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          " ▝▝   ▝▝   ~\\ws",
+          "",
+          "",
+          "∷ Conversation compacted (ctrl+o for history)",
+          "",
+          "",
+          "❯ /compact",
+          "  ⎿  Compacted (ctrl+o to see full summary)"
+        ]
+      }
+    }
+  ]
+}

@@ -417,10 +417,37 @@ impl Picker {
     }
 }
 
-const COMPACTED_BANNER: &str = "∷ Conversation compacted (ctrl+o for the summary)";
+pub(super) const COMPACTED_BANNER: &str = "∷ Conversation compacted (ctrl+o for the summary)";
 
 pub fn is_compacted_banner(entry: &Transcript) -> bool {
     matches!(entry, Transcript::Rows(rows) if rows.first().is_some_and(|row| row == COMPACTED_BANNER))
+}
+
+/// The line under the banner that names the journal shown as `location`.
+pub(super) fn saved_line(location: &str) -> String {
+    format!("Earlier messages are saved in {location}")
+}
+
+/// The classic renderer's transcript after a `/compact`: `compacted`, its summary and, with
+/// `keeps_reply`, what stood from the last reply on. The points of the prompts still drawn follow
+/// their entries; those of removed prompts go (fixtures/context/compact-classic-120x40.json).
+pub fn replace_compacted(
+    entries: &mut Vec<Transcript>,
+    points: &mut Vec<Point>,
+    compacted: Transcript,
+    summary: String,
+    keeps_reply: bool,
+) {
+    let reply = |entry: &Transcript| matches!(entry, Transcript::Reply { .. });
+    let start = keeps_reply.then(|| entries.iter().rposition(reply));
+    let start = start.flatten().unwrap_or(entries.len());
+    let head = [compacted, Transcript::Summary(summary)];
+    let shift = head.len();
+    entries.splice(..start, head);
+    points.retain(|point| point.transcript >= start);
+    for point in points {
+        point.transcript = point.transcript - start + shift;
+    }
 }
 
 /// Apply the same transcript edit live and while reading a journal.
@@ -474,7 +501,7 @@ pub fn show_summary(
     let mut banner = vec![COMPACTED_BANNER.into()];
     if let Some(path) = path {
         let location = super::view::shown_workspace(path, home);
-        let line = format!("Earlier messages are saved in {location}");
+        let line = saved_line(&location);
         banner.extend(
             super::wrap::graphemes(&line, 57)
                 .into_iter()

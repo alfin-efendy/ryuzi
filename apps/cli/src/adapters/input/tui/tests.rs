@@ -15687,6 +15687,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
     };
     let entries = [
         view::Entry::Summary(p()),
+        view::Entry::Compacted {
+            path: Some(p()),
+            command: Some(0),
+        },
         view::Entry::ToolError(v()),
         view::Entry::Folded(Box::new(view::Entry::Notice(p()))),
         view::Entry::Refusal(p()),

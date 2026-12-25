@@ -274,6 +274,11 @@ pub struct Conversation {
     pub(super) restored_shell: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
+    /// Whether the classic renderer draws the Session: a compaction then replaces the Turns that
+    /// are no longer sent.
+    classic: bool,
+    /// Whether rows the classic renderer has printed were replaced, so it prints them again.
+    reprint: bool,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     /// What this Session's inbox for local peers brought, when it has one.
@@ -1496,6 +1501,16 @@ impl Conversation {
         self.panel = Some(Panel::Rewind(Picker::new(self.previous.clone(), changes)));
     }
 
+    /// Says which renderer draws the Session.
+    pub(super) fn set_classic(&mut self, classic: bool) {
+        self.classic = classic;
+    }
+
+    /// Whether the classic screen is to be printed again, once.
+    pub(super) fn take_reprint(&mut self) -> bool {
+        std::mem::take(&mut self.reprint)
+    }
+
     /// Local command checkpoints remain outside Conversation History (ADR 0013,
     /// ADR 0027, rewind-edges-120x40.json).
     pub fn command_point(&mut self, line: String, transcript: usize) {
@@ -1714,6 +1729,7 @@ impl Conversation {
                     }
                 }
                 let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
+                let keeps_reply = crate::domain::journal::shows_last_reply(self.chat.history());
                 let names = self.chat.compact(summary.clone());
                 if !names.is_empty() {
                     result.push(format!("Skills restored ({})", names.join(", ")));
@@ -1724,8 +1740,26 @@ impl Conversation {
                             .push(Entry::Notice(format!("Could not save the command: {why}")));
                     }
                 }
+                let path = journal.as_ref().and_then(|j| j.transcript_path());
                 drop(journal);
                 self.compact_reads();
+                // The classic renderer's screen starts here; the fullscreen one keeps the Turns
+                // and reads the summary after them.
+                if self.classic {
+                    let home = self.places.as_ref().and_then(|p| p.home.as_deref());
+                    let compacted = Entry::Compacted {
+                        path: path.map(|path| super::view::shown_workspace(&path, home)),
+                        command: self.journal.is_some().then_some(self.prompts),
+                    };
+                    super::rewind::replace_compacted(
+                        transcript,
+                        &mut self.points,
+                        compacted,
+                        summary.clone(),
+                        keeps_reply,
+                    );
+                    self.reprint = true;
+                }
                 if self.journal.is_some() {
                     self.command_point(op.line.clone(), transcript.len());
                 }
@@ -1733,7 +1767,9 @@ impl Conversation {
                     point.history = None;
                 }
                 self.omitted.clear();
-                transcript.push(Entry::Summary(summary));
+                if !self.classic {
+                    transcript.push(Entry::Summary(summary));
+                }
                 result.join("\n")
             }
             Ok(OperationResult::Login(provider, label, key, go_models)) => {
@@ -1964,6 +2000,8 @@ impl Conversation {
             restored_shell: None,
             blocked_draft: None,
             summary_notice: None,
+            classic: false,
+            reprint: false,
             offer_answer: None,
             peers: None,
             previous: None,
