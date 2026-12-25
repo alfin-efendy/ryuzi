@@ -502,6 +502,11 @@ fn mcp_sse_legacy_print() {
 }
 
 fn recorded_print(f: &Value, port: u16) -> Vec<Value> {
+    recorded_run(f, port).0
+}
+
+/// As [`recorded_print`], with the run's folders kept for the test to read what the run saved.
+fn recorded_run(f: &Value, port: u16) -> (Vec<Value>, FreshDirs) {
     let dirs = FreshDirs::new();
     let root = dirs.harness();
     let config = f["peer"]["config"]
@@ -554,10 +559,11 @@ fn recorded_print(f: &Value, port: u16) -> Vec<Value> {
     }
     let requests = mock.finish();
     assert_eq!(json!(requests.len()), expected["providerRequests"]);
-    requests
+    let requests = requests
         .iter()
         .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
-        .collect()
+        .collect();
+    (requests, dirs)
 }
 
 fn accept_peer(listener: &TcpListener) -> BufReader<std::net::TcpStream> {
@@ -758,7 +764,7 @@ fn mcp_http_image_result_print() {
         "expected": {"stderrUtf8": "", "exitCode": 0, "providerRequests": 2,
             "result": {"subtype": "success", "is_error": false, "result": "Done."}}
     });
-    let requests = recorded_print(&fixture, port);
+    let (requests, _dirs) = recorded_run(&fixture, port);
     server.join().unwrap();
     let sent = requests[1]["messages"][3]["content"]
         .as_array()
@@ -783,6 +789,13 @@ fn mcp_http_image_result_print() {
     assert!(
         path.contains("mcp-probe-blob-") && path.ends_with(".png"),
         "{note}"
+    );
+    // The saved file holds the bytes the server sent.
+    assert_eq!(
+        fs::read(path).unwrap(),
+        STANDARD
+            .decode(case["peerResult"]["content"][0]["data"].as_str().unwrap())
+            .unwrap()
     );
     // The picture sent is the one the server sent, which is small enough to go as it is.
     assert_eq!(

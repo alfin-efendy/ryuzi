@@ -1059,7 +1059,11 @@ mod tests {
                 ResultBlock::Text("[Image: source: two.png]".into()),
             ],
             image: Some(wide),
-            ..ToolResult::ran("mcp", "[Image: source: one.png]\n[Image: source: two.png]", None)
+            ..ToolResult::ran(
+                "mcp",
+                "[Image: source: one.png]\n[Image: source: two.png]",
+                None,
+            )
         };
         let mut messages = vec![Message::UserBlocks(vec![Content::ToolResult(result)])];
         assert!(Removed::default().over(&mut messages, 3000, REASON));
@@ -1072,7 +1076,10 @@ mod tests {
         assert_eq!(result.image, Some(small));
         assert_eq!(
             result.content,
-            format!("{}\n[Image: source: one.png]\n[Image: source: two.png]", removed(REASON))
+            format!(
+                "{}\n[Image: source: one.png]\n[Image: source: two.png]",
+                removed(REASON)
+            )
         );
     }
 

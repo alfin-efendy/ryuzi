@@ -1755,8 +1755,10 @@ fn blocks_run_with(case: &Value, stream: bool, load: bool) -> ToolRun {
     }
     let mut calls = Vec::new();
     if load {
-        calls.push(json!({"type":"tool_use","id":"toolu_load_1","name":"ToolSearch",
-            "input":{"query":format!("select:mcp__probe__{tool}")}}));
+        calls.push(
+            json!({"type":"tool_use","id":"toolu_load_1","name":"ToolSearch",
+            "input":{"query":format!("select:mcp__probe__{tool}")}}),
+        );
     }
     calls.push(call);
     replay_stdio(&replay, "probe", &script, &calls, "Done.")
@@ -1901,7 +1903,10 @@ fn mcp_image_result_stream_json_and_journal_hold_the_converted_blocks() {
     assert_eq!(blocks[1]["type"], "image");
     assert_eq!(blocks[1]["source"]["type"], "base64");
     assert!(blocks[1].get("mimeType").is_none(), "{}", blocks[1]);
-    assert!(blocks[2]["text"].as_str().unwrap().starts_with("[Image: source: "));
+    assert!(blocks[2]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("[Image: source: "));
     let users: Vec<Value> = lines(run.stdout())
         .into_iter()
         .filter(|record| record["type"] == "user" && record.get("tool_use_result").is_some())
@@ -1965,7 +1970,10 @@ fn mcp_image_result_base64_with_white_space_or_without_padding_is_a_picture() {
         .unwrap();
     bytes.push(0);
     let data = STANDARD.encode(&bytes);
-    assert!(data.ends_with('='), "the picture's data has padding to drop");
+    assert!(
+        data.ends_with('='),
+        "the picture's data has padding to drop"
+    );
     let mut case = case;
     case["peerResult"]["content"][0]["data"] = json!(data);
     let (head, tail) = data.split_at(40);
@@ -1978,10 +1986,15 @@ fn mcp_image_result_base64_with_white_space_or_without_padding_is_a_picture() {
         case["peerResult"]["content"][0]["data"] = json!(shaped);
         let run = blocks_run(&case);
         let sent = blocks_sent(&run, &case);
-        let blocks = sent["content"].as_array().unwrap_or_else(|| panic!("{what}: {sent}"));
+        let blocks = sent["content"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{what}: {sent}"));
         assert_eq!(blocks.len(), 3, "{what}: {sent}");
         assert_eq!(blocks[0]["source"]["data"], data, "{what}");
-        assert_eq!(blocks[2]["text"], case["peerResult"]["content"][1]["text"], "{what}");
+        assert_eq!(
+            blocks[2]["text"], case["peerResult"]["content"][1]["text"],
+            "{what}"
+        );
     }
 }
 
@@ -1993,9 +2006,14 @@ fn mcp_image_result_bytes_of_no_format_keep_the_declared_extension() {
     case["peerResult"]["content"][1]["mimeType"] = json!("image/webp");
     let run = blocks_run(&case);
     let sent = blocks_sent(&run, &case);
-    let blocks = sent["content"].as_array().unwrap_or_else(|| panic!("{sent}"));
+    let blocks = sent["content"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{sent}"));
     let source = blocks[2]["text"].as_str().unwrap();
-    assert!(source.starts_with("[Image source: ") && source.ends_with(".webp]"), "{source}");
+    assert!(
+        source.starts_with("[Image source: ") && source.ends_with(".webp]"),
+        "{source}"
+    );
 }
 
 /// Any other character than the alphabet, white space and padding fails the whole result.
@@ -2007,7 +2025,13 @@ fn mcp_image_result_other_characters_in_the_data_fail_the_result() {
         let run = blocks_run(&case);
         let sent = blocks_sent(&run, &case);
         assert_eq!(sent["is_error"], true, "{shaped}: {sent}");
-        assert!(sent["content"].as_str().unwrap().contains("not valid base64"), "{shaped}: {sent}");
+        assert!(
+            sent["content"]
+                .as_str()
+                .unwrap()
+                .contains("not valid base64"),
+            "{shaped}: {sent}"
+        );
     }
 }
 

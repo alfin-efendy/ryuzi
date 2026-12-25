@@ -19,7 +19,7 @@ use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
 use crate::application::tools::{kept, ToolSpec};
-use crate::domain::action::{Content, ResultBlock, ToolUse};
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage,
@@ -574,19 +574,7 @@ fn chat_body(
                                 "tool_call_id": result.tool_use_id,
                                 "content": result.content
                             }));
-                            let pictures: Vec<_> = if result.blocks.is_empty() {
-                                result.image.iter().collect()
-                            } else {
-                                result
-                                    .blocks
-                                    .iter()
-                                    .filter_map(|block| match block {
-                                        ResultBlock::Image(image) => Some(image),
-                                        ResultBlock::Text(_) => None,
-                                    })
-                                    .collect()
-                            };
-                            for image in pictures {
+                            for image in result.pictures() {
                                 user_parts.push(json!({
                                     "type": "text",
                                     "text": format!("Image from tool call {}", result.tool_use_id)
@@ -1073,7 +1061,7 @@ mod tests {
     /// tool message, in the server's order.
     #[test]
     fn a_result_of_two_pictures_sends_both_in_order() {
-        use crate::domain::action::{Image, ToolResult};
+        use crate::domain::action::{Image, ResultBlock, ToolResult};
         let image = |data: &str| Image {
             media_type: "image/png".into(),
             data: data.into(),

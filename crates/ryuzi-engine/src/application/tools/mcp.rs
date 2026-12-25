@@ -339,14 +339,9 @@ impl<E: Effects> Actions<E> {
             if block["type"] != "image" {
                 continue;
             }
-            let bytes = block["data"]
-                .as_str()
-                .and_then(atob)
-                .ok_or_else(|| {
-                    format!(
-                        "MCP server {server:?} returned an image whose data is not valid base64"
-                    )
-                })?;
+            let bytes = block["data"].as_str().and_then(atob).ok_or_else(|| {
+                format!("MCP server {server:?} returned an image whose data is not valid base64")
+            })?;
             pictures.push(bytes);
         }
         let folder = self

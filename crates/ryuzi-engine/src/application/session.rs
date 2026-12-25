@@ -1012,7 +1012,11 @@ mod tests {
                 ResultBlock::Text(format!("[Image: source: {KEY}.png]")),
             ],
             image: Some(picture.clone()),
-            ..ToolResult::ran("t1", format!("env: {KEY} end\n[Image: source: {KEY}.png]"), None)
+            ..ToolResult::ran(
+                "t1",
+                format!("env: {KEY} end\n[Image: source: {KEY}.png]"),
+                None,
+            )
         };
         let mut record = Record::Message(Message::UserBlocks(vec![Content::ToolResult(result)]));
         protect_record(&mut record, &mask);
@@ -1022,7 +1026,10 @@ mod tests {
         let Content::ToolResult(kept) = &blocks[0] else {
             panic!("a result")
         };
-        assert_eq!(kept.content, "env: <token> end\n[Image: source: <token>.png]");
+        assert_eq!(
+            kept.content,
+            "env: <token> end\n[Image: source: <token>.png]"
+        );
         assert_eq!(
             kept.blocks,
             [
