@@ -150,6 +150,15 @@ impl Trouble {
     }
 }
 
+/// The command printed `folder`, which holds the folder the work goes on in.
+pub fn holds_the_work(folder: &str) -> Trouble {
+    Trouble::refused(format!(
+        "Plugin source command printed the working directory or one of its parents ({}); refusing \
+         to use it as a plugin.",
+        shown(folder, PART_SHOWN)
+    ))
+}
+
 /// An entry's command that is not run: the installs link nothing.
 pub fn link_refused() -> Trouble {
     Trouble::refused(

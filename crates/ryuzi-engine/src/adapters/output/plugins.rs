@@ -961,7 +961,7 @@ pub fn install(workspace: &Path, asked: &Install, stop: &Interrupt) -> Result<In
                 };
                 return Err(Refusal::Command(unaccepted(&key, &source.command, &state)));
             }
-            let made = command_source::produce(source, stop)?;
+            let made = command_source::produce(source, workspace, stop)?;
             Copied {
                 version: Some(match manifest_version(&made.folder) {
                     Some(version) => format!("{version}-{}", made.digest),

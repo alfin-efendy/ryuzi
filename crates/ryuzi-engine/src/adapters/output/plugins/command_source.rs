@@ -10,13 +10,13 @@ use std::time::Duration;
 
 use ring::digest::{Context, SHA256};
 
-use super::Refusal;
+use super::{within, Refusal};
 use crate::adapters::output::git::unattended::{run_capped, Unfinished};
 use crate::adapters::output::profile;
 use crate::application::retry::Interrupt;
 use crate::domain::plugin::command_source::{
-    excerpt, no_folder, printed_path, CommandSource, Ended, NoFolder, Trouble, CONTENT,
-    STDOUT_LIMIT,
+    excerpt, holds_the_work, no_folder, printed_path, CommandSource, Ended, NoFolder, Trouble,
+    CONTENT, STDOUT_LIMIT,
 };
 
 /// The most entries and bytes a produced folder may have.
@@ -34,8 +34,13 @@ pub(super) struct Produced {
 }
 
 /// Runs the command of `source` in the user's home folder, with nothing to read and nobody to ask,
-/// and finds the plugin folder it prints.
-pub(super) fn produce(source: &CommandSource, stop: &Interrupt) -> Result<Produced, Refusal> {
+/// and finds the plugin folder it prints, which may not hold `workspace`
+/// (fixtures/extensions/plugin-install-edges-print.json, command-parent* and command-workspace).
+pub(super) fn produce(
+    source: &CommandSource,
+    workspace: &Path,
+    stop: &Interrupt,
+) -> Result<Produced, Refusal> {
     let limit = Duration::from_secs(source.timeout);
     let ran = run_capped(shell(&source.command), limit, STDOUT_LIMIT, &|| {
         stop.is_set()
@@ -61,6 +66,11 @@ pub(super) fn produce(source: &CommandSource, stop: &Interrupt) -> Result<Produc
         .map_err(Refusal::Command)?;
     let folder = resolved(Path::new(&printed))
         .map_err(|why| Refusal::Command(no_folder(source, &printed, &why)))?;
+    let work = local(workspace).ok().flatten();
+    if within(workspace, &folder) || work.is_some_and(|work| within(&work, &folder)) {
+        let folder = folder.display().to_string();
+        return Err(Refusal::Command(holds_the_work(&folder)));
+    }
     let digest = digest(&folder)?;
     let said = Some(excerpt(&stderr)).filter(|said| !said.is_empty());
     Ok(Produced {
@@ -140,16 +150,22 @@ fn is_network(path: &str) -> bool {
     slash(chars.next()) && slash(chars.next())
 }
 
+/// `path` with every link in it followed, or `None` when that is on another computer.
+fn local(path: &Path) -> io::Result<Option<PathBuf>> {
+    let real = fs::canonicalize(path)?;
+    let shown = real.to_string_lossy().into_owned();
+    Ok(match shown.strip_prefix(r"\\?\") {
+        Some(rest) if rest.starts_with("UNC\\") => None,
+        Some(rest) => Some(PathBuf::from(rest)),
+        None => (!is_network(&shown)).then_some(real),
+    })
+}
+
 /// The plugin folder at `path`, with every link in its path followed.
 fn resolved(path: &Path) -> Result<PathBuf, NoFolder> {
-    let real = fs::canonicalize(path).map_err(|error| NoFolder::Unresolved(code(&error)))?;
-    let shown = real.to_string_lossy().into_owned();
-    let folder = match shown.strip_prefix(r"\\?\") {
-        Some(rest) if rest.starts_with("UNC\\") => return Err(NoFolder::Network),
-        Some(rest) => PathBuf::from(rest),
-        None if is_network(&shown) => return Err(NoFolder::Network),
-        None => real,
-    };
+    let folder = local(path)
+        .map_err(|error| NoFolder::Unresolved(code(&error)))?
+        .ok_or(NoFolder::Network)?;
     if fs::metadata(&folder).is_ok_and(|found| !found.is_dir()) {
         return Err(NoFolder::NotFolder);
     }

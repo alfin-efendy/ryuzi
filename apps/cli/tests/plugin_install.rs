@@ -264,6 +264,13 @@ fn a_marketplace_is_refreshed_before_an_install_from_it() {
 }
 
 #[test]
+fn a_command_may_not_name_a_folder_the_work_is_in() {
+    let named = ["command-parent", "command-workspace", "command-below"];
+    let chosen = |name: &str| named.iter().any(|named| name.starts_with(named));
+    replay::assert_cases(EDGES, 4, chosen, deviate);
+}
+
+#[test]
 fn a_session_does_not_accept_a_command_for_a_person() {
     assert_edges("session-", 5);
 }
