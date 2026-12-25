@@ -20,6 +20,13 @@ pub(in super::super) struct UserShell {
     ended: Receiver<bash::UserCommand>,
 }
 
+/// Whether `message` holds a command of shell mode.
+pub(super) fn ran(message: &Message) -> bool {
+    matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|block| {
+        matches!(block, Content::Text(text) if text.starts_with("<bash-input>"))
+    }))
+}
+
 impl Conversation {
     /// Runs `command`, typed in shell mode, and draws it as '! command' over '⎿  Running…'; with
     /// `respond` its output starts a Turn, as respondToBashCommands says

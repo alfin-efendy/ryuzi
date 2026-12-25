@@ -8,6 +8,7 @@
 mod background;
 mod clicks;
 mod hand_over;
+pub(super) use hand_over::{HandedOff, ToService};
 mod job;
 mod key_handling;
 mod list_agents;
@@ -216,8 +217,10 @@ pub struct Conversation {
     pub(super) job: Option<String>,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
-    /// The launch options a Session handed over with `/background` takes.
+    /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
+    /// Hands a Session to the background service.
+    pub(super) to_service: ToService,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -2004,6 +2007,7 @@ impl Conversation {
             job: None,
             job_reports: Default::default(),
             relaunch: Vec::new(),
+            to_service: super::agent_view::hand_over,
             chat,
             memory: Default::default(),
             effort: Effort::default(),

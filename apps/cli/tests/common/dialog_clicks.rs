@@ -613,8 +613,8 @@ pub fn destination() {
     assert!(mock.finish().is_empty());
 }
 
-/// Ryuzi's rows of the two choices of the exit dialog.
-const EXIT: i64 = 36;
+/// The rows of the first and the last choice of the exit dialog.
+const EXIT: i64 = 35;
 const STAY: i64 = 37;
 
 /// The exit cases: Stay stays, and Exit, the launch's last click, exits with the resume hint.
@@ -648,7 +648,7 @@ pub fn exit() {
     };
     asked(&mut run);
     run.expect_at(EXIT, "1. Exit and stop tasks");
-    run.expect_at(STAY, "2. Stay");
+    run.expect_at(STAY, "3. Stay");
     run.nothing("edge-e-1");
     run.nothing("edge-e-118");
     assert!(run.case("e-3").get("exitCode").is_none());

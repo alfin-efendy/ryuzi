@@ -403,7 +403,8 @@ impl<E: Effects> Actions<E> {
             .collect()
     }
 
-    pub(in crate::application) fn monitor_ids(&self) -> Vec<String> {
+    /// The Task IDs of the monitors among [`Self::shells`].
+    pub fn monitor_ids(&self) -> Vec<String> {
         self.tasks
             .iter()
             .filter(|t| t.watch.is_some())

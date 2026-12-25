@@ -8,22 +8,47 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
+use super::super::background_exit::{not_moved, Asked};
 use super::list_agents::CAVEAT;
 use super::*;
+use crate::adapters::input::cli;
 use crate::adapters::output::daemon;
 use crate::domain::background::{self, Handed, Launch, Resumed, Source, REPLY_ON_RESUME};
 
 /// The handoff's progress row (slash-background-120x40.json, `expected.handoffProgress`).
 const MOVING: &str = "Moving to the background…";
+/// The same after the question at exit (exit-dialog-kinds-120x40.json, move-shell).
+const MOVING_OUT: &str = "Moving to background…";
 /// What `/background` says before the Session's first prompt (`scenarios.nothingYet`).
 const NOTHING_YET: &str = "Nothing to background yet. Send a message first.";
 /// What the Session keeps of a command that prints nothing.
-const NO_CONTENT: &str = "(no content)";
+pub(super) const NO_CONTENT: &str = "(no content)";
+/// What a job is named after when nothing was typed before it.
+const NO_INTENT: &str = "(backgrounded)";
 
-/// A handoff the service has not answered yet: the command's line, when it began, the id of the
+/// Hands a launch working in a folder to the background service, or says why that failed.
+pub(in super::super) type ToService = fn(&Path, &Launch) -> Result<(), String>;
+
+/// Who asked for a handoff.
+enum Asker {
+    /// The command typed as this line.
+    Command(String),
+    /// The question at exit, which was asked this way.
+    Exit(Asked),
+}
+
+/// How the shell ends once the service answered a handoff.
+pub(in super::super) enum HandedOff {
+    /// The service holds the Session: what to print.
+    Moved(String),
+    /// It does not, and the person had chosen to exit: why.
+    Failed(String),
+}
+
+/// A handoff the service has not answered yet: who asked for it, when it began, the id of the
 /// Session it asks for and the service's answer.
 pub(super) struct Backgrounding {
-    line: String,
+    asker: Asker,
     started: Instant,
     short: String,
     answer: Receiver<Result<(), String>>,
@@ -32,8 +57,16 @@ pub(super) struct Backgrounding {
 impl Backgrounding {
     /// The panel in the composer's place while the service takes the Session.
     pub(super) fn rows(&self, width: usize, still: bool) -> Vec<String> {
-        let glyph = spinner_frame(self.started.elapsed(), still);
-        vec!["▔".repeat(width), format!("  {glyph} {MOVING}")]
+        match self.asker {
+            Asker::Command(_) => {
+                let glyph = spinner_frame(self.started.elapsed(), still);
+                vec!["▔".repeat(width), format!("  {glyph} {MOVING}")]
+            }
+            Asker::Exit(asked @ Asked::ByCommand) => {
+                vec![asked.rule(width), format!("  {MOVING_OUT}")]
+            }
+            Asker::Exit(_) => vec![String::new(), MOVING_OUT.to_owned()],
+        }
     }
 }
 
@@ -61,31 +94,65 @@ impl Conversation {
             }
             return;
         }
-        let said = |message: &Message| {
-            typed(message).is_some()
-                || replied(message).is_some()
-                || matches!(
-                    message,
-                    Message::Summary(_) | Message::ExpandedPrompt { .. }
-                )
-        };
-        if self.running.is_none() && !self.chat.history().iter().any(said) {
+        if !self.said_anything() {
             self.keep_command(&line, "background", prompt, NOTHING_YET, transcript);
             return;
         }
+        self.hand_over(Asker::Command(line), prompt, session, workspace);
+    }
+
+    /// Hands the Session `session`, working in `workspace`, over as the person chose at exit.
+    pub(in super::super) fn move_out(&mut self, session: &str, workspace: &Path) {
+        if let Some(Panel::BackgroundExit(dialog)) = &self.panel {
+            self.hand_over(Asker::Exit(dialog.asked), "", session, workspace);
+        }
+    }
+
+    /// Whether the conversation holds something to go on from: a prompt, a reply, or a command of
+    /// shell mode (exit-dialog-kinds-120x40.json, no-prompt).
+    pub(super) fn said_anything(&self) -> bool {
+        self.running.is_some()
+            || (self.chat.history().iter()).any(|message| {
+                typed(message).is_some()
+                    || replied(message).is_some()
+                    || user_shell::ran(message)
+                    || matches!(
+                        message,
+                        Message::Summary(_) | Message::ExpandedPrompt { .. }
+                    )
+            })
+    }
+
+    /// Asks the service to take the Session, as [`Self::handed_launch`] describes it.
+    fn hand_over(&mut self, asker: Asker, prompt: &str, session: &str, workspace: &Path) {
+        self.keep_local_commands();
         let launch = self.handed_launch(prompt, session, workspace);
         let short = launch.short().to_owned();
         let (sender, answer) = mpsc::channel();
+        let to_service = self.to_service;
         thread::spawn(move || {
-            let workspace = Path::new(&launch.workspace).to_path_buf();
-            let _ = sender.send(super::super::agent_view::hand_over(&workspace, &launch));
+            let _ = sender.send(to_service(Path::new(&launch.workspace), &launch));
         });
         self.panel = Some(Panel::Backgrounding(Backgrounding {
-            line,
+            asker,
             started: Instant::now(),
             short,
             answer,
         }));
+    }
+
+    /// Writes the commands of shell mode that ran before the first prompt, which the journal does
+    /// not hold until then, for the copy to hold them.
+    fn keep_local_commands(&self) {
+        if self.running.is_some() || self.session_kept() {
+            return;
+        }
+        let (mask, recipient) = (self.credential_mask(), self.recipient(true));
+        self.record(|journal| {
+            journal.protect(mask);
+            journal.bind_recipient(recipient.as_deref());
+            (self.chat.history().iter()).try_for_each(|message| journal.message(message))
+        });
     }
 
     /// The request that hands the Session `session` in `workspace` over as a copy: the launch's
@@ -109,10 +176,11 @@ impl Conversation {
             let first = self.chat.history().iter().find_map(typed);
             first.or_else(|| self.running.as_ref()?.prompt.as_ref().map(Draft::text))
         });
+        let intent = intent.unwrap_or_else(|| NO_INTENT.to_owned());
         let reply = (self.chat.history().iter().rev()).find_map(replied);
         // The job record takes these from the conversation: no credential Ryuzi holds goes there.
         let mask = self.credential_mask();
-        let handed = intent.map(|intent| Handed {
+        let handed = Some(Handed {
             intent: mask.redact(&intent),
             reply: reply.map(|reply| mask.redact(&reply)),
         });
@@ -133,8 +201,13 @@ impl Conversation {
 
     /// Takes the service's answer to a handoff. Once it holds the Session, the running Turn stops
     /// with nothing more recorded, and the block to print as the shell ends is returned. A
-    /// failure leaves the Session here and says why under the command's line.
-    pub(in super::super) fn handed_off(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
+    /// failure leaves the Session here and says why under the command's line; after the question
+    /// at exit the shell ends all the same (exit-dialog-kinds-120x40.json, fail-daemon and
+    /// fail-jobs).
+    pub(in super::super) fn handed_off(
+        &mut self,
+        transcript: &mut Vec<Entry>,
+    ) -> Option<HandedOff> {
         let Some(Panel::Backgrounding(handoff)) = &self.panel else {
             return None;
         };
@@ -146,22 +219,22 @@ impl Conversation {
         let Some(Panel::Backgrounding(handoff)) = self.panel.take() else {
             return None;
         };
-        match answer {
-            Ok(()) => {
+        match (answer, handoff.asker) {
+            (Ok(()), asker) => {
                 self.leave_turn();
-                Some(crate::adapters::input::cli::background::block(
-                    &handoff.short,
-                    false,
-                    None,
-                ))
+                let mut block = cli::background::block(&handoff.short, false, None);
+                if matches!(asker, Asker::Exit(_)) {
+                    // Nothing that runs here goes with the Session.
+                    let stopped = not_moved(&self.ending_work());
+                    block.extend(stopped.map(|line| line + "\n"));
+                }
+                Some(HandedOff::Moved(block))
             }
-            Err(reason) => {
+            (Err(reason), Asker::Exit(_)) => Some(HandedOff::Failed(reason)),
+            (Err(reason), Asker::Command(line)) => {
                 let result = vec![reason];
-                self.command(&handoff.line, &result);
-                transcript.push(Entry::Submitted {
-                    line: handoff.line,
-                    result,
-                });
+                self.command(&line, &result);
+                transcript.push(Entry::Submitted { line, result });
                 None
             }
         }
@@ -277,7 +350,7 @@ impl Conversation {
     /// Keeps the command `name`, typed as `line` with `args`: its line in the transcript, with
     /// `output` under it unless it printed nothing, in the journal, and for the Model as a
     /// command it did not see.
-    fn keep_command(
+    pub(super) fn keep_command(
         &mut self,
         line: &str,
         name: &str,

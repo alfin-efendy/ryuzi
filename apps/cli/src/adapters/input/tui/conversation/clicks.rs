@@ -86,7 +86,7 @@ impl Conversation {
                 panel.rows_in(width, self.host(), &mut options);
             }
             Some(Panel::BackgroundExit(dialog)) => {
-                dialog.rows_in(width, &mut options);
+                dialog.rows_in(width, height, &mut options);
             }
             Some(Panel::WorktreeExit(dialog)) => {
                 dialog.rows_in(width, &mut options);

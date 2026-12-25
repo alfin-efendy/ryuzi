@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
+use super::background_exit::Asked;
 use super::boot::{count_offer, Boot};
 use super::building::Housekeeping;
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
-use super::conversation::{self, Conversation, PromptFrame};
+use super::conversation::{self, Conversation, HandedOff, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::grouped;
 use super::joined::Joined;
@@ -445,8 +446,18 @@ impl Shell<'_> {
             // A press that stops the background agents says how to exit
             // (fixtures/background/second-interrupt-120x40.json).
             let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
+            // At an idle, empty prompt a pending wake-up ends first
+            // (fixtures/background/exit-dialog-kinds-120x40.json, wakeup).
+            if !modal
+                && !self.conversation.busy()
+                && !self.composer.shell_mode()
+                && self.composer.draft().is_empty()
+                && self.cancel_wake_up(now)
+            {
+                return Vec::new();
+            }
             if self.composer.interrupt(read, modal) {
-                if self.conversation.ask_background_exit() {
+                if self.ask_exit(None) {
                     return Vec::new();
                 }
                 return vec![Effect::Exit];
@@ -588,6 +599,10 @@ impl Shell<'_> {
                 if self.conversation.exit_confirmed() {
                     return vec![Effect::Exit];
                 }
+                if self.conversation.move_chosen() {
+                    self.conversation.move_out(&self.session, &self.workspace);
+                    return Vec::new();
+                }
                 match self.conversation.offer_answer.take() {
                     Some(fullscreen_offer::Answer::Try) => return vec![Effect::TryFullscreen],
                     // Esc and `Not now` count the offer as seen for good.
@@ -721,7 +736,7 @@ impl Shell<'_> {
                 self.conversation.command_at(self.queue.len());
             }
             match effect {
-                Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
+                Effect::Exit if ctrl_c && self.ask_exit(None) => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
@@ -2255,15 +2270,49 @@ impl Shell<'_> {
         }
     }
 
-    /// The ending when the person leaves, `typed` being the line of the command that said so. The
-    /// Session's worktree goes with it, or stays: there is no ending while the shell asks which
-    /// (fixtures/background/worktree-shell-120x40.json). A background Session leaves its worktree
-    /// to its job.
+    /// Asks about the work that ends with the shell, `typed` being the line of the command that
+    /// ends it. Whether there is any to ask about.
+    fn ask_exit(&mut self, typed: Option<String>) -> bool {
+        let (asked, printed, typed) = match typed {
+            // The classic renderer prints the command above the question.
+            typed if self.composer.classic => (Asked::Classic, typed, None),
+            None => (Asked::ByKey, None, None),
+            typed => (Asked::ByCommand, None, typed),
+        };
+        let asks = self.conversation.ask_background_exit(asked, typed);
+        let result = Vec::new();
+        let printed = printed.map(|line| Entry::Submitted { line, result });
+        self.transcript.extend(printed.filter(|_| asks));
+        asks
+    }
+
+    /// The ending once the service answered a handoff: under the block of the Session it holds,
+    /// or with the reason under the resume hint where the person had chosen to exit
+    /// (fixtures/background/exit-dialog-kinds-120x40.json, fail-daemon).
+    pub(super) fn handed_off(&self, answer: HandedOff, columns: usize) -> Ending {
+        match answer {
+            HandedOff::Moved(block) => Ending {
+                block: Some(block),
+                ..quit(0)
+            },
+            HandedOff::Failed(reason) => {
+                let mut ending = self.exit(columns);
+                ending.message.push(reason);
+                ending
+            }
+        }
+    }
+
+    /// The ending when the person leaves, `typed` being the line of the command that said so.
+    /// There is none while the shell asks about the work that ends with it, or what becomes of
+    /// the Session's worktree (fixtures/background/worktree-shell-120x40.json). A background
+    /// Session leaves its worktree to its job.
     pub(super) fn leave(&mut self, typed: Option<String>, columns: usize) -> Option<Ending> {
         let ending = self.exit(columns);
         let worktree = self.conversation.worktree();
         let Some(session) = worktree.filter(|_| !self.conversation.hosted) else {
-            return Some(ending);
+            let asks = !self.conversation.hosted && self.ask_exit(typed);
+            return (!asks).then_some(ending);
         };
         let parting = if self.conversation.worktree_exit_open() {
             // Ctrl+C twice at the question ends the shell without an answer.
@@ -2841,12 +2890,8 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
-            // The service holds the handed-over Session: the shell ends under its block.
-            if let Some(block) = self.conversation.handed_off(&mut self.transcript) {
-                return Ok(Ending {
-                    block: Some(block),
-                    ..quit(0)
-                });
+            if let Some(answer) = self.conversation.handed_off(&mut self.transcript) {
+                return Ok(self.handed_off(answer, drawing.size()?.0));
             }
         }
     }

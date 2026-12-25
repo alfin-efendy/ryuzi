@@ -247,6 +247,35 @@ impl Store {
     }
 }
 
+/// A job that ends with the shell, as the question at exit names it: its schedule in words, and
+/// its prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    pub schedule: String,
+    pub prompt: String,
+}
+
+impl super::Judgement {
+    /// The jobs that end with the shell, in the order they were made: not a durable one, which its
+    /// file keeps.
+    pub fn ending_jobs(&self, now: i64, zone: Zone<'_>) -> Vec<Ending> {
+        let jobs = self.cron.jobs();
+        let ending = jobs.iter().filter(|job| !job.durable);
+        ending
+            .map(|job| Ending {
+                schedule: cron::at_exit(
+                    &job.cron,
+                    job.recurring,
+                    job.wake_up.is_some(),
+                    (job.created_at, now),
+                    zone,
+                ),
+                prompt: job.prompt.clone(),
+            })
+            .collect()
+    }
+}
+
 #[cfg(any(test, feature = "testing"))]
 impl super::Judgement {
     /// Puts `job` among the Session's jobs, for a test of when it runs.

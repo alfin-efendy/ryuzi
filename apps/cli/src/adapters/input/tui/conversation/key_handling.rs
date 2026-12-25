@@ -24,7 +24,11 @@ impl Conversation {
             Some(Panel::Background(_)) => self.background_key(key, transcript),
             Some(Panel::BackgroundExit(dialog)) => {
                 if dialog.key(key) {
+                    let typed = dialog.typed.take();
                     self.panel = None;
+                    if let Some(line) = typed {
+                        self.keep_command(&line, "exit", "", hand_over::NO_CONTENT, transcript);
+                    }
                 }
             }
             Some(Panel::WorktreeExit(dialog)) => {

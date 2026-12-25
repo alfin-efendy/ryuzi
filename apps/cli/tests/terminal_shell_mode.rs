@@ -814,13 +814,11 @@ fn ctrl_b_moves_a_command_to_the_background() {
     });
     let replace = with_python(&py);
     check_step(run.screen("running"), &steps[1], &replace, "running");
-    // The existing exit dialog has one fewer choice (terminal_shell), so the
-    // description is one row lower than the recording's row 33.
     let description = steps[3]["rows"]["33"]
         .str()
         .replace("{pythonPrefix}", &py[..49]);
-    assert_eq!(row(run.screen("dialog"), 34), description);
-    assert_eq!(row(run.screen("ended"), 34), description);
+    assert_eq!(row(run.screen("dialog"), 33), description);
+    assert_eq!(row(run.screen("ended"), 33), description);
     assert_eq!(row(run.screen("dialog"), 27), "");
     assert_eq!(
         row(run.screen("ended"), 39),

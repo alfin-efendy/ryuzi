@@ -204,7 +204,7 @@ fn opened<'a>(requests: &'a [Request], prompt: &str) -> &'a Request {
         .unwrap_or_else(|| panic!("no sub-agent was sent {prompt}: {requests:?}"))
 }
 
-fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
+pub(super) fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
     background_shell_with(boot, provider, false)
 }
 
