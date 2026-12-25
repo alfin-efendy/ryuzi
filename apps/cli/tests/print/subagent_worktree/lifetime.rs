@@ -861,13 +861,9 @@ fn a_resumed_sub_agent_is_told_the_folder_the_conversation_moved_to() {
         };
         let side = root.join(".ryuzi").join("worktrees").join("side");
         let own = worktree_of(root, &id);
-        let place = format!(
-            "directory: {} (was {})
-",
-            side.display(),
-            own.display()
-        );
+        let place = format!("directory: {} (was {})\n", side.display(), own.display());
         assert!(update.contains(&place), "{update}");
+        assert!(!update.contains("is not a git worktree"), "{update}");
         run(vec![call("x", "ExitWorktree", json!({"action":"keep"}))]);
     });
 }

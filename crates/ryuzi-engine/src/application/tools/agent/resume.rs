@@ -185,7 +185,9 @@ impl<E: Effects> Actions<E> {
                 .root()
                 .map(Path::to_path_buf);
             let to = launched.filter(|_| self.agents.foreground).unwrap_or(cwd);
-            appended.push(Message::System(worktree::agent_moved_out(&to, &from)));
+            let linked = self.effects.place(&to).linked;
+            let update = worktree::agent_moved_out(&to, &from, linked);
+            appended.push(Message::System(update));
         }
         let mut messages = ran.history;
         messages.extend(appended.iter().cloned());

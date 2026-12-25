@@ -574,10 +574,15 @@ pub fn moved_out(to: &Path, from: &Path) -> String {
 
 /// The environment update of a sub-agent that a message resumes at `to`, once its own worktree at
 /// `from` was removed (fixtures/background/agent-shell-offer-120x40.json, resume-fork-clean).
-pub fn agent_moved_out(to: &Path, from: &Path) -> String {
+/// When `to` is `linked`, a worktree too, it starts as that of a move between worktrees does
+/// ([`moved_in`]).
+pub fn agent_moved_out(to: &Path, from: &Path, linked: bool) -> String {
+    let moved = match linked {
+        true => moved_in(to, from, false),
+        false => moved_out(to, from),
+    };
     format!(
-        "{}\n - Additional working directories removed:\n  - {}",
-        moved_out(to, from),
+        "{moved}\n - Additional working directories removed:\n  - {}",
         from.display()
     )
 }
