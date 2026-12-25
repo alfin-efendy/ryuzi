@@ -826,6 +826,52 @@ fn a_resumed_sub_agent_is_told_that_its_worktree_is_gone() {
     });
 }
 
+/// A resumed sub-agent works where the conversation works by then, here in a worktree that print
+/// mode's entered since, and its environment update names that folder.
+#[test]
+fn a_resumed_sub_agent_is_told_the_folder_the_conversation_moved_to() {
+    let test = "a_resumed_sub_agent_is_told_the_folder_the_conversation_moved_to";
+    checkout(test, |root, parent| {
+        *parent = Actions::new(Default::default(), parent.places(), local());
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let (id, _) = ends(parent, agent("a", true));
+        fs::write(root.join("README.md"), "parent only").unwrap();
+        let mut run = |mut calls: Vec<Content>| {
+            let calls = &mut calls;
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(calls)))
+            })
+            .unwrap();
+            parent.next_agent(local)
+        };
+        let again = json!({"to":id,"summary":"look again","message":"Look again."});
+        let resumed = run(vec![
+            call("e", "EnterWorktree", json!({"name":"side"})),
+            call("s", "SendMessage", again),
+        ]);
+        let (worker, cancel) = resumed.expect("the resumed sub-agent");
+        let (_, _, requests) = reads(worker, &cancel);
+        assert_eq!(
+            answered(&requests[1].messages),
+            "1	probe
+2	"
+        );
+        let Some(Message::System(update)) = requests[0].messages.last() else {
+            panic!("{:?}", requests[0].messages)
+        };
+        let side = root.join(".ryuzi").join("worktrees").join("side");
+        let own = worktree_of(root, &id);
+        let place = format!(
+            "directory: {} (was {})
+",
+            side.display(),
+            own.display()
+        );
+        assert!(update.contains(&place), "{update}");
+        run(vec![call("x", "ExitWorktree", json!({"action":"keep"}))]);
+    });
+}
+
 /// Runs a Turn of `parent` with the call `asks`, then the background sub-agent it launches or
 /// resumes, which reports at once: that sub-agent's ID and the messages of its request.
 fn ends(parent: &mut Actions<Local>, asks: Content) -> (String, Vec<Message>) {
