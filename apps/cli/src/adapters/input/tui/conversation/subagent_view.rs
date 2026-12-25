@@ -200,7 +200,8 @@ impl Conversation {
         let said = said.map(|said| said.lock().unwrap_or_else(|p| p.into_inner()));
         let old = &self.agents.viewed;
         let records = said.as_ref().map_or(0, |said| said.records.len());
-        let ended = child.end.is_some();
+        let stopped = self.agents.stopped_at(id).is_some();
+        let ended = child.end.is_some() || stopped;
         if (&old.id, old.records, old.ended) == (id, records, ended) {
             return false;
         }
@@ -244,6 +245,15 @@ impl Conversation {
         if let Some(end) = end.filter(|end| !is_blank(end)) {
             entries.push(Entry::reply(web_permission_text(end, true).into_owned()));
         }
+        // The stop ends the conversation as it ends a Turn, under a call it cut within that
+        // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1).
+        let told = match entries.last() {
+            Some(Entry::Rows(rows)) => rows.last().is_some_and(|row| row.ends_with(INTERRUPTION)),
+            _ => false,
+        };
+        if stopped && !told {
+            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        }
         let viewed = Viewed {
             id: id.clone(),
             records,
@@ -285,7 +295,8 @@ impl Conversation {
     /// record shows (subagent-view-activity-120x40.json, the steps enter and returned).
     pub(in super::super) fn agent_spinner(&self, now: Instant) -> Option<(String, Option<String>)> {
         let task = self.agent_view()?;
-        task.launched.as_ref().filter(|child| child.end.is_none())?;
+        let stopped = self.agents.stopped_at(&task.task.id).is_some();
+        (task.launched.as_ref()).filter(|child| child.end.is_none() && !stopped)?;
         let said = self.agents.said.get(&task.task.id)?;
         let said = said.lock().unwrap_or_else(|p| p.into_inner());
         let elapsed = now.saturating_duration_since(task.shell.started);

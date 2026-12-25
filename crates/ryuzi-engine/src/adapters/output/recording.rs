@@ -129,7 +129,8 @@ impl Recording {
         self
     }
 
-    /// Hold an isolated request independently of concurrent requests.
+    /// Hold the request with `prompt`, or the one that carries the result of the call of that ID,
+    /// independently of concurrent requests.
     pub fn hold_prompt(&mut self, prompt: &str) -> Sender<Vec<Content>> {
         let (send, replies) = mpsc::channel();
         self.held.get_mut().unwrap().insert(prompt.into(), replies);
@@ -243,12 +244,7 @@ impl Provider for Recording {
         if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
             return Err(error);
         }
-        let held = match request.messages.last() {
-            Some(crate::domain::session::Message::User(prompt)) => {
-                self.held.lock().unwrap().remove(prompt)
-            }
-            _ => None,
-        };
+        let held = asked.and_then(|asked| self.held.lock().unwrap().remove(asked));
         let slot = self.turns.as_ref().map(|turns| {
             let mut taken = self.taken.lock().unwrap();
             let free = |slot: &usize| !taken.contains(slot);

@@ -275,6 +275,38 @@ fn a_sub_agent_the_person_stopped_is_not_resumed() {
     }
 }
 
+/// fixtures/background/subagent-row-ends-120x40.json, stopped-run-2: the stop of a sub-agent the
+/// person stopped is told once, and its late end not at all. One whose run had ended by then is
+/// told of by that end alone.
+#[test]
+fn a_sub_agent_the_person_stopped_is_told_of_once() {
+    for (ended, status, summary) in [
+        (false, "killed", "was stopped by user"),
+        (true, "completed", "finished"),
+    ] {
+        let (mut memory, mut other) = (Memory::default(), Memory::default());
+        let mut actions = entered(&mut memory, Entrypoint::Shell);
+        let id = launch_named(&mut actions, "a", "alpha");
+        let mut task = None;
+        let run = run_next(&mut actions, &mut other, None, |actions, _| {
+            task = actions.agents.active().next().cloned();
+        });
+        if ended {
+            actions.finish_agent(&id, run.told.clone());
+        }
+        actions.tell_stop(task.unwrap());
+        actions.finish_agent(&id, run.told);
+        let told = actions.notification_batch();
+        assert_eq!(told.len(), 1, "{told:#?}");
+        assert!(told[0].summary.ends_with(summary), "{}", told[0].summary);
+        let status = format!("<status>{status}</status>");
+        assert!(told[0].notice.contains(&status), "{}", told[0].notice);
+        assert!(actions.notification_batch().is_empty());
+        let (answer, _) = send(&mut actions, "alpha", "MARKER.");
+        assert_eq!(answer["success"], ended, "{answer}");
+    }
+}
+
 /// p-stopped: a sub-agent TaskStop stopped while its request was out is resumed, its history
 /// ending with the interruption before the message.
 #[test]

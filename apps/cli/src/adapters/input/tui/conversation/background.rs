@@ -434,8 +434,11 @@ pub(super) struct Agents {
     /// finished one or a key moves the pointer.
     returning: Option<String>,
     view: Option<String>,
-    /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues.
+    /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues,
+    /// until `x` clears it.
     stopped: Vec<(tools::Background, Duration)>,
+    /// The agents `x` stopped, until the main conversation is told once no Turn runs.
+    pub(super) untold: Vec<tools::Background>,
     pub(super) finished: Vec<tools::Background>,
     // Failed agents remain selectable after their notification Turn. Freeze their
     // displayed duration when the notification arrives.
@@ -490,6 +493,7 @@ impl Default for Agents {
             returning: None,
             view: None,
             stopped: Vec::new(),
+            untold: Vec::new(),
             finished: Vec::new(),
             failed_elapsed: HashMap::new(),
             send,
@@ -560,11 +564,14 @@ impl Agents {
     }
 
     pub(super) fn finish(&mut self, task: tools::Background, elapsed: Duration) {
-        // One that goes on at once with a waiting message keeps its row with that run.
+        // One that goes on at once with a waiting message keeps its row with that run, and one
+        // the person stopped has its row already.
         let launched = task.launched.as_ref();
-        if launched.is_some_and(|agent| agent.continued.is_some()) {
+        if launched.is_some_and(|agent| agent.continued.is_some() || agent.end.is_none()) {
             return;
         }
+        // Its run had ended before the person's stop reached it.
+        self.stopped.retain(|(row, _)| row.task.id != task.task.id);
         if task
             .launched
             .as_ref()
@@ -584,13 +591,19 @@ impl Agents {
     }
 
     pub(super) fn reset_finished(&mut self) {
-        let mate = (self.view.as_ref()).is_some_and(|id| self.mates.lists(id));
-        if mate || self.viewing_failed() {
+        let gone = (self.view.as_ref())
+            .is_some_and(|id| self.mates.lists(id) || self.stopped_at(id).is_some());
+        if gone || self.viewing_failed() {
             self.view = None;
         }
-        if !self.failed_elapsed.is_empty() || !self.mates.rows.is_empty() {
+        if !self.failed_elapsed.is_empty()
+            || !self.stopped.is_empty()
+            || !self.mates.rows.is_empty()
+        {
             self.focus = None;
         }
+        self.stopped.clear();
+        self.untold.clear();
         self.failed_elapsed.clear();
         self.finished.clear();
         self.known.clear();
@@ -631,9 +644,14 @@ impl Agents {
         self.visible().nth(self.focus?.checked_sub(1)?)
     }
 
-    /// Whether the agents' rows take the keys. The rows of agents the stop chord stopped alone take
-    /// none.
+    /// Whether the agents' rows take the keys.
     fn takes_keys(&self) -> bool {
+        self.takes_escape() || !self.stopped.is_empty()
+    }
+
+    /// Whether they take Escape without a pointer or a view, too: the rows of stopped sub-agents
+    /// alone leave it to the composer.
+    fn takes_escape(&self) -> bool {
         !self.active.is_empty()
             || !self.failed_elapsed.is_empty()
             || self.view.is_some()
@@ -641,20 +659,61 @@ impl Agents {
             || !self.mates.stopped.is_empty()
     }
 
+    /// How long the stopped sub-agent `id` had run at its stop.
+    pub(super) fn stopped_at(&self, id: &str) -> Option<Duration> {
+        let row = self.stopped.iter().find(|(row, _)| row.task.id == id);
+        row.map(|(_, elapsed)| *elapsed)
+    }
+
+    /// Stops the running sub-agent `agent` for the person, whose row stays as a stopped one: the
+    /// agent, unless it had ended. A running Turn holds Actions: without them the agent is
+    /// stopped through its own handle, and its worker leaves Actions, with no notification, once
+    /// the Turn lets go.
+    fn stop_agent<E: Effects>(
+        &mut self,
+        actions: Option<&mut tools::Actions<E>>,
+        agent: tools::Background,
+    ) -> Option<&tools::Background> {
+        let id = agent.task.id.clone();
+        let cancel = self.cancels.remove(&id);
+        let task = match actions {
+            Some(actions) => actions.agents.stop_by_person(&id)?,
+            None => {
+                if let Some(launched) = &agent.launched {
+                    launched.inbox.stop_by_person();
+                }
+                cancel?.stop();
+                agent
+            }
+        };
+        if let Some(known) = self.known.iter_mut().find(|known| known.id == id) {
+            known.status = "killed";
+        }
+        let elapsed = task.shell.started.elapsed();
+        self.stopped.push((task, elapsed));
+        self.stopped.last().map(|(task, _)| task)
+    }
+
     /// How many agents have a row under `main`.
     pub(super) fn listed(&self) -> usize {
         self.visible().count()
     }
 
+    /// The agents with a row, the sub-agents in the order they were launched
+    /// (subagent-row-ends-120x40.json, two-rows-run-1 and stopped-launch-run-1), then the
+    /// teammates.
     fn visible(&self) -> impl Iterator<Item = &tools::Background> {
-        self.active
-            .iter()
+        let mut agents: Vec<&tools::Background> = (self.active.iter())
             .chain(self.finished.iter().filter(|task| {
                 self.view.as_ref() == Some(&task.task.id)
                     || self.failed_elapsed.contains_key(&task.task.id)
             }))
-            .chain(self.mates.rows.iter())
             .chain(self.stopped.iter().map(|(task, _)| task))
+            .collect();
+        agents.sort_by_key(|task| task.shell.started);
+        agents
+            .into_iter()
+            .chain(self.mates.rows.iter())
             // Empty content hides a row from both drawing and selection (Mg).
             .filter(|task| {
                 !self
@@ -695,12 +754,8 @@ impl Agents {
                 let elapsed = duration(self.failed_elapsed[&task.task.id]);
                 format!("failed · {}", timed(elapsed, count))
             }
-            _ => match self
-                .stopped
-                .iter()
-                .find(|(row, _)| row.task.id == task.task.id)
-            {
-                Some((_, elapsed)) => format!("stopped · {}", timed(duration(*elapsed), count)),
+            _ => match self.stopped_at(&task.task.id) {
+                Some(elapsed) => format!("stopped · {}", timed(duration(elapsed), count)),
                 None => {
                     let elapsed = duration(task.shell.started.elapsed());
                     let status = timed(elapsed, count);
@@ -734,6 +789,7 @@ impl Agents {
             Some(_)
                 if self.selected().is_some_and(|task| {
                     self.failed_elapsed.contains_key(&task.task.id)
+                        || self.stopped_at(&task.task.id).is_some()
                         || self.mates.stopped.contains_key(&task.task.id)
                 }) =>
             {
@@ -745,7 +801,6 @@ impl Agents {
         if self.focus.is_none()
             && empty
             && (!viewing || self.viewing_failed())
-            && self.stopped.is_empty()
             && self.mates.stopped.is_empty()
             && (!busy || !self.failed_elapsed.is_empty())
         {
@@ -918,31 +973,31 @@ impl Conversation {
             return false;
         };
         let mut actions = shared.try_lock().ok();
-        for agent in self.agents.active.drain(..) {
-            let id = agent.task.id.clone();
-            let task = match &mut actions {
-                Some(actions) => actions.agents.stop_by_person(&id),
-                None => self.agents.cancels.get(&id).map(|cancel| {
-                    if let Some(launched) = &agent.launched {
-                        launched.inbox.stop_by_person();
-                    }
-                    cancel.stop();
-                    agent
-                }),
-            };
-            self.agents.cancels.remove(&id);
-            if let Some(task) = task {
-                if let Some(known) = self.agents.known.iter_mut().find(|t| t.id == id) {
-                    known.status = "killed";
-                }
-                let elapsed = task.shell.started.elapsed();
-                self.agents.stopped.push((task, elapsed));
-            }
+        for agent in std::mem::take(&mut self.agents.active) {
+            self.agents.stop_agent(actions.as_deref_mut(), agent);
         }
         self.agents.focus = None;
         self.agents.view = None;
         transcript.push(Entry::Row("∷ Background agents stopped".into()));
         true
+    }
+
+    /// `x` on the row of the running sub-agent `id`: it stops, also while a Turn runs, its row
+    /// stays, and the main conversation hears of it once no Turn runs
+    /// (subagent-row-ends-120x40.json, stopped-run-2 and stopped-busy-run-2).
+    fn stop_sub_agent(&mut self, id: &str) {
+        let agents = &mut self.agents;
+        let at = agents.active.iter().position(|task| task.task.id == id);
+        let (Some(at), Some((shared, _))) = (at, &self.actions) else {
+            return;
+        };
+        let on = agents.pointed();
+        let agent = agents.active.remove(at);
+        let mut actions = shared.try_lock().ok();
+        if let Some(told) = agents.stop_agent(actions.as_deref_mut(), agent).cloned() {
+            agents.untold.push(told);
+        }
+        agents.point(on);
     }
 
     pub(super) fn agent_input(&mut self, input: &Input, empty: bool) -> bool {
@@ -963,7 +1018,11 @@ impl Conversation {
         }
         match input {
             Input::Key(Key::Esc)
-                if agents.focus.is_none() && agents.view.is_none() && empty && !busy =>
+                if agents.focus.is_none()
+                    && agents.view.is_none()
+                    && empty
+                    && !busy
+                    && agents.takes_escape() =>
             {
                 agents.managed = true;
             }
@@ -1023,10 +1082,12 @@ impl Conversation {
                     } else if agents.failed_elapsed.remove(&id).is_some() {
                         agents.finished.retain(|task| task.task.id != id);
                         agents.known.retain(|task| task.id != id);
-                    } else if let Some((shared, _)) = &self.actions {
-                        if let Ok(mut actions) = shared.try_lock() {
-                            actions.agents.stop_by_person(&id);
-                        }
+                    } else if agents.stopped_at(&id).is_some() {
+                        agents.stopped.retain(|(row, _)| row.task.id != id);
+                        agents.known.retain(|task| task.id != id);
+                    } else {
+                        self.stop_sub_agent(&id);
+                        return true;
                     }
                 }
                 agents.focus = None;
@@ -1232,7 +1293,6 @@ impl Conversation {
         self.agents.outgoing = Some(outgoing.clone());
         // Its row comes before the teammates'.
         let on = self.agents.pointed();
-        self.agents.stopped.clear();
         let task = child.task.clone();
         let id = task.task.id.clone();
         let journal = keep.as_ref().and_then(|keep| keep(&task));

@@ -297,11 +297,16 @@ impl Conversation {
         let Some((actions, _)) = &self.actions else {
             return false;
         };
-        let batch = match actions.try_lock() {
-            Ok(mut actions) => actions.notification_batch(),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
+        let mut actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
+        for stopped in self.agents.untold.drain(..) {
+            actions.tell_stop(stopped);
+        }
+        let batch = actions.notification_batch();
+        drop(actions);
         if batch.is_empty() {
             return self.notify_team(now, transcript);
         }
