@@ -727,6 +727,7 @@ pub(super) fn session<P: Profile>(
             .moved_folder()
             .unwrap_or_else(|| workspace.clone()),
     );
+    conversation.set_classic(renderer == Renderer::Classic);
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(notice);
     conversation.take_over_wake_up(&opened.reopened.history, &mut transcript);

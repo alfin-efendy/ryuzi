@@ -10043,6 +10043,16 @@ fn journal_shell<'a>(
     journal: &Path,
 ) -> (Shell<'a>, ToolRecord) {
     let (mut shell, record) = tool_shell(boot, turns, policy, held);
+    open_in(&mut shell, journal, Renderer::Fullscreen);
+    (shell, record)
+}
+
+/// Opens or reopens `journal` in `shell`, which `renderer` draws, as a launch does.
+fn open_in(shell: &mut Shell, journal: &Path, renderer: Renderer) {
+    shell.composer.set_renderer(renderer);
+    shell
+        .conversation
+        .set_classic(renderer == Renderer::Classic);
     let workspace = Path::new(r"D:\p\ws");
     let (recorder, reopened) = match journal.exists() {
         false => {
@@ -10057,7 +10067,6 @@ fn journal_shell<'a>(
         }
     };
     shell.transcript = shell.conversation.open_journal(recorder, &reopened);
-    (shell, record)
 }
 
 #[test]
@@ -12506,9 +12515,14 @@ fn waiting_retried_continuation_reopens() {
 
 #[test]
 fn waiting_batch_results_lead_reminders() {
+    use crate::application::tools::Attachments;
     struct Nested;
-    impl crate::application::tools::Attachments for Nested {
+    impl Attachments for Nested {
         fn clear_session(&mut self) {}
+
+        fn for_sub_agent(&self) -> Box<dyn Attachments + Send> {
+            Box::new(Nested)
+        }
 
         fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
             vec![(
@@ -15863,6 +15877,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
     let agent = |managed| view::Entry::Agent {
         managed,
         row: p(),
+        done: None,
         result: Some(p()),
         prompt: p(),
         label: p(),

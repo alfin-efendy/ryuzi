@@ -2,12 +2,17 @@
 //! mock Provider and a real shell, replayed against the comparator's recordings:
 //! fixtures/background/bg-switch-disable-print.json, bg-switch-auto-print.json,
 //! bg-switch-long-output-print.json, bg-switch-report-running-print.json and
-//! bg-switch-quiet-wait-print.json. A recording sets the comparator's `CLAUDE_CODE_*` or `CLAUDE_*` name; a run here sets its `RYUZI_*` name (ADR 0004).
+//! bg-switch-quiet-wait-print.json, and agent-switches-print.json for sub-agents. A recording sets
+//! the comparator's `CLAUDE_CODE_*` or `CLAUDE_*` name; a run here sets its `RYUZI_*` name (ADR
+//! 0004).
 
+use super::concurrency::{Case, Ran, CHILD, MODEL};
 use super::monitor::{provider, workspace};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
 
 fn fixture(name: &str) -> Value {
     let text = match name {
@@ -731,4 +736,344 @@ fn the_quiet_wait_switch_changes_nothing_in_print_mode() {
             ("quiet", &[("RYUZI_DISABLE_QUIET_BACKGROUND_WAIT", "1")]),
         ],
     );
+}
+
+/// The recorded case `name` of agent-switches-print.json.
+fn agent_case(name: &str) -> Value {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/agent-switches-print.json"
+    ))
+    .unwrap();
+    let mut cases = fixture["launches"].as_array().unwrap().iter();
+    let case = cases.find(|case| case["case"] == name);
+    case.unwrap_or_else(|| panic!("no case {name}")).clone()
+}
+
+/// Replays the recorded case with its switches: the main conversation's queue and the
+/// sub-agent's, whose second and third replies wait for the gates `child` and `agent`. Its call
+/// has waited for the two minutes once the gate `move` is open, and `during` opens the gates.
+fn replay_agent(recorded: &Value, during: impl FnOnce(&Case)) -> (Ran, Vec<Value>) {
+    let dirs = workspace(json!({"allow":["Bash"]}));
+    let script = |rules: String, id: String, entry: &Value| {
+        let script = match entry.get("queuedToolUse") {
+            Some(call) => {
+                let [id_of_call, name] = ["id", "name"].map(|key| call[key].as_str().unwrap());
+                tool_use_script(&id, id_of_call, name, &call["input"].to_string())
+            }
+            None => text_script(&id, entry["text"].as_str().unwrap()),
+        };
+        format!("{rules}\n\n{script}")
+    };
+    let mut queue = Vec::new();
+    for (n, entry) in recorded["queue"].as_array().unwrap().iter().enumerate() {
+        queue.push(script(
+            format!("@unless {CHILD}"),
+            format!("msg_main_{n}"),
+            entry,
+        ));
+    }
+    let replies = recorded["childQueue"].as_array().unwrap();
+    let gates = ["child", "agent"].map(|name| Case::gate(&dirs, name));
+    let held = replies.len() - gates.len().min(replies.len() - 1);
+    for (n, entry) in replies.iter().enumerate() {
+        let hold = (n.checked_sub(held)).map_or(String::new(), |gate| {
+            format!("\n@hold {}", gates[gate].display())
+        });
+        let rules = format!("@match {CHILD}{hold}");
+        queue.push(script(rules, format!("msg_child_{n}"), entry));
+    }
+    let case = Case::new(dirs, &queue);
+    let prompt = ["-p", "Delegate it.", "--model", MODEL];
+    let output = ["--output-format", "stream-json", "--verbose"];
+    let run = case.run_with(
+        &[&prompt[..], &output].concat(),
+        "",
+        true,
+        None,
+        |command| {
+            for (name, value) in recorded["env"].as_object().unwrap() {
+                command.env(ryuzi_name(name), value.as_str().unwrap());
+            }
+            command.env("RYUZI_TEST_AGENT_MOVE_GATE", Case::gate(&case.dirs, "move"));
+        },
+    );
+    during(&case);
+    let ran = run.finish();
+    assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+    let bodies = case.log().into_iter().filter(|r| r["type"] == "request");
+    let bodies = bodies.map(|r| serde_json::from_str(r["bodyUtf8"].as_str().unwrap()).unwrap());
+    (ran, bodies.collect())
+}
+
+/// Waits until the sub-agent sent its request number `n`, from 1.
+fn child_asked(case: &Case, n: usize) {
+    case.until("the sub-agent's request", |case| {
+        case.requests(&[CHILD]).len() >= n
+    });
+}
+
+/// What the records tell of the main conversation and the sub-agent's task, each by its kind and
+/// what a client follows the task by. The comparator's heartbeats are left out, which Ryuzi does
+/// not write, and so are the records of a background sub-agent's own conversation (R3's gap). The
+/// task_progress records come first: the comparator writes one just before the reply that asks for
+/// the call, Ryuzi just after it.
+fn told(records: &[Value]) -> Vec<Value> {
+    let mut moved = false;
+    let mut told = Vec::new();
+    let mut progress = Vec::new();
+    for record in records {
+        let kind = match (record["kind"].as_str(), record["subtype"].as_str()) {
+            (Some(kind), _) => kind.to_owned(),
+            (None, Some(subtype)) => format!("{}/{subtype}", record["type"].as_str().unwrap()),
+            (None, None) => record["type"].as_str().unwrap().to_owned(),
+        };
+        let child = !record["parent_tool_use_id"].is_null();
+        if ["tool_progress", "system/init"].contains(&kind.as_str()) || (child && moved) {
+            continue;
+        }
+        moved |= record["patch"]["is_backgrounded"] == true;
+        let mut one = json!({"kind": kind});
+        let members = [
+            "tool_use_id",
+            "description",
+            "subagent_type",
+            "is_backgrounded",
+            "spawn_depth",
+            "task_type",
+            "status",
+            "summary",
+            "last_tool_name",
+            "parent_tool_use_id",
+            "task_description",
+            "result",
+            "num_turns",
+            "is_error",
+        ];
+        for member in members.into_iter().filter(|name| !record[*name].is_null()) {
+            one[member] = record[member].clone();
+        }
+        if let Some(tasks) = record["tasks"].as_array() {
+            one["tasks"] = json!(tasks.len());
+        }
+        let patch = &record["patch"];
+        for member in ["is_backgrounded", "status"] {
+            if !patch[member].is_null() {
+                one["patch"] = json!({member: patch[member]});
+            }
+        }
+        for count in ["input_tokens", "output_tokens", "tool_uses"] {
+            if !record["usage"][count].is_null() {
+                one[count] = record["usage"][count].clone();
+            }
+        }
+        match kind.as_str() {
+            "system/task_progress" => progress.push(one),
+            _ => told.push(one),
+        }
+    }
+    progress.extend(told);
+    progress
+}
+
+/// The sub-agent's requests, and those of the main conversation, among `bodies`.
+fn apart(bodies: &[Value]) -> (Vec<&Value>, Vec<&Value>) {
+    bodies
+        .iter()
+        .partition(|body| body.to_string().contains(CHILD))
+}
+
+/// agent-switches-print.json, p-auto: with RYUZI_AUTO_BACKGROUND_TASKS a foreground sub-agent goes
+/// on in the background once its call has waited for two minutes. Its start and its steps until
+/// then are recorded as a foreground sub-agent's, then the move, and the call is answered as a
+/// launch is. The rest is a background sub-agent's: its end is told once, in a Turn of its own,
+/// and what it used is no usage of the Turn it was started in.
+#[test]
+fn a_foreground_sub_agent_goes_on_in_the_background_after_two_minutes() {
+    let recorded = agent_case("p-auto");
+    let call = "toolu_t79_agent";
+    let (ran, bodies) = replay_agent(&recorded, |case| {
+        child_asked(case, 2);
+        case.open("move");
+        case.until("the call's answer", |case| {
+            let launched = case.requests(&["Async agent launched successfully."]);
+            launched
+                .iter()
+                .any(|seq| case.at("response", *seq).is_some())
+        });
+        case.open("child");
+        child_asked(case, 3);
+        case.open("agent");
+    });
+    assert_eq!(
+        told(&ran.records),
+        told(recorded["stdout"].as_array().unwrap())
+    );
+    let (children, main) = apart(&bodies);
+    assert_eq!((children.len(), main.len()), (3, 3));
+    let last = |body: &Value| {
+        body["messages"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .to_string()
+    };
+    let first_words = recorded["results"][1]["firstWords"].as_str().unwrap();
+    assert!(last(main[1]).contains(first_words), "{}", last(main[1]));
+    let mark = format!("<tool-use-id>{call}</tool-use-id>");
+    let told = main.iter().filter(|body| last(body).contains(&mark));
+    assert_eq!(told.count(), 1);
+    let notice = last(main[2]);
+    assert!(recorded["notices"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains(&mark));
+    assert!(notice.contains("<result>CHILD_REPORT</result>"), "{notice}");
+}
+
+/// agent-switches-print.json, p-short, p-base and p-both: a sub-agent that ends before the two
+/// minutes are over runs within its call as without the switch, and so does a longer one without
+/// the switch or with both switches: the call hands its report back, no move is recorded, and no
+/// notification follows. The run's usage by Model is the recorded one. The result's own usage is
+/// left out: Ryuzi counts what any foreground sub-agent used into it, with or without a switch,
+/// and the recording does not.
+#[test]
+fn a_foreground_sub_agent_stays_within_its_call_before_the_two_minutes_or_without_the_switch() {
+    for name in ["p-short", "p-base", "p-both"] {
+        let recorded = agent_case(name);
+        let (ran, bodies) = replay_agent(&recorded, |case| {
+            if name != "p-short" {
+                case.open("move");
+            }
+            case.open("child");
+            case.open("agent");
+        });
+        let within = |records: &[Value]| {
+            let mut told = told(records);
+            let result = told.last_mut().unwrap().as_object_mut().unwrap();
+            assert_eq!(result["kind"], "result/success");
+            result.retain(|member, _| !member.ends_with("_tokens"));
+            let models = records.last().unwrap()["modelUsage"].as_object().unwrap();
+            let used = ["inputTokens", "outputTokens"].map(|count| {
+                models
+                    .values()
+                    .map(|m| m[count].as_u64().unwrap())
+                    .sum::<u64>()
+            });
+            (told, used)
+        };
+        assert_eq!(
+            within(&ran.records),
+            within(recorded["stdout"].as_array().unwrap()),
+            "{name}"
+        );
+        let (children, main) = apart(&bodies);
+        let replies = recorded["childQueue"].as_array().unwrap().len();
+        assert_eq!((children.len(), main.len()), (replies, 2), "{name}");
+        let answer = main[1]["messages"].as_array().unwrap().last().unwrap();
+        assert!(answer.to_string().contains("CHILD_REPORT"), "{answer}");
+    }
+}
+
+/// Runs a Turn whose Agent call, with `more` input, waits for its sub-agent, with and without
+/// the automatic switch, and gives the requests of each run. `prepare` readies the workspace, and
+/// `replies` are the sub-agent's.
+fn beside_and_within(
+    more: Value,
+    prepare: impl Fn(&Path),
+    replies: impl Fn(&Path) -> Vec<String>,
+) -> [Vec<Value>; 2] {
+    [Some("1"), None].map(|auto| {
+        let dirs = workspace(json!({}));
+        prepare(&dirs.workspace);
+        let mut input = json!({"description": "Probe", "prompt": "Look around.",
+            "subagent_type": "general-purpose", "run_in_background": false});
+        for (name, value) in more.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        let call = tool_use_script("msg_call", "toolu_agent", "Agent", &input.to_string());
+        let main = [call, text_script("msg_done", "CALL_DONE")];
+        let rules = |rule: &str, script: &String| format!("@{rule} {CHILD}\n\n{script}");
+        let mut queue: Vec<String> = main.iter().map(|script| rules("unless", script)).collect();
+        let replies = replies(&dirs.workspace);
+        queue.extend(replies.iter().map(|script| rules("match", script)));
+        let case = Case::new(dirs, &queue);
+        let argv = ["-p", "Delegate it.", "--model", MODEL];
+        let output = ["--output-format", "stream-json", "--verbose"];
+        let argv = [&argv[..], &output].concat();
+        let run = case.run_with(&argv, "", true, None, |command| {
+            command.envs(auto.map(|on| ("RYUZI_AUTO_BACKGROUND_TASKS", on)));
+        });
+        let ran = run.finish();
+        assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+        let bodies = case.log().into_iter().filter(|r| r["type"] == "request");
+        let body = |r: Value| serde_json::from_str(r["bodyUtf8"].as_str().unwrap()).unwrap();
+        bodies.map(body).collect()
+    })
+}
+
+/// F12 R34: a file that a sub-agent reads brings it the instructions of the file's folder while
+/// its call waits for it, also on the thread of its own that the automatic switch gives it.
+#[test]
+fn a_waiting_sub_agent_reads_with_the_instructions_of_the_folder() {
+    let prepare = |workspace: &Path| {
+        fs::create_dir(workspace.join("sub")).unwrap();
+        fs::write(workspace.join("sub/AGENTS.md"), "FOLDER_RULE").unwrap();
+        fs::write(workspace.join("sub/note.txt"), "A note.").unwrap();
+    };
+    let runs = beside_and_within(json!({}), prepare, |workspace| {
+        let input = json!({"file_path": workspace.join("sub/note.txt")}).to_string();
+        let read = tool_use_script("msg_read", "toolu_read", "Read", &input);
+        vec![read, text_script("msg_report", "CHILD_REPORT")]
+    });
+    for bodies in runs {
+        assert_eq!(bodies.len(), 4);
+        let told = bodies[2]["messages"].to_string();
+        assert!(told.contains("A note."), "{told}");
+        assert!(told.contains("FOLDER_RULE"), "{told}");
+    }
+}
+
+/// F12 R34: the user's hooks run for the calls of a sub-agent whose call waits for it, also on
+/// the thread of its own that the automatic switch gives it.
+#[test]
+fn a_waiting_sub_agents_calls_run_the_hooks() {
+    let prepare = |workspace: &Path| {
+        fs::write(workspace.join("note.txt"), "A note.").unwrap();
+        let hook = json!({"type": "command", "command": "echo HOOK_SAID_NO >&2; exit 2"});
+        let hooks = json!({"PreToolUse": [{"matcher": "Read", "hooks": [hook]}]});
+        let settings = json!({"hooks": hooks}).to_string();
+        fs::write(workspace.join(".ryuzi/settings.local.json"), settings).unwrap();
+    };
+    let runs = beside_and_within(json!({}), prepare, |workspace| {
+        let input = json!({"file_path": workspace.join("note.txt")}).to_string();
+        let read = tool_use_script("msg_read", "toolu_read", "Read", &input);
+        vec![read, text_script("msg_report", "CHILD_REPORT")]
+    });
+    for bodies in runs {
+        assert_eq!(bodies.len(), 4);
+        let told = bodies[2]["messages"].to_string();
+        assert!(told.contains("HOOK_SAID_NO"), "{told}");
+        assert!(!told.contains("A note."), "{told}");
+    }
+}
+
+/// F12 R34: a sub-agent whose worktree cannot be made, here for want of a repository in `.git`,
+/// is not started, and its call says so in the same words with the automatic switch.
+#[test]
+fn a_waiting_sub_agent_without_its_worktree_is_not_started() {
+    let prepare = |workspace: &Path| fs::create_dir(workspace.join(".git")).unwrap();
+    let more = json!({"isolation": "worktree"});
+    let answers = beside_and_within(more, prepare, |_| Vec::new()).map(|bodies| {
+        assert_eq!(bodies.len(), 2);
+        let last = bodies[1]["messages"].as_array().unwrap().last().unwrap();
+        last["content"][0].clone()
+    });
+    assert_eq!(answers[0], answers[1]);
+    let said = answers[0]["content"].as_str().unwrap();
+    assert!(
+        said.starts_with("The sub-agent was not started: "),
+        "{said}"
+    );
+    assert_eq!(answers[0]["is_error"], true);
 }

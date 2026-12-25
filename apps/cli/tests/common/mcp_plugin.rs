@@ -251,7 +251,8 @@ fn installed(source: &'static str) {
             fs::create_dir_all(root.join("config/plugins")).unwrap();
             fs::write(
                 root.join("config/plugins/installed_plugins.json"),
-                json!({"version":2,"plugins":{"extra@market":[{"installPath":dir}]}}).to_string(),
+                json!({"version":2,"plugins":{"extra@market":[{"scope":"user","installPath":dir}]}})
+                    .to_string(),
             )
             .unwrap();
             inline(root)

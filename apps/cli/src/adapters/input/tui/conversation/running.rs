@@ -465,6 +465,11 @@ impl Running {
                     call.agent_calls = calls;
                 }
             }
+            Event::AgentDone(done) => {
+                if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
+                    call.done = Some(done);
+                }
+            }
             Event::Running(id) => {
                 let beside = |call: &&mut Call| call.id == id && grouped::is_task(&call.tool);
                 if let Some(call) = self.pending.iter_mut().find(beside) {
@@ -658,18 +663,23 @@ impl Running {
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
                 let shown = web_permission_text(content, false);
-                // A teammate that wanted a pane shows as the error it is
-                // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
-                Some(match tools::team::pane_refused(content) {
-                    true => format!("Error: {shown}"),
-                    false => shown.into_owned(),
+                Some(match content {
+                    // The person stopped the sub-agent alone (fixtures/background/
+                    // agent-switch-rows-120x40.json, row-x).
+                    INTERRUPTED => INTERRUPTION.to_owned(),
+                    // A teammate that wanted a pane shows as the error it is
+                    // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
+                    _ if tools::team::pane_refused(content) => format!("Error: {shown}"),
+                    _ => shown.into_owned(),
                 })
             } else {
-                call.result.take()
+                // One that went on in the background replied before, too.
+                call.result.take().filter(|_| call.done.is_some())
             };
             transcript.push(Entry::Agent {
                 managed: false,
                 row: format!("● {}", call.agent_title()),
+                done: call.done.take(),
                 result,
                 prompt,
                 label,
@@ -777,7 +787,10 @@ impl Running {
         // A worktree call shows its own rows at once: where it moved the Session, or why not, and
         // the interruption under a question that got no Yes
         // (fixtures/background/worktree-shell-120x40.json, tools, rows and discard-no).
-        if let Some(title) = &call.moving {
+        // One of a tool a rule removed has the row of any such call
+        // (fixtures/terminal/grouped-other-tools-120x40.json, denied-others).
+        let removed = call.removed_by_rule(content);
+        if let Some(title) = call.moving.as_ref().filter(|_| !removed) {
             let row = format!("● {title}");
             let result = match report {
                 Report::Worktree { record, .. } if record.is_object() => {
@@ -1095,6 +1108,8 @@ pub(super) struct Call {
     /// Prompt and time/model label for the detailed transcript.
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
+    /// What the sub-agent that ran within the call came to ([`Call::agent_done`]).
+    done: Option<String>,
     /// An Agent call of the fork type.
     forks: bool,
     pub(super) move_drawn: bool,
@@ -1234,6 +1249,7 @@ impl Call {
             result: None,
             agent: None,
             agent_calls: Vec::new(),
+            done: None,
             forks: false,
             move_drawn: false,
             move_pending: false,
@@ -1348,6 +1364,20 @@ impl Call {
         format!("{kind}({description})")
     }
 
+    /// The result a sub-agent that completed within its call shows under it
+    /// (fixtures/background/agent-switches-120x40.json, disable-agent; without a call,
+    /// agent-switch-rows-120x40.json, row-end).
+    pub(super) fn agent_done(done: &tools::agent::Progress) -> String {
+        let uses = match done.tool_uses {
+            0 => String::new(),
+            1 => "1 tool use · ".to_owned(),
+            uses => format!("{uses} tool uses · "),
+        };
+        let tokens = super::workflows::thousands(done.tokens);
+        let time = duration(Duration::from_millis(done.duration_ms));
+        format!("Done ({uses}{tokens} tokens · {time})")
+    }
+
     pub(super) fn agent_progress(block: &Content) -> Option<String> {
         let Content::ToolUse(call) = block else {
             return None;
@@ -1396,7 +1426,15 @@ impl Call {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
-            rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
+            let calls = self.agent_calls.iter();
+            rows.extend(calls.map(|line| format!("  ⎿ \u{a0}{line}")));
+            // Before its first call (fixtures/background/agent-switch-rows-120x40.json, esc
+            // `running`). `Running…` stands until the next reply, also once the calls have ended
+            // (agent-switches-120x40.json, auto-agent `before`).
+            rows.push(match self.agent_calls.is_empty() {
+                true => "  ⎿ \u{a0}Initializing…".into(),
+                false => "     Running…".into(),
+            });
             return rows.into();
         }
         // Its mark stays (fixtures/terminal/own-tool-rows-120x40.json, titles).
