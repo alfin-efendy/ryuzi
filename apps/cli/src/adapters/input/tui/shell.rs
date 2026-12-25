@@ -3123,16 +3123,14 @@ impl Shell<'_> {
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
         let teammate = self.conversation.viewed_teammate();
-        if let (Some(task), Some(member)) = (agent, teammate) {
+        if let Some(member) = teammate {
             agent_hint = Some(format!(
                 "Message @{}…",
                 conversation::web_permission_text(&member.name, false)
             ));
             tip = None;
-            spinner = (!member.idle).then(|| {
-                let elapsed = conversation::duration(task.shell.started.elapsed());
-                format!("✽ Working… ({elapsed})")
-            });
+            spinner =
+                (!member.idle).then(|| self.conversation.teammate_spinner(member, Instant::now()));
             group = Some(conversation::teammate_view(member, width));
         } else if let Some(task) = agent {
             if let Some(child) = &task.launched {

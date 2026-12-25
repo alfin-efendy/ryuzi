@@ -744,12 +744,13 @@ impl Agents {
             let status = match &agent.end {
                 _ if stopped_mate.is_some() => stopped_mate.map_or_else(String::new, Stopped::word),
                 // A teammate between Turns, or the time of its running one and the tokens of its
-                // last reply (team-in-process-120x40.json, t-life `again`).
+                // last reply, as a sub-agent's row has them (team-in-process-120x40.json, t-life
+                // `again`; spinner-token-count-120x40.json, teammate-row).
                 _ if mate.is_some_and(|mate| mate.idle) => "idle".to_owned(),
-                _ if mate.is_some_and(|mate| mate.tokens > 0) => {
+                _ if mate.is_some_and(|mate| mate.count.tokens() > 0) => {
                     let elapsed = duration(task.shell.started.elapsed());
-                    let tokens = mate.map_or(0, |mate| mate.tokens);
-                    format!("{elapsed} · ↑ {tokens} tokens")
+                    let count = mate.map(|mate| &mate.count);
+                    timed(elapsed, count.and_then(|c| row_count(c.tokens(), c.called)))
                 }
                 Some(Ok(report)) => {
                     let elapsed = duration(task.shell.started.elapsed());
@@ -1245,6 +1246,10 @@ impl Conversation {
         let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone(), look)));
         self.agents.said.insert(id, said.clone());
+        let followed = said.clone();
+        child = child.followed(Box::new(move |on| {
+            on(&mut followed.lock().unwrap_or_else(|p| p.into_inner()).replies);
+        }));
         child = child.with_transcript(Box::new(Watched {
             said,
             kept: journal,

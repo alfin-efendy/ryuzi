@@ -2,6 +2,7 @@
 //! when each part arrived, the events of its stream; and the follow-up a reply without visible
 //! output gets (ADR 0039).
 
+pub mod counting;
 pub mod failure;
 
 use std::ops::Add;
@@ -104,6 +105,14 @@ impl Usage {
             missing_input: true,
             missing_output: true,
             ..Self::default()
+        }
+    }
+
+    /// The output tokens the Provider reported once the reply was complete, 0 if it did not.
+    pub fn reported_output(&self) -> u64 {
+        match self.missing_output {
+            true => 0,
+            false => self.output_tokens,
         }
     }
 
