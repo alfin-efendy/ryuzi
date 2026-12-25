@@ -273,7 +273,7 @@ impl AgentView {
                 Ok(Answer::Stopped(short, failure)) => self.stop_answered(&short, failure),
                 Ok(Answer::Replied(short, failure)) => self.replied(&short, failure),
                 Ok(Answer::Removed(short, consent, removed)) => {
-                    self.removed(&short, &consent, removed)
+                    self.removed(&short, &consent, *removed)
                 }
                 Ok(_) => {}
                 Err(_) => return,
@@ -307,7 +307,7 @@ pub(super) fn ask(
             }
             Asked::Remove(short, consent) => {
                 let removed = daemon::remove(&profile, &short, &consent);
-                Answer::Removed(short, consent, removed)
+                Answer::Removed(short, consent, Box::new(removed))
             }
         };
         drop(one);

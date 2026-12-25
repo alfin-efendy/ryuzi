@@ -1084,7 +1084,7 @@ enum Answer {
     /// It has its person's reply, or why it does not.
     Replied(String, Option<String>),
     /// What came of its removal with these consents.
-    Removed(String, Consent, daemon::Rm),
+    Removed(String, Consent, Box<daemon::Rm>),
 }
 
 /// Shows `view` until it ends, or until it opens a Session: that one's short id, once the
@@ -1113,7 +1113,9 @@ fn run(
                 }
                 Answer::Stopped(short, failure) => view.stop_answered(&short, failure),
                 Answer::Replied(short, failure) => view.replied(&short, failure),
-                Answer::Removed(short, consent, removed) => view.removed(&short, &consent, removed),
+                Answer::Removed(short, consent, removed) => {
+                    view.removed(&short, &consent, *removed)
+                }
             }
         }
         let now = Instant::now();
