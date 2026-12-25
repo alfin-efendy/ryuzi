@@ -44,8 +44,17 @@ impl Replies {
 
     /// Forgets the Session `short`, which is being removed, and closes the box.
     pub(super) fn forget(&mut self, short: &str) {
-        self.open = false;
+        self.close();
         self.drafts.remove(short);
+    }
+
+    pub(super) fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// The reply that is on its way to the Session `short`.
+    pub(super) fn on_its_way(&self, short: &str) -> Option<String> {
+        self.sent.get(short).map(|(text, _)| text.clone())
     }
 
     fn typed(&self, short: &str) -> bool {

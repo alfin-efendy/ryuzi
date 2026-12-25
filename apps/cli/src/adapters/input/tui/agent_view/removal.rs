@@ -11,8 +11,9 @@ use crate::domain::removal::Kept;
 
 /// How long the first Ctrl+X waits for the second.
 const CONFIRM: Duration = Duration::from_secs(2);
-/// How long the view waits for what it asked for once its person leaves it.
-const FINISH: Duration = Duration::from_secs(10);
+/// How long the view waits for the next answer once its person leaves it: a Session that has to be
+/// woken for a reply takes longest.
+const FINISH: Duration = Duration::from_secs(60);
 /// Why a Session was neither stopped nor removed when nothing says more.
 const UNCONFIRMED: &str = "session may still be running";
 
@@ -265,21 +266,40 @@ impl AgentView {
     }
 
     /// Waits until what was asked for is answered, so that no removal ends half done with the view
-    /// and no reply is lost.
-    pub(super) fn finish(&mut self, answers: &mpsc::Receiver<Answer>) {
-        let deadline = Instant::now() + FINISH;
+    /// and no reply is lost. What the view would say of it, each with its Session's short id.
+    pub(super) fn finish(&mut self, answers: &mpsc::Receiver<Answer>) -> Vec<String> {
+        self.replies.close();
+        let mut told = Vec::new();
         while self.unanswered > 0 {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match answers.recv_timeout(left) {
-                Ok(Answer::Stopped(short, failure)) => self.stop_answered(&short, failure),
-                Ok(Answer::Replied(short, failure)) => self.replied(&short, failure),
-                Ok(Answer::Removed(short, consent, removed)) => {
-                    self.removed(&short, &consent, *removed)
+            self.notice = Notice::None;
+            let short = match answers.recv_timeout(FINISH) {
+                Ok(Answer::Stopped(short, failure)) => {
+                    self.stop_answered(&short, failure);
+                    short
                 }
-                Ok(_) => {}
-                Err(_) => return,
+                Ok(Answer::Replied(short, failure)) => {
+                    let reply = self.replies.on_its_way(&short);
+                    self.replied(&short, failure);
+                    if let (Notice::Said(why), Some(reply)) = (&mut self.notice, reply) {
+                        why.push_str(&format!(" (“{}”)", plain(&reply)));
+                    }
+                    short
+                }
+                Ok(Answer::Removed(short, consent, removed)) => {
+                    self.removed(&short, &consent, *removed);
+                    short
+                }
+                Ok(_) => continue,
+                Err(_) => {
+                    told.push("The background service didn't answer".to_owned());
+                    break;
+                }
+            };
+            if let Notice::Said(what) = &self.notice {
+                told.push(format!("{short}: {what}"));
             }
         }
+        told
     }
 }
 
@@ -497,6 +517,54 @@ mod tests {
         view.update(vec![session("done", Section::Working, 2)]);
         view.update(rows());
         assert_eq!(view.removals.said(&view.rows[0]), None);
+    }
+
+    /// What was asked for as its person leaves the view is waited for, and what the view would have
+    /// said of it is told: each Session's id before it, a reply that did not get there with its
+    /// words. What succeeded with nothing to say is not.
+    #[test]
+    fn leaving_the_view_tells_what_came_of_what_was_asked() {
+        let mut view = view();
+        let (answers, answered) = mpsc::channel();
+        assert_eq!(view.finish(&answered), [""; 0]);
+        view.update(four());
+        select(&mut view, "idle");
+        view.replies_take(&Input::Key(Key::Char(' ')));
+        for short in ["idle", "done"] {
+            // The box goes with the selection.
+            select(&mut view, short);
+            view.replies_take(&Input::Paste(format!("For {short}.")));
+            assert!(matches!(view.enter(), Entered::Reply(..)));
+        }
+        view.replies_take(&Input::Key(Key::Esc));
+        select(&mut view, "ask");
+        assert_eq!(view.ctrl_x(Instant::now(), 5).len(), 1);
+        let unsent = Some("Couldn't reach the session".to_owned());
+        for answer in [
+            Answer::Replied("idle".into(), None),
+            Answer::Replied("done".into(), unsent),
+            Answer::Stopped("ask".into(), Some(UNCONFIRMED.into())),
+        ] {
+            answers.send(answer).unwrap();
+        }
+        let told = view.finish(&answered);
+        assert_eq!(
+            told,
+            [
+                "done: Couldn't reach the session (“For done.”)".to_owned(),
+                format!("ask: Couldn't stop — {UNCONFIRMED}"),
+            ]
+        );
+        assert_eq!(view.unanswered, 0);
+
+        // The threads that ask are gone: nothing more is waited for.
+        select(&mut view, "busy");
+        view.ctrl_x(Instant::now(), 6);
+        drop(answers);
+        assert_eq!(
+            view.finish(&answered),
+            ["The background service didn't answer"]
+        );
     }
 
     /// By static reading of chunk-d49htyb6.js: what is said of a Session whose end is not known.

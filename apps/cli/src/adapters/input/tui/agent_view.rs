@@ -947,7 +947,9 @@ fn show(
             );
             console.close(&[], false)?;
             let Some(short) = ran? else {
-                view.finish(&dispatches.1);
+                for told in view.finish(&dispatches.1) {
+                    cli::report(told);
+                }
                 if let Some(short) = view.ends() {
                     let job = daemon::job(&profile, short);
                     if job.is_some_and(|job| background::unstarted(&job)) {
