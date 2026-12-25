@@ -12,6 +12,7 @@ use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
@@ -291,7 +292,8 @@ pub trait Provider: Send + Sync {
         false
     }
 
-    /// An explicit count request. Providers without an endpoint use the local estimate.
+    /// An explicit count request, given up after `limit` in all, or after the adapter's own limit
+    /// without one. Providers without an endpoint use the local estimate.
     fn count_tokens(
         &self,
         _model: &str,
@@ -299,6 +301,7 @@ pub trait Provider: Send + Sync {
         _tools: &[ToolSpec],
         _key: &Credential,
         _stop: &Interrupt,
+        _limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
         Ok(None)
     }
@@ -874,24 +877,35 @@ fn fitting(
     }
 }
 
-/// Counts a tool server's result on the account that answers the Turn.
+/// How long the count of a tool server's result may take in all (chunk-apeq4vjx.js `sRn`).
+const RESULT_COUNT_LIMIT: Duration = Duration::from_secs(45);
+
+/// Counts a tool server's result on the account and the Model that answer the Turn. The Model is
+/// the one the request named: a gateway may answer under a name it does not take.
 #[derive(Clone)]
 pub struct ResultCounter {
     provider: Arc<dyn Provider>,
     credential: Credential,
+    model: String,
 }
 
 impl ResultCounter {
-    /// The tokens `blocks` take on `model`, or none when the Provider does not say.
-    pub fn count(&self, model: &str, blocks: &[ResultBlock], stop: &Interrupt) -> Option<u64> {
+    /// The tokens `blocks` take, or none when the Provider does not say within
+    /// [`RESULT_COUNT_LIMIT`].
+    pub fn count(&self, blocks: &[ResultBlock], stop: &Interrupt) -> Option<u64> {
         let blocks = blocks.iter().cloned().map(|block| match block {
             ResultBlock::Text(text) => Content::Text(text),
             ResultBlock::Image(image) => Content::Image(image),
         });
         let messages = [Message::UserBlocks(blocks.collect())];
-        let counted = self
-            .provider
-            .count_tokens(model, &messages, &[], &self.credential, stop);
+        let counted = self.provider.count_tokens(
+            &self.model,
+            &messages,
+            &[],
+            &self.credential,
+            stop,
+            Some(RESULT_COUNT_LIMIT),
+        );
         counted.ok().flatten()
     }
 }
@@ -900,12 +914,13 @@ impl Outgoing {
     /// What counts a tool server's result now: none before a Combo's first answer, and none
     /// where the Provider has no count request.
     pub fn result_counter(&self) -> Option<ResultCounter> {
-        let (provider, credential, _) = self.responding()?;
+        let (provider, credential, model) = self.responding()?;
         provider
             .counts_tokens(&credential)
             .then_some(ResultCounter {
                 provider,
                 credential,
+                model,
             })
     }
 

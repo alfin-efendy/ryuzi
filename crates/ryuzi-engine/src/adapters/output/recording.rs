@@ -3,7 +3,7 @@
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::Interrupt;
@@ -49,6 +49,8 @@ pub struct Recording {
     keys: Mutex<Vec<String>>,
     /// The text of each message a token count was asked for.
     counted: Mutex<Vec<String>>,
+    /// The Model each token count named, and the limit it was given.
+    counts: Mutex<Vec<(String, Option<Duration>)>>,
 }
 
 impl Recording {
@@ -85,6 +87,7 @@ impl Recording {
             logins: Mutex::new(Vec::new()),
             keys: Mutex::new(Vec::new()),
             counted: Mutex::new(Vec::new()),
+            counts: Mutex::default(),
         }
     }
 
@@ -164,6 +167,11 @@ impl Recording {
         self.counted.lock().unwrap().clone()
     }
 
+    /// The Model each token count named, and the limit it was given, in order.
+    pub fn counts(&self) -> Vec<(String, Option<Duration>)> {
+        self.counts.lock().unwrap().clone()
+    }
+
     fn wait(&self) {
         if let Some(gate) = self.gate.lock().unwrap().as_ref() {
             let _ = gate.recv();
@@ -190,12 +198,14 @@ impl Provider for Recording {
 
     fn count_tokens(
         &self,
-        _model: &str,
+        model: &str,
         messages: &[crate::domain::session::Message],
         _tools: &[crate::application::tools::ToolSpec],
         _key: &Credential,
         _stop: &Interrupt,
+        limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
+        self.counts.lock().unwrap().push((model.to_owned(), limit));
         let mut counted = self.counted.lock().unwrap();
         for message in messages {
             if let crate::domain::session::Message::UserBlocks(blocks) = message {
