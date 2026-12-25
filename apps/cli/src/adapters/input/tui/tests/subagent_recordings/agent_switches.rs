@@ -458,6 +458,31 @@ fn a_message_resumes_a_sub_agent_that_ended_within_its_call() {
     assert!(starting(&screen, "  ◯ ").is_empty(), "{screen:#?}");
 }
 
+/// A sub-agent whose call waits for it waits for its own background sub-agent in turn: the call
+/// hands back what it says once that one has told it its end, which nobody else is told.
+#[test]
+fn a_waiting_sub_agent_waits_for_its_own_background_sub_agent() {
+    let case = case("auto-base");
+    let below = serde_json::json!({"description": "Below", "prompt": "BELOW: report."});
+    let mut turns = vec![queued(called(&case))];
+    turns.push(vec![tool_call("toolu_nested", "Agent", below)]);
+    turns.extend([vec![], vec![], text("CHILD_REPORT"), text("CALL_DONE")]);
+    let mut provider = anthropic().turns(turns);
+    let nested = provider.hold_prompt("BELOW: report.");
+    let child = provider.hold_prompt("toolu_nested");
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, provider, within());
+    shell.enter("Delegate it.");
+    child.send(text("CHILD_WAITS")).unwrap();
+    shell.wait(|_| record.provider.requests().len() == 4);
+    nested.send(text("BELOW_REPORT")).unwrap();
+    shell.wait(|s| !s.conversation.busy() && s.conversation.agent_count() == 0);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 6);
+    let (result, error) = answer(&requests, called(&case)["id"].as_str().unwrap());
+    assert!(!error && result.contains("CHILD_REPORT"), "{result}");
+}
+
 /// What a sub-agent puts on the task list while its call waits for it is on the Session's list,
 /// which the main conversation goes on from.
 #[test]
