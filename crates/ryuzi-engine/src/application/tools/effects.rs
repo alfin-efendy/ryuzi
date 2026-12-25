@@ -243,7 +243,8 @@ pub struct ShellCommand<'a> {
 
 /// A command moved to the background, or a finished command's output as one stream
 /// in the order written (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0), its exit
-/// code, and whether it was stopped, by an interrupt or at its timeout.
+/// code, whether it was stopped, by an interrupt or at its timeout, and the file its result names
+/// for the whole output, with that file's size in bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShellRun {
     pub moved: Option<Task>,
@@ -251,6 +252,7 @@ pub struct ShellRun {
     pub code: Option<i32>,
     pub interrupted: bool,
     pub timed_out: bool,
+    pub saved: Option<(PathBuf, usize)>,
 }
 
 /// A command started in the background: its ID and the file its output goes to.

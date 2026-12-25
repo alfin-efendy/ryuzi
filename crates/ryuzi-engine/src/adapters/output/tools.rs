@@ -1204,11 +1204,11 @@ impl Effects for Local {
         }
         drain_output(chunks, |chunk| output.extend(chunk));
         Ok(ShellRun {
-            moved: None,
             output: String::from_utf8_lossy(&output).into_owned(),
             code,
             interrupted,
             timed_out,
+            ..ShellRun::default()
         })
     }
 

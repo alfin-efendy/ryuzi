@@ -157,8 +157,14 @@ impl Conversation {
                 return true;
             }
             bash::UserCommand::Ran { output, code } => {
-                set(shown_lines(&output, code));
+                set(shown_lines(&output, Some(code)));
                 bash::shell_output(&output, code)
+            }
+            bash::UserCommand::Saved(preview) => {
+                // Its tags leave an empty row at each end
+                // (shell-mode-long-output-120x40.json, screens).
+                set(shown_lines(bash::shown_preview(&preview), None));
+                bash::shell_saved(&preview)
             }
             bash::UserCommand::Failed(why) => {
                 set(vec![why.clone()]);
@@ -269,11 +275,12 @@ impl Conversation {
 const RUNNING: &str = "Running…";
 
 /// What a command printed as its result rows, as its block holds it: each line without its
-/// carriage return; after exit code 0 without the trailing line break, after another code with
-/// the empty line after it (composer-shell-mode-120x40.json, cx-bang and cx-bang-fail).
-fn shown_lines(output: &str, code: i32) -> Vec<String> {
+/// carriage return; after exit code 0 without the trailing line break, after another code, or for
+/// a preview, which has none, with the empty line after it (composer-shell-mode-120x40.json,
+/// cx-bang and cx-bang-fail).
+fn shown_lines(output: &str, code: Option<i32>) -> Vec<String> {
     let output = match code {
-        0 => output.trim_end(),
+        Some(0) => output.trim_end(),
         _ => output,
     };
     if output.is_empty() {

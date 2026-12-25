@@ -54,11 +54,9 @@ impl Effects for Ran {
             let _ = gate.recv();
         }
         Ok(ShellRun {
-            moved: None,
             output: "installed".into(),
             code: Some(0),
-            interrupted: false,
-            timed_out: false,
+            ..ShellRun::default()
         })
     }
     fn read(&mut self, _: &Path) -> io::Result<Vec<u8>> {

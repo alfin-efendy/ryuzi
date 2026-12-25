@@ -1,6 +1,6 @@
 //! The composer's shell mode on a 120x40 pseudo console (seam AS2), its prompt history file
 //! (AS4) and the requests the mock Provider logged, against the eight shell-mode fixtures
-//! (fixtures/terminal/composer-shell-*-120x40.json). The commands run in Ryuzi's own shell; where
+//! (fixtures/terminal/composer-shell-*-120x40.json) and shell-mode-long-output-120x40.json. The commands run in Ryuzi's own shell; where
 //! a fixture's command ran the comparator's Python, a shell command prints the same text, with the
 //! same line breaks.
 //!
@@ -147,7 +147,9 @@ impl Launch {
         history: Option<&str>,
         steps: impl FnOnce(&str) -> Vec<Step>,
     ) -> Launch {
-        Launch::run_core(replies, manual, settings, history, |_, mock| steps(mock))
+        Launch::run_core(replies, manual, settings, history, &[], |_, mock| {
+            steps(mock)
+        })
     }
 
     /// As [`Launch::run`], the steps made with the probe.
@@ -158,7 +160,9 @@ impl Launch {
         history: Option<&str>,
         steps: impl FnOnce(&Probe) -> Vec<Step>,
     ) -> Launch {
-        Launch::run_core(replies, manual, settings, history, |probe, _| steps(probe))
+        Launch::run_core(replies, manual, settings, history, &[], |probe, _| {
+            steps(probe)
+        })
     }
 
     fn run_core(
@@ -166,6 +170,7 @@ impl Launch {
         manual: bool,
         settings: Option<&str>,
         history: Option<&str>,
+        env: &[(&'static str, String)],
         steps: impl FnOnce(&Probe, &str) -> Vec<Step>,
     ) -> Launch {
         let probe = Probe::new();
@@ -198,16 +203,12 @@ impl Launch {
         let mut steps = steps(&probe, &mock.base_url());
         steps.extend(exit_by_ctrl_c_twice());
         let started = process::now_ms();
-        let capture = probe.launch_with(
-            &[],
-            &ws,
-            (120, 40),
-            &steps,
-            &[
-                ("ANTHROPIC_BASE_URL", mock.base_url()),
-                ("ANTHROPIC_MODEL", MODEL.into()),
-            ],
-        );
+        let mut set = vec![
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+        ];
+        set.extend_from_slice(env);
+        let capture = probe.launch_with(&[], &ws, (120, 40), &steps, &set);
         let log = mock.finish_log();
         Launch {
             started,
@@ -259,6 +260,16 @@ impl Launch {
 
     fn screen(&self, label: &str) -> &Json {
         self.capture.screen(label)
+    }
+
+    /// The file a block's preview names as the whole output, in the Session's folder for them.
+    fn saved_file(&self, block: &str) -> PathBuf {
+        let (_, rest) = block.split_once("Full output saved to: ").unwrap();
+        let path = PathBuf::from(rest.lines().next().unwrap());
+        let folder = path.parent().unwrap();
+        assert!(folder.ends_with("tool-results"), "{}", path.display());
+        assert!(path.starts_with(self.probe.profile.join("projects")));
+        path
     }
 
     /// A command opening the conversation carries the date. The next
@@ -920,6 +931,134 @@ fn a_long_output_is_drawn_and_sent_whole() {
             )
         ]
     );
+}
+
+/// The first and the last 90 characters of `text`, as the recording keeps a long one.
+fn ends(text: &str) -> (String, String) {
+    let chars: Vec<char> = text.chars().collect();
+    let end = chars.len().saturating_sub(90);
+    (
+        chars.iter().take(90).collect(),
+        chars[end..].iter().collect(),
+    )
+}
+
+/// Replays case `name` of shell-mode-long-output-120x40.json, a command that printed about
+/// 100,000 characters, with `more` steps after its reply, and compares its screen and its blocks:
+/// the launch and the case. A failure prints the ends of a block, never all of it.
+fn long_output(name: &str, more: Vec<Step>) -> (Launch, Json) {
+    let fixture = common::fixture("terminal/shell-mode-long-output-120x40.json");
+    let mut cases = fixture["cases"].array().iter();
+    let case = cases.find(|case| case["name"].str() == name).unwrap();
+    let env: Vec<_> = (case["env"].get("BASH_DEFAULT_TIMEOUT_MS"))
+        .map(|ms| ("BASH_DEFAULT_TIMEOUT_MS", ms.str().to_owned()))
+        .into_iter()
+        .collect();
+    let typed = case["typed"][1].str();
+    let run = Launch::run_core(&["WHOLE_REPLY"], false, None, None, &env, |_, _| {
+        let mut steps = vec![
+            composer(),
+            text("bang", "!"),
+            text("type-cmd", typed),
+            keys("submit", &["Enter"]),
+            wait_for("cmd", "● WHOLE_REPLY"),
+        ];
+        steps.extend(more);
+        steps
+    });
+    let expect = &case["expect"];
+    let requests = run.requests();
+    assert_eq!(requests.len(), 1);
+    let blocks = shell_blocks(&requests[0]["messages"][0]);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0], expect["inputBlock"].str());
+    let sent = &blocks[1];
+    let length = sent.chars().count();
+    match &expect["outputBlock"] {
+        Json::String(template) => {
+            assert!(length < 5_000, "{length} characters: {:?}", ends(sent));
+            let path = run.saved_file(sent);
+            let mut wanted = template.replace(
+                r"{profile}\projects\{projectKey}\{uuid}\tool-results\{id9}.txt",
+                &path.display().to_string(),
+            );
+            if wanted.contains("{note}") {
+                let (_, note) = sent.split_once("\n...\n").unwrap();
+                let note = note.lines().next().unwrap();
+                assert!(
+                    note.contains("Ryuzi") && note.contains("backslash"),
+                    "Ryuzi's own sentence: {note:?}"
+                );
+                wanted = wanted.replace("{note}", note);
+            }
+            assert_eq!(*sent, wanted);
+            let saved = fs::read_to_string(path).unwrap();
+            let recorded = &expect["savedFile"];
+            assert_eq!(saved.len() as i64, recorded["characters"].integer() as i64);
+            assert!(saved.starts_with(recorded["startsWith"].str()));
+            assert!(saved.ends_with(recorded["endsWith"].str()));
+        }
+        recorded => {
+            let (first, last) = ends(sent);
+            let wanted = recorded["characters"].integer() as usize;
+            assert_eq!(length, wanted, "{first:?}");
+            assert_eq!(first, recorded["startsWith"].str());
+            assert_eq!(last, recorded["endsWith"].str());
+        }
+    }
+    check_rows(run.screen("cmd"), &expect["screens"]["cmd"], &same, name);
+    (run, case.clone())
+}
+
+/// shell-mode-long-output-120x40.json, shell-end: a command that succeeded sends the preview a
+/// Bash call gets, over the saved file with everything; its rows and Ctrl+O show that preview
+/// without its tags.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_very_long_output_is_saved_and_previewed() {
+    let mut more = vec![keys("detail", &["Ctrl+O"]), keys("back", &["Ctrl+O"])];
+    more.extend(["up", "up-2", "up-3", "up-4"].map(|label| keys(label, &["PageUp"])));
+    let (run, case) = long_output("shell-end", more);
+    let screens = &case["expect"]["screens"];
+    check_rows(run.screen("detail"), &screens["detail"], &same, "detail");
+    // The path wraps by its length, so the rows after it are found, not counted.
+    let rows: Vec<String> = (0..36).map(|at| row(run.screen("up-4"), at)).collect();
+    let recorded = &screens["up-4"];
+    let at = |text: &str| {
+        let found = rows.iter().position(|row| row.starts_with(text));
+        found.unwrap_or_else(|| panic!("no {text:?} in {rows:#?}"))
+    };
+    let command = at(recorded["6"].str());
+    assert_eq!(rows[command + 1].trim_end(), recorded["7"].str());
+    let saved = recorded["8"].str().split('{').next().unwrap();
+    assert_eq!(at(saved), command + 2);
+    let preview = at(recorded["12"].str());
+    assert_eq!(rows[preview - 1], "");
+    assert_eq!(rows[preview + 1], recorded["13"].str());
+}
+
+/// shell-mode-long-output-120x40.json, shell-marks: the preview goes to the Model unescaped, so
+/// backslashes break its angle brackets, and a sentence says that they were added.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_very_long_outputs_preview_marks_its_angle_brackets() {
+    long_output("shell-marks", Vec::new());
+}
+
+/// shell-mode-long-output-120x40.json, shell-fail: a command that failed sends the first 30,000
+/// characters it printed.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_very_long_output_of_a_failed_command_stops_at_the_limit() {
+    long_output("shell-fail", Vec::new());
+}
+
+/// shell-mode-long-output-120x40.json, shell-stop: so does one stopped at its timeout, after the
+/// line that says so.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_very_long_output_of_a_stopped_command_follows_the_timeouts_line() {
+    long_output("shell-stop", Vec::new());
 }
 
 /// composer-shell-completion-120x40.json: with no shell command in the history Tab changes

@@ -521,11 +521,9 @@ fn post_input(
     } else {
         input["hook_event_name"] = json!("PostToolUse");
         input["tool_response"] = match result {
-            Completion::Bash(run) => json!({
-                "stdout":run.output.trim_end_matches(['\n','\r']), "stderr":"",
-                "interrupted":run.interrupted, "isImage":false,
-                "noOutputExpected":bash::no_output_expected(call.text("command").unwrap_or_default())
-            }),
+            Completion::Bash(run) => {
+                bash::ran_record(call.text("command").unwrap_or_default(), run)
+            }
             Completion::Background(started) => started.clone(),
             Completion::Text {
                 content,
