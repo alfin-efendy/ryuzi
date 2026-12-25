@@ -524,7 +524,7 @@ fn transcript(
                 if let Some((from, _)) = &mut turn {
                     *from = (*from).max(start) - start + super::rewind::COMPACTED_HEAD;
                 }
-            } else if !ends_a_round(&records[..at]) {
+            } else if agent.is_some() || !ends_a_round(&records[..at]) {
                 entries.push(Entry::Summary(summary.clone()));
             }
         }
@@ -3649,7 +3649,7 @@ mod tests {
             ended(),
         ];
         let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-        let shown = |classic| {
+        let shown = |classic, agent| {
             let points = &mut Vec::new();
             transcript(
                 &records,
@@ -3658,10 +3658,10 @@ mod tests {
                 &recorder,
                 points,
                 classic,
-                None,
+                agent,
             )
         };
-        let rows = shown(true);
+        let rows = shown(true, None);
         let compacted = Entry::Compacted {
             path: None,
             command: None,
@@ -3672,8 +3672,20 @@ mod tests {
                 if !matches!(round, Entry::Submitted { .. })),
             "{rows:#?}"
         );
-        // The preview and a sub-agent's transcript keep every entry.
-        assert!(matches!(&shown(false)[0], Entry::Submitted { .. }));
+        // Fullscreen draws every Turn and nothing for the compaction, as the live screen did. A
+        // sub-agent's transcript keeps its summary.
+        let summaries = |rows: Vec<Entry>| {
+            assert!(matches!(&rows[0], Entry::Submitted { .. }), "{rows:#?}");
+            let summary = |entry: &&Entry| matches!(entry, Entry::Summary(_));
+            rows.iter().filter(summary).count()
+        };
+        let agent = subagent_view::Run {
+            mate: false,
+            changes: &Default::default(),
+            pending: None,
+        };
+        assert_eq!(summaries(shown(false, None)), 0);
+        assert_eq!(summaries(shown(false, Some(agent))), 1);
     }
 
     #[test]
