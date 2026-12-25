@@ -7,7 +7,6 @@
 use super::super::printable;
 use super::super::view::Laid;
 use super::running::{wrapped, Call};
-use super::teammates::Stopped;
 use super::*;
 use crate::application::driver::launcher::Transcript;
 use crate::application::session::{MessageDetail, Unsaved};
@@ -270,9 +269,7 @@ impl Conversation {
         // The stop ends the conversation as it ends a Turn, under a call it cut within that
         // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1). The view of a teammate
         // stopped at work, which no recording has, ends the same way.
-        let mates = &self.agents.mates;
-        let stopped = self.agents.stopped_at(id).is_some()
-            || mates.stopped.get(id).is_some_and(Stopped::at_work);
+        let stopped = self.agents.stopped_at(id).is_some();
         let told = match entries.last() {
             Some(Entry::Rows(rows)) => rows.last().is_some_and(|row| row.ends_with(INTERRUPTION)),
             _ => false,

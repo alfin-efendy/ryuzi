@@ -8,41 +8,20 @@ use crate::application::tools::team::{self, Team, Teammate};
 use std::cell::Cell;
 use std::collections::HashMap;
 
-/// How long a stopped teammate's row stays (t-kill: there 1.5 s after the stop, gone by 5 s).
-const STOPPED_ROW: Duration = Duration::from_secs(3);
+/// How long the row of a teammate stopped at work stays (teammate-view-tools-120x40.json,
+/// mate-work-other-x-run-1).
+pub(super) const STOPPED_ROW: Duration = Duration::from_secs(3);
 /// How long the notice of started teammates shows (chunk-7efwbsvy.js, `teammate-spawn`): it
 /// waits behind every other notice, and its time begins when it is first drawn (t-life, where it
 /// shows at `noted`, after the effort notice).
 const NOTICE: Duration = Duration::from_secs(5);
 
-/// A teammate stopped here, as its row tells it.
+/// A teammate stopped here while it was at work, as its row tells it.
 pub(super) struct Stopped {
-    at: Instant,
-    idle: bool,
     /// How long its last Turn had run.
-    elapsed: Duration,
-}
-
-impl Stopped {
-    pub(super) fn now(member: &Teammate) -> Stopped {
-        Stopped {
-            at: Instant::now(),
-            idle: member.idle,
-            elapsed: member.turn_started.elapsed(),
-        }
-    }
-
-    /// Whether the stop cut a Turn.
-    pub(super) fn at_work(&self) -> bool {
-        !self.idle
-    }
-
-    pub(super) fn word(&self) -> String {
-        match self.idle {
-            true => "stopped".to_owned(),
-            false => format!("stopped \u{b7} {}", duration(self.elapsed)),
-        }
-    }
+    pub(super) elapsed: Duration,
+    /// When its row goes by itself.
+    pub(super) until: Instant,
 }
 
 /// The Session's teammates as the shell last saw them.
@@ -58,7 +37,7 @@ pub(super) struct Mates {
     shown_since: Cell<Option<Instant>>,
     /// What each teammate with a row said and did so far, for its view, by agent ID.
     pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
-    /// The teammates stopped here whose rows stay for a moment, by agent ID.
+    /// The teammates stopped at work whose rows stay for a moment, by agent ID.
     pub(super) stopped: HashMap<String, Stopped>,
     /// When the first Turn began whose completion row waits for the roster to empty.
     pub(super) worked_since: Option<Instant>,
@@ -87,7 +66,7 @@ impl Mates {
             self.shown_since.set(None);
         }
         let stopped = self.stopped.len();
-        (self.stopped).retain(|_, row| now.saturating_duration_since(row.at) < STOPPED_ROW);
+        self.stopped.retain(|_, row| now < row.until);
         if members == self.shown && stopped == self.stopped.len() {
             return false;
         }
@@ -171,7 +150,7 @@ impl Mates {
     /// When the screen next changes on its own for the teammates.
     pub(super) fn deadline(&self, now: Instant) -> Option<Instant> {
         let notice = self.shown_since.get().map(|since| since + NOTICE);
-        let stopped = self.stopped.values().map(|row| row.at + STOPPED_ROW);
+        let stopped = self.stopped.values().map(|row| row.until);
         notice
             .into_iter()
             .chain(stopped)

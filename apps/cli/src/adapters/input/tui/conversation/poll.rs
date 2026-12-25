@@ -59,7 +59,7 @@ impl Conversation {
         if let Some(Panel::Powerup(panel)) = &mut self.panel {
             panel.advance(now);
         }
-        took |= self.poll_agents(transcript);
+        took |= self.poll_agents(now, transcript);
         took |= self.workflows.refresh(now, transcript);
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();

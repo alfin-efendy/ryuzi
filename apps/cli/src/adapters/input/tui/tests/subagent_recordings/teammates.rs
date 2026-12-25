@@ -87,6 +87,33 @@ fn x_twice_on_a_teammate_leaves_the_next_one_running() {
     );
 }
 
+/// F12 R62: `x` on the row of a teammate that waits for mail takes the row away at once
+/// (mate-idle-x-run-1).
+#[test]
+fn x_on_an_idle_teammate_takes_its_row_away() {
+    let run = RowEnds::mate("mate-idle-x-run-1");
+    let turns = vec![run.main(0), run.main(1), vec![], vec![], run.main(2)];
+    let mut provider = row_provider(1200, turns);
+    for (index, prompt) in [MATE_TASK, "toolu_m1"].into_iter().enumerate() {
+        let reply = provider.hold_prompt(prompt);
+        reply.send(run.child("MATE_ALPHA", index)).unwrap();
+    }
+    let mut boot = Boot::default();
+    let (mut shell, record, _open) = row_shell_with(&mut boot, provider, true);
+    let note = Path::new(r"D:\p\ws\note.txt");
+    put_file(&record.files, note, b"alpha\nbeta\n");
+    shell.enter("Start the work.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "alpha", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    shell.tick(Instant::now());
+    let screen = shell.screen();
+    run.compare(&screen, "stopped", &[36, 37, 38]);
+    assert!(screen[39].starts_with("  ⏸ manual mode on"), "{screen:#?}");
+}
+
 /// Rows that come and go above the pointer leave it on its teammate: x must not stop another
 /// one. The lead stops the teammate before it, then launches a sub-agent, which is listed first.
 #[test]
@@ -443,6 +470,83 @@ fn the_classic_renderer_draws_a_teammates_view_under_what_names_it() {
         ],
         "{rows:#?}"
     );
+}
+
+/// The shell of `run` with the view of its teammate alpha open, which waits for mail, and under it
+/// the teammate beta: `at_work`, its second request unanswered, or waiting too.
+fn view_beside_beta<'a>(
+    boot: &'a mut Boot,
+    run: &RowEnds,
+    at_work: bool,
+) -> (Shell<'a>, Vec<Sender<Vec<Content>>>) {
+    let beta = MATE_TASK.replace("Alpha", "Beta").replace("ALPHA", "BETA");
+    let mut asked = vec![
+        (MATE_TASK, "MATE_ALPHA", 0),
+        (&beta, "MATE_BETA", 0),
+        ("toolu_b1", "MATE_BETA", 1),
+    ];
+    if !at_work {
+        asked.push(("toolu_a1", "MATE_ALPHA", 1));
+    }
+    let mut turns = vec![run.main(0), run.main(1)];
+    turns.extend(vec![vec![]; asked.len()]);
+    turns.extend((2..=4).map(|index| run.main(index)));
+    let mut provider = row_provider(1200, turns);
+    let mut replies = Vec::new();
+    for (prompt, mate, index) in asked {
+        let reply = provider.hold_prompt(prompt);
+        if !at_work || prompt != "toolu_b1" {
+            reply.send(run.child(mate, index)).unwrap();
+        }
+        replies.push(reply);
+    }
+    let (mut shell, record, _open) = row_shell_with(boot, provider, true);
+    let note = Path::new(r"D:\p\ws\note.txt");
+    put_file(&record.files, note, b"alpha\nbeta\n");
+    shell.enter("Start the work.");
+    let ends = ["idle", if at_work { "tokens" } else { "idle" }];
+    shell.wait(|s| {
+        let rows = agents(s);
+        let ended = (rows.iter().zip(ends)).filter(|(row, end)| row.ends_with(end));
+        !s.conversation.busy() && ended.count() == 2
+    });
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    (shell, replies)
+}
+
+/// F12 R62: with a teammate's view open, `x` stops the other teammate the pointer is on. The row
+/// of one at work stays for three seconds, with its tokens (mate-work-other-x-run-1), that of one
+/// that waits goes at once (mate-view-other-x-run-1). The pointer is on `main` then, where `x` is
+/// a letter for the composer.
+#[test]
+fn a_teammates_view_leaves_x_to_the_row_of_another_teammate() {
+    for (label, at_work) in [
+        ("mate-work-other-x-run-1", true),
+        ("mate-view-other-x-run-1", false),
+    ] {
+        let run = RowEnds::mate(label);
+        let mut boot = Boot::default();
+        let (mut shell, _replies) = view_beside_beta(&mut boot, &run, at_work);
+        run.compare(&shell.screen(), "view", &[1, 33, 37, 38, 39]);
+        shell.key(Key::Down);
+        run.compare(&shell.screen(), "beta", &[1, 33, 37, 38, 39]);
+        shell.key(Key::Char('x'));
+        let gone = [1, 34, 36, 38, 39];
+        if at_work {
+            run.compare(&shell.screen(), "beta-x", &[1, 33, 35, 37, 38, 39]);
+            assert!(shell.tick(Instant::now() + Duration::from_secs(3)));
+            run.compare(&shell.screen(), "beta-x-2s", &gone);
+        } else {
+            run.compare(&shell.screen(), "beta-x", &gone);
+        }
+        shell.key(Key::Char('x'));
+        if !at_work {
+            run.compare(&shell.screen(), "again-x", &gone);
+        }
+        assert_eq!(shell.composer.draft().text(), "x", "{label}");
+    }
 }
 
 /// What the shell keeps for the view of a teammate goes with its row: it stays while the teammate

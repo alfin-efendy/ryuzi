@@ -2,7 +2,7 @@ use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, Input};
 use super::subagent_view::{row_count, Said, Viewed, Watched};
-use super::teammates::{Mates, Stopped};
+use super::teammates::{Mates, Stopped, STOPPED_ROW};
 use super::*;
 use crate::adapters::input::print;
 use crate::adapters::output::workflow::records;
@@ -85,8 +85,8 @@ impl Conversation {
     /// Takes the roster's changes up: the rows, a stopped row whose time is up, and the
     /// completion row that waited for the last teammate to go
     /// (team-in-process-120x40.json, t-kill and t-stop).
-    fn poll_mates(&mut self, transcript: &mut Vec<Entry>) -> bool {
-        let mut changed = self.agents.refresh_mates(Instant::now());
+    fn poll_mates(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+        let mut changed = self.agents.refresh_mates(now);
         // A running Turn's own stop draws the row under its call ([`Self::poll`]).
         if self.running.is_none() {
             if let Some(row) = self.agents.mates.completion(&self.preferences) {
@@ -374,14 +374,22 @@ pub(super) fn still_running(shells: usize, calls: usize) -> Option<String> {
 }
 
 impl Agents {
-    /// Stops the teammate `id`, whose row stays for a moment as stopped.
+    /// Stops the teammate `id`. The row of one at work stays for a moment as stopped, that of one
+    /// that waits goes at once (teammate-view-tools-120x40.json, mate-work-other-x-run-1 and
+    /// mate-idle-x-run-1).
     fn stop_mate(&mut self, id: &str) {
         let Some(member) = self.mates.team.stop(id) else {
             return;
         };
-        let stopped = Stopped::now(&member);
-        self.mates.stopped.insert(member.id, stopped);
-        self.refresh_mates(Instant::now());
+        let now = Instant::now();
+        if !member.idle {
+            let stopped = Stopped {
+                elapsed: member.turn_started.elapsed(),
+                until: now + STOPPED_ROW,
+            };
+            self.mates.stopped.insert(member.id, stopped);
+        }
+        self.refresh_mates(now);
     }
 
     /// Reads the roster again, with the pointer kept on its row: whether the screen changes. A
@@ -396,7 +404,7 @@ impl Agents {
         let changed = self.mates.refresh(now);
         let Mates { rows, said, .. } = &mut self.mates;
         said.retain(|id, _| rows.iter().any(|row| row.task.id == *id));
-        self.point(on);
+        self.point_or_main(on);
         if viewing.is_some_and(|id| !self.mates.lists(&id)) {
             self.view = None;
             if self.pointed().is_none() {
@@ -422,6 +430,16 @@ impl Agents {
             let at = self.visible().position(|task| task.task.id == id);
             self.focus = at.map(|at| at + 1);
         }
+    }
+
+    /// As [`Self::point`], but on `main` once the row went by itself, and nowhere with no row left
+    /// (teammate-view-tools-120x40.json, mate-work-other-x-run-1 and mate-idle-x-run-1).
+    fn point_or_main(&mut self, on: Option<String>) {
+        if on.is_some() {
+            self.point(on);
+            self.focus = self.focus.or(Some(0));
+        }
+        self.focus = self.focus.filter(|_| self.listed() > 0);
     }
 }
 
@@ -693,10 +711,11 @@ impl Agents {
             || !self.mates.stopped.is_empty()
     }
 
-    /// How long the stopped sub-agent `id` had run at its stop.
+    /// How long the stopped agent `id` had run at its stop, a teammate in its last Turn.
     pub(super) fn stopped_at(&self, id: &str) -> Option<Duration> {
         let row = self.stopped.iter().find(|(row, _)| row.task.id == id);
-        row.map(|(_, elapsed)| *elapsed)
+        let mate = self.mates.stopped.get(id).map(|mate| mate.elapsed);
+        row.map(|(_, elapsed)| *elapsed).or(mate)
     }
 
     /// Stops the running sub-agent `agent` for the person, whose row stays as a stopped one: the
@@ -763,11 +782,9 @@ impl Agents {
             return String::new();
         };
         let mate = self.mates.member(&task.task.id);
-        let stopped_mate = self.mates.stopped.get(&task.task.id);
         // The tokens of its last reply, whether it runs or has ended.
         let count = (self.said_by(&task.task.id)).and_then(|said| said.count());
         match &agent.end {
-            _ if stopped_mate.is_some() => stopped_mate.map_or_else(String::new, Stopped::word),
             // A teammate between Turns. The time of one at work is its Turn's
             // (team-in-process-120x40.json, t-life `again`).
             _ if mate.is_some_and(|mate| mate.idle) => "idle".to_owned(),
@@ -818,7 +835,6 @@ impl Agents {
                 if self.selected().is_some_and(|task| {
                     self.failed_elapsed.contains_key(&task.task.id)
                         || self.stopped_at(&task.task.id).is_some()
-                        || self.mates.stopped.contains_key(&task.task.id)
                 }) =>
             {
                 "  enter to view · x to clear".into()
@@ -875,10 +891,8 @@ impl Agents {
             // (subagent-row-ends-120x40.json, resume-named-run-1 and named-ended-run-1).
             let named = agent.name.as_ref();
             let mut kind = web_permission_text(named.unwrap_or(&agent.kind), false).into_owned();
-            let mate = self.mates.member(&task.task.id);
-            let stopped_mate = self.mates.stopped.get(&task.task.id);
             // Teammates' names are padded to the widest (team-in-process-120x40.json, t-names).
-            if mate.is_some() || stopped_mate.is_some() {
+            if self.mates.lists(&task.task.id) {
                 let pad = self.mates.name_width().saturating_sub(wrap::cells(&kind));
                 kind.push_str(&" ".repeat(pad));
             }
@@ -1511,9 +1525,9 @@ impl Conversation {
         true
     }
 
-    pub(super) fn poll_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn poll_agents(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         // The pointer stays on a teammate, whichever other row comes or goes.
-        let mates = self.poll_mates(transcript);
+        let mates = self.poll_mates(now, transcript);
         let on = self.agents.pointed();
         let mut changed = false;
         if let Some((shared, _)) = self
