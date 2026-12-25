@@ -6,7 +6,7 @@ use crate::application::tools::cron::Job;
 const PROMPT: &str = "Say the fire word.";
 
 /// A one-shot job of the Session due at `next`, in milliseconds since the Unix epoch.
-fn job(prompt: &str, next: f64) -> Job {
+pub(super) fn job(prompt: &str, next: f64) -> Job {
     Job {
         wake_up: None,
         id: "0123abcd".into(),
@@ -21,7 +21,7 @@ fn job(prompt: &str, next: f64) -> Job {
     }
 }
 
-fn plant(record: &ToolRecord, job: Job) {
+pub(super) fn plant(record: &ToolRecord, job: Job) {
     crate::application::tools::judged(&record.judgement).plant_job(job);
 }
 

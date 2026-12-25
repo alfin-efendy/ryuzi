@@ -2,6 +2,7 @@
 //! (fixtures/background/worktree-shell-120x40.json; F12 R58), with a worktree the in-memory
 //! effects make. apps/cli/tests/terminal_exit.rs runs the shell with git.
 use super::super::worktree_exit::{Dialog, Parting};
+use super::scheduled::{job, plant};
 use super::*;
 use crate::domain::worktree::leaving::{Head, Question, Seen, Standing};
 use serde_json::Value;
@@ -681,6 +682,18 @@ fn a_picked_session_leaves_the_worktree_of_the_one_before_it() {
     }
 }
 
+/// The journal of a Session that worked in a worktree and is in none now, and the environment
+/// update that its next prompt carries (cut-gone).
+fn left_the_worktree() -> (Reopened, Message) {
+    let told = worktree_rules::moved_in(Path::new(TREE), Path::new(WORKSPACE), true);
+    let reopened = Reopened {
+        history: vec![user("Work in a worktree."), Message::System(told)],
+        ..Default::default()
+    };
+    let update = worktree_rules::moved_out(Path::new(WORKSPACE), Path::new(TREE));
+    (reopened, Message::System(update))
+}
+
 /// A resumed Session's next prompt tells where it works now (cut-gone). Esc before the reply gives
 /// that prompt back, and Enter sends the same request again, as it does without the update
 /// (tests/fixtures/terminal/esc-before-first-event-120x40.json).
@@ -690,11 +703,7 @@ fn a_prompt_taken_back_leaves_the_move_to_the_next_one() {
     let (provider, release) = anthropic().gated(&["Done"]);
     let (mut shell, record) = shell_answered_by(&mut boot, provider);
     let scratch = Scratch::new("move-taken-back");
-    let told = worktree_rules::moved_in(Path::new(TREE), Path::new(WORKSPACE), true);
-    let reopened = Reopened {
-        history: vec![user("Work in a worktree."), Message::System(told)],
-        ..Default::default()
-    };
+    let (reopened, update) = left_the_worktree();
     (shell.conversation).open_journal(cleared_journal(&scratch), &reopened);
     shell.enter("Go on.");
     shell.wait(|_| record.provider.requests().len() == 1);
@@ -704,10 +713,39 @@ fn a_prompt_taken_back_leaves_the_move_to_the_next_one() {
     shell.key(Key::Enter);
     shell.wait(|shell| !shell.conversation.busy());
     let requests = record.provider.requests();
-    let out = worktree_rules::moved_out(Path::new(WORKSPACE), Path::new(TREE));
-    let sent = [user("Go on."), Message::System(out)];
+    let sent = [user("Go on."), update];
     assert!(requests[0].messages.ends_with(&sent), "{requests:#?}");
     assert_eq!(requests[1].messages, requests[0].messages);
+}
+
+/// The first Turn has told it, and the journal keeps that, also when its request fails or a due
+/// job began it: no later prompt tells it again.
+#[test]
+fn a_failed_prompt_and_a_due_job_have_told_the_move() {
+    for due in [false, true] {
+        let mut boot = Boot::default();
+        let mut provider = anthropic().turns(vec![text("Done."); 2]);
+        provider.fail_prompt("First.", super::answered(400, "failed"));
+        let (mut shell, record) = shell_answered_by(&mut boot, provider);
+        let scratch = Scratch::new("move-told-once");
+        let (reopened, update) = left_the_worktree();
+        (shell.conversation).open_journal(cleared_journal(&scratch), &reopened);
+        if due {
+            plant(&record, job("Check.", 0.0));
+        } else {
+            shell.enter("First.");
+        }
+        shell.wait(|shell| record.provider.requests().len() == 1 && !shell.conversation.busy());
+        shell.prompt("Go on.");
+        let requests = record.provider.requests();
+        let told = |request: &Request| {
+            let told = request.messages.iter().filter(|told| **told == update);
+            told.count()
+        };
+        assert_eq!(requests.iter().map(told).collect::<Vec<_>>(), [1, 1]);
+        let journal = std::fs::read_to_string(scratch.0.join("new.jsonl")).unwrap();
+        assert_eq!(journal.matches("is not a git worktree now").count(), 1);
+    }
 }
 
 /// The printed command names a worktree only when `-w` takes its name (chunk-w5hzhzjk.js, static
