@@ -689,7 +689,10 @@ fn mcp_http_image_result_print() {
         .find(|case| case["name"] == "f")
         .unwrap()
         .clone();
-    let (tool, id) = (case["tool"].as_str().unwrap(), case["toolUseId"].as_str().unwrap());
+    let (tool, id) = (
+        case["tool"].as_str().unwrap(),
+        case["toolUseId"].as_str().unwrap(),
+    );
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = {
@@ -697,9 +700,17 @@ fn mcp_http_image_result_print() {
         std::thread::spawn(move || {
             let wire: Value = serde_json::from_str(LIFECYCLE).unwrap();
             let mut peer = accept_peer(&listener);
-            for (i, exchange) in wire["wire"]["exchanges"].as_array().unwrap().iter().enumerate() {
+            for (i, exchange) in wire["wire"]["exchanges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+            {
                 let (head, body) = read_request(&mut peer);
-                let mut headers = vec![format!("{} HTTP/1.1", exchange["request"].as_str().unwrap())];
+                let mut headers = vec![format!(
+                    "{} HTTP/1.1",
+                    exchange["request"].as_str().unwrap()
+                )];
                 for line in exchange["headers"].as_array().unwrap() {
                     let line = line.as_str().unwrap();
                     headers.push(match line.split_once(':').unwrap().0 {
@@ -718,13 +729,19 @@ fn mcp_http_image_result_print() {
                     }
                     2 => ("202 Accepted", String::new()),
                     3 => ("405 Method Not Allowed", String::new()),
-                    4 => ("200 OK", reply(json!({"jsonrpc":"2.0","id":1,"result":{"tools":[
+                    4 => (
+                        "200 OK",
+                        reply(json!({"jsonrpc":"2.0","id":1,"result":{"tools":[
                         {"name":tool,"description":"Return a result.",
-                         "inputSchema":{"type":"object","properties":{}}}]}}))),
+                         "inputSchema":{"type":"object","properties":{}}}]}})),
+                    ),
                     5 => {
                         let call: Value = serde_json::from_str(&body).unwrap();
                         assert_eq!(call["params"]["name"], tool);
-                        ("200 OK", reply(json!({"jsonrpc":"2.0","id":2,"result":case["peerResult"]})))
+                        (
+                            "200 OK",
+                            reply(json!({"jsonrpc":"2.0","id":2,"result":case["peerResult"]})),
+                        )
                     }
                     _ => unreachable!(),
                 };
@@ -749,17 +766,32 @@ fn mcp_http_image_result_print() {
         .iter()
         .find(|b| b["tool_use_id"] == id)
         .unwrap();
-    let blocks = sent["content"].as_array().unwrap_or_else(|| panic!("{sent}"));
-    let recorded = case["expect"]["secondRequestToolResult"]["content"].as_array().unwrap();
+    let blocks = sent["content"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{sent}"));
+    let recorded = case["expect"]["secondRequestToolResult"]["content"]
+        .as_array()
+        .unwrap();
     assert_eq!(blocks.len(), recorded.len(), "{sent}");
     assert_eq!(blocks[0], recorded[0]);
     assert_eq!(blocks[2], recorded[2]);
     let note = blocks[1]["text"].as_str().unwrap();
-    let path = note.strip_prefix("[Image: source: ").and_then(|rest| rest.strip_suffix(']')).unwrap();
-    assert!(path.contains("mcp-probe-blob-") && path.ends_with(".png"), "{note}");
+    let path = note
+        .strip_prefix("[Image: source: ")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap();
+    assert!(
+        path.contains("mcp-probe-blob-") && path.ends_with(".png"),
+        "{note}"
+    );
     // The picture sent is the one the server sent, which is small enough to go as it is.
-    assert_eq!(blocks[0]["source"]["data"], case["peerResult"]["content"][0]["data"]);
-    assert!(STANDARD.decode(blocks[0]["source"]["data"].as_str().unwrap()).is_ok());
+    assert_eq!(
+        blocks[0]["source"]["data"],
+        case["peerResult"]["content"][0]["data"]
+    );
+    assert!(STANDARD
+        .decode(blocks[0]["source"]["data"].as_str().unwrap())
+        .is_ok());
 }
 
 fn headers(index: usize) {

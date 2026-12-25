@@ -1087,8 +1087,12 @@ mod tests {
                 ResultBlock::Text("[Image: source: two.png]".into()),
             ],
             image: Some(image("AAA")),
-            ..ToolResult::ran("call_1", "[Image: source: one.png]
-BETWEEN", None)
+            ..ToolResult::ran(
+                "call_1",
+                "[Image: source: one.png]
+BETWEEN",
+                None,
+            )
         };
         let call = ToolUse {
             id: "call_1".into(),

@@ -117,7 +117,11 @@ impl ToolResult {
             ResultBlock::Image(image) => Some(image),
             ResultBlock::Text(_) => None,
         });
-        let single = self.blocks.is_empty().then_some(self.image.as_ref()).flatten();
+        let single = self
+            .blocks
+            .is_empty()
+            .then_some(self.image.as_ref())
+            .flatten();
         blocks.chain(single)
     }
 

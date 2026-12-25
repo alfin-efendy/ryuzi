@@ -1742,7 +1742,13 @@ fn blocks_run(case: &Value) -> ToolRun {
         "name":format!("mcp__probe__{tool}"),"input":{}});
     let mut replay = case.clone();
     replay["argv"] = case["argv"].clone();
-    replay_stdio(&replay, "probe", &script, std::slice::from_ref(&call), "Done.")
+    replay_stdio(
+        &replay,
+        "probe",
+        &script,
+        std::slice::from_ref(&call),
+        "Done.",
+    )
 }
 
 /// What the Model got for the call of `case`: the tool result of the last request.
@@ -1810,14 +1816,20 @@ fn blocks_match(name: &str) {
         .filter(|b| b["type"] == "image")
         .collect();
     for ((path, saved), picture) in files.iter().zip(saved).zip(pictures) {
-        assert_eq!(path.extension().unwrap(), saved["extension"].as_str().unwrap());
+        assert_eq!(
+            path.extension().unwrap(),
+            saved["extension"].as_str().unwrap()
+        );
         assert_eq!(
             fs::read(path).unwrap(),
             STANDARD.decode(picture["data"].as_str().unwrap()).unwrap(),
             "{name}"
         );
     }
-    assert_eq!(files.iter().collect::<std::collections::HashSet<_>>().len(), files.len());
+    assert_eq!(
+        files.iter().collect::<std::collections::HashSet<_>>().len(),
+        files.len()
+    );
 }
 
 #[test]
@@ -1843,7 +1855,8 @@ fn mcp_image_result_a_text_then_each_format() {
 }
 
 #[test]
-fn mcp_image_result_error_keeps_its_text_and_drops_its_picture() {    let case = blocks_case("e");
+fn mcp_image_result_error_keeps_its_text_and_drops_its_picture() {
+    let case = blocks_case("e");
     let run = blocks_run(&case);
     let sent = blocks_sent(&run, &case);
     // The text alone as one string, an error: the picture is not sent (the tool was not loaded

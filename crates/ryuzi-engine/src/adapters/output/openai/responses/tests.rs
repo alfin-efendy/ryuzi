@@ -3275,7 +3275,7 @@ fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
             content: "done".into(),
             text_block: false,
             image: None,
-        blocks: Vec::new(),
+            blocks: Vec::new(),
             outcome: crate::domain::action::Outcome::Ran(Some(true)),
         })]),
     ];

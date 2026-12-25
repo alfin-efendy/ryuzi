@@ -578,10 +578,9 @@ fn replace(messages: &mut [Message], mut with: impl FnMut(&Image) -> Option<Stri
                     }
                     // `image` is the first picture of the blocks, and none once it is replaced.
                     if result.image.as_ref().is_some_and(|first| {
-                        !result
-                            .blocks
-                            .iter()
-                            .any(|block| matches!(block, ResultBlock::Image(image) if image == first))
+                        !result.blocks.iter().any(
+                            |block| matches!(block, ResultBlock::Image(image) if image == first),
+                        )
                     }) {
                         result.image = None;
                     }
@@ -1045,7 +1044,11 @@ mod tests {
                 ResultBlock::Text("[Image: source: two.png]".into()),
             ],
             image: Some(first.clone()),
-            ..ToolResult::ran("mcp", "[Image: source: one.png]\n[Image: source: two.png]", None)
+            ..ToolResult::ran(
+                "mcp",
+                "[Image: source: one.png]\n[Image: source: two.png]",
+                None,
+            )
         };
         let blocks_of = |messages: &[Message]| match &messages[0] {
             Message::UserBlocks(blocks) => match &blocks[0] {

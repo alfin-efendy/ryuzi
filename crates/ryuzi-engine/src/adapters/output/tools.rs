@@ -2858,15 +2858,24 @@ mod tests {
             let name = path.file_stem().unwrap().to_str().unwrap();
             let rest = name.strip_prefix("mcp-probe-blob-").expect(name);
             let (stamp, suffix) = rest.split_once('-').expect(name);
-            assert!(stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()), "{name}");
+            assert!(
+                stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()),
+                "{name}"
+            );
             assert!(
                 suffix.len() == 6
-                    && suffix.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+                    && suffix
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
                 "{name}"
             );
             suffixes.insert(suffix.to_owned());
         }
-        assert!(suffixes.len() > 150, "{} different suffixes in 200 saves", suffixes.len());
+        assert!(
+            suffixes.len() > 150,
+            "{} different suffixes in 200 saves",
+            suffixes.len()
+        );
     }
 
     #[test]

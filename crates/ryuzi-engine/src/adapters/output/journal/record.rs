@@ -397,7 +397,9 @@ pub(super) fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                             .iter()
                             .map(|block| {
                                 Some(match block.get("type")?.as_str()? {
-                                    "text" => ResultBlock::Text(block.get("text")?.as_str()?.to_owned()),
+                                    "text" => {
+                                        ResultBlock::Text(block.get("text")?.as_str()?.to_owned())
+                                    }
                                     "image" => ResultBlock::Image(Image {
                                         media_type: block.get("media_type")?.as_str()?.to_owned(),
                                         data: block.get("data")?.as_str()?.to_owned(),
@@ -724,7 +726,9 @@ mod tests {
                 name: "mcp__probe__two_shots".into(),
                 input: Map::new(),
             })])),
-            Record::Message(Message::UserBlocks(vec![Content::ToolResult(result.clone())])),
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+                result.clone(),
+            )])),
         ];
         let mut writer = writer(&scratch);
         for record in &written {
