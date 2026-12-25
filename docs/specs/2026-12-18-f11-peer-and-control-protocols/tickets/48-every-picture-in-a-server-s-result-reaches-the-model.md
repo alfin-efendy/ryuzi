@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/48
 type: bug
 title: "Every picture in a server's result reaches the Model"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R16]
 areas: [mcp/results]

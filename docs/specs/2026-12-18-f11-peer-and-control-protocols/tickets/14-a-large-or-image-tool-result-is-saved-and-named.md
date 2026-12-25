@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/14
 type: story
 title: "A large or image tool result is saved and named"
-status: ready-for-agent
+status: done
 blocked_by: [48]
 covers: [R16]
 areas: [mcp/results]
