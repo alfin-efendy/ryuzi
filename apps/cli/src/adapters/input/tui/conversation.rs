@@ -91,6 +91,7 @@ use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
+use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
@@ -102,8 +103,8 @@ pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT}
 pub(super) use running::MOVE_HINT;
 use running::{
     call_error, message_rows, no_such_task, resend_may_cure, search_error, single_bash,
-    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Running, Stop, Thinking,
-    Wait, INTERRUPTION, STILL_RUNNING,
+    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Progress, Running, Stop,
+    Thinking, Wait, INTERRUPTION, STILL_RUNNING,
 };
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
@@ -143,11 +144,9 @@ const TIMER: Duration = Duration::from_millis(16_000);
 const POLL: Duration = Duration::from_millis(40);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
-/// How long the spinner says how long the thinking took once the next block starts, and how
-/// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
-/// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
+/// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
+/// compare it (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
-const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
 /// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
 /// cells still (fixtures/terminal/reduced-motion-120x40.json).
@@ -178,6 +177,26 @@ fn spinner_row(
         row.push_str(&format!(" ({}{note})", duration(elapsed)));
     }
     row
+}
+
+/// What a spinner row says of the Model's thinking: words that change as it goes on, then how
+/// long it took in whole seconds (fixtures/terminal/spinner-token-count-120x40.json).
+fn thinking_note(note: Option<Note>) -> String {
+    let words = match note {
+        None => return String::new(),
+        Some(Note::Thought(took)) => {
+            let seconds = (took.as_millis() + 500) / 1_000;
+            return format!(" · thought for {}s", seconds.max(1));
+        }
+        Some(Note::Thinks(so_far)) => match so_far.as_secs() {
+            0..10 => "thinking",
+            10..20 => "still thinking",
+            20..30 => "thinking more",
+            30..45 => "thinking some more",
+            _ => "deep in thought",
+        },
+    };
+    format!(" · {words}")
 }
 
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
@@ -935,6 +954,7 @@ impl Event {
         Some(match event {
             // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
             driver::Event::Requesting
+            | driver::Event::Replied(_)
             | driver::Event::StopHookError
             | driver::Event::CompactionStarted
             | driver::Event::CompactionFinished(_)
@@ -3246,9 +3266,11 @@ impl Conversation {
         self.show_all = false;
     }
 
-    /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
-    /// text on the elapsed time and the received text's length divided by four and rounded.
-    /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
+    /// The spinner row of a running Turn at `now`: the frame and verb, and once a reply counts
+    /// for a token the elapsed time and what the Turn's replies come to, on its way there
+    /// ([`Shown`]; `prefersReducedMotion` has it stand while a reply comes,
+    /// [`Progress::standing`]). Before, the elapsed time alone once
+    /// [`TIMER`] has passed or the Model thinks.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         if let Some(op) = &self.operation {
             return Some(op.status.clone());
@@ -3260,20 +3282,20 @@ impl Conversation {
         if let Some(wait) = &running.wait {
             return Some(wait.row(now));
         }
+        let (now, tokens) = match self.reduced_motion {
+            true => running.progress.standing(now),
+            false => (now, running.progress.tokens(now)),
+        };
+        // A test's clock that stands still runs no count.
+        #[cfg(test)]
+        let tokens = match running.fixed_now {
+            Some(_) => running.progress.counted(),
+            None => tokens,
+        };
         let elapsed = now.saturating_duration_since(running.started);
         let glyph = spinner_frame(elapsed, self.reduced_motion);
-        // From a thinking block's start until the next block starts, the spinner says it is
-        // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
-        let note = match (&running.thinking, running.thought) {
-            (Some(_), None) => " · thinking".to_owned(),
-            (_, Some((next, took))) if now < next + THOUGHT_NOTE => {
-                let rounded = Duration::from_secs((took.as_millis() as u64 + 500) / 1000);
-                format!(" · thought for {}", duration(rounded))
-            }
-            _ => String::new(),
-        };
-        let count =
-            (running.received > 0).then(|| format!("↓ {} tokens", (running.received + 2) / 4));
+        let note = thinking_note(running.progress.thinking.note(now));
+        let count = (tokens > 0).then(|| format!("↓ {} tokens", workflows::thousands(tokens)));
         let verb = &running.look.verb;
         Some(spinner_row(glyph, verb, elapsed, count, &note))
     }
@@ -3349,9 +3371,10 @@ impl Conversation {
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
     /// block has stopped and until the text block after it stops: its first two cells blinking,
-    /// the Turn's elapsed time when the block stopped, and the thinking text under it
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
-    /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
+    /// the Turn's elapsed time, which stands at the block's stop once other content comes, and
+    /// the thinking text under it (fixtures/terminal/thinking-and-tool-blocks-120x40.json;
+    /// evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120; spinner-token-count-120x40.json,
+    /// other-thinking).
     pub fn group(&self, now: Instant, width: usize) -> Option<Laid> {
         if self.usage_open() {
             return self.spinner(now).map(|row| vec![row].into());
@@ -3386,10 +3409,13 @@ impl Conversation {
                 rows
             });
         };
-        let stopped = thinking.stopped?;
-        let shown = now.saturating_duration_since(running.started + stopped);
+        let shown = now.saturating_duration_since(running.started + thinking.stopped);
         let blink = bullet(shown, self.reduced_motion);
-        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(stopped))]);
+        let time = match running.progress.thinking.going_on() {
+            true => now.saturating_duration_since(running.started),
+            false => thinking.stopped,
+        };
+        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(time))]);
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
         rows.append(Laid::pieces(&thinking.text, text, "  ⎿  ", "     "));
         Some(rows)

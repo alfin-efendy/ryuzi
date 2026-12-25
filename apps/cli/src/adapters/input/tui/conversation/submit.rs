@@ -1105,7 +1105,7 @@ impl Conversation {
             || saved
                 .iter()
                 .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
-            || running.received > 0
+            || running.progress.written
             || !running.block.is_empty()
             || !running.reply.is_empty()
         {
@@ -1247,7 +1247,7 @@ pub(super) fn start(
         fixed_now: None,
         look: super::spinner::Look::default(),
         redrawn: now,
-        received: 0,
+        progress: Progress::default(),
         block: String::new(),
         reply: String::new(),
         waiting: None,
