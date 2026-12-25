@@ -2,13 +2,17 @@
 //! repository's private Git environment.
 use super::*;
 use ryuzi_engine::adapters::output::tools::Local;
+use ryuzi_engine::application::chat::Request;
 use ryuzi_engine::application::client::ClientCapabilities;
 use ryuzi_engine::application::tools::agent::{Fork, Switches};
-use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
+use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, Notification, TurnRequest};
 use ryuzi_engine::domain::action::{Content, ToolUse};
+use ryuzi_engine::domain::context::Context;
 use ryuzi_engine::domain::permission::{Mode, Places};
 use ryuzi_engine::domain::session::{Entrypoint, Message};
 use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn local() -> Local {
@@ -624,6 +628,147 @@ fn a_worker_leaves_its_childs_checkout_with_it() {
             assert_eq!(seen[1], "1\tprobe\n2\t", "{seen:?}");
         },
     );
+}
+
+/// agent-shell-offer-120x40.json, nested-worktree: a sub-agent that an isolated one starts works
+/// in the same checkout, not in the conversation's, and its environment names it. A fork, which
+/// carries the conversation's environment, is told of the checkout after its directive.
+#[test]
+fn a_sub_agent_of_an_isolated_one_works_in_its_checkout() {
+    let test = "a_sub_agent_of_an_isolated_one_works_in_its_checkout";
+    checkout(test, |root, parent| {
+        let primary = |folder: &Path| format!(" - Primary working directory: {}", folder.display());
+        let context = Context {
+            environment: Some(format!("{}\n - Platform: test", primary(root))),
+            ..Context::default()
+        };
+        fs::write(root.join("README.md"), "parent only").unwrap();
+        for kind in ["general-purpose", "fork"] {
+            let (mut worker, cancel) = isolated_in_the_shell(parent, &context);
+            let asked: Arc<Mutex<Vec<Request>>> = Arc::default();
+            // Its own sub-agent runs to its end at the call that launches it.
+            worker.start_agents_with(
+                |worker, asked| {
+                    let asked = asked.downcast_ref::<Arc<Mutex<Vec<Request>>>>().unwrap();
+                    let (nested, stop) = worker.next_agent(local).unwrap();
+                    let (id, end, requests) = reads(nested, &stop);
+                    asked.lock().unwrap().extend(requests);
+                    worker.finish_agent(&id, end);
+                },
+                Box::new(asked.clone()),
+            );
+            let nested = json!({"description":"Nested","prompt":"Check","subagent_type":kind});
+            let mut calls = vec![call("n", "Agent", nested)];
+            let (mut folder, mut environment) = (PathBuf::new(), None);
+            run(&mut worker, &cancel, &mut |request, id| {
+                folder = worktree_of(root, id);
+                environment.clone_from(&request.context.environment);
+                Ok(reply(std::mem::take(&mut calls)))
+            });
+            let asked = asked.lock().unwrap();
+            assert_eq!(answered(&asked[1].messages), "1\tprobe\n2\t", "{kind}");
+            let there = primary(&folder);
+            match (kind, asked[0].messages.last()) {
+                ("fork", Some(Message::System(update))) => {
+                    let moved = format!("{there} (was {})", root.display());
+                    assert!(update.contains(&moved), "{update}");
+                }
+                ("fork", other) => panic!("{other:?}"),
+                _ => {
+                    assert!(environment.as_deref().unwrap().contains(&there));
+                    assert_eq!(asked[0].context.environment, environment);
+                }
+            }
+            assert!(!folder.exists(), "{kind}: nothing changed in it");
+        }
+    });
+}
+
+/// A checkout stays as long as a sub-agent its owner started works in it, here because the owner
+/// failed before that one ended.
+#[test]
+fn a_checkout_in_use_stays() {
+    type Held = Arc<Mutex<Option<(Actions<Local>, Cancel)>>>;
+    checkout("a_checkout_in_use_stays", |root, parent| {
+        let (mut worker, cancel) = isolated_in_the_shell(parent, &Context::default());
+        let held = Held::default();
+        worker.start_agents_with(
+            |worker, held| {
+                let held = held.downcast_ref::<Held>().unwrap();
+                *held.lock().unwrap() = worker.next_agent(local);
+            },
+            Box::new(held.clone()),
+        );
+        let nested = json!({"description":"Nested","prompt":"Check"});
+        let mut calls = vec![call("n", "Agent", nested)];
+        let mut folder = PathBuf::new();
+        let end = run(&mut worker, &cancel, &mut |_, id| {
+            folder = worktree_of(root, id);
+            match calls.is_empty() {
+                true => Err(TurnError::Failed("no reply".into())),
+                false => Ok(reply(std::mem::take(&mut calls))),
+            }
+        });
+        assert!(end.is_some());
+        let (nested, stop) = held.lock().unwrap().take().unwrap();
+        let (_, _, requests) = reads(nested, &stop);
+        assert_eq!(answered(&requests[1].messages), "1\tprobe\n2\t");
+        assert!(folder.is_dir());
+    });
+}
+
+/// The worktree of the sub-agent `id` of a conversation in `root`.
+fn worktree_of(root: &Path, id: &str) -> PathBuf {
+    let trees = root.join(".ryuzi").join("worktrees");
+    trees.join(format!("agent-{id}"))
+}
+
+/// The worker of the isolated background sub-agent that a shell's conversation with `context`
+/// launches in the place of `parent`, and what stops it.
+fn isolated_in_the_shell(
+    parent: &mut Actions<Local>,
+    context: &Context,
+) -> (Actions<Local>, Cancel) {
+    *parent = Actions::new(Default::default(), parent.places(), local())
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    parent.enable_agents(context, Vec::new(), None);
+    let mut calls = vec![agent("a", true)];
+    turn(parent, &Cancel::default(), |_| {
+        Ok(reply(std::mem::take(&mut calls)))
+    })
+    .unwrap();
+    parent.next_agent(local).unwrap()
+}
+
+/// Runs the sub-agent `worker` holds to its end, with each request and its ID answered by `send`.
+fn run(
+    worker: &mut Actions<Local>,
+    cancel: &Cancel,
+    send: &mut dyn FnMut(Request, &str) -> Result<Reply, TurnError>,
+) -> Option<Notification> {
+    worker.run_agent(
+        cancel,
+        &mut |request, child, _| send(request, &child.unwrap().id),
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::Yes,
+        &mut |_, _, _| None,
+    )
+}
+
+/// Runs the sub-agent `worker` holds, which reads README.md and ends: its ID, its end and its
+/// requests.
+fn reads(
+    mut worker: Actions<Local>,
+    cancel: &Cancel,
+) -> (String, Option<Notification>, Vec<Request>) {
+    let mut calls = vec![read_readme("r")];
+    let (mut own, mut requests) = (String::new(), Vec::new());
+    let end = run(&mut worker, cancel, &mut |request, id| {
+        id.clone_into(&mut own);
+        requests.push(request);
+        Ok(reply(std::mem::take(&mut calls)))
+    });
+    (own, end, requests)
 }
 
 /// agent-shell-offer-120x40.json, resume-fork-clean and resume-plain-clean: a message resumes a

@@ -596,8 +596,9 @@ pub struct Runner {
     /// The sub-agent's commands that a message moved to the background and whose ends it still
     /// waits for.
     pub(super) forwarded: Vec<String>,
-    /// A worker follows the Session's policy, but works in its own checkout.
-    pub(super) worktree_root: Option<PathBuf>,
+    /// The checkout of its own that the sub-agent works in, while it follows the Session's policy.
+    /// The workers of the sub-agents it starts share it.
+    pub(super) worktree_root: Option<Arc<PathBuf>>,
     /// The sub-agent variables of the environment ([`Actions::set_subagent_defaults`]).
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
@@ -2121,6 +2122,14 @@ fn prepare<E: Effects>(
             .collect();
         blocks.push(Content::Text(format!("{FORK_FRAME}{prompt}")));
         messages.push(Message::UserBlocks(blocks));
+        // Its environment is the main conversation's, also when a sub-agent in a worktree
+        // starts it.
+        let runner = &actions.agents;
+        if let (Some(folder), Some(live), false) = (&runner.worktree_root, &runner.live, isolated) {
+            if let Some(from) = judged(live).places.root() {
+                messages.push(Message::System(worktree::fork_moved_in(folder, from)));
+            }
+        }
         let description = call.text("description").unwrap_or_default();
         let named = (call.id.as_str(), name, description);
         let watched_as = call.text("name").unwrap_or(FORK);
@@ -2142,6 +2151,12 @@ fn prepare<E: Effects>(
     }
     let shell = actions.has_shell();
     let mut context = actions.agents.context.clone();
+    // What a sub-agent in a worktree starts works there too
+    // (agent-shell-offer-120x40.json, nested-worktree).
+    if let (Some(folder), false) = (&actions.agents.worktree_root, isolated) {
+        let git = actions.effects.git_status(folder);
+        context = context.in_worktree(folder, worktree::IN_WORKTREE_LINES, git.as_ref());
+    }
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
     // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
@@ -2670,9 +2685,7 @@ fn isolate<E: Effects>(
 /// fork has the context of the conversation it goes on from, so it is told of its worktree after
 /// its directive (agent-shell-offer-120x40.json, fork-worktree).
 fn enter<E: Effects>(actions: &mut Actions<E>, child: &mut Child, folder: &Path) {
-    if actions.agents.live.is_some() {
-        actions.agents.worktree_root = Some(folder.to_path_buf());
-    }
+    actions.agents.worktree_root = Some(Arc::new(folder.to_path_buf()));
     let from = {
         let mut judged = judged(&child.judgement);
         match judged.places.working.first_mut() {
@@ -2730,8 +2743,9 @@ impl<E: Effects> Isolation for Isolated<E> {
 /// What becomes of the worktree `made` for a sub-agent once it has ended
 /// (subagent-worktree-print.json, fg-noop and fg-write): removed with its branch only when git
 /// shows that the sub-agent changed nothing (no file in `git status`, no commit since the starting
-/// commit) and the removal finds the registration, the folder, the lock and the branch as made;
-/// otherwise release only our lock and name the checkout if it still exists.
+/// commit), no sub-agent it started still works there, and the removal finds the registration, the
+/// folder, the lock and the branch as made; otherwise release only our lock and name the checkout
+/// if it still exists.
 fn settle<E: Effects>(
     actions: &mut Actions<E>,
     owner: &str,
@@ -2760,6 +2774,8 @@ fn settle<E: Effects>(
         .filter(|task| task.owner.as_ref().is_some_and(|agent| agent.id == owner))
         .map(|task| task.task.id.as_str())
         .collect();
+    let used =
+        (actions.agents.worktree_root.as_ref()).is_some_and(|folder| Arc::strong_count(folder) > 1);
     if !verified {
         warn(format!(
             "could not verify the original checkout at {} on branch {}.",
@@ -2767,6 +2783,7 @@ fn settle<E: Effects>(
             made.branch.as_deref().unwrap_or_default()
         ));
     } else if commands.is_empty()
+        && !used
         && actions
             .effects
             .worktree_changes(&made.path, base)
@@ -2886,9 +2903,8 @@ fn drive<E: Effects>(
         actions.judgement = child.judgement.clone();
     }
     if follows {
-        let own = judged(&child.judgement);
-        actions.agents.worktree_root = own.places.root().map(Path::to_path_buf);
-        judged(&parent).active_agent.clone_from(&own.active_agent);
+        let own = judged(&child.judgement).active_agent.clone();
+        judged(&parent).active_agent = own;
         actions.agents.live = Some(parent.clone());
     }
     let inventory = actions.judgement();
@@ -3534,7 +3550,7 @@ fn run_launched<E: Effects>(
         let resumed = queued.child.resumed.as_ref();
         let worktree = resumed.and_then(|resumed| resumed.worktree.clone());
         if let (Some((path, _)), true) = (&worktree, actions.agents.live.is_some()) {
-            actions.agents.worktree_root = Some(path.clone());
+            actions.agents.worktree_root = Some(Arc::new(path.clone()));
         }
         let continued = resumed.is_some_and(|resumed| resumed.continued);
         let mut run = None;

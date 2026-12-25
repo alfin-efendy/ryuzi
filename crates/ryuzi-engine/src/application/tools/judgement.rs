@@ -995,7 +995,7 @@ impl<E: Effects> Actions<E> {
             if let Some(root) = &self.agents.worktree_root {
                 match child.places.working.first_mut() {
                     Some(place) => place.clone_from(root),
-                    None => child.places.working.push(root.clone()),
+                    None => child.places.working.push(root.to_path_buf()),
                 }
             }
             child.mode_revision = session.mode_revision;

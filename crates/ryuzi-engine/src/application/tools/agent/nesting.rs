@@ -227,6 +227,7 @@ impl Runner {
             models: self.models.clone(),
             limits: self.limits,
             running: self.running.clone(),
+            worktree_root: self.worktree_root.clone(),
             team: self.team.clone(),
             alone: self.alone.clone(),
             observers_on: self.observers_on,
