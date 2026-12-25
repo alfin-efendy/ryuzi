@@ -1226,6 +1226,8 @@ pub struct TitleRoute {
 #[derive(Clone)]
 struct Waiting {
     text: String,
+    /// Whether the prompt that asked last brought this text, not an earlier one.
+    own: bool,
     unusable_left: u8,
 }
 
@@ -1300,11 +1302,15 @@ impl TitleRequests {
         let asked = if text.encode_utf16().count() >= TITLED_PROMPT {
             Waiting {
                 text: text.to_owned(),
+                own: true,
                 unusable_left: UNUSABLE_REPLIES,
             }
         } else {
             match &self.waiting {
-                Some(waiting) => waiting.clone(),
+                Some(waiting) => Waiting {
+                    own: false,
+                    ..waiting.clone()
+                },
                 None => return false,
             }
         };
@@ -1387,6 +1393,15 @@ impl TitleRequests {
         self.open = None;
         self.awaited = None;
         self.waiting = None;
+    }
+
+    /// The prompt that asked last left the Session: what it asked with its own text is dropped,
+    /// as [`TitleRequests::withdraw`] drops it. The text of an earlier prompt, which a prompt of
+    /// fewer than ten characters asks with, is still in the Session and keeps its request.
+    pub fn withdraw_own(&mut self) {
+        if self.waiting.as_ref().is_some_and(|waiting| waiting.own) {
+            self.withdraw();
+        }
     }
 }
 

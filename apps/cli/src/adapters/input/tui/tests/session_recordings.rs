@@ -1171,3 +1171,54 @@ fn a_dropped_command_leaves_the_earlier_text_waiting() {
     let later = provider.requests().split_off(3);
     assert!(later.iter().any(|r| r.messages == asked), "{later:#?}");
 }
+
+/// An [`openai`] that fails the first title request for "Alpha topic.", so its text still waits,
+/// and refuses "hi" before any request of it. "hi" asks with the text of "Alpha topic.", which
+/// the Session still holds once "hi" has left it.
+fn refusing_a_short_prompt() -> Recording {
+    let mut provider = openai();
+    for prompt in ["hi", &title_request("Alpha topic.")] {
+        let missing = TurnError::Invalid("Missing configuration.".into());
+        provider.fail_prompt(prompt, missing);
+    }
+    provider
+}
+
+#[test]
+fn a_dropped_short_prompt_leaves_the_earlier_text_waiting() {
+    let scratch = Scratch::new("dropped-short");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = refusing_a_short_prompt().shared();
+    let mut shell = new_session(&mut boot, &store, provider.clone());
+    for prompt in ["Alpha topic.", "hi"] {
+        shell.prompt(prompt);
+        settle_titles(&mut shell);
+    }
+    let before = provider.requests().len();
+    shell.prompt("ok");
+    settle_titles(&mut shell);
+    let asked = vec![user(&title_request("Alpha topic."))];
+    let later = provider.requests().split_off(before);
+    assert!(later.iter().any(|r| r.messages == asked), "{later:#?}");
+}
+
+#[test]
+fn a_dropped_short_prompt_leaves_the_earlier_texts_request_open() {
+    let scratch = Scratch::new("dropped-short-open");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut provider = refusing_a_short_prompt();
+    // Held open while the Turn of "hi" fails.
+    let release = provider.hold_prompt(&title_request("Alpha topic."));
+    let mut shell = new_session(&mut boot, &store, provider.shared());
+    shell.prompt("Alpha topic.");
+    settle_titles(&mut shell);
+    shell.prompt("hi");
+    let _ = release.send(title_reply("Alpha title"));
+    settle_titles(&mut shell);
+    assert_eq!(
+        ai_titles(&store),
+        [("asked".to_owned(), "Alpha title".to_owned())]
+    );
+}

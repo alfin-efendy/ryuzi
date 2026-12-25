@@ -443,10 +443,10 @@ impl Conversation {
             } else {
                 self.chat.fail();
                 omitted = true;
-                // The removed prompt's text waits for no title, as after Esc. A Turn that asked
-                // for none, such as a command's, leaves an earlier prompt's text waiting.
+                // The removed prompt's own text waits for no title. A Turn that asked for none,
+                // such as a command's, leaves an earlier prompt's text waiting.
                 if running.asked_title {
-                    self.titles.withdraw();
+                    self.titles.withdraw_own();
                 }
             }
         }
