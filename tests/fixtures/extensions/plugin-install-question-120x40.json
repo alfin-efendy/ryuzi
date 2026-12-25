@@ -7,7 +7,7 @@
  "host": "ConPTY 120x40, WT_SESSION set",
  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
  "conditions": [
-  "Offline on 2026-12-25 through the probe harness. Fresh home, profile and workspace for each case, no request to a Provider, and nothing outside 127.0.0.1.",
+  "Offline on 2026-12-25 through the probe harness. Fresh home, profile and workspace for each case, no request to a Provider, and nothing outside 127.0.0.1. CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1.",
   "Seeded as the case command-piped of plugin-install-options-print.json is before its second launch: the folder marketplace c10-market, added, whose entry c10-plugin is installed by `echo %CD%\\made`, and the folder that names.",
   "asked holds the rows with text while the question waits, after those after the answer and the exit; installedAfter is the plugins with an install record at the end. t-flag-yes asks nothing.",
   "The JSON line of t-json-yes and t-json-no is wrapped at 120 columns by the terminal."

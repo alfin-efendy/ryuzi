@@ -17,6 +17,7 @@ use replay::Outcome;
 
 const OPTIONS: &str = "plugin-install-options-print.json";
 const VARIABLES: &str = "plugin-cache-variables-print.json";
+const EDGES: &str = "plugin-install-edges-print.json";
 
 /// Changes what the recording of the case `name` says to what Ryuzi does on purpose. The gap of
 /// f10-extensions-and-hooks R58 in the ledger names them.
@@ -64,6 +65,10 @@ fn assert_options(group: &str, count: usize) {
 
 fn assert_variables(group: &str, count: usize) {
     replay::assert_cases(VARIABLES, count, |name| name.starts_with(group), deviate);
+}
+
+fn assert_edges(group: &str, count: usize) {
+    replay::assert_cases(EDGES, count, |name| name.starts_with(group), deviate);
 }
 
 #[test]
@@ -229,4 +234,9 @@ fn a_session_loads_a_fetched_plugin_from_its_copy() {
         |name| name.ends_with("-loads") && !name.starts_with("seed-"),
         deviate,
     );
+}
+
+#[test]
+fn a_session_does_not_accept_a_command_for_a_person() {
+    assert_edges("session-", 5);
 }

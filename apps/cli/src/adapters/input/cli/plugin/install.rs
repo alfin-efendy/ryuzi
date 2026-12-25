@@ -626,8 +626,8 @@ mod tests {
         }
     }
 
-    /// The words for a launch inside a session are a static reading of the reference
-    /// (chunk-mb9yjeh5.js `W`).
+    /// fixtures/extensions/plugin-install-edges-print.json, session-*, and at a terminal
+    /// plugin-install-question-keys-120x40.json, t-session-*.
     #[test]
     fn a_session_does_not_accept_a_command() {
         let consent = |rest: &[&str], terminal: bool, answer: bool| {

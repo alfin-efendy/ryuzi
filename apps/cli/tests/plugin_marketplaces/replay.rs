@@ -30,6 +30,17 @@ pub mod zip;
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// The folders of a run that a text or a JSON file names in another way than by its path, as an
+/// entry's command does: as recorded, and as they are here.
+const NAMED_FOLDERS: [(&str, &str); 6] = [
+    (r"%CD%\profile", r"%CD%\config"),
+    (r"%CD%\\profile", r"%CD%\\config"),
+    (r"%CD%\ws", r"%CD%\workspace"),
+    (r"%CD%\\ws", r"%CD%\\workspace"),
+    (r"{home}\WS", r"{home}\WORKSPACE"),
+    (r"{home}\\WS", r"{home}\\WORKSPACE"),
+];
+
 /// How many cases of a test run at the same time.
 const AT_ONCE: usize = 3;
 
@@ -85,6 +96,7 @@ pub fn ryuzis(text: &str) -> String {
         .replace(".claude\\", ".ryuzi\\")
         .replace("CLAUDE_CODE_PLUGIN_", "RYUZI_PLUGIN_")
         .replace("CLAUDE_CODE_DISABLE_", "RYUZI_DISABLE_")
+        .replace("CLAUDECODE", "RYUZI")
         .replace("Claude-Code-Plugin-Manager", "Ryuzi-Plugin-Manager")
         .replace("claude-plugin-session-", "ryuzi-plugin-session-")
         .replace("Claude Code", "Ryuzi")
@@ -122,6 +134,11 @@ pub fn differences(did: &Outcome, recorded: &Outcome) -> Vec<String> {
         "folders".into(),
         shown(&did.folders),
         shown(&recorded.folders),
+    );
+    compare(
+        "links".into(),
+        format!("{:?}", did.links),
+        format!("{:?}", recorded.links),
     );
     compare("git".into(), shown(&did.git), shown(&recorded.git));
     compare("ssh".into(), shown(&did.ssh), shown(&recorded.ssh));
@@ -199,6 +216,8 @@ pub struct Outcome {
     pub launches: Vec<(String, String, i64)>,
     pub files: BTreeMap<String, String>,
     pub folders: Vec<String>,
+    /// The links left, with where they lead.
+    pub links: BTreeMap<String, String>,
     pub git: Vec<String>,
     pub requests: Vec<Value>,
     pub ssh: Vec<String>,
@@ -280,6 +299,17 @@ impl<'a> Run<'a> {
                 }
                 "move" => fs::rename(self.path(word(0)), self.path(word(1))).unwrap(),
                 "remove" => remove_tree(&self.path(value.as_str().unwrap())),
+                "junction" => {
+                    // `mklink` takes a slash for the start of an option.
+                    let place = |index| self.path(word(index)).display().to_string();
+                    let made = Command::new("cmd")
+                        .args(["/d", "/c", "mklink", "/J"])
+                        .args([0, 1].map(|index| place(index).replace('/', "\\")))
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .output()
+                        .unwrap();
+                    assert!(made.status.success(), "{made:?}");
+                }
                 "set" => {
                     let file = self.path(word(0));
                     let mut whole = fs::read(&file).map_or(json!({}), |bytes| {
@@ -287,9 +317,15 @@ impl<'a> Run<'a> {
                     });
                     let mut at = &mut whole;
                     for key in value[1].as_array().unwrap() {
-                        at = &mut at[key.as_str().unwrap()];
+                        at = match key.as_u64() {
+                            Some(index) => &mut at[index as usize],
+                            None => &mut at[key.as_str().unwrap()],
+                        };
                     }
-                    *at = value[2].clone();
+                    *at = match value[2].as_str() {
+                        Some(text) => json!(self.placed(text, false)),
+                        None => value[2].clone(),
+                    };
                     fs::create_dir_all(file.parent().unwrap()).unwrap();
                     fs::write(&file, serde_json::to_string_pretty(&whole).unwrap()).unwrap();
                 }
@@ -381,6 +417,9 @@ impl<'a> Run<'a> {
     /// A recorded text with this run's paths, escaped as in a JSON file when `escaped`.
     fn placed(&self, text: &str, escaped: bool) -> String {
         let mut text = ryuzis(text).replace("{port}", &self.port().to_string());
+        for (recorded, here) in NAMED_FOLDERS {
+            text = text.replace(recorded, here);
+        }
         for (name, path) in self.places() {
             let path = path.to_string_lossy().into_owned();
             let forward = path.replace('\\', "/");
@@ -438,16 +477,17 @@ impl<'a> Run<'a> {
                 text = text.replace(&spelling, &name);
             }
         }
+        for (recorded, here) in NAMED_FOLDERS {
+            text = text.replace(here, recorded);
+        }
         if let Some(web) = &self.web {
             text = text.replace(&format!("127.0.0.1:{}", web.port), "127.0.0.1:{port}");
         }
         for (pattern, name) in CHANGING.iter() {
             text = pattern.replace_all(&text, *name).into_owned();
         }
-        if has_commit_versions(self.case) {
-            text = COMMIT_START
-                .replace_all(&text, "{commitStart}")
-                .into_owned();
+        if has_changing_versions(self.case) {
+            text = VERSION_START.replace_all(&text, "{start}").into_owned();
         }
         TIME.replace_all(&text, |time: &regex::Captures| {
             match time[0].starts_with("2026-01-01") {
@@ -470,6 +510,7 @@ impl<'a> Run<'a> {
             .env("USERPROFILE", harness)
             .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
             .env("DISABLE_AUTOUPDATER", "1")
+            .env("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC", "1")
             .env("HTTP_PROXY", "http://127.0.0.1:9")
             .env("HTTPS_PROXY", "http://127.0.0.1:9")
             .env("NO_PROXY", "127.0.0.1,localhost")
@@ -633,6 +674,11 @@ impl<'a> Run<'a> {
             ("first", self.dirs.harness().join("first")),
             ("made", self.dirs.harness().join("made")),
             ("bare", self.dirs.harness().join("bare")),
+            ("commands", self.dirs.harness().join("commands")),
+            ("secret", self.dirs.harness().join("secret")),
+            ("main", self.dirs.harness().join("main")),
+            ("beside", self.dirs.harness().join("beside")),
+            (".git", self.dirs.harness().join(".git")),
         ] {
             self.walk(&folder, top, &mut outcome);
         }
@@ -680,15 +726,22 @@ impl<'a> Run<'a> {
             let entry = entry.unwrap();
             let name = entry.file_name().to_string_lossy().into_owned();
             let rel = format!("{rel}/{name}");
-            if entry.file_type().unwrap().is_dir() {
+            let kind = entry.file_type().unwrap();
+            if kind.is_symlink() {
+                let target = fs::read_link(entry.path()).unwrap();
+                let target = target.to_string_lossy();
+                let target = target.strip_prefix(r"\\?\").unwrap_or(&target);
+                let target = self.shown(target);
+                outcome.links.insert(named(&rel), target);
+            } else if kind.is_dir() {
                 match name.as_str() {
                     ".git" => outcome.folders.push(rel),
                     _ => self.walk(&entry.path(), &rel, outcome),
                 }
             } else if rel != "profile/.ryuzi.json" {
-                let rel = match has_commit_versions(self.case) {
-                    true => COMMIT_START
-                        .replace_all(&named(&rel), "{commitStart}")
+                let rel = match has_changing_versions(self.case) {
+                    true => VERSION_START
+                        .replace_all(&named(&rel), "{start}")
                         .into_owned(),
                     false => named(&rel),
                 };
@@ -744,9 +797,18 @@ impl<'a> Run<'a> {
             files: files
                 .iter()
                 .map(|(name, content)| {
-                    let name = ryuzi_names(name).replace("ws/.claude/", "ws/.ryuzi/");
+                    let mut name = ryuzi_names(name).replace("ws/.claude/", "ws/.ryuzi/");
+                    if has_changing_versions(self.case) {
+                        name = VERSION_START.replace_all(&name, "{start}").into_owned();
+                    }
                     (name, changing(content.as_str().unwrap()))
                 })
+                .collect(),
+            links: expect["links"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, target)| (ryuzi_names(name), changing(target.as_str().unwrap())))
                 .collect(),
             folders: lines("folders"),
             git: lines("git"),
@@ -789,11 +851,14 @@ impl<'a> Run<'a> {
     }
 }
 
-static COMMIT_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[0-9a-f]{12}\b").unwrap());
+static VERSION_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[0-9a-f]{12}\b|\{commitStart\}").unwrap());
 
-/// Whether a version in `case` is the start of a commit id.
-fn has_commit_versions(case: &Value) -> bool {
-    text(case, "name").starts_with("version-git")
+/// Whether a version in `case` is the start of a commit id, or of the hash of files that name the
+/// run's folder.
+fn has_changing_versions(case: &Value) -> bool {
+    let name = text(case, "name");
+    name.starts_with("version-git") || name == "command-holds-cache"
 }
 
 /// The name of a file a run left, as the recordings have it.
