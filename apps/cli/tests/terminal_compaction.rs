@@ -2070,3 +2070,196 @@ fn compact_after_read_restores_the_attachment_on_resume() {
         assert!(!request.contains("toolu_read"));
     }
 }
+
+/// auto-compact-screen-120x40.json: after a compaction that a prompt starts, one between the
+/// rounds of a Turn and one whose summary is refused, each renderer shows the recorded rows.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_automatic_compaction_leaves_the_recorded_screen() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/auto-compact-screen-120x40.json"
+    ))
+    .unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    assert_eq!(launches.len(), 12);
+    let failed: Vec<_> = launches
+        .iter()
+        .filter(|launch| std::panic::catch_unwind(|| automatic_screen_case(launch)).is_err())
+        .map(|launch| launch["name"].as_str().unwrap())
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+fn automatic_screen_case(launch: &serde_json::Value) {
+    use common::shell::{sleep, wait_gone};
+    let name = launch["name"].as_str().unwrap();
+    let (renderer, kind) = name.split_once('-').unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let mut settings = launch["userSettings"].clone();
+    settings.as_object_mut().unwrap().remove("theme");
+    probe.write_settings(&settings.to_string());
+    let read = |n: usize| {
+        let file = ws.join(format!("notes{n}.txt"));
+        fs::write(&file, format!("TOOL-CONTENT-{n}\n")).unwrap();
+        let input = serde_json::json!({ "file_path": file }).to_string();
+        common::mock::tool_use_script("read", &format!("toolu_{n}"), "Read", &input)
+    };
+    let reply = |text| common::mock::text_script("reply", text);
+    // The reported usage fills the window that the settings choose. The recording's 190000 tokens
+    // already start a summary there; Ryuzi's starts at the window itself.
+    let full = |script: String| {
+        let filled = script.replace(r#""input_tokens":12"#, r#""input_tokens":200000"#);
+        assert_ne!(filled, script);
+        filled
+    };
+    let summary = || reply("<summary>SUMMARY-ONE</summary>");
+    let [one, two, third, fourth] = [
+        ("one", "First prompt.", "Reply one."),
+        ("two", "Second prompt.", "Reply two."),
+        ("third", "Third prompt.", "Reply three."),
+        ("fourth", "Fourth prompt.", "Reply four."),
+    ];
+    let (scripts, typed) = match kind {
+        "turns" => (
+            vec![
+                reply("Reply one."),
+                full(reply("Reply two.")),
+                summary(),
+                reply("Reply three."),
+                reply("Reply four."),
+            ],
+            vec![one, two, third, fourth],
+        ),
+        "tool" => (
+            vec![
+                reply("Reply one."),
+                full(read(1)),
+                summary(),
+                reply("Reply two."),
+                reply("Reply three."),
+            ],
+            vec![one, ("two", "Read notes1.txt.", "Reply two."), third],
+        ),
+        "rounds" => (
+            vec![
+                reply("Reply one."),
+                read(1),
+                full(read(2)),
+                summary(),
+                reply("Reply two."),
+                reply("Reply three."),
+            ],
+            vec![one, ("two", "Read both files.", "Reply two."), third],
+        ),
+        "failed" => {
+            let refused = std::iter::repeat_n("@status 400\n\n".to_owned(), 8);
+            let mut scripts = vec![reply("Reply one."), full(reply("Reply two."))];
+            scripts.extend(refused);
+            scripts.push(reply("Reply three."));
+            (scripts, vec![one, two, third])
+        }
+        other => panic!("unknown case {other}"),
+    };
+    let paths: Vec<String> = scripts
+        .iter()
+        .enumerate()
+        .map(|(i, script)| {
+            let path = probe.dir("mock").join(format!("automatic-{i}.sse"));
+            fs::write(&path, script).unwrap();
+            path.display().to_string()
+        })
+        .collect();
+    let queue: Vec<&str> = paths
+        .iter()
+        .flat_map(|path| ["--queue-events", path.as_str()])
+        .collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &queue);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for (label, line, until) in &typed {
+        steps.extend([
+            text(&format!("type-{label}"), line),
+            keys(&format!("send-{label}"), &["Enter"]),
+            wait_for(&format!("end-{label}"), until),
+            wait_gone(&format!("idle-{label}"), "esc to interrupt"),
+            sleep(label, 500),
+        ]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let args: &[&str] = match renderer {
+        "reader" => &["--ax-screen-reader"],
+        _ => &[],
+    };
+    let cap = probe.launch_with(args, &ws, SIZE, &steps, &env);
+    assert_eq!(cap.exit_code(), 0, "{name}");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), scripts.len(), "{name}");
+
+    let journal = common::shell::tree(&probe.profile.join("projects"))
+        .into_iter()
+        .find(|file| file.ends_with(".jsonl"))
+        .unwrap();
+    for (label, ..) in typed {
+        let snapshot = launch["snapshots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|snapshot| snapshot["label"] == label);
+        let Some(snapshot) = snapshot else {
+            assert_eq!((kind, label), ("failed", "one"));
+            continue;
+        };
+        let mut want = vec![String::new(); SIZE.1];
+        for (at, line) in snapshot["rows"].as_object().unwrap() {
+            let line = line.as_str().unwrap();
+            want[at.parse::<usize>().unwrap()] = match line.strip_prefix("claude: ") {
+                Some(said) => format!("ryuzi: {said}"),
+                None => line.to_owned(),
+            };
+        }
+        // The reference names a file it attaches again under the reads. Ryuzi attaches none
+        // between rounds and draws no such row.
+        want.retain(|line| line.trim_start_matches("  ⎿ \u{a0}") != "Read notes1.txt (1 line)");
+        let shown = (0..SIZE.1).map(|i| row(cap.screen(label), i)).collect();
+        let shown = conversation(shown, &journal.replace('/', "\\"));
+        let want = conversation(want, "{transcriptPathRest}");
+        assert_eq!(shown, want, "{name} {label}");
+    }
+}
+
+/// The rows between the header and the composer without the blank ones at the end. The saved-file
+/// line, which wraps with its path's length, is one row; its path ends in `journal`. A completion
+/// row's verb, seconds and clock are the run's own.
+fn conversation(rows: Vec<String>, journal: &str) -> Vec<String> {
+    let header = rows.iter().position(|line| line.ends_with(r"\ws")).unwrap();
+    let mut rows = rows
+        .into_iter()
+        .skip(header + 1)
+        .take_while(|line| !line.starts_with("───") && line != "manual mode on");
+    let words = "Earlier messages are saved in ";
+    let mut out: Vec<String> = Vec::new();
+    while let Some(line) = rows.next() {
+        if line.trim_start().starts_with(words) {
+            let mut path = line;
+            while !path.ends_with(journal) {
+                path.push_str(rows.next().expect("the rest of the path").trim_start());
+            }
+            out.push(words.to_owned());
+        } else if line.contains(" for ") && line.contains(" · done ") {
+            out.push("{completion}".to_owned());
+        } else {
+            // The launch's effort notice stands over the fullscreen composer for a time.
+            let line = line.trim_end_matches("◐ medium · /effort").trim_end();
+            out.push(line.to_owned());
+        }
+    }
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    out
+}

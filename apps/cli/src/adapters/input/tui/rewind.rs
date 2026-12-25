@@ -6,7 +6,7 @@ use super::keys::Key;
 use super::option_clicks::Options;
 use super::view::Entry as Transcript;
 use crate::domain::action::Content;
-use crate::domain::journal::{shown_reply, RewindSummary};
+use crate::domain::journal::RewindSummary;
 use crate::domain::rewind::Entry;
 use crate::domain::session::Message;
 
@@ -435,12 +435,13 @@ pub(super) fn saved_line(location: &str) -> String {
     format!("Earlier messages are saved in {location}")
 }
 
-/// The first entry the classic renderer keeps when `history` is compacted: the one that draws
-/// the Model's last message, or the end when that message leaves the screen too. A message
-/// without words starts at its last call.
-pub fn kept_from(entries: &[Transcript], history: &[Message]) -> usize {
+/// The first entry the classic renderer keeps in a compaction: the one that draws `reply`, the
+/// Model's last message ([`crate::domain::journal::shown_reply`]), or the end when that message
+/// leaves the screen too. A message without words starts at its last call that ran, or at the row
+/// of one that did not.
+pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
     let (mut words, mut calls) = (0, false);
-    match shown_reply(history) {
+    match reply {
         Some(Message::AssistantBlocks(blocks)) => {
             for block in blocks {
                 match block {
@@ -453,42 +454,81 @@ pub fn kept_from(entries: &[Transcript], history: &[Message]) -> usize {
         Some(_) => words = 1,
         None => {}
     }
-    let draws = |entry: &Transcript| match entry {
-        Transcript::Reply { .. } => words > 0,
-        Transcript::Group(_)
-        | Transcript::SuccessfulCall(_)
-        | Transcript::Answered { .. }
-        | Transcript::FileChange { .. }
-        | Transcript::FileError { .. }
-        | Transcript::Tool { .. }
-        | Transcript::Workflow { .. }
-        | Transcript::Agent { .. }
-        | Transcript::ApprovedPlan { .. }
-        | Transcript::RejectedPlan { .. } => words == 0 && calls,
-        _ => false,
+    // A quiet /loop tick's reply is folded under the tick after it.
+    let replied = |entry: &Transcript| match entry {
+        Transcript::Folded(entry) => matches!(**entry, Transcript::Reply { .. }),
+        entry => matches!(entry, Transcript::Reply { .. }),
     };
-    let mut drawn = (0..entries.len()).rev().filter(|&at| draws(&entries[at]));
-    drawn.nth(words.saturating_sub(1)).unwrap_or(entries.len())
+    let at = if words > 0 {
+        let mut replies = (0..entries.len()).rev().filter(|&at| replied(&entries[at]));
+        replies.nth(words - 1)
+    } else if calls {
+        // The words of a reply and a group of other calls end the rows of an earlier message.
+        let earlier = entries.iter().rposition(|entry| match entry {
+            Transcript::Group(members) => !members.iter().any(|call| calls_in(reply, call)),
+            entry => replied(entry),
+        });
+        let from = earlier.map_or(0, |at| at + 1);
+        let ran = |entry: &Transcript| {
+            matches!(
+                entry,
+                Transcript::Group(_)
+                    | Transcript::SuccessfulCall(_)
+                    | Transcript::Answered { .. }
+                    | Transcript::FileChange { .. }
+                    | Transcript::FileError { .. }
+                    | Transcript::Tool { .. }
+                    | Transcript::Workflow { .. }
+                    | Transcript::Agent { .. }
+                    | Transcript::ApprovedPlan { .. }
+                    | Transcript::RejectedPlan { .. }
+            )
+        };
+        let rows = &entries[from..];
+        let not_run = |entry: &Transcript| matches!(entry, Transcript::Rows(_));
+        let shown = (rows.iter().rposition(ran)).or_else(|| rows.iter().rposition(not_run));
+        shown.map(|at| from + at)
+    } else {
+        None
+    };
+    at.unwrap_or(entries.len())
 }
 
-/// The classic renderer's transcript after a `/compact`: `compacted`, its summary and the entries
-/// from `start` on. The points of the prompts still drawn follow their entries; those of removed
-/// prompts go (fixtures/context/compact-classic-120x40.json).
+/// Whether `reply` made the call that a group folded as `member`.
+fn calls_in(reply: Option<&Message>, member: &super::grouped::Folded) -> bool {
+    matches!(reply, Some(Message::AssistantBlocks(blocks)) if blocks.iter().any(
+        |block| matches!(block, Content::ToolUse(call) if call.id == member.id)
+    ))
+}
+
+/// The entries a compaction puts above what the classic renderer keeps.
+pub(super) const COMPACTED_HEAD: usize = 2;
+
+/// The classic renderer's transcript after a compaction: `compacted`, its summary and the entries
+/// from the one that draws `reply` on, or from `pending` on when no entry draws it: what waits for
+/// the compaction stays. Gives the first entry kept. A group that earlier rounds share keeps the
+/// calls of `reply`. The points of the prompts still drawn follow their entries; those of removed
+/// prompts go (fixtures/context/compact-classic-120x40.json, auto-compact-screen-120x40.json).
 pub fn replace_compacted(
     entries: &mut Vec<Transcript>,
     points: &mut Vec<Point>,
     compacted: Transcript,
     summary: String,
-    start: usize,
-) {
-    let head = [compacted, Transcript::Summary(summary)];
-    let shift = head.len();
+    reply: Option<&Message>,
+    pending: usize,
+) -> usize {
+    let start = kept_from(entries, reply).min(pending);
+    if let Some(Transcript::Group(members)) = entries.get_mut(start) {
+        members.retain(|call| calls_in(reply, call));
+    }
+    let head: [_; COMPACTED_HEAD] = [compacted, Transcript::Summary(summary)];
     entries.splice(..start, head);
     // A prompt that a rewind summary covered has no entry left: it points at the end.
     points.retain(|point| point.transcript > start);
     for point in points {
-        point.transcript = point.transcript - start + shift;
+        point.transcript = point.transcript - start + COMPACTED_HEAD;
     }
+    start
 }
 
 /// Apply the same transcript edit live and while reading a journal.

@@ -2598,6 +2598,7 @@ fn a_click_batch_ends_with_its_read_when_its_last_input_is_dropped() {
             result: Vec::new(),
         },
         Entry::Group(vec![grouped::Folded {
+            id: String::new(),
             kind: grouped::Kind::Command,
             path: None,
             failed: false,

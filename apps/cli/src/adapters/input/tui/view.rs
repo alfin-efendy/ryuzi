@@ -5766,6 +5766,7 @@ pub(super) mod tests {
     #[test]
     fn detailed_classic_cap_counts_calls_in_a_group() {
         let member = grouped::Folded {
+            id: String::new(),
             kind: grouped::Kind::Read,
             path: None,
             failed: false,
@@ -6105,6 +6106,7 @@ pub(super) mod tests {
     fn a_failed_call_of_several_rows_marks_its_error_only() {
         for command in [format!(": {}", "err ".repeat(40)), ": a\n: b".into()] {
             let transcript = [Entry::Group(vec![grouped::Folded {
+                id: String::new(),
                 kind: grouped::Kind::Command,
                 path: None,
                 failed: true,
