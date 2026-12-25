@@ -384,6 +384,11 @@ fn permission_mode_option(options: &[String]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The permission mode among the options `job` keeps, if any.
+pub fn kept_mode(job: &Value) -> Option<String> {
+    permission_mode_option(&kept_options(job)).pop()
+}
+
 /// Keeps `mode`, the one the person changed the Session of `job` to, as the last of the options
 /// it starts with again, in place of an earlier one, the agent view's inherited one included
 /// (background-wake-120x40.json `expected.mode`). A word that only reads like the option, as the

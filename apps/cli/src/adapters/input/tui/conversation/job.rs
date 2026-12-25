@@ -149,11 +149,13 @@ impl Conversation {
         let Some(job) = (self.job.as_ref()).filter(|_| known != mode && !waits) else {
             return;
         };
-        let kept = |record: &mut Value, _| background::keep_mode(record, mode);
-        if self.job_reports.write(job, kept) {
-            self.job_reports.mode = Some(mode);
-        } else {
-            self.job_reports.mode_again = Some(now + AGAIN);
+        match daemon::record_mode(job, &self.job_reports.session, mode) {
+            Ok(()) => self.job_reports.mode = Some(mode),
+            Err(error) => {
+                let message = format!("[job] {job} still keeps its earlier mode: {error}");
+                debug::log(Level::Warn, &message);
+                self.job_reports.mode_again = Some(now + AGAIN);
+            }
         }
     }
 

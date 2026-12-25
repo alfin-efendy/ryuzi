@@ -36,6 +36,7 @@ use super::{files, history, journal, process};
 use crate::application::tools::messaging::{Own, Peers};
 use crate::domain::cross_session::{self, Inbound, PeerSession};
 use crate::domain::peer::Unsent;
+use crate::domain::permission::Mode;
 use crate::domain::{background, peer};
 
 pub use removal::{remove, Rm};
@@ -600,11 +601,12 @@ impl Keys {
         })
     }
 
-    /// What marks `conversation` in the job of the Session `session_id` as the word of that
-    /// Session's own process: both ids, signed with the profile's control key (ADR 0089).
-    fn seal(&self, session_id: &str, conversation: &str) -> String {
+    /// What marks `said`, a conversation or a permission mode, in the job of the Session
+    /// `session_id` as the word of that Session's own process: the id and the word, signed with
+    /// the profile's control key (ADR 0089).
+    fn seal(&self, session_id: &str, said: &str) -> String {
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, self.control.as_bytes());
-        let signed = ring::hmac::sign(&key, format!("{session_id} {conversation}").as_bytes());
+        let signed = ring::hmac::sign(&key, format!("{session_id} {said}").as_bytes());
         (signed.as_ref().iter())
             .map(|byte| format!("{byte:02x}"))
             .collect()
@@ -615,6 +617,12 @@ impl Keys {
     fn conversation<'a>(&self, job: &'a Value) -> Option<&'a str> {
         let (own, named) = (job["sessionId"].as_str()?, background::conversation(job)?);
         (named == own || job["resumeSeal"] == self.seal(own, named)).then_some(named)
+    }
+
+    /// Whether the permission mode `job` keeps is one its Session's own process put there.
+    fn changed_mode(&self, job: &Value) -> bool {
+        let kept = job["sessionId"].as_str().zip(background::kept_mode(job));
+        kept.is_some_and(|(own, mode)| job["modeSeal"] == self.seal(own, &mode))
     }
 
     /// The name of the pipe `role` of this profile's service.
@@ -767,11 +775,26 @@ pub fn record_worktree(
 /// Records on the job `job` of the Session `session_id` that the Session went on to
 /// `conversation`, which a wake and a restart then open. The Session's own process writes this.
 pub fn record_conversation(job: &str, session_id: &str, conversation: &str) -> io::Result<()> {
-    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
-    let seal = Keys::load(&profile)?.seal(session_id, conversation);
+    let seal = sealed(session_id, conversation)?;
     update_job(job, session_id, |record, _| {
         background::went_on_to(record, conversation, seal);
     })
+}
+
+/// Records on the job `job` of the Session `session_id` that the person changed the Session to the
+/// permission mode `mode`, in which it then starts again. The Session's own process writes this.
+pub fn record_mode(job: &str, session_id: &str, mode: Mode) -> io::Result<()> {
+    let seal = sealed(session_id, mode.name())?;
+    update_job(job, session_id, |record, _| {
+        background::keep_mode(record, mode);
+        record["modeSeal"] = seal.into();
+    })
+}
+
+/// The mark for `said` in the job of this process's Session `session_id` ([`Keys::seal`]).
+fn sealed(session_id: &str, said: &str) -> io::Result<String> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    Ok(Keys::load(&profile)?.seal(session_id, said))
 }
 
 /// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
@@ -1216,14 +1239,36 @@ mod tests {
         assert!(read().get("waitingFor").is_none());
     }
 
+    fn keys(control: &str) -> Keys {
+        Keys {
+            nonce: String::new(),
+            control: control.into(),
+        }
+    }
+
+    /// A changed permission mode is the Session's own word only with the seal of this profile for
+    /// this Session and this mode.
+    #[test]
+    fn a_changed_mode_carries_its_sessions_seal() {
+        let ours = keys("a1");
+        let flags = ["--model", "m", "--permission-mode", "plan"];
+        let mut job = serde_json::json!({"sessionId": "own", "respawnFlags": flags});
+        assert!(!ours.changed_mode(&job));
+        for (seal, taken) in [
+            (ours.seal("own", "plan"), true),
+            (ours.seal("own", "acceptEdits"), false),
+            (ours.seal("another", "plan"), false),
+            (keys("b2").seal("own", "plan"), false),
+        ] {
+            job["modeSeal"] = seal.into();
+            assert_eq!(ours.changed_mode(&job), taken, "{job}");
+        }
+    }
+
     /// A job goes on in its Session's own conversation, or in another that carries the seal of
     /// this profile for this Session.
     #[test]
     fn a_job_goes_on_in_its_own_or_a_sealed_conversation() {
-        let keys = |control: &str| Keys {
-            nonce: String::new(),
-            control: control.into(),
-        };
         let ours = keys("a1");
         let mut job = serde_json::json!({"sessionId": "own", "resumeSessionId": "own"});
         assert_eq!(ours.conversation(&job), Some("own"));

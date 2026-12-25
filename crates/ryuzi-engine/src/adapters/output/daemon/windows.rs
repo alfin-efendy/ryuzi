@@ -1102,7 +1102,10 @@ impl Service {
             return Err(format!("source session {from} not found"));
         }
         let mut launch = launch.clone();
-        launch.take_kept_mode(job);
+        // A job that something else edited gives a launch the service still has no other mode.
+        if self.keys.changed_mode(job) {
+            launch.take_kept_mode(job);
+        }
         let mut arguments = launch.restart_arguments(journaled, worktree.is_some());
         if journaled {
             arguments[1].clone_from(&conversation);
@@ -1131,6 +1134,7 @@ impl Service {
         let own = self.keys.conversation(job) == Some(&launch.session_id);
         if own && journal::find(&self.profile.root, &launch.session_id).is_none() {
             launch.start_anew(job);
+            launch.take_kept_mode(job);
         }
         Ok(launch)
     }

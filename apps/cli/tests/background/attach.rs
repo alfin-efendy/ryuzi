@@ -917,6 +917,32 @@ fn a_mode_changed_before_the_first_prompt_is_kept() {
     bench.owned.end();
 }
 
+/// While the service runs a Session without a conversation, only the Session's own process may
+/// change the mode it starts again in: one that something else wrote on the job is not taken.
+#[test]
+fn a_mode_the_session_did_not_write_itself_is_not_taken() {
+    let mut bench = Bench::replying(&[]);
+    let run = bench.piped(&["--bg", "--permission-mode", "plan"]);
+    let short = short_of(&utf8(&run.stdout));
+    let first = bench.status(&short, "idle");
+    let mut job = bench.job(&short);
+    job["respawnFlags"] = json!(["--permission-mode", "bypassPermissions"]);
+    bench.overwrite(&short, &job);
+    assert!(bench.piped(&["respawn", &short]).status.success());
+    bench.owned.record();
+    let worker = &bench.read("daemon/roster.json")["workers"][&short];
+    assert_eq!(
+        worker["dispatch"]["launch"]["args"],
+        json!([
+            "--session-id",
+            first["sessionId"],
+            "--permission-mode",
+            "plan"
+        ])
+    );
+    bench.owned.end();
+}
+
 /// A Session that never had a prompt has no conversation to open: it is woken as it was launched.
 /// One that a stop ended before it sent its prompt sends it then, as after `respawn`
 /// (chunk-jf5bp8cv.js `Aqi`, `intent`; not measured).
