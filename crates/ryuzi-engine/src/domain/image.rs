@@ -1032,6 +1032,40 @@ mod tests {
         assert_eq!(result.image, Some(small));
     }
 
+    /// The API names one of the two pictures of a result as refused: that one is replaced, the
+    /// other is not, and a conversation built again replaces the same one and no other.
+    #[test]
+    fn a_refusal_that_names_one_of_two_pictures_replaces_that_one() {
+        let (first, second) = (image(&png(10, 10)), image(&png(20, 20)));
+        let result = || ToolResult {
+            blocks: vec![
+                ResultBlock::Image(first.clone()),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Image(second.clone()),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(first.clone()),
+            ..ToolResult::ran("mcp", "[Image: source: one.png]\n[Image: source: two.png]", None)
+        };
+        let blocks_of = |messages: &[Message]| match &messages[0] {
+            Message::UserBlocks(blocks) => match &blocks[0] {
+                Content::ToolResult(result) => result.clone(),
+                _ => panic!("a result"),
+            },
+            _ => panic!("the results"),
+        };
+        let mut messages = vec![Message::UserBlocks(vec![Content::ToolResult(result())])];
+        let mut kept = Removed::default();
+        assert!(kept.these(&mut messages, &[Key::of(&second.data)], REASON));
+        let now = blocks_of(&messages);
+        assert_eq!(now.blocks[0], ResultBlock::Image(first.clone()));
+        assert_eq!(now.blocks[2], ResultBlock::Text(removed(REASON)));
+        assert_eq!(now.image, Some(first.clone()));
+        let mut again = vec![Message::UserBlocks(vec![Content::ToolResult(result())])];
+        kept.apply(&mut again);
+        assert_eq!(blocks_of(&again).blocks, now.blocks);
+    }
+
     /// When no header says a side over the limit, the pictures of the latest message that
     /// carries any are replaced, and stay replaced (chunk-apeq4vjx.js, `EZt`).
     #[test]
