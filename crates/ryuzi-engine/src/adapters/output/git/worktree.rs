@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use super::unattended::{self, unattended_ssh, Unfinished};
-use crate::adapters::output::{files, process};
+use crate::adapters::output::{daemon, files, process};
 use crate::domain::worktree::{self, Settings};
 
 pub mod leaving;
@@ -373,8 +373,8 @@ impl Git {
     /// A path or a branch name alone is not proof of ownership. Git records the real path, which
     /// the Session may spell otherwise (letter case, a linked folder above the repository): the
     /// folders are compared resolved, and the folder name must be the one the Session made. A
-    /// resumed Session's own worktree may have no lock (worktree-resume-print.json,
-    /// print-unlocked), and then nobody else's either.
+    /// Session that entered the worktree with `path` has no lock on it, and it stays as long as
+    /// that one works there.
     fn held(&self, session: &worktree::Session) -> Result<Option<Registration>, String> {
         if !session.owned() {
             return Ok(None);
@@ -384,6 +384,7 @@ impl Git {
             entry.managed
                 && entry.path.file_name() == session.path.file_name()
                 && entry.lock == session.lock
+                && !daemon::shared(&entry.path)
         }))
     }
 

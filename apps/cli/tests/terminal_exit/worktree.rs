@@ -245,6 +245,39 @@ fn a_worktree_another_owner_holds_stays() {
     Bench::new(CASES, "locked-remove").replay("locked-remove");
 }
 
+/// Another Session works in the worktree, which it entered with `path` and so without a lock: the
+/// end of the Session that made it leaves it there (not recorded).
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn a_worktree_another_session_works_in_stays() {
+    let bench = Bench::new(CASES, "clean");
+    // The mock's process stands in for the other shell.
+    let pid = bench.mock.pid();
+    let tree = bench.ws.join(r".ryuzi\worktrees\c12wt");
+    let record = serde_json::json!({
+        "pid": pid, "sessionId": "0c12c12c-0000-4000-8000-000000000081", "cwd": tree,
+        "startedAt": 1, "kind": "interactive",
+    });
+    let sessions = bench.probe.profile.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(sessions.join(format!("{pid}.json")), record.to_string()).unwrap();
+    let mut steps = vec![composer()];
+    steps.extend(input("work", &bench.case["steps"][0]["input"]));
+    steps.extend([
+        wait_for("reply", "-DONE"),
+        wait_gone("work", "esc to interrupt"),
+        text("exit-text", "/exit"),
+        keys("exit-key", &["Enter"]),
+        wait_exit("ended"),
+    ]);
+    let capture = bench.launch(&bench.argv(&bench.case), &steps);
+    let last = capture.transcript().join("");
+    assert!(last.contains("Couldn't remove worktree. Kept at"), "{last}");
+    assert!(tree.join("README.md").is_file());
+    let branches = bench.git(&["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main\nworktree-c12wt\n");
+}
+
 /// A command of the running Turn, or one typed in shell mode, works in the worktree as the person
 /// leaves: it ends, and the worktree goes.
 #[test]

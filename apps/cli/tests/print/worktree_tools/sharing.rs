@@ -167,3 +167,38 @@ fn a_resumed_session_keeps_others_off_its_worktree() {
     let folder = said(&records(first), 3);
     assert!(folder.trim_end().ends_with("/c12wt"), "{folder}");
 }
+
+/// A worktree entered with `path` has no lock of the Session that entered it. The Session that
+/// made the worktree does not remove it as long as that one works there.
+#[test]
+fn a_worktree_another_session_works_in_without_a_lock_is_not_removed() {
+    let shared = Shared::new(&[
+        select(),
+        Some(("EnterWorktree", json!({"name": "c12wt"}))),
+        DONE,
+        exit_remove(),
+        DONE,
+    ]);
+    let session = shared.made();
+    let tree = shared.tree();
+    shared.git(&["worktree", "unlock", &forward(&tree)]);
+    // The test's own process stands in for a shell that works in a folder of the worktree.
+    let sessions = shared.dirs.dir("config").join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let pid = std::process::id();
+    let record = json!({
+        "pid": pid, "sessionId": "0c12c12c-0000-4000-8000-000000000081",
+        "cwd": tree.join("src"), "startedAt": 1, "kind": "interactive",
+    });
+    fs::write(sessions.join(format!("{pid}.json")), record.to_string()).unwrap();
+
+    let stays = said(&records(shared.session(&["--resume", &session])), 3);
+    assert!(
+        stays.starts_with("Exited worktree but could not remove it."),
+        "{stays}"
+    );
+    assert!(tree.join("README.md").is_file());
+    let branches = shared.git(&["branch", "--list"]);
+    assert!(branches.contains("worktree-c12wt"), "{branches}");
+    assert_eq!(shared.lock(), None);
+}
