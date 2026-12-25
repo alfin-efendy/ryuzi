@@ -123,6 +123,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 6 | 92 Take launch options with --bg, and answer --help | story | 16, 68 | M | high | review |
 | 6 | 94 Let sub-agents send messages to each other and to the main conversation | story | 56, 57 | M | high | review |
 | 6 | 95 Tell a sender what became of its message to another Session | story | 10, 71 | M | high | review |
+| 6 | 100 Clean up worktrees that no agent uses any more | story | 26, 50 | S | high | review |
 | 7 | 21 The disable switch and the launch requests of a background Session | story | 20, 67 | M | high | review |
 | 7 | 31 The workflow switches, the size guideline and the ultracode keyword | story | 43, 44, 53 | M | low | review |
 | 7 | 32 /workflows browses the running and completed workflows | story | 43, 53 | M | low | review |
@@ -205,12 +206,12 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R58 | 25, 80, 81 |
 | R59 | 22 |
 | R60 | 37 |
-| R61 | 26, 78 |
+| R61 | 26, 78, 100 |
 | R62 | 27, 69, 70, 96, 97 |
 | R63 | 70 |
 | R64 | 28, 98 |
 | R65 | 29 |
-| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73, 99 |
+| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73, 99, 100 |
 | R67 | 31 |
 | R68 | 31 |
 | R69 | 37 |
