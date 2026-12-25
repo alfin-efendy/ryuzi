@@ -324,6 +324,8 @@ pub enum Event {
     /// A request failed before any response content and is sent again after this wait (ADR
     /// 0040).
     Retry(Retrying),
+    /// A request refused for a picture went again without it and got this reply.
+    PicturesRemoved(super::image::Removal),
     /// One event of the stream as the Provider sent it, for print mode's partial messages.
     Streamed(Box<Streamed>),
 }
@@ -428,6 +430,8 @@ pub struct Answer {
     pub limit: Option<Limit>,
     /// The `host:port` of the server requests went to, when it is not the Provider's own.
     pub gateway: Option<String>,
+    /// The pictures of the request the error points at, when it refused one.
+    pub pictures: crate::domain::image::Pointed,
 }
 
 impl Answer {

@@ -2381,6 +2381,16 @@ impl Hooks {
         warning(self.output, &self.session, content);
     }
 
+    /// Writes the notice of a request that went again without a picture, the comparator's
+    /// synthetic assistant record of an API error; only stream-json output has it
+    /// (chunk-apeq4vjx.js, `o9t`; from the source, not recorded).
+    pub(super) fn pictures_removed(&self, notice: &str) {
+        if self.output == cli::OutputFormat::StreamJson {
+            let tail = vec![("is_api_error_message", "true".to_owned())];
+            synthetic_error(&self.session, (notice, "invalid_request"), tail);
+        }
+    }
+
     /// Writes the notification of a Stop hook that blocked or failed; only stream-json output has
     /// it (fixtures/print/stream-json-status-and-notification.json, Stop hook error;
     /// chunk-7pst6nva.js, S_).

@@ -715,6 +715,7 @@ fn subagent_status_line_empty_content_hides_only_that_row_until_refresh() {
         vec![
             wait_for_within("fallback", "general-purpose  Alpha task", 10_000),
             wait_gone("cleared", "◯ DECO-"),
+            wait_for_within("ended", "NOTIFIED-TWO", 30_000),
         ],
     );
     let two = agent_rows(cap.screen("two"));
@@ -734,6 +735,8 @@ fn subagent_status_line_stopping_the_focused_agent_ends_its_running_status() {
             text("stop", "x"),
             wait_gone("removed", "◯ DECO-1 Alpha task"),
             wait_for_within("next", "DECO-2 Beta task", 10_000),
+            // Beta still runs: its end starts a Turn, which a pair written then would stop.
+            wait_for_within("ended", "NOTIFIED-ONE", 30_000),
         ],
     );
     let focused = subagent_recorded()["expected"]["cases"]["focus"]["snapshots"]
@@ -808,6 +811,7 @@ fn subagent_status_line_requires_trust_and_enabled_hooks() {
                 keys("send", &["Enter"]),
                 wait_for_within("rows", "general-purpose  Beta task", 30_000),
                 observe_text("ran", "RAN", 1500),
+                wait_for_within("ended", "NOTIFIED-TWO", 30_000),
             ]);
             steps.extend(exit_when_idle())
         } else {

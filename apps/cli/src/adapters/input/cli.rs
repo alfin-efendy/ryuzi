@@ -111,10 +111,10 @@ pub enum Invocation {
         provider: Option<String>,
         json: bool,
     },
-    /// `plugin marketplace add <source>`: a directory marketplace.
-    MarketplaceAdd {
-        source: String,
-    },
+    /// `plugin marketplace add <source>`: a directory marketplace, with the form's options.
+    MarketplaceAdd(plugin::AddForm),
+    /// `plugin uninstall`, `prune` or `restore-set-aside`.
+    PluginRemoval(plugin::removal::Removal),
     /// `plugin install <plugin>@<market>`, at the scope `--scope` names.
     PluginInstall {
         plugin: String,
@@ -683,7 +683,7 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
             label.to_string(),
         ])),
         Some(["auth", "logout", rest @ ..]) => Ok(auth_logout(rest)),
-        Some(["plugin" | "plugins", rest @ ..]) => Ok(plugin::parse(rest)),
+        Some(["plugin" | "plugins", rest @ ..]) => plugin::parse(rest),
         // Help is looked for among the unknown arguments before any of them is reported.
         Some([option, "--help"]) if is_unknown_option(option) => Ok(Invocation::Help),
         // `mcp` parses its own options, of which only help is listed.

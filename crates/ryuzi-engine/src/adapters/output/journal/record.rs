@@ -130,6 +130,23 @@ pub(super) fn record_from(record: &Map<String, Value>) -> Option<Record> {
                 elapsed_ms: record.get("durationMs")?.as_u64()?,
                 clock: record.get("clock")?.as_str()?.to_owned(),
             },
+            "pictures_removed" => Record::PicturesRemoved {
+                notice: record.get("content")?.as_str()?.to_owned(),
+                removal: crate::domain::image::Removal {
+                    pictures: record
+                        .get("pictures")?
+                        .as_array()?
+                        .iter()
+                        .map(|key| {
+                            Some(crate::domain::image::Key {
+                                length: key.get("length")?.as_u64()?.try_into().ok()?,
+                                sha256: key.get("sha256")?.as_str()?.to_owned(),
+                            })
+                        })
+                        .collect::<Option<_>>()?,
+                    reason: record.get("reason")?.as_str()?.to_owned(),
+                },
+            },
             _ => return None,
         },
         "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
