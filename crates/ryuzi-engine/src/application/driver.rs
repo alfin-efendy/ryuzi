@@ -30,7 +30,8 @@ use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
     self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
-    Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
+    Notification, Question, Report, RunningShell, SharedJudgement, Step, TurnRequest,
+    WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
@@ -557,6 +558,8 @@ pub struct SessionHooks {
     commands: Arc<Mutex<dyn PromptHooks + Send>>,
     profile: PathBuf,
     workspace: PathBuf,
+    /// Where the Session works, a git worktree or not; `workspace` without it.
+    judgement: Option<SharedJudgement>,
     session: String,
     told: Arc<Mutex<Told>>,
 }
@@ -601,9 +604,16 @@ impl SessionHooks {
             commands: Arc::new(Mutex::new(commands)),
             profile,
             workspace,
+            judgement: None,
             session: session.to_owned(),
             told: Arc::default(),
         }
+    }
+
+    /// The hooks run where `judgement` says the Session works.
+    pub fn following(mut self, judgement: SharedJudgement) -> Self {
+        self.judgement = Some(judgement);
+        self
     }
 
     /// Names the Session the next Turns belong to. Another Session than before is told again
@@ -646,7 +656,8 @@ impl SessionHooks {
             told: self.told.clone(),
             transcript,
             profile: self.profile.clone(),
-            cwd: self.workspace.clone(),
+            workspace: self.workspace.clone(),
+            judgement: self.judgement.clone(),
             session: self.session.clone(),
             prompt_id,
             effort: effort.unwrap_or_else(|| "medium".into()),
@@ -725,7 +736,8 @@ pub struct TurnHooks {
     told: Arc<Mutex<Told>>,
     transcript: PathBuf,
     profile: PathBuf,
-    cwd: PathBuf,
+    workspace: PathBuf,
+    judgement: Option<SharedJudgement>,
     session: String,
     prompt_id: String,
     effort: String,
@@ -833,6 +845,15 @@ impl TurnHooks {
         told.submitted.take().unwrap_or_default()
     }
 
+    /// The folder `hook` runs in: the Session's as it is now. The hooks of a resume run before the
+    /// Session goes back to its worktree (measured on the pinned 2.1.337 on 2026-12-26).
+    fn folder(&self, hook: Hook<'_>) -> PathBuf {
+        let follow = !matches!(hook, Hook::SessionResume);
+        let judgement = self.judgement.as_ref().filter(|_| follow);
+        let works = judgement.and_then(|it| Some(tools::judged(it).places.root()?.to_path_buf()));
+        works.unwrap_or_else(|| self.workspace.clone())
+    }
+
     /// Runs `hook`, and sends what it reports to the Turn's client once the driver runs it.
     fn run(
         &self,
@@ -856,10 +877,11 @@ impl TurnHooks {
         notice: &mut dyn FnMut(String),
         progress: &mut dyn FnMut(HookProgress),
     ) -> Result<hooks::Responses, hooks::Blocked> {
+        let folder = self.folder(hook);
         let input = Input {
             session_id: &self.session,
             transcript_path: &self.transcript,
-            cwd: &self.cwd,
+            cwd: &folder,
             profile: &self.profile,
             hook,
         };

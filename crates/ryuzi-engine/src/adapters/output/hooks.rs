@@ -234,6 +234,8 @@ pub struct Commands {
     shell: bool,
     /// Whether `disableAllHooks` turned every hook off.
     disabled: bool,
+    /// The folder of the launch, whose settings these hooks are.
+    project: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -306,6 +308,7 @@ impl Commands {
         let mut withheld = Vec::new();
         let empty = || Self {
             shell: entrypoint == Entrypoint::Shell,
+            project: Some(workspace.to_path_buf()),
             ..Self::default()
         };
         let mut commands = empty();
@@ -437,7 +440,7 @@ impl Commands {
         let failure = matching(&self.failure);
         let bash = self.bash.clone();
         let entrypoint = self.entrypoint();
-        let cwd = cwd.to_owned();
+        let (cwd, project) = (cwd.to_owned(), self.project(cwd).to_owned());
         Box::new(move |call, result, elapsed, mut report| {
             let (event, handlers) = match result {
                 Completion::Failure(_) => ("PostToolUseFailure", failure),
@@ -454,7 +457,8 @@ impl Commands {
                     break;
                 }
                 let effort = input["effort"]["level"].as_str();
-                let command = handler.command(bash.as_deref(), &cwd, effort, entrypoint);
+                let folders = (cwd.as_path(), project.as_path());
+                let command = handler.command(bash.as_deref(), folders, effort, entrypoint);
                 let output = handler.run(command, &stdin, &interrupt, false, &mut |progress| {
                     report(event, progress)
                 });
@@ -464,6 +468,13 @@ impl Commands {
             }
             notes
         })
+    }
+
+    /// The project's folder for a hook that runs in `cwd`: the launch's, or `cwd` once that was a
+    /// worktree which the Session removed.
+    fn project<'a>(&'a self, cwd: &'a Path) -> &'a Path {
+        let launch = self.project.as_deref().filter(|folder| folder.is_dir());
+        launch.unwrap_or(cwd)
     }
 
     fn entrypoint(&self) -> Entrypoint {
@@ -734,11 +745,11 @@ impl Handler {
     fn command(
         &self,
         bash: Option<&Path>,
-        cwd: &Path,
+        (cwd, project): (&Path, &Path),
         effort: Option<&str>,
         entrypoint: Entrypoint,
     ) -> std::process::Command {
-        let project = profile::project_key(cwd);
+        let project = profile::project_key(project);
         let mut paths = vec![("RYUZI_PROJECT_DIR", project.as_str())];
         let data;
         if let Some(plugin) = &self.plugin {
@@ -872,7 +883,7 @@ pub fn status_line(
     };
     let mut child = handler.command(
         Some(&bash),
-        cwd,
+        (cwd, cwd),
         input["effort"]["level"].as_str(),
         Entrypoint::Shell,
     );
@@ -932,7 +943,7 @@ pub fn subagent_status_line(
         timeout: Duration::from_secs(5),
         plugin: None,
     };
-    let mut child = handler.command(Some(&bash), cwd, None, Entrypoint::Shell);
+    let mut child = handler.command(Some(&bash), (cwd, cwd), None, Entrypoint::Shell);
     child
         .env("RYUZI_PID", std::process::id().to_string())
         .env("RYUZI_SESSION_ATTENDED", "1")
@@ -1097,8 +1108,9 @@ impl PromptHooks for Commands {
             if interrupt.is_set() {
                 break;
             }
+            let folders = (input.cwd, self.project(input.cwd));
             let mut command =
-                handler.command(self.bash.as_deref(), input.cwd, effort, self.entrypoint());
+                handler.command(self.bash.as_deref(), folders, effort, self.entrypoint());
             if let Some(dir) = &env_dir {
                 command.env(
                     "RYUZI_ENV_FILE",
@@ -2319,8 +2331,8 @@ exit 2
                 data: "data".into(),
             }),
         );
-        let command =
-            commands.startup[0].command(None, Path::new("workspace"), None, Entrypoint::Print);
+        let folder = Path::new("workspace");
+        let command = commands.startup[0].command(None, (folder, folder), None, Entrypoint::Print);
         assert_eq!(
             command.get_program(),
             "plugin ${RYUZI_PROJECT_DIR} `name`/bin/helper"

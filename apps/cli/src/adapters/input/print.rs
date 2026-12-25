@@ -223,11 +223,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
-        let (root, mode) = {
+        let (root, mode, judgement) = {
             let actions = self.actions();
             (
                 actions.places().root().map(Path::to_path_buf),
                 actions.mode(),
+                actions.judgement(),
             )
         };
         let mut notes = Vec::new();
@@ -238,7 +239,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 let commands =
                     std::mem::replace(&mut self.session.hooks, Box::new(Commands::default()));
                 self.tool_context = Some(ToolContext {
-                    hooks: SessionHooks::new(commands, data, cwd.to_owned(), &session.id),
+                    hooks: SessionHooks::new(commands, data, cwd.to_owned(), &session.id)
+                        .following(judgement),
                     transcript,
                     prompt_id: String::new(),
                     effort: options.limits.effort.clone(),

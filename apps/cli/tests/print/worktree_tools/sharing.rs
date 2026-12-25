@@ -191,6 +191,77 @@ fn a_relative_profile_folder_is_named_from_the_launch_folder() {
     assert_eq!(resumed[0]["cwd"], json!(shared.tree()));
 }
 
+/// The hooks of the launch's settings guard every call of a Session that leaves its worktree and
+/// removes it. They run in the folder it works in. The project's folder is the launch's, as long
+/// as that is there (measured on the pinned 2.1.337 on 2026-12-26, a resume and `-w`).
+fn hooks_follow(resumed: bool) {
+    let made = [
+        select(),
+        Some(("EnterWorktree", json!({"name": "c12wt"}))),
+        DONE,
+    ];
+    let calls = [
+        Some(("Bash", json!({"command": "touch first"}))),
+        select(),
+        exit_remove(),
+        Some(("Bash", json!({"command": "touch second"}))),
+        DONE,
+    ];
+    let before = if resumed { &made[..] } else { &[] };
+    let shared = Shared::new(&[before, &calls].concat());
+    let session = resumed.then(|| shared.made());
+    let ws = &shared.dirs.workspace;
+    let seen = shared.dirs.harness().join("seen");
+    let guard = format!(
+        "{{ cat; echo \"$RYUZI_PROJECT_DIR\"; pwd -W; }} >> '{}'; echo GUARD >&2; exit 2",
+        forward(&seen)
+    );
+    let hook = json!({"matcher": "Bash", "hooks": [{"type": "command", "command": guard}]});
+    let settings = json!({"hooks": {"PreToolUse": [hook]}});
+    put(&ws.join(".ryuzi/settings.json"), &settings.to_string());
+    let launch = match &session {
+        Some(session) => ["--resume", session],
+        None => {
+            shared.git(&["add", "-f", ".ryuzi/settings.json"]);
+            shared.git(&["commit", "-q", "-m", "guard"]);
+            ["-w", "c12wt"]
+        }
+    };
+    let launched = records(shared.session(&launch));
+    for call in [before.len(), before.len() + 3] {
+        let blocked = said(&launched, call);
+        assert!(blocked.contains("GUARD"), "{call}: {blocked}");
+    }
+    let seen = fs::read_to_string(seen).unwrap();
+    let lines: Vec<&str> = seen.lines().collect();
+    let ran: Vec<(String, &str, &str)> = (lines.chunks(3))
+        .map(|run| {
+            let input: Value = serde_json::from_str(run[0]).unwrap();
+            let cwd = input["cwd"].as_str().unwrap().replace('\\', "/");
+            (cwd, run[1], run[2])
+        })
+        .collect();
+    let (ws, tree) = (forward(ws), forward(&shared.tree()));
+    let project = if resumed { &ws } else { &tree };
+    assert_eq!(
+        ran,
+        [
+            (tree.clone(), &project[..], &tree[..]),
+            (ws.clone(), &ws[..], &ws[..])
+        ]
+    );
+}
+
+#[test]
+fn hooks_follow_a_resumed_session() {
+    hooks_follow(true);
+}
+
+#[test]
+fn hooks_follow_a_launch_with_w() {
+    hooks_follow(false);
+}
+
 /// A worktree entered with `path` has no lock of the Session that entered it. The Session that
 /// made the worktree does not remove it as long as that one works there.
 #[test]

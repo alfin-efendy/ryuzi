@@ -86,6 +86,28 @@ fn both_worktree_tools_move_the_shell() {
     Bench::new(CASES, "tools").replay("tools");
 }
 
+/// The hooks of the shell run where the Session works, and the project's folder is the launch's
+/// (measured on the pinned 2.1.337 on 2026-12-26).
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn the_hooks_run_in_the_worktree() {
+    let bench = Bench::new(CASES, "tools");
+    let slashes = |path: &std::path::Path| path.to_string_lossy().replace(char::from(92), "/");
+    let seen = bench.run.join("seen");
+    let command = format!(
+        "echo \"$(pwd -W) $RYUZI_PROJECT_DIR\" >> '{}'",
+        slashes(&seen)
+    );
+    let hook = serde_json::json!({"hooks": [{"type": "command", "command": command}]});
+    let settings = serde_json::json!({"hooks": {"UserPromptSubmit": [hook]}});
+    bench.probe.write_settings(&settings.to_string());
+    bench.replay("tools");
+    let ws = slashes(&bench.ws);
+    let tree = format!("{ws}/.ryuzi/worktrees/c12wt");
+    let ran = [&ws, &tree, &tree].map(|folder| format!("{folder} {ws}\n"));
+    assert_eq!(std::fs::read_to_string(seen).unwrap(), ran.concat());
+}
+
 /// mention-one and mention-list: in the worktree `@` offers its files, and a prompt that names one
 /// reads it there, and not that of the checkout the Session left.
 #[test]

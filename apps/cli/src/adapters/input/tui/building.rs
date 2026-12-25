@@ -699,12 +699,8 @@ pub(super) fn session<P: Profile>(
         hold,
     );
     if let Some(data) = profile::data_dir() {
-        conversation.hooks = Some(ToolHooks::new(
-            assembled.hooks,
-            data,
-            workspace.clone(),
-            &opened.id,
-        ));
+        let hooks = ToolHooks::new(assembled.hooks, data, workspace.clone(), &opened.id);
+        conversation.hooks = Some(hooks.following(judgement.clone()));
     }
     conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {

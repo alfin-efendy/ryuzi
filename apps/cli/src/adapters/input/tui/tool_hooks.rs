@@ -12,6 +12,7 @@ use super::menu;
 use crate::adapters::output::{history, journal};
 use crate::application::driver::{SessionHooks, SessionStarted, TurnHooks};
 use crate::application::hooks::{Hook, PromptHooks};
+use crate::application::tools::SharedJudgement;
 
 /// The hooks read at launch, shared with the Turns the engine's Turn driver runs
 /// ([`SessionHooks`]), and where a Session that keeps no journal would keep it.
@@ -25,6 +26,11 @@ impl ToolHooks {
         session: &str,
     ) -> Self {
         Self(SessionHooks::new(commands, profile, workspace, session))
+    }
+
+    /// The hooks run where `judgement` says the Session works.
+    pub(super) fn following(self, judgement: SharedJudgement) -> Self {
+        Self(self.0.following(judgement))
     }
 
     /// Names the Session the next Turns belong to. Another Session than before is told again
