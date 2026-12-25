@@ -1291,7 +1291,7 @@ fn blocking_error(
                 .is_ok()
         {
             result.push_str("\n\n");
-            result.push_str(&bash::persisted(&path, &text, &text));
+            result.push_str(&bash::persisted(&path, bash::utf16_len(&text), &text));
         }
     }
     result

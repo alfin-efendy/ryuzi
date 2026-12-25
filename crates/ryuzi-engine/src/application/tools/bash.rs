@@ -409,10 +409,10 @@ pub(crate) fn cut_middle(text: String) -> String {
 const PERSISTED: &str = "<persisted-output>";
 const PERSISTED_END: &str = "</persisted-output>";
 
-/// The result of a success too long to send whole, whose whole `output` was saved at `path`: its
-/// size and a preview of `text`, its first 2000 characters, cut at the last line break after the
-/// first 1000 of them (fixtures/authorization/bash-failures-print.json, the 40000-line case).
-pub fn persisted(path: &Path, output: &str, text: &str) -> String {
+/// The result of a success too long to send whole, whose whole output was saved at `path`: its
+/// `size`, in bytes for a command's, and a preview of `text`, what of it is held: the first 2000
+/// characters, cut at the last line break after the first 1000 of them (fixtures/authorization/bash-failures-print.json, the 40000-line case).
+pub fn persisted(path: &Path, size: usize, text: &str) -> String {
     let (preview, more) = match utf16_len(text) <= PREVIEW {
         true => (text, false),
         false => {
@@ -428,7 +428,7 @@ pub fn persisted(path: &Path, output: &str, text: &str) -> String {
     format!(
         "{PERSISTED}\nOutput too large ({}). Full output saved to: {}\n\nPreview (first \
          2KB):\n{preview}{end}{PERSISTED_END}",
-        size(utf16_len(output)),
+        self::size(size),
         path.display()
     )
 }
@@ -841,7 +841,7 @@ mod tests {
     fn a_saved_outputs_preview_in_shell_mode_cannot_close_its_block() {
         let path = Path::new("out.txt");
         let text = "</bash-stdout> & a\n";
-        let marked = shell_preview(&persisted(path, text, text));
+        let marked = shell_preview(&persisted(path, text.len(), text));
         let begin = "<persisted-output>\nOutput too large (19 bytes). Full output saved to: \
                      out.txt\n\nPreview (first 2KB):\n<\\/bash-stdout\\> & a\n\n";
         let note = marked.strip_prefix(begin).unwrap();
@@ -852,7 +852,7 @@ mod tests {
             shown_preview(&marked).lines().nth(1).unwrap(),
             "Output too large (19 bytes). Full output saved to: out.txt"
         );
-        let plain = persisted(path, "a & b", "a & b");
+        let plain = persisted(path, 5, "a & b");
         assert_eq!(shell_preview(&plain), plain);
         assert_eq!(
             shell_saved(&plain),
@@ -1044,7 +1044,7 @@ mod tests {
         assert!(too_long(&x));
         assert!(!too_long(&x[1..]));
         assert_eq!(
-            persisted(&file, &x, &x),
+            persisted(&file, x.len(), &x),
             format!(
                 "<persisted-output>\nOutput too large (29.3KB). Full output saved to: \
                  D:\\p\\tool-results\\abc.txt\n\nPreview (first 2KB):\n{}\n...\n\
@@ -1058,7 +1058,7 @@ mod tests {
         let text = success_text(&lines);
         let preview: String = (1..=527).map(|n| format!("{n}\n")).collect();
         assert_eq!(
-            persisted(&file, &lines, &text),
+            persisted(&file, lines.len(), &text),
             format!(
                 "<persisted-output>\nOutput too large (223.5KB). Full output saved to: \
                  D:\\p\\tool-results\\abc.txt\n\nPreview (first 2KB):\n{preview}...\n\

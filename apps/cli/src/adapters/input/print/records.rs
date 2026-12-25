@@ -1313,7 +1313,7 @@ impl Records {
     /// names the folder the command ran in; Ryuzi's Bash runs in the run's working folder.
     fn vcs_state_changed(&self, call: &ToolUse, run: &ShellRun) {
         let command = call.text("command").unwrap_or_default();
-        for change in vcs::changes(command, &run.output, run.code) {
+        for change in vcs::changes(command, &run.held(), run.code) {
             let mut record =
                 json!({"type":"system","subtype":"vcs_state_changed","kind":change.kind});
             if let Some(branch) = change.branch {

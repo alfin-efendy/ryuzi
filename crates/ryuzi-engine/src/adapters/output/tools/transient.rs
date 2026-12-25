@@ -2,7 +2,7 @@
 //! share this directory with a live writer, so never sweep it or remove a tree.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 pub(super) struct Transient {
@@ -20,7 +20,12 @@ impl Transient {
         }
     }
 
-    pub(super) fn save(&mut self, folder: &Path, path: &Path, output: &[u8]) -> io::Result<()> {
+    pub(super) fn save(
+        &mut self,
+        folder: &Path,
+        path: &Path,
+        mut output: impl Read,
+    ) -> io::Result<()> {
         let relative = folder
             .strip_prefix(&self.profile)
             .map_err(io::Error::other)?;
@@ -39,13 +44,13 @@ impl Transient {
             options.access_mode(GENERIC_WRITE | DELETE);
         }
         let mut file = options.open(path)?;
-        let written = file.write_all(output);
+        let written = io::copy(&mut output, &mut file);
         // Even a partial write belongs to this run.
         self.files.push(Owned {
             file,
             path: path.to_owned(),
         });
-        written
+        written.map(|_| ())
     }
 
     fn create_dir(&mut self, dir: &Path) -> io::Result<()> {

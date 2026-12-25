@@ -229,6 +229,7 @@ impl<E: Effects> Actions<E> {
                     }
                     Ok(mut run) => {
                         let result = self.shell_result(call, &shell, &mut run);
+                        self.discard_long(&mut run);
                         (
                             result,
                             Report::Ran {
@@ -353,21 +354,30 @@ impl<E: Effects> Actions<E> {
     /// when it is sent whole.
     fn long_success(&mut self, run: &mut ShellRun) -> Option<Result<String, String>> {
         let text = bash::visible(&run.output);
-        if !bash::too_long(text) {
+        if run.long.is_none() && !bash::too_long(text) {
             return None;
         }
-        let saved = match &self.session {
-            Some((_, folder)) => self.effects.save_output(folder, &run.output).ok(),
-            None => None,
+        let saved = match (&self.session, &run.long) {
+            (Some((_, folder)), None) => self.effects.save_output(folder, &run.output).ok(),
+            (Some((_, folder)), Some(long)) => (long.file.as_ref())
+                .and_then(|file| self.effects.save_output_file(folder, file).ok()),
+            (None, _) => None,
         };
         Some(match saved {
             Some(file) => {
-                let text = bash::persisted(&file, &run.output, text);
-                run.saved = Some((file, run.output.len()));
+                let text = bash::persisted(&file, run.bytes(), text);
+                run.saved = Some((file, run.bytes()));
                 Ok(text)
             }
             None => Err(bash::unsaved(text)),
         })
+    }
+
+    /// Removes the file of an output too long to hold, once `run`'s result is made.
+    fn discard_long(&mut self, run: &mut ShellRun) {
+        if let Some(file) = run.long.as_mut().and_then(|long| long.file.take()) {
+            self.effects.discard_output(&file);
+        }
     }
 
     /// Runs `command`, which the user typed in the composer's shell mode, as the Bash tool runs a
@@ -411,24 +421,22 @@ impl<E: Effects> Actions<E> {
                 bash::UserCommand::Moved(result.content)
             }
             Ok(run) if run.interrupted => bash::UserCommand::Interrupted,
-            Ok(run) if run.timed_out => bash::UserCommand::Ran {
-                code: 143,
-                output: bash::stopped_output(shell.timeout, &run.output),
-            },
-            Ok(mut run) => match run.code.unwrap_or(1) {
-                0 => match self.long_success(&mut run) {
-                    Some(Ok(text)) => bash::UserCommand::Saved(bash::shell_preview(&text)),
-                    Some(Err(output)) => bash::UserCommand::Ran { output, code: 0 },
-                    None => bash::UserCommand::Ran {
-                        output: run.output,
-                        code: 0,
+            Ok(mut run) => {
+                let (output, code) = match run.code.unwrap_or(1) {
+                    _ if run.timed_out => (bash::stopped_output(shell.timeout, &run.output), 143),
+                    0 => match self.long_success(&mut run) {
+                        Some(Ok(text)) => {
+                            self.discard_long(&mut run);
+                            return bash::UserCommand::Saved(bash::shell_preview(&text));
+                        }
+                        Some(Err(text)) => (text, 0),
+                        None => (std::mem::take(&mut run.output), 0),
                     },
-                },
-                code => bash::UserCommand::Ran {
-                    output: bash::head(&run.output).to_owned(),
-                    code,
-                },
-            },
+                    code => (bash::head(&run.output).to_owned(), code),
+                };
+                self.discard_long(&mut run);
+                bash::UserCommand::Ran { output, code }
+            }
             Err(error) => bash::UserCommand::Failed(error),
         }
     }
