@@ -24,6 +24,7 @@ use super::menu::Menu;
 use super::mermaid;
 use super::printable;
 use super::result_clicks::{blank, Hover, Target};
+use super::rewind;
 use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
@@ -756,13 +757,22 @@ impl DraftView {
 }
 
 /// The glyph and space before a notice in the transcript.
-const NOTICE: &str = "∷ ";
+pub(super) const NOTICE: &str = "∷ ";
 
 /// An entry of the transcript above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     /// The manually compacted context is visible in the detailed transcript only.
     Summary(String),
+    /// Where the classic renderer's screen starts after a compaction, in place of the Turns that
+    /// are no longer sent (fixtures/context/compact-classic-120x40.json): the banner and, for a
+    /// Session with a journal, the line that names its file.
+    Compacted {
+        /// The journal's path as the screen shows it.
+        path: Option<String>,
+        /// The `/rewind` point of the `/compact` command, whose restore keeps the summary.
+        command: Option<usize>,
+    },
     /// A validation error visible only in the detailed transcript.
     ToolError(Vec<String>),
     /// An entry of a /loop tick that changed nothing, folded under the next tick's row: visible
@@ -998,6 +1008,17 @@ impl Entry {
                 laid
             }
             Entry::ToolError(lines) => result_rows(lines, width),
+            Entry::Compacted { path, .. } => {
+                let mut laid = Laid::from(vec![rewind::COMPACTED_BANNER.to_owned()]);
+                if let Some(path) = path {
+                    let line = rewind::saved_line(path);
+                    let column = width.saturating_sub(2);
+                    laid.append(Laid::wrapped(&line, column, "  ", "  "));
+                }
+                // With the blank row between entries, two stand below (compact-classic-120x40.json).
+                laid.push(String::new());
+                laid
+            }
             // The detailed transcript draws what it holds instead.
             Entry::Folded(_) => Laid::default(),
             Entry::Refusal(line) | Entry::Pasted(line) | Entry::CallError { shown: line, .. } => {
@@ -1567,6 +1588,12 @@ pub fn export(
     for entry in transcript {
         let entry = match entry {
             Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
+            // An export names no file and calls the earlier Turns history
+            // (compact-classic-120x40.json, the exports).
+            Entry::Compacted { .. } => Entry::Rows(vec![
+                format!("{NOTICE}Conversation compacted (ctrl+o for history)"),
+                String::new(),
+            ]),
             Entry::Group(members) if grouped::silent(members) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) | Entry::CallError { shown: text, .. } => {

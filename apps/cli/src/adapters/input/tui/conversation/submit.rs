@@ -429,13 +429,14 @@ impl Conversation {
     /// the transcript does not echo (fixtures/background/cron-fire-120x40.json, fired: '∷ Running
     /// scheduled task (Dec 22 5:25am)'; requests, the last message), a `/loop` prompt aside
     /// ([`Conversation::scheduled`]). A conversation that fills its window is compacted first, as
-    /// before a typed prompt.
+    /// before a typed prompt. The Model is told of the one-shot jobs missed while no shell was
+    /// open before any job runs.
     pub(in super::super) fn fire_scheduled(
         &mut self,
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        if self.busy() || !matches!(self.panel, None | Some(Panel::Background(_))) {
+        if self.busy() {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -447,15 +448,26 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        let Some(fired) = actions.due_scheduled(at) else {
+        // An open dialog keeps what is due, and not the look at the durable file.
+        actions.look_for_jobs(at);
+        if !matches!(self.panel, None | Some(Panel::Background(_))) {
             return false;
+        }
+        let missed = actions.missed_scheduled(at);
+        let fired = match missed {
+            Some(_) => None,
+            None => actions.due_scheduled(at),
         };
         let loops = actions
             .skill_catalog()
             .is_some_and(|catalog| looping::offered(&catalog));
         drop(actions);
+        let scheduled = match (missed, fired) {
+            (Some(missed), _) => Scheduled::missed(missed, transcript.len()),
+            (None, Some(fired)) => self.scheduled(fired, loops, transcript),
+            (None, None) => return false,
+        };
         self.panel = None;
-        let scheduled = self.scheduled(fired, loops, transcript);
         self.placeholder = None;
         let settings = crate::adapters::output::settings::auto_compact(
             self.places.as_ref().and_then(Places::root),
@@ -473,7 +485,8 @@ impl Conversation {
 
     /// Sends what a Cron job or a wake-up runs, or says under its row why it cannot be sent. The
     /// Session's UserPromptSubmit and Stop hooks run as for a typed prompt
-    /// (chunk-nnhbb6n2.js `so`).
+    /// (chunk-nnhbb6n2.js `so`). A note on missed jobs has no row: where it cannot be sent, they
+    /// stay in the durable file for a later Session, and once it is sent they leave it.
     pub(super) fn send_scheduled(
         &mut self,
         scheduled: Scheduled,
@@ -485,6 +498,7 @@ impl Conversation {
             message: recorded,
             row,
             wake_up,
+            missed,
         } = scheduled;
         let hooks = self.turn_hooks();
         let submitted = self
@@ -492,6 +506,7 @@ impl Conversation {
             .submit_message(recorded.clone(), &Mentioned::default());
         let outgoing = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => outgoing,
+            (Err(_), _) if !missed.is_empty() => return,
             (Err(Denied::NoModel), Some(error)) => {
                 transcript.push(Entry::Notice(error.clone()));
                 return;
@@ -501,6 +516,10 @@ impl Conversation {
                 return;
             }
         };
+        if let Some((actions, _)) = self.actions.as_ref().filter(|_| !missed.is_empty()) {
+            let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
+            actions.forget_scheduled(&missed);
+        }
         let draft = Draft::from(prompt.as_str());
         let wake = wake_up.then(|| prompt.clone());
         self.points.push(Point {
@@ -533,16 +552,23 @@ impl Conversation {
     }
 
     /// When the shell must look again for a job that comes due while it waits for input: at the
-    /// job's time, within a second, or soon while a Turn's thread holds the Actions. The
-    /// comparator looks every second too (chunk-9rh1ezv6.js, `tn=1000`): a wait for the whole time
-    /// would not count the time the machine sleeps, nor follow a clock that is set.
+    /// job's time, within a second, or soon while a Turn's thread holds the Actions or the durable
+    /// file is looked at; within a second too while that holds jobs that another shell may leave
+    /// to this one. The comparator looks every second too (chunk-9rh1ezv6.js, `tn=1000`): a wait
+    /// for the whole time would not count the time the machine sleeps, nor follow a clock that is
+    /// set.
     pub(super) fn scheduled_deadline(&self, now: Instant) -> Option<Instant> {
         let (actions, _) = self.actions.as_ref()?;
-        let next = match actions.try_lock() {
-            Ok(actions) => actions.next_scheduled(),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().next_scheduled(),
+        let actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return Some(now + POLL),
-        }?;
+        };
+        let watched = actions.watches_jobs().then_some(f64::MAX);
+        let next = match actions.looks_for_jobs() {
+            true => 0.0,
+            false => actions.next_scheduled().or(watched)?,
+        };
         let wait = (next - process::now_ms() as f64).max(0.0);
         let wait = Duration::from_millis(wait.ceil() as u64);
         Some(now + wait.clamp(POLL, SCHEDULED_LOOK))

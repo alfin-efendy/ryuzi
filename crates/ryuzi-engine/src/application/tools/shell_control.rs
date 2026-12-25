@@ -115,8 +115,8 @@ pub struct RunningShell {
     pub description: String,
     pub command: String,
     pub started: Instant,
-    /// For a command print mode moved at its timeout: what it printed until then, without
-    /// trailing white space, and that timeout in milliseconds.
+    /// For a command print mode moved at its timeout: what its result keeps of what it printed
+    /// until then ([`bash::so_far`]), and that timeout in milliseconds.
     pub moved_at_timeout: Option<(String, u64)>,
 }
 

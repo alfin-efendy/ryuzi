@@ -13,6 +13,8 @@ use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 pub struct Recording {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The input tokens of the reply to the request with each prompt, in place of `input_tokens`.
+    pub prompt_tokens: std::collections::HashMap<String, u64>,
     pub first_stop_reason: Option<String>,
     /// A reply of the `turns` with no content reports the follow-up an adapter sends for a reply
     /// with no visible output (ADR 0039).
@@ -60,6 +62,7 @@ impl Recording {
         Recording {
             input_tokens: 0,
             output_tokens: 0,
+            prompt_tokens: Default::default(),
             first_stop_reason: None,
             follow_up: false,
             gateway: false,
@@ -133,7 +136,8 @@ impl Recording {
         send
     }
 
-    /// Fail the request with `prompt` with `error`, whenever it arrives: it takes no turn.
+    /// Fail the request with `prompt`, or the one that carries the result of the call of that ID,
+    /// with `error`, whenever it arrives: it takes no turn.
     pub fn fail_prompt(&mut self, prompt: &str, error: TurnError) {
         let failing = self.failing.get_mut().unwrap();
         failing.insert(prompt.into(), error);
@@ -228,10 +232,16 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
-        if let Some(crate::domain::session::Message::User(prompt)) = request.messages.last() {
-            if let Some(error) = self.failing.lock().unwrap().remove(prompt) {
-                return Err(error);
-            }
+        let asked = match request.messages.last() {
+            Some(crate::domain::session::Message::User(prompt)) => Some(prompt),
+            Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.first() {
+                Some(Content::ToolResult(result)) => Some(&result.tool_use_id),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
+            return Err(error);
         }
         let held = match request.messages.last() {
             Some(crate::domain::session::Message::User(prompt)) => {
@@ -298,7 +308,8 @@ impl Provider for Recording {
             }
             let mut reply = answered(request, text, sent);
             reply.content = content.clone();
-            reply.usage.input_tokens = self.input_tokens;
+            let own = asked.and_then(|asked| self.prompt_tokens.get(asked));
+            reply.usage.input_tokens = own.copied().unwrap_or(self.input_tokens);
             reply.usage.output_tokens = self.output_tokens;
             if tool_use {
                 reply.stop_reason = Some("tool_use".to_owned());

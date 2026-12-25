@@ -318,6 +318,11 @@ macro_rules! strings {
             | Entry::Row(text)
             | Entry::Wrapped(text)
             | Entry::Cut(text) => $each(text, Source::Output),
+            Entry::Compacted { path, command: _ } => {
+                if let Some(path) = path {
+                    $each(path, Source::Output);
+                }
+            }
             Entry::ToolError(rows) => {
                 for row in rows {
                     $each(row, Source::Error);

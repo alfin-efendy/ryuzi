@@ -2136,6 +2136,7 @@ impl Shell<'_> {
             return done;
         }
         let viewed = self.conversation.viewed_agent().map(str::to_owned);
+        self.conversation.set_classic(self.composer.classic);
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
@@ -2758,9 +2759,10 @@ impl Shell<'_> {
                     }
                 }
             }
-            // A completed summary replaces rows already printed above the inline frame.
-            if rewinding
-                && self.conversation.summary_notice.is_some()
+            // A completed summary or compaction replaces rows already printed above the inline
+            // frame.
+            let compacted = self.conversation.take_reprint();
+            if (compacted || rewinding && self.conversation.summary_notice.is_some())
                 && matches!(drawing.screen, Screen::Classic(_))
             {
                 terminal::write("\x1b[2J\x1b[H")?;
