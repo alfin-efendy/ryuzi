@@ -75,16 +75,18 @@ impl Conversation {
 
     /// A key while a command typed in shell mode runs: Esc stops it, and the command comes back
     /// as a shell draft (fixtures/terminal/composer-shell-escape-120x40.json); Ctrl+B moves it to
-    /// the background (composer-shell-background-120x40.json). Whether the key was taken.
+    /// the background (composer-shell-background-120x40.json) where commands move at all. Whether
+    /// the key was taken.
     pub(super) fn user_shell_key(&mut self, key: Key) -> bool {
         let Some(shell) = &self.user_shell else {
             return false;
         };
         match key {
             Key::Esc => shell.cancel.cancel(),
-            Key::CtrlB => shell
+            Key::CtrlB if self.moves_commands() => shell
                 .cancel
                 .background(&shell.id, bash::AfterMove::Continue),
+            Key::CtrlB => {}
             _ => return false,
         }
         true
@@ -111,13 +113,13 @@ impl Conversation {
             Ok(ended) => ended,
             Err(TryRecvError::Empty) => {
                 let elapsed = now.saturating_duration_since(shell.started);
-                let rows = match elapsed.as_secs() >= 2 {
-                    true => vec![
-                        format!("{RUNNING} ({})", duration(elapsed)),
-                        MOVE_HINT.trim_start().to_owned(),
-                    ],
-                    false => vec![RUNNING.to_owned()],
-                };
+                let mut rows = vec![RUNNING.to_owned()];
+                if elapsed.as_secs() >= 2 {
+                    rows[0] = format!("{RUNNING} ({})", duration(elapsed));
+                    if self.moves_commands() {
+                        rows.push(MOVE_HINT.trim_start().to_owned());
+                    }
+                }
                 let Some(Entry::Shell { result, .. }) = transcript.get_mut(shell.at) else {
                     return false;
                 };

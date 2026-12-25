@@ -12499,9 +12499,14 @@ fn waiting_retried_continuation_reopens() {
 
 #[test]
 fn waiting_batch_results_lead_reminders() {
+    use crate::application::tools::Attachments;
     struct Nested;
-    impl crate::application::tools::Attachments for Nested {
+    impl Attachments for Nested {
         fn clear_session(&mut self) {}
+
+        fn for_sub_agent(&self) -> Box<dyn Attachments + Send> {
+            Box::new(Nested)
+        }
 
         fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
             vec![(
@@ -15856,6 +15861,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
     let agent = |managed| view::Entry::Agent {
         managed,
         row: p(),
+        done: None,
         result: Some(p()),
         prompt: p(),
         label: p(),

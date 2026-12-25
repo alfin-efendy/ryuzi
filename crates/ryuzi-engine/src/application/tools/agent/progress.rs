@@ -577,7 +577,7 @@ pub trait Pace: Send + Sync {
 }
 
 /// The machine's time.
-struct Steady;
+pub(super) struct Steady;
 
 impl Pace for Steady {
     fn now(&self) -> Instant {

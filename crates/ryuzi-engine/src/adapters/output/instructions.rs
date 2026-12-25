@@ -283,6 +283,7 @@ fn rule_files(folder: &Path) -> Vec<PathBuf> {
 
 /// What reads attach in a Session: the working directory, the scoped rules, and the files sent so
 /// far, so that each is attached once.
+#[derive(Clone)]
 pub struct ReadAttachments {
     working: PathBuf,
     scoped: Vec<ScopedRule>,
@@ -309,6 +310,12 @@ impl ReadAttachments {
 impl Attachments for ReadAttachments {
     fn clear_session(&mut self) {
         self.sent.truncate(self.initial);
+    }
+
+    fn for_sub_agent(&self) -> Box<dyn Attachments + Send> {
+        let mut own = self.clone();
+        own.clear_session();
+        Box::new(own)
     }
 
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
