@@ -298,7 +298,7 @@ fn only(key: &str) -> Json {
 fn write_market(dirs: &FreshDirs, folder: &str, name: &str, entry: &Json, metadata: Option<&Json>) {
     let mut members = vec![
         ("name".to_owned(), Json::String(name.to_owned())),
-        ("owner".to_owned(), Json::parse(r#"{"name": "C10 Probe"}"#)),
+        ("owner".to_owned(), Json::parse(r#"{"name": "Probe"}"#)),
         ("plugins".to_owned(), Json::Array(vec![entry.clone()])),
     ];
     members.extend(metadata.map(|metadata| ("metadata".to_owned(), metadata.clone())));
