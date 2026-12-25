@@ -726,7 +726,7 @@ fn main() -> ExitCode {
             };
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
-            let updates = marketplaces::update_in_background();
+            let updates = marketplaces::update_in_background(&workspace);
             let code = print::run(launch, &notices, configured, &plugins, &attach);
             drop(updates);
             drop(assembled);

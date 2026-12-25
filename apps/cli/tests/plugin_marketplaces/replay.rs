@@ -67,6 +67,7 @@ pub fn ryuzis(text: &str) -> String {
         .replace(".claude/", ".ryuzi/")
         .replace(".claude\\", ".ryuzi\\")
         .replace("CLAUDE_CODE_PLUGIN_", "RYUZI_PLUGIN_")
+        .replace("CLAUDE_CODE_DISABLE_", "RYUZI_DISABLE_")
         .replace("Claude-Code-Plugin-Manager", "Ryuzi-Plugin-Manager")
         .replace("Claude Code", "Ryuzi")
         .replace("claude plugin ", "ryuzi plugin ")
@@ -404,10 +405,17 @@ impl<'a> Run<'a> {
         self.print_until(argv, reply, |_| {
             let forced = self.case["env"].get("FORCE_AUTOUPDATE_PLUGINS").is_some();
             let old = self.path("profile/plugins/cache/c10-market/c10-plugin/1.0.0/.orphaned_at");
-            // The mark on the old copy is the last thing the pass writes. Without the variable
-            // nothing tells that it did not begin; the forced one is through in less than this.
+            let records = self.path("profile/plugins/installed_plugins.json");
+            // The last thing the pass writes is the mark on the old copy, or the records when one
+            // of them still names that. Without the variable nothing tells that it did not begin;
+            // the forced one is through in less than this.
+            let through = || {
+                let records = fs::read_to_string(&records).unwrap_or_default();
+                let has = |version: &str| records.contains(&format!("\"version\": \"{version}\""));
+                old.is_file() || has("1.1.0") && has("1.0.0")
+            };
             let end = Instant::now() + Duration::from_secs(if forced { 30 } else { 4 });
-            while !old.is_file() && Instant::now() < end {
+            while !through() && Instant::now() < end {
                 thread::sleep(Duration::from_millis(20));
             }
         })

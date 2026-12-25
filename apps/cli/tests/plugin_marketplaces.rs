@@ -315,6 +315,13 @@ fn force_autoupdate_plugins_updates_a_plugin_when_updates_are_off() {
     assert_cases(AUTO, 4, |_| true);
 }
 
+/// The automatic update is for the user's plugins and those of the project it runs in, and
+/// `RYUZI_DISABLE_NONESSENTIAL_TRAFFIC` alone turns it off.
+#[test]
+fn an_automatic_update_leaves_other_projects_alone() {
+    assert_cases(EDGES, 2, |name| name.starts_with("auto"));
+}
+
 #[test]
 fn keep_on_failure_leaves_the_copy_in_use() {
     assert_cases(MANAGE, 4, |name| name.contains("keep"));

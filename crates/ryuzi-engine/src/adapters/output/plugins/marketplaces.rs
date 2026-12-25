@@ -680,20 +680,23 @@ impl Drop for AutomaticUpdates {
 /// once.
 const LONGEST_DELAY_MS: u32 = 10 * 60 * 1000;
 
-/// Begins the automatic pass beside a run, after a random time of up to ten minutes; a shorter run
-/// ends without it. `None` when plugins do not update by themselves: they do with
-/// `FORCE_AUTOUPDATE_PLUGINS`, and else unless `DISABLE_AUTOUPDATER` is set
-/// (fixtures/extensions/plugin-autoupdate-print.json).
-pub fn update_in_background() -> Option<AutomaticUpdates> {
-    if !is_on("FORCE_AUTOUPDATE_PLUGINS") && is_on("DISABLE_AUTOUPDATER") {
+/// Begins the automatic pass beside a run in `workspace`, after a random time of up to ten minutes;
+/// a shorter run ends without it. `None` when plugins do not update by themselves: they do with
+/// `FORCE_AUTOUPDATE_PLUGINS`, and else unless `DISABLE_AUTOUPDATER` or
+/// `RYUZI_DISABLE_NONESSENTIAL_TRAFFIC` is set (fixtures/extensions/plugin-autoupdate-print.json
+/// and plugin-marketplace-edges-print.json, auto-*).
+pub fn update_in_background(workspace: &Path) -> Option<AutomaticUpdates> {
+    let off = is_on("DISABLE_AUTOUPDATER") || is_on("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC");
+    if off && !is_on("FORCE_AUTOUPDATE_PLUGINS") {
         return None;
     }
+    let workspace = workspace.to_owned();
     let stop = Interrupt::default();
     let (ending, ended) = mpsc::channel::<()>();
     let wanted = stop.clone();
     let pass = thread::spawn(move || {
         if ended.recv_timeout(delay()) == Err(mpsc::RecvTimeoutError::Timeout) {
-            update_automatically(&wanted);
+            update_automatically(&workspace, &wanted);
         }
     });
     Some(AutomaticUpdates {
@@ -719,7 +722,7 @@ fn delay() -> Duration {
 
 /// Refreshes each marketplace whose record has `autoUpdate`, and then updates the plugins installed
 /// from those that could be refreshed. A failure ends only what it is a failure of.
-fn update_automatically(stop: &Interrupt) {
+fn update_automatically(workspace: &Path, stop: &Interrupt) {
     let Ok(folder) = folder() else {
         return;
     };
@@ -731,7 +734,7 @@ fn update_automatically(stop: &Interrupt) {
             continue;
         }
         if refresh(&folder, name, entry, true, stop).is_ok_and(|refreshed| !refreshed.kept) {
-            super::update_installed(&folder, name);
+            super::update_installed(&folder, name, workspace);
         }
     }
 }

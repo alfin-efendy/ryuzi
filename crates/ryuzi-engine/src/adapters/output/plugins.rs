@@ -783,30 +783,18 @@ fn copy_to_cache(
 }
 
 /// Updates the plugins installed from the marketplace `market` to the version it has now, as the
-/// automatic pass does (fixtures/extensions/plugin-autoupdate-print.json, auto-force-long): the new
-/// copy goes beside the old one, which gets the `.orphaned_at` mark once no record names it, and
-/// the record keeps when it was installed. A plugin that cannot be updated stays as it is.
-fn update_installed(folder: &Path, market: &str) {
-    let file = folder.join("installed_plugins.json");
+/// automatic pass does (fixtures/extensions/plugin-autoupdate-print.json, auto-force-long, and
+/// plugin-marketplace-edges-print.json, auto-scopes-long): for the user and for the project in
+/// `workspace`. A plugin that cannot be updated stays as it is.
+fn update_installed(folder: &Path, market: &str, workspace: &Path) {
     let known = known_marketplaces(&folder.join("known_marketplaces.json")).unwrap_or_default();
     let Some(found) = Market::known(&known, market) else {
         return;
     };
-    let Ok(InstalledFile {
-        object: mut installed,
-        unreadable: None,
-    }) = installed_plugins(&file)
-    else {
-        return;
-    };
-    if domain_remove::newer(&installed).is_some() {
-        return;
-    }
-    let Some(plugins) = installed.get_mut("plugins").and_then(Value::as_object_mut) else {
-        return;
-    };
-    let (mut updated, mut left) = (false, Vec::new());
-    for (key, records) in plugins.iter_mut() {
+    let installed = changeable_records(folder).unwrap_or_default();
+    let plugins = installed.get("plugins").and_then(Value::as_object);
+    let mut copies = Vec::new();
+    for (key, records) in plugins.into_iter().flatten() {
         let Some((name, _)) = key.rsplit_once('@').filter(|(_, from)| *from == market) else {
             continue;
         };
@@ -815,44 +803,84 @@ fn update_installed(folder: &Path, market: &str) {
         };
         let version = version(&root, entry.version);
         let wanted = version.as_deref().unwrap_or("unknown");
-        let old = |record: &Value| {
-            let recorded = record.get("version").and_then(Value::as_str);
-            recorded.is_some_and(|recorded| recorded != wanted)
-        };
-        let records = records.as_array_mut().into_iter().flatten();
-        let records: Vec<&mut Value> = records.filter(|record| old(record)).collect();
-        if records.is_empty() || !name::is_id_part(name) {
+        let mut records = records.as_array().into_iter().flatten();
+        let outdated = records.any(|record| is_outdated(record, wanted, workspace));
+        if !outdated || !name::is_id_part(name) {
             continue;
         }
-        let Ok(cache) = copy_to_cache(
-            folder,
-            &root,
-            found.bound(),
-            market,
-            name,
-            version.as_deref(),
-        ) else {
-            continue;
-        };
-        for record in records {
-            let copy = record.get("installPath").and_then(Value::as_str);
-            left.extend(copy.map(PathBuf::from));
-            record["installPath"] = cache.display().to_string().into();
-            record["version"] = wanted.into();
+        let bound = found.bound();
+        let copy = copy_to_cache(folder, &root, bound, market, name, version.as_deref());
+        if let Ok(path) = copy {
+            copies.push(NewCopy {
+                key: key.clone(),
+                version: wanted.to_owned(),
+                path,
+            });
+        }
+    }
+    if !copies.is_empty() {
+        renew_records(folder, &copies, found.commit().as_deref(), workspace);
+    }
+}
+
+/// The cache's copy of the version a plugin has in its marketplace now.
+struct NewCopy {
+    key: String,
+    version: String,
+    path: PathBuf,
+}
+
+/// Whether `record` is of the user or of the project in `workspace`, and of another version than
+/// `wanted`.
+fn is_outdated(record: &Value, wanted: &str, workspace: &Path) -> bool {
+    let text = |key: &str| record.get(key).and_then(Value::as_str);
+    let here = text("scope") == Some(Scope::User.name())
+        || text("projectPath").is_some_and(|project| Path::new(project) == workspace);
+    here && text("version").is_some_and(|version| version != wanted)
+}
+
+/// The records of the profile's plugins folder `folder`, when they can be changed.
+fn changeable_records(folder: &Path) -> Option<Map<String, Value>> {
+    let InstalledFile { object, unreadable } =
+        installed_plugins(&folder.join("installed_plugins.json")).ok()?;
+    (unreadable.is_none() && domain_remove::newer(&object).is_none()).then_some(object)
+}
+
+/// Points the outdated records of the plugins of `copies` at them. The records are read here, not
+/// before the copies were made, which takes long enough for another run to install or remove a
+/// plugin. A record keeps when it was installed, and a copy that no record names gets the
+/// `.orphaned_at` mark.
+fn renew_records(folder: &Path, copies: &[NewCopy], commit: Option<&str>, workspace: &Path) {
+    let Some(mut installed) = changeable_records(folder) else {
+        return;
+    };
+    let Some(plugins) = installed.get_mut("plugins").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut unused: Vec<PathBuf> = copies.iter().map(|copy| copy.path.clone()).collect();
+    for copy in copies {
+        let records = plugins.get_mut(&copy.key).and_then(Value::as_array_mut);
+        for record in records.into_iter().flatten() {
+            if !is_outdated(record, &copy.version, workspace) {
+                continue;
+            }
+            let old = record.get("installPath").and_then(Value::as_str);
+            unused.extend(old.map(PathBuf::from));
+            record["installPath"] = copy.path.display().to_string().into();
+            record["version"] = copy.version.as_str().into();
             record["lastUpdated"] = process::iso_time(process::now_ms()).into();
-            if let Some(commit) = found.commit() {
+            if let Some(commit) = commit {
                 record["gitCommitSha"] = commit.into();
             }
         }
-        updated = true;
     }
-    if !updated || write_json(&file, &installed).is_err() {
+    if write_json(&folder.join("installed_plugins.json"), &installed).is_err() {
         return;
     }
-    let table = installed.get("plugins").and_then(Value::as_object);
-    if let Some(table) = table {
-        left.iter()
-            .for_each(|copy| remove::mark_unused(folder, table, copy));
+    if let Some(table) = installed.get("plugins").and_then(Value::as_object) {
+        for copy in &unused {
+            remove::mark_unused(folder, table, copy);
+        }
     }
 }
 
@@ -1033,6 +1061,59 @@ mod tests {
         assert_eq!(decoded(b"\xEF\xBB\xBF{}"), "{}");
         assert_eq!(decoded(b"\xEF\xBB\xBF\xEF\xBB\xBF{}"), "\u{FEFF}{}");
         assert_eq!(decoded(b"{\"a\": \"\xFF\"}"), "{\"a\": \"\u{FFFD}\"}");
+    }
+
+    #[test]
+    fn an_update_keeps_what_other_runs_did_while_it_copied() {
+        let scratch = profile::tests::Scratch::new("renewed-records");
+        let folder = &scratch.0;
+        let cache = |plugin: &str, version: &str| {
+            let path = folder.join("cache/m").join(plugin).join(version);
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let record = |plugin: &str, version: &str, project: Option<&str>| {
+            let path = cache(plugin, version).display().to_string();
+            let mut record = json!({
+                "scope": "user", "installPath": path, "version": version, "installedAt": "then"
+            });
+            if let Some(project) = project {
+                record["scope"] = "project".into();
+                record["projectPath"] = project.into();
+            }
+            record
+        };
+        // As it is once another run installed `b` and uninstalled `c`.
+        let installed = json!({"version": 2, "plugins": {
+            "a@m": [
+                record("a", "1.0.0", None),
+                record("a", "1.0.0", Some("here")),
+                record("a", "0.9.0", Some("elsewhere")),
+            ],
+            "b@m": [record("b", "1.0.0", None)],
+        }});
+        let file = folder.join("installed_plugins.json");
+        write_json(&file, installed.as_object().unwrap()).unwrap();
+        let copies = ["a", "c"].map(|plugin| NewCopy {
+            key: format!("{plugin}@m"),
+            version: "2.0.0".into(),
+            path: cache(plugin, "2.0.0"),
+        });
+        renew_records(folder, &copies, Some("abc"), Path::new("here"));
+        let plugins = changeable_records(folder).unwrap()["plugins"].clone();
+        let records = plugins["a@m"].as_array().unwrap();
+        let versions: Vec<&Value> = records.iter().map(|record| &record["version"]).collect();
+        assert_eq!(versions, ["2.0.0", "2.0.0", "0.9.0"]);
+        assert_eq!(records[0]["installedAt"], "then");
+        assert_eq!(records[0]["gitCommitSha"], "abc");
+        assert_eq!(plugins["b@m"], installed["plugins"]["b@m"]);
+        assert!(plugins.get("c@m").is_none());
+        let marked = |plugin: &str, version: &str| {
+            let mark = cache(plugin, version).join(".orphaned_at");
+            mark.is_file()
+        };
+        assert!(marked("a", "1.0.0") && marked("c", "2.0.0"));
+        assert!(!marked("a", "2.0.0") && !marked("a", "0.9.0") && !marked("b", "1.0.0"));
     }
 
     #[test]
