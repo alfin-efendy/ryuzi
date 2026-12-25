@@ -73,6 +73,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 3 | 62 Move a slow MCP call in the shell | story | 15 | S | high | review |
 | 3 | 64 Restart a crashed background worker from its journal | story | 63 | S | high | review |
 | 3 | 80 Enter and leave a worktree from the shell | story | 25 | M | high | review |
+| 3 | 85 Let a loop follow loop.md, end by itself and survive a resume | story | 34, 84 | M | medium | review |
 | 4 | 04 A sub-agent's Model, effort and history follow the recorded order | story | 01, 05 | M | low | review |
 | 4 | 06 Print mode reports background sub-agent progress | story | 02, 39 | M | high | review |
 | 4 | 07 The shell offers the Agent tool and shows background agents | story | 02 | M | low | review |
@@ -203,7 +204,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R71 | 32 |
 | R72 | 37 |
 | R73 | 33, 84 |
-| R74 | 34 |
+| R74 | 34, 85 |
 | R75 | 35 |
 | R78 | 26, 83 |
 | R79 | 55 |
