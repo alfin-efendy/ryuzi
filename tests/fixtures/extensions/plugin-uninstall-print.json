@@ -4735,7 +4735,7 @@
    "argv": [
     "plugin",
     "uninstall",
-    "P-ALONE@C10-MARKET"
+    "P-ALONE@c10-MARKET"
    ],
    "seed": {
     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  }\n}",
