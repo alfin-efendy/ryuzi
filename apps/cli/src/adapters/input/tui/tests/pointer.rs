@@ -9,6 +9,7 @@ fn group() -> Entry {
     Entry::Group(
         ["sample", "other"]
             .map(|name| grouped::Folded {
+                id: String::new(),
                 kind: grouped::Kind::Read,
                 path: Some(format!("{name}.txt")),
                 failed: false,
@@ -1272,6 +1273,7 @@ mod result_kinds {
         let mut boot = Boot::default();
         let mut shell = start(&mut boot);
         shell.transcript[1] = Entry::Group(vec![grouped::Folded {
+            id: String::new(),
             kind: grouped::Kind::Command,
             path: None,
             failed: true,

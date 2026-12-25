@@ -437,7 +437,8 @@ pub(super) fn saved_line(location: &str) -> String {
 
 /// The first entry the classic renderer keeps in a compaction: the one that draws `reply`, the
 /// Model's last message ([`crate::domain::journal::shown_reply`]), or the end when that message
-/// leaves the screen too. A message without words starts at its last call.
+/// leaves the screen too. A message without words starts at its last call that ran, or at the row
+/// of one that did not.
 pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
     let (mut words, mut calls) = (0, false);
     match reply {
@@ -453,22 +454,47 @@ pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
         Some(_) => words = 1,
         None => {}
     }
-    let draws = |entry: &Transcript| match entry {
-        Transcript::Reply { .. } => words > 0,
-        Transcript::Group(_)
-        | Transcript::SuccessfulCall(_)
-        | Transcript::Answered { .. }
-        | Transcript::FileChange { .. }
-        | Transcript::FileError { .. }
-        | Transcript::Tool { .. }
-        | Transcript::Workflow { .. }
-        | Transcript::Agent { .. }
-        | Transcript::ApprovedPlan { .. }
-        | Transcript::RejectedPlan { .. } => words == 0 && calls,
-        _ => false,
+    let replied = |entry: &Transcript| matches!(entry, Transcript::Reply { .. });
+    let at = if words > 0 {
+        let mut replies = (0..entries.len()).rev().filter(|&at| replied(&entries[at]));
+        replies.nth(words - 1)
+    } else if calls {
+        // The words of a reply and a group of other calls end the rows of an earlier message.
+        let earlier = entries.iter().rposition(|entry| match entry {
+            Transcript::Group(members) => !members.iter().any(|call| calls_in(reply, call)),
+            entry => replied(entry),
+        });
+        let from = earlier.map_or(0, |at| at + 1);
+        let ran = |entry: &Transcript| {
+            matches!(
+                entry,
+                Transcript::Group(_)
+                    | Transcript::SuccessfulCall(_)
+                    | Transcript::Answered { .. }
+                    | Transcript::FileChange { .. }
+                    | Transcript::FileError { .. }
+                    | Transcript::Tool { .. }
+                    | Transcript::Workflow { .. }
+                    | Transcript::Agent { .. }
+                    | Transcript::ApprovedPlan { .. }
+                    | Transcript::RejectedPlan { .. }
+            )
+        };
+        let rows = &entries[from..];
+        let not_run = |entry: &Transcript| matches!(entry, Transcript::Rows(_));
+        let shown = (rows.iter().rposition(ran)).or_else(|| rows.iter().rposition(not_run));
+        shown.map(|at| from + at)
+    } else {
+        None
     };
-    let mut drawn = (0..entries.len()).rev().filter(|&at| draws(&entries[at]));
-    drawn.nth(words.saturating_sub(1)).unwrap_or(entries.len())
+    at.unwrap_or(entries.len())
+}
+
+/// Whether `reply` made the call that a group folded as `member`.
+fn calls_in(reply: Option<&Message>, member: &super::grouped::Folded) -> bool {
+    matches!(reply, Some(Message::AssistantBlocks(blocks)) if blocks.iter().any(
+        |block| matches!(block, Content::ToolUse(call) if call.id == member.id)
+    ))
 }
 
 /// The entries a compaction puts above what the classic renderer keeps.
@@ -488,17 +514,8 @@ pub fn replace_compacted(
     pending: usize,
 ) -> usize {
     let start = kept_from(entries, reply).min(pending);
-    if let (Some(Transcript::Group(members)), Some(Message::AssistantBlocks(blocks))) =
-        (entries.get_mut(start), reply)
-    {
-        let folds = |name: &str| {
-            matches!(name, "Read" | "Grep" | "Glob" | "Bash") || super::grouped::is_task(name)
-        };
-        let calls = blocks
-            .iter()
-            .filter(|block| matches!(block, Content::ToolUse(call) if folds(&call.name)))
-            .count();
-        members.drain(..members.len().saturating_sub(calls));
+    if let Some(Transcript::Group(members)) = entries.get_mut(start) {
+        members.retain(|call| calls_in(reply, call));
     }
     let head: [_; COMPACTED_HEAD] = [compacted, Transcript::Summary(summary)];
     entries.splice(..start, head);

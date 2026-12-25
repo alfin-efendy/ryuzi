@@ -1471,6 +1471,7 @@ impl Call {
     fn folded(&self) -> Option<grouped::Folded> {
         let kind = self.kind()?;
         Some(grouped::Folded {
+            id: self.id.clone(),
             kind,
             path: self.detail_target.clone().filter(|_| self.tool == "Read"),
             failed: self.failed,

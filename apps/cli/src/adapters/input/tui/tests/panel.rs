@@ -1404,48 +1404,70 @@ fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
 }
 
 /// auto-compact-screen-120x40.json, classic-rounds: of the reads that several rounds share, the
-/// ones of the Model's last message stay.
+/// ones of the Model's last message stay. A call of it that did not run joined no group, and its
+/// row stays alone when none ran (not recorded).
 #[test]
 fn classic_compaction_keeps_the_reads_of_the_last_round() {
-    let read = |path: &str| grouped::Folded {
+    let read = |id: &str| grouped::Folded {
+        id: id.into(),
         kind: grouped::Kind::Read,
-        path: Some(path.into()),
+        path: Some(format!("{id}.txt")),
         failed: false,
         detail: None,
     };
-    let call = |id: &str| read_call(id, "notes.txt");
-    for (last, kept) in [
-        (vec![call("c")], vec![read("c.txt")]),
+    let group = |ids: &[&str]| Entry::Group(ids.iter().map(|id| read(id)).collect());
+    let not_run = || Entry::Rows(vec!["Did not run 1 call".into()]);
+    let after = || Entry::prompt("Queued.".into(), Vec::new());
+    for (rows, last, kept) in [
         (
-            vec![call("b"), call("c")],
-            vec![read("b.txt"), read("c.txt")],
+            vec![group(&["a", "b", "c"]), after()],
+            &["c"][..],
+            vec![group(&["c"]), after()],
+        ),
+        (
+            vec![group(&["a", "b", "c"]), after()],
+            &["b", "c"],
+            vec![group(&["b", "c"]), after()],
+        ),
+        (
+            vec![group(&["a", "b"]), not_run(), after()],
+            &["b", "refused"],
+            vec![group(&["b"]), not_run(), after()],
+        ),
+        (
+            vec![group(&["a", "b"]), not_run(), after()],
+            &["refused"],
+            vec![not_run(), after()],
+        ),
+        (
+            vec![not_run(), after()],
+            &["refused"],
+            vec![not_run(), after()],
         ),
     ] {
         let mut entries = vec![
-            Entry::prompt("Read them.".into(), Vec::new()),
-            Entry::Group(vec![read("a.txt"), read("b.txt"), read("c.txt")]),
-            Entry::Row("after".into()),
+            Entry::prompt("First.".into(), Vec::new()),
+            group(&["old"]),
+            Entry::reply("One.".into()),
         ];
+        entries.extend(rows);
         let banner = Entry::Compacted {
             path: None,
             command: None,
         };
         let end = entries.len();
+        let calls = last.iter().map(|id| read_call(id, "notes.txt")).collect();
         rewind::replace_compacted(
             &mut entries,
             &mut Vec::new(),
             banner.clone(),
             "Short.".into(),
-            Some(&Message::AssistantBlocks(last)),
+            Some(&Message::AssistantBlocks(calls)),
             end,
         );
-        let want = [
-            banner,
-            Entry::Summary("Short.".into()),
-            Entry::Group(kept),
-            Entry::Row("after".into()),
-        ];
-        assert_eq!(entries, want);
+        let mut want = vec![banner, Entry::Summary("Short.".into())];
+        want.extend(kept);
+        assert_eq!(entries, want, "{last:?}");
     }
 }
 

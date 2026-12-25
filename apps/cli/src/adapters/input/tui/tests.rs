@@ -15253,6 +15253,7 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
         Entry::reply(long.into()),
         submitted("Read sample.txt."),
         Entry::Group(vec![grouped::Folded {
+            id: String::new(),
             kind: grouped::Kind::Command,
             path: None,
             failed: false,
@@ -15453,6 +15454,7 @@ fn a_draft_click_in_the_same_read_as_a_result_click() {
     assert_eq!(shell.screen()[37], "❯\u{a0}alpha bravo charlie");
     let start = Instant::now();
     shell.transcript = vec![Entry::Group(vec![grouped::Folded {
+        id: String::new(),
         kind: grouped::Kind::Command,
         path: None,
         failed: false,
@@ -15484,6 +15486,7 @@ fn classic_keeps_a_group_in_the_frame_between_calls() {
     shell.composer.classic = true;
     shell.enter("Step four.");
     shell.transcript.push(Entry::Group(vec![grouped::Folded {
+        id: String::new(),
         kind: grouped::Kind::Read,
         path: None,
         failed: false,
@@ -15598,6 +15601,7 @@ fn classic_prints_a_group_too_tall_for_the_screen_once() {
     shell.enter("Step four.");
     let numbers: Vec<String> = (1..=60).map(|n| n.to_string()).collect();
     shell.transcript.push(Entry::Group(vec![grouped::Folded {
+        id: String::new(),
         kind: grouped::Kind::Command,
         path: None,
         failed: false,
@@ -15869,6 +15873,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
             prompt: p(),
         },
         view::Entry::Group(vec![Folded {
+            id: String::new(),
             kind: Kind::Command,
             path: None,
             failed: true,
