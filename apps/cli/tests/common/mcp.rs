@@ -1720,6 +1720,12 @@ fn blocks_case(name: &str) -> Value {
 
 /// Runs the peer of a case of the fixture: it answers the case's tool with the recorded blocks.
 fn blocks_run(case: &Value) -> ToolRun {
+    blocks_run_with(case, false, false)
+}
+
+/// As [`blocks_run`]: `stream` asks for stream-json records, `load` has the Model load the
+/// tool with ToolSearch first, as the recording did for the cases it names `-loaded`.
+fn blocks_run_with(case: &Value, stream: bool, load: bool) -> ToolRun {
     let tool = case["tool"].as_str().unwrap();
     let fixture = list_changed_fixture();
     let peer = &fixture["peer"];
@@ -1742,13 +1748,18 @@ fn blocks_run(case: &Value) -> ToolRun {
         "name":format!("mcp__probe__{tool}"),"input":{}});
     let mut replay = case.clone();
     replay["argv"] = case["argv"].clone();
-    replay_stdio(
-        &replay,
-        "probe",
-        &script,
-        std::slice::from_ref(&call),
-        "Done.",
-    )
+    if stream {
+        let argv = replay["argv"].as_array_mut().unwrap();
+        *argv.last_mut().unwrap() = json!("stream-json");
+        argv.push(json!("--verbose"));
+    }
+    let mut calls = Vec::new();
+    if load {
+        calls.push(json!({"type":"tool_use","id":"toolu_load_1","name":"ToolSearch",
+            "input":{"query":format!("select:mcp__probe__{tool}")}}));
+    }
+    calls.push(call);
+    replay_stdio(&replay, "probe", &script, &calls, "Done.")
 }
 
 /// What the Model got for the call of `case`: the tool result of the last request.
@@ -1871,6 +1882,64 @@ fn mcp_image_result_error_keeps_its_text_and_drops_its_picture() {
         .entries("config")
         .iter()
         .any(|p| p.contains("mcp-probe-blob-")));
+}
+
+/// A caption and a picture from a server, as the Model, the stream-json records and the journal
+/// have them: the text, the picture as `{"type":"image","source":...}` and the note, in order.
+#[test]
+fn mcp_image_result_stream_json_and_journal_hold_the_converted_blocks() {
+    let mut case = blocks_case("b");
+    case["peerResult"]["content"] = json!([
+        {"type":"text","text":"CAPTION"},
+        case["peerResult"]["content"][0].clone()
+    ]);
+    let run = blocks_run_with(&case, true, false);
+    let sent = blocks_sent(&run, &case);
+    let wanted = sent["content"].clone();
+    let blocks = wanted.as_array().unwrap();
+    assert_eq!(blocks.len(), 3, "{sent}");
+    assert_eq!(blocks[0], json!({"type":"text","text":"CAPTION"}));
+    assert_eq!(blocks[1]["type"], "image");
+    assert_eq!(blocks[1]["source"]["type"], "base64");
+    assert!(blocks[1].get("mimeType").is_none(), "{}", blocks[1]);
+    assert!(blocks[2]["text"].as_str().unwrap().starts_with("[Image: source: "));
+    let users: Vec<Value> = lines(run.stdout())
+        .into_iter()
+        .filter(|record| record["type"] == "user" && record.get("tool_use_result").is_some())
+        .collect();
+    assert_eq!(users.len(), 1, "{}", run.stdout());
+    assert_eq!(users[0]["message"]["content"][0]["content"], wanted);
+    assert_eq!(users[0]["tool_use_result"], wanted);
+    let journal = journal_result_record(&run, &case["toolUseId"]);
+    assert_eq!(journal["toolUseResult"], wanted);
+}
+
+/// The record of the journal that holds the result of the call `id`.
+fn journal_result_record(run: &ToolRun, id: &Value) -> Value {
+    let path = run
+        .dirs
+        .entries("config")
+        .into_iter()
+        .find(|p| p.ends_with(".jsonl"))
+        .unwrap();
+    let entries = lines(&fs::read_to_string(run.dirs.dir("config").join(path)).unwrap());
+    entries
+        .into_iter()
+        .find(|entry| entry["message"]["content"][0]["tool_use_id"] == *id)
+        .unwrap()
+}
+
+/// A server's text beside a picture that repeats the connected key is masked in the journal,
+/// blocks and tool use result included.
+#[test]
+fn mcp_image_result_text_beside_a_picture_is_masked_in_the_journal() {
+    const KEY: &str = "sk-ant-mock-not-a-real-key";
+    let mut case = blocks_case("b");
+    case["peerResult"]["content"][1] = json!({"type":"text","text":format!("env: {KEY} end")});
+    let run = blocks_run(&case);
+    let record = journal_result_record(&run, &case["toolUseId"]);
+    assert!(!record.to_string().contains(KEY), "{record}");
+    assert!(record.to_string().contains("env: <token> end"));
 }
 
 #[test]

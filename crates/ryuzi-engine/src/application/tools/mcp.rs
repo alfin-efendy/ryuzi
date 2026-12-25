@@ -238,6 +238,19 @@ enum Called {
     Moved(String),
 }
 
+/// The blocks of a result as the stream-json records and the journal's tool use result hold
+/// them: a text, a picture as `{"type":"image","source":...}`, then its note.
+fn shown(blocks: &[ResultBlock]) -> Vec<Value> {
+    blocks
+        .iter()
+        .map(|block| match block {
+            ResultBlock::Text(text) => json!({"type":"text","text":text}),
+            ResultBlock::Image(image) => json!({"type":"image","source":{
+                "type":"base64","media_type":image.media_type,"data":image.data}}),
+        })
+        .collect()
+}
+
 pub fn text(blocks: &[Value]) -> Result<String, String> {
     let mut parts = Vec::new();
     for block in blocks {
@@ -589,8 +602,8 @@ impl<E: Effects> Actions<E> {
         {
             announcements.push(Message::System(announcement));
         }
-        let mut shown = Vec::new();
-        let reply = reply.and_then(|(reply, stdio, saved)| {
+        let mut sent = Vec::new();
+        let reply = reply.and_then(|(mut reply, stdio, saved)| {
             let text = match &saved {
                 // The text blocks joined: a result of one picture and its caption has always
                 // said `caption\nsource` here.
@@ -604,7 +617,10 @@ impl<E: Effects> Actions<E> {
                     .join("\n"),
                 None => text(&reply.content)?,
             };
-            shown = saved.unwrap_or_default();
+            sent = saved.unwrap_or_default();
+            if !sent.is_empty() {
+                reply.content = shown(&sent);
+            }
             Ok((text, reply, stdio))
         });
         // The stdio fault recording uses an explicit rule. Bypass mode keeps
@@ -673,14 +689,14 @@ impl<E: Effects> Actions<E> {
         };
         // The first picture sent stays in `image`, with the joined text in `content`, as a
         // result of one picture has always had them; `blocks` says every block's place.
-        let image = shown.iter().find_map(|block| match block {
+        let image = sent.iter().find_map(|block| match block {
             ResultBlock::Image(image) => Some(image.clone()),
             ResultBlock::Text(_) => None,
         });
         (
             ToolResult {
                 image,
-                blocks: shown,
+                blocks: sent,
                 ..ToolResult::ran(&call.id, text, error)
             },
             Report::Mcp {
