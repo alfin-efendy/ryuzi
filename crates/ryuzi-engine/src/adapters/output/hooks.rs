@@ -351,7 +351,7 @@ impl Commands {
                     &file,
                     Some(PluginEnv {
                         root: profile::project_key(&plugin.root),
-                        data: profile.join("plugins/data").join(&folder),
+                        data: plugins::plugins_dir(&profile).join("data").join(&folder),
                     }),
                 );
             }

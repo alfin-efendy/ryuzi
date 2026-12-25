@@ -136,9 +136,14 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>,
 /// How a sub-agent's chosen Model is resolved: a Model family as the comparator does, on the
 /// Provider of the run's Model `model` ([`Chat::subagent_resolver`]), any other as `--model` is,
 /// against the run's Providers (ADR 0036). Its requests stay with that Provider; a Model of another
-/// Provider would need consent, which print mode cannot give (ADR 0010). The shell resolves its
-/// sub-agents' Models the same way, against each Turn's Model.
-pub fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
+/// Provider would need consent, which print mode cannot give (ADR 0010) and a sub-agent cannot ask
+/// for: `refused` says so for the Client. The shell resolves its sub-agents' Models the same way,
+/// against each Turn's Model.
+pub fn subagent_models(
+    chat: &Chat,
+    model: &ModelRef,
+    refused: fn(&Refused) -> String,
+) -> agent::Models {
     let resolve = chat.subagent_resolver(model);
     let provider = model.provider.clone();
     let names = chat.providers();
@@ -147,9 +152,9 @@ pub fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
         Ok(model) => {
             let name = names.iter().find(|(id, _)| *id == model.provider);
             let name = name.map(|(_, name)| name.clone()).unwrap_or_default();
-            Err(selection::refused(&Refused::Consent { model, name }))
+            Err(refused(&Refused::Consent { model, name }))
         }
-        Err(why) => Err(selection::unresolved(&why)),
+        Err(why) => Err(refused(&Refused::Unresolved(why))),
     })
 }
 
@@ -934,7 +939,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
-            actions.resolve_subagent_models(subagent_models(&run.session.chat, &run.model));
+            let models = subagent_models(&run.session.chat, &run.model, selection::refused);
+            actions.resolve_subagent_models(models);
             if let Some(schema) = &options.limits.json_schema {
                 actions.set_structured_output(schema.clone());
             }

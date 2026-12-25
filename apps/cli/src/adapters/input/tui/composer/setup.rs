@@ -14,6 +14,7 @@ impl Composer {
             files: paths.map(|source| Files {
                 source: Arc::from(source),
                 index: Reading::Idle,
+                folder: Default::default(),
             }),
             ..Composer::default()
         }

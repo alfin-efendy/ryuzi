@@ -2565,10 +2565,11 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// Starts each teammate the Session's main conversation spawns at its Agent call, on a
     /// thread of its own with Actions of its own on `effects`, on the Provider, account and Model
     /// that answer the running Turn (the shell; ADR 0093). Each question a teammate has goes on
-    /// `ask`.
+    /// `ask`, and `keep` gives what the Client keeps of each one's conversation.
     pub fn start_teammates_at_launch(
         &self,
         effects: impl Fn() -> E + Send + Sync + 'static,
+        keep: Box<launcher::KeepMate>,
         ask: mpsc::Sender<launcher::Asked>,
     ) {
         let Some(actions) = &self.actions else {
@@ -2577,6 +2578,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let mating = launcher::Mating {
             session: self.owner.session.clone(),
             effects: Arc::new(effects),
+            keep,
             ask,
         };
         lock(actions).start_teammates_with(launcher::start_teammates::<E>, Box::new(mating));

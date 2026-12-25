@@ -961,12 +961,7 @@ pub fn attach(words: &[String]) -> ExitCode {
     loop {
         match daemon::attach(&profile, &short, super::super::tui::takes_colours()) {
             daemon::Attached::Detached => return ExitCode::SUCCESS,
-            // The view returns to the Session with Enter, or ends the Client.
-            daemon::Attached::Left => match super::super::tui::agent_view_from(&short) {
-                Ok(true) => {}
-                Ok(false) => return ExitCode::SUCCESS,
-                Err(code) => return code,
-            },
+            daemon::Attached::Left => return super::super::tui::agent_view_from(&short),
             daemon::Attached::Replaced(notice) => {
                 report(notice);
                 return ExitCode::SUCCESS;
@@ -1098,6 +1093,13 @@ fn serving(profile: &daemon::Profile) -> Result<(), daemon::Failure> {
     }
     let workspace = env::current_dir().map_err(daemon::Failure::Start)?;
     daemon::start(profile, &workspace, "transient")
+}
+
+/// Has the service run the Session `short`, which the agent view opens: one that no worker holds
+/// is woken, one the service gave up too (agent-view-open-120x40.json, `crashed`). Why it cannot,
+/// as the view says it.
+pub fn ready(profile: &daemon::Profile, short: &str) -> Result<(), String> {
+    wake(profile, short).map_err(|reason| format!("Couldn't wake {short} — {reason}"))
 }
 
 /// Wakes the stopped Session `short`, asking again while the service is starting or shutting

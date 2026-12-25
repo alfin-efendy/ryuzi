@@ -90,6 +90,15 @@ impl Conversation {
         true
     }
 
+    /// Stops the running command as the shell ends, and waits for its end until `deadline`.
+    pub(super) fn leave_user_shell(&mut self, deadline: Instant) {
+        if let Some(shell) = self.user_shell.take() {
+            shell.cancel.cancel();
+            let left = deadline.saturating_duration_since(Instant::now());
+            let _ = shell.ended.recv_timeout(left);
+        }
+    }
+
     /// Takes up the running command's progress and end: its row shows the time from two
     /// seconds on, with the Ctrl+B hint under it (composer-shell-escape-120x40.json,
     /// snap-running); at its end its output, the move's text or nothing, after an interrupt, and

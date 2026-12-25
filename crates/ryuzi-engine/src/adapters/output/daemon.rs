@@ -71,6 +71,7 @@ pub const JOB_VARIABLE: &str = "RYUZI_BACKGROUND_JOB";
 const PERMISSION_PROMPT: &str = "permission prompt";
 
 /// The background files of one profile.
+#[derive(Clone)]
 pub struct Profile {
     root: PathBuf,
 }

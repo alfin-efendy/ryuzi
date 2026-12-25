@@ -2,12 +2,18 @@
 //! repository's private Git environment.
 use super::*;
 use ryuzi_engine::adapters::output::tools::Local;
-use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
+use ryuzi_engine::application::chat::Request;
+use ryuzi_engine::application::client::ClientCapabilities;
+use ryuzi_engine::application::tools::agent::{Fork, Switches};
+use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, Notification, TurnRequest};
 use ryuzi_engine::domain::action::{Content, ToolUse};
-use ryuzi_engine::domain::permission::Places;
-use ryuzi_engine::domain::session::Message;
+use ryuzi_engine::domain::context::Context;
+use ryuzi_engine::domain::permission::{Mode, Places};
+use ryuzi_engine::domain::session::{Entrypoint, Message};
 use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
-use std::time::Instant;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn local() -> Local {
     Local::new(|name| std::env::var(name).ok(), false)
@@ -111,7 +117,6 @@ fn simultaneous_workers_keep_their_own_places_and_locks() {
         |root, parent| {
             parent.enable_agents(&Default::default(), Vec::new(), None);
             fs::write(root.join("README.md"), "parent only").unwrap();
-            tools::judged(&parent.judgement()).background_agents = true;
             let mut calls = vec![agent("a", true), agent("b", true)];
             turn(parent, &Cancel::default(), |_| {
                 Ok(reply(std::mem::take(&mut calls)))
@@ -245,7 +250,6 @@ fn a_running_command_keeps_the_checkout_intact() {
             {
                 let shared = parent.judgement();
                 let mut judged = tools::judged(&shared);
-                judged.background_agents = true;
                 judged.policy.mode = ryuzi_engine::domain::permission::Mode::BypassPermissions;
             }
             let mut calls = vec![agent("a", true)];
@@ -359,6 +363,73 @@ fn failed_child(test: &str, limit: bool) {
     });
 }
 
+/// Runs the isolated sub-agent of a call, which waits for it unless `background`, in a repository
+/// whose origin takes git's request and never answers, and stops it then: it ends without the
+/// answer, for which the first fetch would wait ten minutes, asks for nothing and leaves no
+/// worktree and no branch.
+fn stopped_at_the_fetch(test: &str, background: bool) {
+    checkout(test, |root, parent| {
+        std::env::set_var("GIT_ALLOW_PROTOCOL", "file:http");
+        let git = |args: &[&str]| {
+            let run = std::process::Command::new("git").args(args).output();
+            String::from_utf8(run.unwrap().stdout).unwrap()
+        };
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}/repo.git", server.local_addr().unwrap());
+        git(&["remote", "add", "origin", &origin]);
+        let hold = |stop: Cancel| {
+            std::thread::spawn(move || {
+                let _held = server.accept();
+                stop.stop();
+                // A sub-agent that waits fails the test and does not hang it.
+                std::thread::sleep(Duration::from_secs(40));
+            });
+            Instant::now()
+        };
+        let mut calls = vec![agent("a", background)];
+        let asks = |request: TurnRequest<'_>| match request {
+            TurnRequest::Isolated(..) => panic!("a request of the stopped sub-agent"),
+            _ => Ok(reply(std::mem::take(&mut calls))),
+        };
+        let waited = if background {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            turn(parent, &Cancel::default(), asks).unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let since = hold(cancel.clone());
+            let end = worker.run_agent(
+                &cancel,
+                &mut |_, _, _| panic!("a request of the stopped sub-agent"),
+                &mut |_, _| Ok(()),
+                &mut |_, _| Answer::Yes,
+                &mut |_, _, _| None,
+            );
+            assert!(end.is_none(), "a stopped sub-agent has no notification");
+            since.elapsed()
+        } else {
+            let cancel = Cancel::default();
+            let since = hold(cancel.clone());
+            let ended = turn(parent, &cancel, asks);
+            assert!(ended.is_err() || ended.unwrap().stopped);
+            since.elapsed()
+        };
+        assert!(waited < Duration::from_secs(20), "it waited {waited:?}");
+        let made = fs::read_dir(root.join(".ryuzi/worktrees"));
+        assert!(made.is_err() || made.unwrap().next().is_none());
+        let branches = git(&["branch", "--format", "%(refname:short)"]);
+        assert_eq!(branches.trim(), "main");
+    });
+}
+
+#[test]
+fn a_stopped_sub_agent_waits_for_no_answer_of_origin() {
+    stopped_at_the_fetch("a_stopped_sub_agent_waits_for_no_answer_of_origin", true);
+}
+
+#[test]
+fn a_stopped_call_waits_for_no_answer_of_origin() {
+    stopped_at_the_fetch("a_stopped_call_waits_for_no_answer_of_origin", false);
+}
+
 #[test]
 fn provider_error_removes_the_clean_checkout() {
     failed_child("provider_error_removes_the_clean_checkout", false);
@@ -438,4 +509,391 @@ fn a_child_leaves_the_sessions_entered_worktree_alone() {
             assert!(entered.exists() && !lock.exists());
         },
     );
+}
+
+/// The content of the first tool result of a request's last message.
+fn answered(messages: &[Message]) -> &str {
+    let Some(Message::UserBlocks(blocks)) = messages.last() else {
+        panic!("no result: {messages:?}")
+    };
+    let Some(Content::ToolResult(result)) = blocks.first() else {
+        panic!("no result: {blocks:?}")
+    };
+    &result.content
+}
+
+fn read_readme(id: &str) -> Content {
+    call(id, "Read", json!({"file_path":"README.md"}))
+}
+
+/// In the shell with RYUZI_FORK_SUBAGENT false a call can wait for its isolated sub-agent
+/// (agent-shell-offer-120x40.json, offer-false): that works in its own checkout too, while the
+/// Session's policy holds for it as it changes, and the Session is back in its folder after.
+#[test]
+fn a_shells_waiting_call_runs_its_child_in_its_own_checkout() {
+    checkout(
+        "a_shells_waiting_call_runs_its_child_in_its_own_checkout",
+        |root, parent| {
+            *parent = Actions::new(Default::default(), parent.places(), local())
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+            let switches = Switches {
+                fork: Fork::Off,
+                ..Switches::default()
+            };
+            parent.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+            fs::write(root.join("README.md"), "parent only").unwrap();
+            let live = parent.judgement();
+            let mut main = vec![agent("a", false)];
+            let mut folder = None;
+            let mut step = 0;
+            turn(parent, &Cancel::default(), |request| {
+                let TurnRequest::Isolated(request, Some(child), _) = request else {
+                    return Ok(reply(std::mem::take(&mut main)));
+                };
+                step += 1;
+                let path = root
+                    .join(".ryuzi/worktrees")
+                    .join(format!("agent-{}", child.id));
+                assert!(path.is_dir());
+                Ok(reply(match step {
+                    1 => {
+                        tools::judged(&live).policy.mode = Mode::AcceptEdits;
+                        vec![read_readme("r")]
+                    }
+                    2 => {
+                        assert_eq!(answered(&request.messages), "1\tprobe\n2\t");
+                        let made = json!({"file_path":"made.txt","content":"made"});
+                        folder = Some(path);
+                        vec![call("w", "Write", made)]
+                    }
+                    _ => vec![],
+                }))
+            })
+            .unwrap();
+            let folder = folder.expect("the child's folder");
+            assert_eq!(fs::read_to_string(folder.join("made.txt")).unwrap(), "made");
+            assert!(!root.join("made.txt").exists());
+            let mut own = vec![read_readme("own")];
+            let mut seen = String::new();
+            turn(parent, &Cancel::default(), |request| {
+                if let (TurnRequest::Conversation(messages, ..), true) = (request, own.is_empty()) {
+                    seen = answered(messages).to_owned();
+                }
+                Ok(reply(std::mem::take(&mut own)))
+            })
+            .unwrap();
+            assert_eq!(seen, "1\tparent only");
+            assert_eq!(tools::judged(&live).policy.mode, Mode::AcceptEdits);
+        },
+    );
+}
+
+/// A background sub-agent whose own call waited for an isolated sub-agent goes on in its folder,
+/// not in the checkout that is gone.
+#[test]
+fn a_worker_leaves_its_childs_checkout_with_it() {
+    checkout(
+        "a_worker_leaves_its_childs_checkout_with_it",
+        |_, parent| {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            let task = json!({"description":"Work","prompt":"Check","run_in_background":true});
+            let mut calls = vec![call("a", "Agent", task)];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let mut own = None;
+            let mut steps = vec![vec![], vec![read_readme("r")], vec![agent("b", false)]];
+            let mut seen = Vec::new();
+            let end = worker
+                .run_agent(
+                    &cancel,
+                    &mut |request, child, _| {
+                        let id = &child.unwrap().id;
+                        if own.get_or_insert_with(|| id.clone()) != id {
+                            return Ok(reply(vec![]));
+                        }
+                        if steps.len() < 3 {
+                            seen.push(answered(&request.messages).to_owned());
+                        }
+                        Ok(reply(steps.pop().unwrap()))
+                    },
+                    &mut |_, _| Ok(()),
+                    &mut |_, _| Answer::Yes,
+                    &mut |_, _, _| None,
+                )
+                .unwrap();
+            assert_eq!(end.code, 0);
+            assert_eq!(seen[1], "1\tprobe\n2\t", "{seen:?}");
+        },
+    );
+}
+
+/// agent-shell-offer-120x40.json, nested-worktree: a sub-agent that an isolated one starts works
+/// in the same checkout, not in the conversation's, and its environment names it. A fork, which
+/// carries the conversation's environment, is told of the checkout after its directive.
+#[test]
+fn a_sub_agent_of_an_isolated_one_works_in_its_checkout() {
+    let test = "a_sub_agent_of_an_isolated_one_works_in_its_checkout";
+    checkout(test, |root, parent| {
+        let primary = |folder: &Path| format!(" - Primary working directory: {}", folder.display());
+        let context = Context {
+            environment: Some(format!("{}\n - Platform: test", primary(root))),
+            ..Context::default()
+        };
+        fs::write(root.join("README.md"), "parent only").unwrap();
+        for kind in ["general-purpose", "fork"] {
+            let (mut worker, cancel) = isolated_in_the_shell(parent, &context);
+            let asked: Arc<Mutex<Vec<Request>>> = Arc::default();
+            // Its own sub-agent runs to its end at the call that launches it.
+            worker.start_agents_with(
+                |worker, asked| {
+                    let asked = asked.downcast_ref::<Arc<Mutex<Vec<Request>>>>().unwrap();
+                    let (nested, stop) = worker.next_agent(local).unwrap();
+                    let (id, end, requests) = reads(nested, &stop);
+                    asked.lock().unwrap().extend(requests);
+                    worker.finish_agent(&id, end);
+                },
+                Box::new(asked.clone()),
+            );
+            let nested = json!({"description":"Nested","prompt":"Check","subagent_type":kind});
+            let mut calls = vec![call("n", "Agent", nested)];
+            let (mut folder, mut environment) = (PathBuf::new(), None);
+            run(&mut worker, &cancel, &mut |request, id| {
+                folder = worktree_of(root, id);
+                environment.clone_from(&request.context.environment);
+                Ok(reply(std::mem::take(&mut calls)))
+            });
+            let asked = asked.lock().unwrap();
+            assert_eq!(answered(&asked[1].messages), "1\tprobe\n2\t", "{kind}");
+            let there = primary(&folder);
+            match (kind, asked[0].messages.last()) {
+                ("fork", Some(Message::System(update))) => {
+                    let moved = format!("{there} (was {})", root.display());
+                    assert!(update.contains(&moved), "{update}");
+                }
+                ("fork", other) => panic!("{other:?}"),
+                _ => {
+                    assert!(environment.as_deref().unwrap().contains(&there));
+                    assert_eq!(asked[0].context.environment, environment);
+                }
+            }
+            assert!(!folder.exists(), "{kind}: nothing changed in it");
+        }
+    });
+}
+
+/// A checkout stays as long as a sub-agent its owner started works in it, here because the owner
+/// failed before that one ended.
+#[test]
+fn a_checkout_in_use_stays() {
+    type Held = Arc<Mutex<Option<(Actions<Local>, Cancel)>>>;
+    checkout("a_checkout_in_use_stays", |root, parent| {
+        let (mut worker, cancel) = isolated_in_the_shell(parent, &Context::default());
+        let held = Held::default();
+        worker.start_agents_with(
+            |worker, held| {
+                let held = held.downcast_ref::<Held>().unwrap();
+                *held.lock().unwrap() = worker.next_agent(local);
+            },
+            Box::new(held.clone()),
+        );
+        let nested = json!({"description":"Nested","prompt":"Check"});
+        let mut calls = vec![call("n", "Agent", nested)];
+        let mut folder = PathBuf::new();
+        let end = run(&mut worker, &cancel, &mut |_, id| {
+            folder = worktree_of(root, id);
+            match calls.is_empty() {
+                true => Err(TurnError::Failed("no reply".into())),
+                false => Ok(reply(std::mem::take(&mut calls))),
+            }
+        });
+        let end = end.expect("its end");
+        assert!(end.notice.contains(&folder.display().to_string()));
+        let (nested, stop) = held.lock().unwrap().take().unwrap();
+        let (_, _, requests) = reads(nested, &stop);
+        assert_eq!(answered(&requests[1].messages), "1\tprobe\n2\t");
+        assert!(folder.is_dir());
+    });
+}
+
+/// The worktree of the sub-agent `id` of a conversation in `root`.
+fn worktree_of(root: &Path, id: &str) -> PathBuf {
+    let trees = root.join(".ryuzi").join("worktrees");
+    trees.join(format!("agent-{id}"))
+}
+
+/// The worker of the isolated background sub-agent that a shell's conversation with `context`
+/// launches in the place of `parent`, and what stops it.
+fn isolated_in_the_shell(
+    parent: &mut Actions<Local>,
+    context: &Context,
+) -> (Actions<Local>, Cancel) {
+    *parent = Actions::new(Default::default(), parent.places(), local())
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    parent.enable_agents(context, Vec::new(), None);
+    let mut calls = vec![agent("a", true)];
+    turn(parent, &Cancel::default(), |_| {
+        Ok(reply(std::mem::take(&mut calls)))
+    })
+    .unwrap();
+    parent.next_agent(local).unwrap()
+}
+
+/// Runs the sub-agent `worker` holds to its end, with each request and its ID answered by `send`.
+fn run(
+    worker: &mut Actions<Local>,
+    cancel: &Cancel,
+    send: &mut dyn FnMut(Request, &str) -> Result<Reply, TurnError>,
+) -> Option<Notification> {
+    worker.run_agent(
+        cancel,
+        &mut |request, child, _| send(request, &child.unwrap().id),
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::Yes,
+        &mut |_, _, _| None,
+    )
+}
+
+/// Runs the sub-agent `worker` holds, which reads README.md and ends: its ID, its end and its
+/// requests.
+fn reads(
+    mut worker: Actions<Local>,
+    cancel: &Cancel,
+) -> (String, Option<Notification>, Vec<Request>) {
+    let mut calls = vec![read_readme("r")];
+    let (mut own, mut requests) = (String::new(), Vec::new());
+    let end = run(&mut worker, cancel, &mut |request, id| {
+        id.clone_into(&mut own);
+        requests.push(request);
+        Ok(reply(std::mem::take(&mut calls)))
+    });
+    (own, end, requests)
+}
+
+/// agent-shell-offer-120x40.json, resume-fork-clean and resume-plain-clean: a message resumes a
+/// fork, and any sub-agent, whose worktree is gone because nothing changed in it, where the
+/// conversation that launched it works, and an environment update after the message says so. A
+/// fork's own conversation still names the worktree as its folder.
+#[test]
+fn a_resumed_sub_agent_is_told_that_its_worktree_is_gone() {
+    let test = "a_resumed_sub_agent_is_told_that_its_worktree_is_gone";
+    checkout(test, |root, parent| {
+        let recording: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/agent-shell-offer-120x40.json"
+        ))
+        .unwrap();
+        *parent = Actions::new(Default::default(), parent.places(), local())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        for (case, kind) in [
+            ("resume-fork-clean", "fork"),
+            ("resume-plain-clean", "general-purpose"),
+        ] {
+            let launches = recording["launches"].as_array().unwrap();
+            let case = launches.iter().find(|launch| launch["case"] == case);
+            let recorded = strings_of(&case.unwrap()["resumed"]["environmentUpdate"]);
+            let task = json!({
+                "description":"Side task","prompt":"Check","subagent_type":kind,"isolation":"worktree"
+            });
+            let (id, first) = ends(parent, call("a", "Agent", task));
+            let folder = root.join(format!(".ryuzi/worktrees/agent-{id}"));
+            assert!(!folder.exists(), "{kind}: it changed nothing");
+            let again = json!({"to":id,"summary":"look again","message":"Look again."});
+            let (resumed, told) = ends(parent, call("s", "SendMessage", again));
+            assert_eq!(resumed, id);
+            // Its conversation so far, its report, the message and the update.
+            let added = &told[first.len()..];
+            let [_, Message::User(message), Message::System(update)] = added else {
+                panic!("{kind}: {added:#?}")
+            };
+            assert!(message.contains("Look again."), "{message}");
+            let place = |line: &str| {
+                let line = line.replace("{ws}", &root.display().to_string());
+                line.replace(".claude", ".ryuzi").replace("{agentId}", &id)
+            };
+            let got: Vec<&str> = update.lines().collect();
+            let want: Vec<String> = recorded.iter().map(|line| place(line)).collect();
+            assert_eq!(got.len(), want.len(), "{kind}: {update}");
+            for (got, want) in got.iter().zip(&want) {
+                assert!(
+                    got == want || want.starts_with("{guidance"),
+                    "{kind}: {got}"
+                );
+            }
+        }
+    });
+}
+
+/// A resumed sub-agent works where the conversation works by then, here in a worktree that print
+/// mode's entered since, and its environment update names that folder.
+#[test]
+fn a_resumed_sub_agent_is_told_the_folder_the_conversation_moved_to() {
+    let test = "a_resumed_sub_agent_is_told_the_folder_the_conversation_moved_to";
+    checkout(test, |root, parent| {
+        *parent = Actions::new(Default::default(), parent.places(), local());
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let (id, _) = ends(parent, agent("a", true));
+        fs::write(root.join("README.md"), "parent only").unwrap();
+        let mut run = |mut calls: Vec<Content>| {
+            let calls = &mut calls;
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(calls)))
+            })
+            .unwrap();
+            parent.next_agent(local)
+        };
+        let again = json!({"to":id,"summary":"look again","message":"Look again."});
+        let resumed = run(vec![
+            call("e", "EnterWorktree", json!({"name":"side"})),
+            call("s", "SendMessage", again),
+        ]);
+        let (worker, cancel) = resumed.expect("the resumed sub-agent");
+        let (_, _, requests) = reads(worker, &cancel);
+        assert_eq!(
+            answered(&requests[1].messages),
+            "1	probe
+2	"
+        );
+        let Some(Message::System(update)) = requests[0].messages.last() else {
+            panic!("{:?}", requests[0].messages)
+        };
+        let side = root.join(".ryuzi").join("worktrees").join("side");
+        let own = worktree_of(root, &id);
+        let place = format!("directory: {} (was {})\n", side.display(), own.display());
+        assert!(update.contains(&place), "{update}");
+        assert!(!update.contains("is not a git worktree"), "{update}");
+        run(vec![call("x", "ExitWorktree", json!({"action":"keep"}))]);
+    });
+}
+
+/// Runs a Turn of `parent` with the call `asks`, then the background sub-agent it launches or
+/// resumes, which reports at once: that sub-agent's ID and the messages of its request.
+fn ends(parent: &mut Actions<Local>, asks: Content) -> (String, Vec<Message>) {
+    let mut calls = vec![asks];
+    turn(parent, &Cancel::default(), |_| {
+        Ok(reply(std::mem::take(&mut calls)))
+    })
+    .unwrap();
+    let (mut worker, cancel) = parent.next_agent(local).expect("a sub-agent");
+    let mut asked = None;
+    let end = worker.run_agent(
+        &cancel,
+        &mut |request, child, _| {
+            asked = Some((child.unwrap().id.clone(), request.messages));
+            Ok(reply(vec![]))
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::Yes,
+        &mut |_, _, _| None,
+    );
+    let (id, messages) = asked.expect("a request");
+    parent.finish_agent(&id, end);
+    (id, messages)
+}
+
+fn strings_of(value: &Value) -> Vec<String> {
+    let texts = value.as_array().unwrap().iter();
+    texts.map(|text| text.as_str().unwrap().into()).collect()
 }

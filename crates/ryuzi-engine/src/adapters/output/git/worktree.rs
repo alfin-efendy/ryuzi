@@ -9,17 +9,16 @@
 
 use std::env;
 use std::fs;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
-#[cfg(windows)]
-use crate::adapters::output::tools;
+use super::unattended::{self, unattended_ssh, Unfinished};
 use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
+pub mod leaving;
 pub(in crate::adapters::output) mod removal;
 
 /// Why no worktree was made.
@@ -53,7 +52,15 @@ pub fn create(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, Refusal> {
-    add(working, name, settings, pid, false, worktree::lock_reason)
+    add(
+        working,
+        name,
+        settings,
+        pid,
+        false,
+        worktree::lock_reason,
+        &|| false,
+    )
 }
 
 /// EnterWorktree can later remove what it made. Require a fresh branch and folder.
@@ -63,17 +70,28 @@ pub fn make(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Made, worktree::Unmade> {
-    add(working, name, settings, pid, true, worktree::lock_reason).map_err(unmade)
+    add(
+        working,
+        name,
+        settings,
+        pid,
+        true,
+        worktree::lock_reason,
+        &|| false,
+    )
+    .map_err(unmade)
 }
 
 /// The worktree `name` of an Agent call with isolation "worktree": as EnterWorktree's, fresh,
 /// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock). The one
 /// an earlier attempt of a resumed workflow's call left kept is entered again ([`enter_kept`]).
+/// Once the sub-agent is `stopped`, no answer of origin is waited for, and none is made.
 pub fn make_for_agent(
     working: &Path,
     name: &str,
     settings: &Settings,
     pid: u32,
+    stopped: &dyn Fn() -> bool,
 ) -> Result<worktree::Made, worktree::Unmade> {
     if let Some(kept) = enter_kept(working, name, pid) {
         return Ok(kept);
@@ -85,6 +103,7 @@ pub fn make_for_agent(
         pid,
         true,
         worktree::agent_lock_reason,
+        stopped,
     )
     .map_err(unmade)
 }
@@ -156,6 +175,7 @@ fn add(
     pid: u32,
     fresh: bool,
     reason: fn(&str, u32) -> String,
+    stopped: &dyn Fn() -> bool,
 ) -> Result<worktree::Made, Refusal> {
     let root = files::repository_root(working).ok_or(Refusal::NotARepository)?;
     let name = match name {
@@ -175,7 +195,10 @@ fn add(
         .join(".ryuzi")
         .join("worktrees")
         .join(worktree::folder(&name));
-    let base = git.base(settings.base_ref_head)?;
+    let base = git.base(settings.base_ref_head, stopped)?;
+    if stopped() {
+        return Err(Refusal::Creating("it was stopped".into()));
+    }
     let failure = |error| Refusal::Creating(format!("Failed to create worktree: {error}"));
     if fresh {
         prepare_folder(&git.root, &path).map_err(failure)?;
@@ -249,8 +272,14 @@ fn prepare_folder(root: &Path, path: &Path) -> std::io::Result<()> {
 pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
     let git = Git::here(working)?;
     let listed = git.registered(&working.join(path)).ok()??;
+    let runs = |lock: &String| {
+        let pid = crate::domain::removal::lock_pid(lock);
+        pid.is_some_and(|pid| pid != std::process::id() && !process::gone(pid))
+    };
     Some(worktree::Found {
         managed: listed.managed,
+        current: fs::canonicalize(working).ok() == fs::canonicalize(&listed.path).ok(),
+        held: listed.lock.filter(runs),
         path: listed.path,
         branch: listed.branch,
         repository: git.root,
@@ -426,27 +455,49 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
     if !discard && entry.head != base {
         return Err(Worktree(worktree::unverified(&session.path)));
     }
-    let target = session.path.to_string_lossy();
-    let mut args = vec!["worktree", "remove"];
-    if discard {
-        args.push("--force");
-    }
-    args.push(&target);
-    git.unlock(&session.path).map_err(Worktree)?;
-    // Git takes a junction for a folder of the worktree and deletes the files behind it, so the
-    // links go first; a link that cannot go keeps the worktree, as git's refusal does.
-    let removed = if removal::unlink_links(&session.path) {
-        git.run(repository, &args)
-    } else {
-        Err(removal::UNREMOVABLE_LINK.to_owned())
-    };
-    if let Err(error) = removed {
+    git.take_away(session, &entry, discard).map_err(Worktree)?;
+    // The reference counts the worktree as removed whatever comes of its branch
+    // (chunk-nxp9v23a.js, `ht`, by static reading). `Branch` only tells the caller which it was.
+    git.delete_branch(branch, &entry.head).map_err(|error| {
+        Branch(format!(
+            "Removed the worktree but could not delete branch {branch}: {error}"
+        ))
+    })?;
+    Ok(())
+}
+
+impl Git {
+    /// Takes the lock off the worktree `entry` of `session` and has git remove its folder.
+    fn take_away(
+        &self,
+        session: &worktree::Session,
+        entry: &Registration,
+        discard: bool,
+    ) -> Result<(), String> {
+        let repository = &session.repository;
+        let target = session.path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if discard {
+            args.push("--force");
+        }
+        args.push(&target);
+        self.unlock(&session.path)?;
+        // Git takes a junction for a folder of the worktree and deletes the files behind it, so
+        // the links go first; a link that cannot go keeps the worktree, as git's refusal does.
+        let removed = if removal::unlink_links(&session.path) {
+            self.run(repository, &args)
+        } else {
+            Err(removal::UNREMOVABLE_LINK.to_owned())
+        };
+        let Err(error) = removed else {
+            return Ok(());
+        };
         // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
         // only if Git still lists the same checkout and nobody else has locked it.
         if session.path.join(".git").is_file() {
-            let current = git.registered(&session.path).map_err(|why| {
-                Worktree(format!("{error}. Could not check the worktree lock: {why}"))
-            })?;
+            let current = self
+                .registered(&session.path)
+                .map_err(|why| format!("{error}. Could not check the worktree lock: {why}"))?;
             if current.is_some_and(|now| {
                 now.managed
                     && now.path == entry.path
@@ -455,40 +506,31 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
                     && now.lock.is_none()
             }) {
                 let reason = entry.lock.as_deref().expect("held lock");
-                git.run(
+                self.run(
                     repository,
                     &["worktree", "lock", "--reason", reason, &target],
                 )
-                .map_err(|why| {
-                    Worktree(format!(
-                        "{error}. Could not restore the worktree lock: {why}"
-                    ))
-                })?;
+                .map_err(|why| format!("{error}. Could not restore the worktree lock: {why}"))?;
             }
         }
-        return Err(Worktree(error));
+        Err(error)
     }
-    let reference = format!("refs/heads/{branch}");
-    let delete = || {
-        git.run(
-            repository,
-            &["update-ref", "--no-deref", "-d", &reference, &entry.head],
-        )
-    };
-    // The reference tries a branch git refused to delete once more after 100 ms, and counts the
-    // worktree as removed whatever comes of it (chunk-nxp9v23a.js, `Ai`, `ht`, by static
-    // reading). `Branch` only tells the caller which it was.
-    delete()
-        .or_else(|_| {
-            thread::sleep(BRANCH_PAUSE);
-            delete()
-        })
-        .map_err(|error| {
-            Branch(format!(
-                "Removed the worktree but could not delete branch {branch}: {error}"
-            ))
-        })?;
-    Ok(())
+
+    /// Deletes `branch` if it is still at `commit`. The reference tries a branch git refused to
+    /// delete once more after 100 ms (chunk-nxp9v23a.js, `Ai`, by static reading).
+    fn delete_branch(&self, branch: &str, commit: &str) -> Result<(), String> {
+        let reference = format!("refs/heads/{branch}");
+        let delete = || {
+            let args = ["update-ref", "--no-deref", "-d", &reference, commit];
+            self.run(&self.root, &args)
+        };
+        delete()
+            .or_else(|_| {
+                thread::sleep(BRANCH_PAUSE);
+                delete()
+            })
+            .map(|_| ())
+    }
 }
 
 /// Three random numbers for a generated name.
@@ -530,40 +572,9 @@ impl Git {
         Some(git)
     }
 
-    /// git for `args` in `dir`, started so that it asks nobody, as the reference starts the git of
-    /// a fetch (chunk-61syjq9n.js `_Ee`, which chunk-nxp9v23a.js `d6o` hands to each fetch; by
-    /// static reading). The shell owns the console and its screen: what git, Git Credential
-    /// Manager or ssh asks of a console is asked on a console of its own that nobody sees, and
-    /// what they would ask of a person fails. The reference gives `GIT_TERMINAL_PROMPT=0` to each
-    /// git it runs and the rest to its fetches; every call here gets all of them, which a call
-    /// that never reaches origin does not notice.
+    /// git for `args` in `dir`, started so that it asks nobody ([`unattended::command`]).
     fn command(&self, dir: &Path, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.program);
-        command
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // An empty askpass program is set, not absent: it also overrides `core.askPass`.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ASKPASS", "")
-            .env("GCM_INTERACTIVE", "never");
-        // The credential manager's setting too, after the configuration entries already given.
-        let count = env::var("GIT_CONFIG_COUNT")
-            .ok()
-            .and_then(|count| count.trim().parse::<usize>().ok())
-            .unwrap_or(0);
-        command
-            .env("GIT_CONFIG_COUNT", count.saturating_add(1).to_string())
-            .env(format!("GIT_CONFIG_KEY_{count}"), "credential.interactive")
-            .env(format!("GIT_CONFIG_VALUE_{count}"), "false");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-        }
-        command
+        unattended::command(&self.program, dir, args)
     }
 
     /// Runs git in `dir`: what it printed, or what it said on failure.
@@ -615,64 +626,28 @@ impl Git {
     }
 
     /// Fetches `branch` of origin in the main checkout. Git and what it started are ended when it
-    /// has not finished after `limit`, and the fetch has failed then as one that said so.
-    fn fetch(&self, branch: &str, limit: Duration) -> Result<String, String> {
-        let mut command = self.fetch_command(branch);
-        // A job on Windows, a process group elsewhere: ssh and the transport programs that git
-        // starts end with it, and cannot go on asking a console that nobody sees.
-        #[cfg(windows)]
-        let job = {
-            tools::job::suspended_without_window(&mut command);
-            tools::job::Job::new()
-        };
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
+    /// has not finished after `limit` or once `stopped`, and the fetch has failed then as one that
+    /// said so.
+    fn fetch(
+        &self,
+        branch: &str,
+        limit: Duration,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<String, String> {
+        match unattended::run(self.fetch_command(branch), limit, stopped) {
+            Ok(output) => said(output),
+            Err(Unfinished::Failed(error)) => Err(error.to_string()),
+            Err(_) => Err(format!(
+                "git fetch did not finish in {} seconds",
+                limit.as_secs()
+            )),
         }
-        let mut child = command.spawn().map_err(|error| error.to_string())?;
-        #[cfg(windows)]
-        if let Err(error) = job.start(&child) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-        let stdout = drain(child.stdout.take());
-        let stderr = drain(child.stderr.take());
-        let deadline = Instant::now() + limit;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-                Ok(None) => {
-                    #[cfg(windows)]
-                    job.end();
-                    #[cfg(unix)]
-                    // SAFETY: process_group(0) made the child's PID its own group ID.
-                    unsafe {
-                        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
-                    }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "git fetch did not finish in {} seconds",
-                        limit.as_secs()
-                    ));
-                }
-                Err(error) => return Err(error.to_string()),
-            }
-        };
-        said(Output {
-            status,
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
-        })
     }
 
     /// The commit a new worktree starts at: the local HEAD with `baseRef: head`; otherwise
     /// origin's default branch, fetched unless FETCH_HEAD is less than a day old, or the local
-    /// HEAD when origin cannot be fetched or does not answer in time.
-    fn base(&self, head: bool) -> Result<String, Refusal> {
+    /// HEAD when origin cannot be fetched or does not answer in time or before `stopped`.
+    fn base(&self, head: bool, stopped: &dyn Fn() -> bool) -> Result<String, Refusal> {
         let resolve = |name: &str| {
             self.run(&self.root, &["rev-parse", "--verify", "--quiet", name])
                 .ok()
@@ -703,7 +678,7 @@ impl Git {
             })
             .unwrap_or_else(|| "main".to_owned());
         let remote = format!("refs/remotes/origin/{default}");
-        let fetch = |limit| self.fetch(&default, limit);
+        let fetch = |limit| self.fetch(&default, limit, stopped);
         match resolve(&remote) {
             Some(known) => {
                 if !self.fetched_lately() && fetch(REFRESH_LIMIT).is_ok() {
@@ -788,122 +763,6 @@ fn said(output: Output) -> Result<String, String> {
     Err(stderr.trim().to_owned())
 }
 
-/// Reads `pipe` to its end on a thread of its own, so that git never waits on a full pipe.
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        bytes
-    })
-}
-
-/// The `GIT_SSH_COMMAND` of a fetch whose ssh must not wait for a person, or `None` when ssh is
-/// left as it is. It is the command git would run ssh with, and a flag after it: `-o BatchMode=yes`
-/// for ssh, `-batch` for plink (unless it has it), nothing for a program that is neither. As the
-/// reference composes it (chunk-61syjq9n.js `yic`, `f6n`, `de`, `nn`, `en`; by static reading),
-/// the command is the first that is not blank of `command` (`GIT_SSH_COMMAND`), what `configured`
-/// reads of `core.sshCommand`, `program` (`GIT_SSH`, as one shell word) and `ssh`; a command that
-/// is only blanks, in either variable, leaves ssh as it is. `variant` is `GIT_SSH_VARIANT`. The
-/// program is `ssh` as git's own search finds it, where the reference gives the path it found.
-fn unattended_ssh(
-    command: Option<&str>,
-    program: Option<&str>,
-    variant: Option<&str>,
-    configured: impl FnOnce() -> Option<String>,
-) -> Option<String> {
-    let given = match command {
-        Some(command) if command.trim().is_empty() => return None,
-        Some(command) => Some(command.to_owned()),
-        None => match configured() {
-            Some(configured) if configured.trim().is_empty() => return None,
-            configured => configured,
-        },
-    };
-    let program = program.filter(|program| !program.trim().is_empty());
-    let (chosen, named) = match (&given, program) {
-        (Some(command), _) => (command.clone(), Some(first_word(command).to_owned())),
-        (None, Some(program)) => (shell_word(program), Some(program.to_owned())),
-        (None, None) => ("ssh".to_owned(), None),
-    };
-    // What the program is: GIT_SSH_VARIANT decides when it says something other than `auto`.
-    let flag = match named.as_deref() {
-        None => Some("-o BatchMode=yes"),
-        Some(named) => match variant {
-            Some(variant) if variant != "auto" => match variant {
-                "plink" => Some("-batch"),
-                "putty" | "tortoiseplink" | "simple" => None,
-                _ => Some("-o BatchMode=yes"),
-            },
-            _ => match program_name(named).as_str() {
-                "ssh" => Some("-o BatchMode=yes"),
-                "plink" => Some("-batch"),
-                _ => None,
-            },
-        },
-    }?;
-    if flag == "-batch" && has_batch(&chosen) {
-        return None;
-    }
-    Some(format!("{chosen} {flag}"))
-}
-
-/// The first word of a command line as the reference reads it (`on`): one in double or single
-/// quotes without them, or up to the first blank.
-fn first_word(command: &str) -> &str {
-    let command = command.trim();
-    for quote in ['"', '\''] {
-        if let Some((word, _)) = command
-            .strip_prefix(quote)
-            .and_then(|rest| rest.split_once(quote))
-        {
-            return word;
-        }
-    }
-    command.split_whitespace().next().unwrap_or_default()
-}
-
-/// What a program is called, as the reference tells `ssh` from `plink` (`Ke`): the name of its
-/// file in either kind of path, in lower case and without `.exe`.
-fn program_name(program: &str) -> String {
-    let program = program.trim().replace('\\', "/");
-    let name = program
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .to_lowercase();
-    name.strip_suffix(".exe").unwrap_or(&name).to_owned()
-}
-
-/// Whether the arguments of a command line, after its program, have `-batch` (`rn`).
-fn has_batch(command: &str) -> bool {
-    let command = command.trim();
-    // The program's end: after its closing quote, or at the first blank.
-    let program = ['"', '\'']
-        .into_iter()
-        .find_map(|quote| Some(command.strip_prefix(quote)?.find(quote)? + 2))
-        .unwrap_or_else(|| command.find(char::is_whitespace).unwrap_or(command.len()));
-    command[program..]
-        .split_whitespace()
-        .any(|word| word == "-batch")
-}
-
-/// One word for a shell (`Jo`): as it is when it holds only plain characters, else in single
-/// quotes.
-fn shell_word(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:=@+,-".contains(c));
-    if plain {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', r#"'"'"'"#))
-    }
-}
-
 /// Whether a fetch takes ssh's askpass program away: unless the user chose how ssh may use one
 /// (`require` is `SSH_ASKPASS_REQUIRE` with something in it), and only where `terminal` says there
 /// is a terminal that ssh could ask on instead (chunk-apeq4vjx.js `d6o`).
@@ -931,10 +790,12 @@ fn has_terminal() -> bool {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::process::Stdio;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard};
+    use std::time::Instant;
 
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
@@ -957,21 +818,60 @@ mod tests {
         assert_eq!(again(|| Err(met.to_owned())), Err(met.to_owned()));
     }
 
+    /// The ID of a process that has ended.
+    fn ended_process() -> u32 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        child.id()
+    }
+
+    /// A worktree is found with the lock of another Ryuzi process that runs. This process's own
+    /// lock, that of a process that ended and one that is not Ryuzi's hold nothing.
+    #[test]
+    fn a_worktree_is_found_with_the_lock_that_holds_it() {
+        let scratch = Scratch::new("found-held");
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        let made = make(&root, Some("c12wt"), &Settings::default(), 7).unwrap();
+        let target = made.path.to_string_lossy();
+        // The system's first process runs as long as the system does.
+        let first = if cfg!(windows) { 4 } else { 1 };
+        for (reason, holds) in [
+            (worktree::lock_reason("c12wt", first), true),
+            (worktree::agent_lock_reason("agent-a1", first), true),
+            (worktree::lock_reason("c12wt", std::process::id()), false),
+            (worktree::lock_reason("c12wt", ended_process()), false),
+            (format!("kept by hand (pid {first})"), false),
+        ] {
+            git.unlock(&made.path).unwrap();
+            git.run(&root, &["worktree", "lock", "--reason", &reason, &target])
+                .unwrap();
+            let found = find(&root, &made.path).unwrap();
+            assert_eq!(found.held, holds.then_some(reason));
+            assert!(!found.current);
+        }
+        // From the worktree itself, by a relative path too.
+        assert!(find(&made.path, &made.path).unwrap().current);
+        assert!(find(&made.path, Path::new(".")).unwrap().current);
+    }
+
     /// A resumed run's call makes the worktree its earlier attempt made: it is entered again only
     /// while nobody holds it and it is still on its own branch, with the commit it was made from.
     #[test]
     fn a_kept_agent_worktree_is_entered_only_unlocked_and_on_its_own_branch() {
-        /// The ID of a process that has ended.
-        fn ended_process() -> u32 {
-            let mut child = Command::new(std::env::current_exe().unwrap())
-                .arg("--list")
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            child.wait().unwrap();
-            child.id()
-        }
-
         let scratch = crate::adapters::output::profile::tests::Scratch::new("kept-worktree");
         let root = scratch.0.join("repo");
         fs::create_dir_all(&root).unwrap();
@@ -984,7 +884,8 @@ mod tests {
         ] {
             git.run(&root, args).unwrap();
         }
-        let make = || make_for_agent(&root, "wf_1-1", &Settings::default(), std::process::id());
+        let (settings, pid) = (Settings::default(), std::process::id());
+        let make = || make_for_agent(&root, "wf_1-1", &settings, pid, &|| false);
         let made = make().expect("a fresh worktree");
         fs::write(made.path.join("kept.txt"), "kept").unwrap();
         // Still held by its first owner.
@@ -1067,8 +968,9 @@ mod tests {
         }
         // Ignored, so that git removes the worktree also without `--force`.
         fs::write(root.join(".git").join("info").join("exclude"), "linked\n").unwrap();
-        let made = make_for_agent(&root, "linked", &Settings::default(), std::process::id())
-            .expect("a fresh worktree");
+        let (settings, pid) = (Settings::default(), std::process::id());
+        let made =
+            make_for_agent(&root, "linked", &settings, pid, &|| false).expect("a fresh worktree");
         let outside = scratch.0.join("outside");
         fs::create_dir_all(&outside).unwrap();
         let kept = outside.join("kept.txt");

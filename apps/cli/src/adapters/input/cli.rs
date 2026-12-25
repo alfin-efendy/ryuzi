@@ -25,7 +25,6 @@ use crate::adapters::output::{settings, temporary};
 use crate::application::chat::{Access, Source};
 use crate::application::session;
 use crate::domain::permission::{Launch, Mode, Rule};
-use crate::domain::plugin::Scope;
 use crate::domain::teammate;
 use crate::identity::{PRODUCT, VERSION};
 
@@ -111,15 +110,12 @@ pub enum Invocation {
         provider: Option<String>,
         json: bool,
     },
-    /// `plugin marketplace add <source>`: a directory marketplace, with the form's options.
-    MarketplaceAdd(plugin::AddForm),
+    /// `plugin marketplace add`, `list`, `update` or `remove`.
+    Marketplace(plugin::marketplace::Form),
     /// `plugin uninstall`, `prune` or `restore-set-aside`.
     PluginRemoval(plugin::removal::Removal),
-    /// `plugin install <plugin>@<market>`, at the scope `--scope` names.
-    PluginInstall {
-        plugin: String,
-        scope: Scope,
-    },
+    /// `plugin install`.
+    PluginInstall(plugin::install::Form),
     /// `install`: this build is fetched and replaced by hand, with no installer.
     Install,
     /// `update` or `upgrade`: this build is fetched and replaced by hand, with no updater.

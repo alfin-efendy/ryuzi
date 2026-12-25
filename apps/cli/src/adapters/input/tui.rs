@@ -69,6 +69,7 @@ mod tool_hooks;
 mod view;
 mod wheel;
 mod workflow_warning;
+mod worktree_exit;
 mod wrap;
 
 use ratatui::text::Line;
@@ -93,14 +94,16 @@ use terminal::{Console, Event};
 pub use theme::takes_colours;
 use view::Entry;
 
-/// How the shell ends: its exit status, the lines printed below what it left on screen, and
-/// whether a blank row stays below the cursor after them.
+/// How the shell ends: its exit status, the lines printed below what it left on screen,
+/// whether a blank row stays below the cursor after them, and what then becomes of the worktree
+/// the Session was in.
 struct Ending {
     code: u8,
     message: Vec<String>,
     spare_row: bool,
     /// Lines written where the shell's screen began, in place of `message`.
     block: Option<String>,
+    worktree: Option<(crate::domain::worktree::Session, worktree_exit::Parting)>,
 }
 
 fn quit(code: u8) -> Ending {
@@ -109,6 +112,7 @@ fn quit(code: u8) -> Ending {
         message: Vec::new(),
         spare_row: false,
         block: None,
+        worktree: None,
     }
 }
 

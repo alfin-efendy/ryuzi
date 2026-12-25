@@ -521,6 +521,17 @@ impl Running {
             self.call = None;
             return;
         }
+        // A call that started no sub-agent shows why under its row
+        // (fixtures/background/agent-shell-offer-120x40.json, fork-false and fork-remote).
+        if call.agent.is_some() && *report == Report::Refused && !disabled(unwrapped(content)) {
+            let error = web_permission_text(unwrapped(content), false);
+            transcript.push(Entry::Answered {
+                row: format!("● {}", call.agent_title()),
+                result: vec![format!("Error: {error}")],
+            });
+            self.call = None;
+            return;
+        }
         if let Some(entry) = call.own_entry(report, content, failed) {
             transcript.push(entry);
             self.call = None;
@@ -648,6 +659,40 @@ impl Running {
                 transcript.push(Entry::prompt(line, Vec::new()));
             }
             return;
+        }
+        // A worktree call shows its own rows at once: where it moved the Session, or why not, and
+        // the interruption under a question that got no Yes
+        // (fixtures/background/worktree-shell-120x40.json, tools, rows and discard-no).
+        if let Some(title) = &call.moving {
+            let row = format!("● {title}");
+            let result = match report {
+                Report::Worktree { record, .. } if record.is_object() => {
+                    let mut rows = vec![row];
+                    for (index, shown) in tools::worktree::shown_rows(record).iter().enumerate() {
+                        let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+                        rows.push(format!("{lead}{}", web_permission_text(shown, false)));
+                    }
+                    transcript.push(Entry::SuccessfulCall(rows));
+                    self.call = None;
+                    // The words added to its Yes follow as a prompt row, as under a search.
+                    if let Some(line) = self.said.take() {
+                        transcript.push(Entry::prompt(line, Vec::new()));
+                    }
+                    return;
+                }
+                Report::Worktree { record, .. } => record.as_str().map(str::to_owned),
+                Report::Refused if !unwrapped(content).starts_with("InputValidationError") => {
+                    Some(format!("Error: {}", unwrapped(content)))
+                }
+                Report::Rejected => Some(INTERRUPTION.to_owned()),
+                _ => None,
+            };
+            if let Some(result) = result {
+                let result = vec![web_permission_text(&result, false).into_owned()];
+                transcript.push(Entry::Answered { row, result });
+                self.call = None;
+                return;
+            }
         }
         // A monitor that started shows its call and its task with the timeout in force at once
         // (fixtures/background/bg-monitor-tty-120x40.json, MON_T1: '● Monitor(m)' and '⎿  Monitor
@@ -938,6 +983,8 @@ pub(super) struct Call {
     /// Prompt and time/model label for the detailed transcript.
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
+    /// An Agent call of the fork type.
+    forks: bool,
     pub(super) move_drawn: bool,
     pub(super) move_pending: bool,
     pub(super) id: String,
@@ -956,6 +1003,8 @@ pub(super) struct Call {
     timeout: Option<String>,
     /// A Cron call's row, as it shows once it ran.
     scheduling: Option<String>,
+    /// An EnterWorktree or ExitWorktree call's row.
+    moving: Option<String>,
     /// A Workflow call's row, compact and as the detailed transcript shows it.
     workflow: Option<(String, String)>,
     /// The row of a call that is named and joins no group ([`own_calls`]).
@@ -1073,6 +1122,7 @@ impl Call {
             result: None,
             agent: None,
             agent_calls: Vec::new(),
+            forks: false,
             move_drawn: false,
             move_pending: false,
             id: String::new(),
@@ -1088,6 +1138,7 @@ impl Call {
             web_target: None,
             timeout: None,
             scheduling: None,
+            moving: None,
             workflow: None,
             own,
             pattern: None,
@@ -1125,6 +1176,7 @@ impl Call {
         if call.name == tools::workflow::SPEC.name {
             self.workflow = Some(super::workflows::titles(call));
         }
+        self.forks = call.name == "Agent" && tools::agent::names_fork(call);
         self.own = own_calls::title(&call.name, &call.input);
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
@@ -1155,6 +1207,10 @@ impl Call {
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
         self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
+        self.moving = tools::worktree::is_tool(&call.name).then(|| {
+            let title = tools::worktree::call_title(call);
+            web_permission_text(&title, false).into_owned()
+        });
         self.timeout = (call.name == tools::monitor::SPEC.name)
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()
@@ -1172,9 +1228,12 @@ impl Call {
         }
     }
 
+    /// An Agent call's row: a fork's names its type
+    /// (fixtures/background/agent-shell-offer-120x40.json, fork-unset and worktree-clean).
     fn agent_title(&self) -> String {
         let description = web_permission_text(self.description.as_deref().unwrap_or(""), false);
-        format!("Agent({description})")
+        let kind = if self.forks { "fork" } else { "Agent" };
+        format!("{kind}({description})")
     }
 
     pub(super) fn agent_progress(block: &Content) -> Option<String> {
@@ -1236,6 +1295,10 @@ impl Call {
         // Its row alone, while it is reviewed and until it is answered
         // (workflow-shell-120x40.json, r-rich).
         if let Some((title, _)) = &self.workflow {
+            return view::call_rows(blink, title, width);
+        }
+        // So does a worktree call's (worktree-shell-120x40.json, rows, ask).
+        if let Some(title) = &self.moving {
             return view::call_rows(blink, title, width);
         }
         if let Some(server) = &self.server {

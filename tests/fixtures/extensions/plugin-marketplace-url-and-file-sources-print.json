@@ -1,0 +1,1368 @@
+{
+ "case": "plugin-marketplace-url-and-file-sources-print",
+ "family": "F10",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline on 2026-12-25 through the probe harness, git 2.x of the machine. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each case has a fresh home, profile and workspace; its launches share them and start in {ws}, which is trusted. DISABLE_AUTOUPDATER=1.",
+  "PATH contains git's cmd folder, system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at 127.0.0.1:9, where nothing listens. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_CONFIG_NOSYSTEM=1 and an SSH stub (product-parity D38).",
+  "A remote is a bare repository in {home}/remotes/https or {home}/remotes/ssh. {home}/.gitconfig, git's global file, has insteadOf rules that turn https://github.com/, git@github.com:, https://git.example.test/ and git@git.example.test: into file: addresses of those folders, so the command lines are the ones a real address gets and nothing leaves the machine. It names no credential helper.",
+  "A case with allow lets git use that protocol too, for an address at 127.0.0.1 only. A case with ssh has a stand-in ssh.exe first on PATH that says and exits as given; with allow ssh it is git's ssh too. A case with web has a loopback server on {port}; its answers are given per path in order, the last one repeated, and \"silent\" accepts and says nothing for 40 seconds.",
+  "seed and before are what the driver did before the first launch and before that launch: write a file, commit a tree of contributions.trees to a remote's branch and tag, move a folder, remove a folder, or set a member of a JSON file.",
+  "expect.files holds every file of ws/, profile/ and .config/ after the case, without profile/.claude.json, its backups and the comparator's own bookkeeping (plugins/store, .in_use, .last_inuse_sweep); of a checkout's .git only the folder is named, in expect.folders. expect.git lists the clone, ls-remote, sparse-checkout and read-tree commands git traced, expect.requests what the loopback server was asked and expect.ssh the arguments of the stand-in ssh.",
+  "No non-loopback endpoint was observed."
+ ],
+ "contributions": {
+  "trees": {
+   "tree-1": {
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "README.md": "market 1.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "other/note.txt": "note\n"
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "url",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "update",
+      "c10-market"
+     ],
+     "stdoutUtf8": "Updating marketplace: c10-market...Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\n√ Successfully updated marketplace: c10-market\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     },
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-json",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\\nValidating marketplace data\\nSaving marketplace to cache\\nCleaning up old marketplace cache…\\nSuccessfully added marketplace: c10-market (declared in user settings)\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-query",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json?token=s3cr3t-word"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list"
+     ],
+     "stdoutUtf8": "Configured marketplaces:\n\n  > anthropic-plugin-directory\n    Source: Built in (Anthropic Directory)\n\n  > c10-market\n    Source: URL (http://127.0.0.1:{port}/m/marketplace.json?***)\n\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://127.0.0.1:{port}/m/marketplace.json?token=s3cr3t-word\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://127.0.0.1:{port}/m/marketplace.json?token=s3cr3t-word\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json?token=s3cr3t-word",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-user",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://person:s3cr3t-word@127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list"
+     ],
+     "stdoutUtf8": "Configured marketplaces:\n\n  > anthropic-plugin-directory\n    Source: Built in (Anthropic Directory)\n\n  > c10-market\n    Source: URL (http://127.0.0.1:{port}/m/marketplace.json)\n\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list",
+      "--json"
+     ],
+     "stdoutUtf8": "[\n  {\n    \"name\": \"c10-market\",\n    \"source\": \"url\",\n    \"url\": \"http://person:s3cr3t-word@127.0.0.1:{port}/m/marketplace.json\",\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\"\n  }\n]\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://person:s3cr3t-word@127.0.0.1:{port}/m/marketplace.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://person:s3cr3t-word@127.0.0.1:{port}/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": "Basic"
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-moved",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/moved.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/moved.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://127.0.0.1:{port}/moved.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://127.0.0.1:{port}/moved.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/moved.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     },
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-login",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      401,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: HTTP 401 error while downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json. The marketplace file may not exist at this URL.\n\nTechnical details: Request failed with status code 401\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-missing",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      404,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: HTTP 404 error while downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json. The marketplace file may not exist at this URL.\n\nTechnical details: Request failed with status code 404\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-broken",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      500,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: HTTP 500 error while downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json. The marketplace file may not exist at this URL.\n\nTechnical details: Request failed with status code 500\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-schema",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace schema from URL: name: Invalid input: expected string, received undefined, owner: Invalid input: expected object, received undefined, plugins: Invalid input: expected array, received undefined\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-not-json",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "<html>"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace schema from URL: : Invalid input: expected object, received string\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-nobody",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:9/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Could not connect to http://127.0.0.1:9/m/marketplace.json. Please check your internet connection and verify the URL is correct.\n\nTechnical details: connect ECONNREFUSED 127.0.0.1:9\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "url-no-answer",
+   "web": {
+    "*": [
+     "silent"
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to download marketplace from http://127.0.0.1:{port}/m/marketplace.json: timeout of 10000ms exceeded\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-climbing-name",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"../up\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace schema from URL: name: Marketplace name cannot contain path separators (/ or \\), \"..\" sequences, or be \".\"\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-install",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Cannot install c10-plugin@c10-market: its marketplace entry path does not stay inside the marketplace directory (an absolute, climbing, network-shaped, backslash-containing or link-traversing entry, an entry of a fetched marketplace that resolves or opens outside its tree — or a relative entry in a url-catalog marketplace, which has no local directory)\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-remove",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "remove",
+      "c10-market"
+     ],
+     "stdoutUtf8": "√ Successfully removed marketplace: c10-market\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {}\n}\n",
+     "profile/plugins/known_marketplaces.json": "{}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "url-gone",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ],
+     [
+      404,
+      {},
+      "gone"
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…Downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json\nValidating marketplace data\nSaving marketplace to cache\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "update",
+      "c10-market"
+     ],
+     "stdoutUtf8": "Updating marketplace: c10-market...\n",
+     "stderrUtf8": "× Failed to update marketplace(s): Failed to refresh marketplace 'c10-market': HTTP 404 error while downloading marketplace from http://127.0.0.1:{port}/m/marketplace.json. The marketplace file may not exist at this URL.\n\nTechnical details: Request failed with status code 404\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"http://127.0.0.1:{port}/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-market": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     },
+     {
+      "method": "GET",
+      "path": "/m/marketplace.json",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "file",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market/.claude-plugin/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "update",
+      "c10-market"
+     ],
+     "stdoutUtf8": "Updating marketplace: c10-market...Validating local marketplace\n√ Successfully updated marketplace: c10-market\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "remove",
+      "c10-market"
+     ],
+     "stdoutUtf8": "√ Successfully removed marketplace: c10-market\nAlso uninstalled 1 plugin from this marketplace:\n  c10-plugin@c10-market\nThe removal also deletes their saved options, secrets and data where it can.\nTo use a plugin again, add the marketplace back and reinstall the plugin.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {}\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "profile/plugins/known_marketplaces.json": "{}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.orphaned_at": "{millis}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "file-elsewhere",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/cat/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./cat/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Source path does not exist: {ws}\\plugins\\c10-plugin\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/cat/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"file\",\n        \"path\": \"{ws}\\\\cat\\\\marketplace.json\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"file\",\n      \"path\": \"{ws}\\\\cat\\\\marketplace.json\"\n    },\n    \"installLocation\": \"{ws}\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "file-schema",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/cat/marketplace.json",
+      "{}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./cat/marketplace.json"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\cat\\marketplace.json: Invalid schema: {ws}\\cat\\marketplace.json name: Invalid input: expected string, received undefined, owner: Invalid input: expected object, received undefined, plugins: Invalid input: expected array, received undefined\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/cat/marketplace.json": "{}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-path",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    },
+    {
+     "write": [
+      "ws/market.zip",
+      "PK"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market.zip"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× File path must point to a .json file (marketplace.json), but got: {ws}\\market.zip\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "ws/market.zip": "PK"
+    },
+    "folders": []
+   }
+  },
+  {
+   "name": "zip-url",
+   "web": {
+    "*": [
+     [
+      200,
+      {
+       "Content-Type": "application/zip"
+      },
+      "PK\u0003\u0004"
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/market.zip"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace schema from URL: : Invalid input: expected object, received string\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/market.zip",
+      "userAgent": "Claude-Code-Plugin-Manager",
+      "accept": "application/json, text/plain, */*",
+      "authorization": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "npm-word",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "npm:@acme/market"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "npm-scope",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "@acme/market"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "link-url",
+   "web": {
+    "/m/marketplace.json": [
+     [
+      200,
+      {
+       "Content-Type": "application/json"
+      },
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    ],
+    "/moved.json": [
+     [
+      302,
+      {
+       "Location": "/m/marketplace.json"
+      },
+      ""
+     ]
+    ]
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://127.0.0.1:{port}/m/marketplace.json",
+      "--from-link"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  }
+ ],
+ "identity": {
+  "substitutions": {
+   "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ (ADR 0046)",
+   "profile": "profile/ is RYUZI_CONFIG_DIR (ADR 0004)",
+   "projectSettingsPath": "ws/.claude/ becomes ws/.ryuzi/ (ADR 0004, ADR 0005)",
+   "product": "Claude Code becomes Ryuzi in messages, and claude becomes ryuzi in commands (ADR 0003)",
+   "variables": "CLAUDE_CODE_PLUGIN_ becomes RYUZI_PLUGIN_ (ADR 0004)",
+   "vendorDirectory": "the lines of the vendor's built-in directory have no counterpart (R69, withdrawn)"
+  }
+ },
+ "normalizations": [
+  "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, in the spelling of the text around it.",
+  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {port} the loopback server's port and {random} the changing end of a temporary folder's name."
+ ],
+ "coverage": "F10 f10-extensions-and-hooks R56: plugin marketplace add from a URL and a file, and what the comparator says to a zip file and to npm, which plugin marketplace add takes in no form. An npm marketplace that settings name cannot be fetched either: update-npm of plugin-marketplace-list-remove-update-print.json."
+}

@@ -1316,10 +1316,22 @@ pub(super) fn request_with_timeout(
     timeout: Duration,
     stop: Option<&Interrupt>,
 ) -> Result<Response, Failure> {
+    unredirected(request_once(endpoint, path, headers, body, timeout, stop)?)
+}
+
+/// [`request_with_timeout`] for a caller that follows a redirect itself: it gets that answer too.
+pub(super) fn request_once(
+    endpoint: &Endpoint,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout: Duration,
+    stop: Option<&Interrupt>,
+) -> Result<Response, Failure> {
     let cancel = Cancel::with_interrupt(stop.cloned().unwrap_or_default());
     let clock = PageClock::new(Instant::now() + timeout, timeout, cancel);
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
-    request_with(
+    respond_with(
         endpoint,
         &endpoint.target(path),
         headers,
@@ -1383,6 +1395,33 @@ fn request_with(
     page_tls: Option<&TlsConnector>,
     connect: impl FnOnce(&Endpoint) -> io::Result<Box<dyn Wire>>,
 ) -> Result<Response, Failure> {
+    let response = respond_with(endpoint, target, headers, body, proxy, page_tls, connect)?;
+    match page_tls {
+        None => unredirected(response),
+        Some(_) => Ok(response),
+    }
+}
+
+/// `response`, unless it sends the caller to another address.
+fn unredirected(response: Response) -> Result<Response, Failure> {
+    if (300..400).contains(&response.status) && response.status != 304 {
+        return Err(Failure::Exchange(invalid(format!(
+            "HTTP redirects are not supported (HTTP {})",
+            response.status
+        ))));
+    }
+    Ok(response)
+}
+
+fn respond_with(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    proxy: Option<&Endpoint>,
+    page_tls: Option<&TlsConnector>,
+    connect: impl FnOnce(&Endpoint) -> io::Result<Box<dyn Wire>>,
+) -> Result<Response, Failure> {
     if !target.starts_with('/')
         || target.contains(['#', '\\'])
         || target
@@ -1416,15 +1455,7 @@ fn request_with(
     } else {
         target
     };
-    let response = exchange(stream, endpoint, target, headers, body, page_tls.is_some())
-        .map_err(Failure::Exchange)?;
-    if page_tls.is_none() && (300..400).contains(&response.status) && response.status != 304 {
-        return Err(Failure::Exchange(invalid(format!(
-            "HTTP redirects are not supported (HTTP {})",
-            response.status
-        ))));
-    }
-    Ok(response)
+    exchange(stream, endpoint, target, headers, body, page_tls.is_some()).map_err(Failure::Exchange)
 }
 
 fn tls(endpoint: &Endpoint, stream: Box<dyn Wire>) -> io::Result<Box<dyn Wire>> {

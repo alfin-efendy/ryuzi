@@ -227,6 +227,19 @@ impl Conversation {
         self.running = Some(running);
     }
 
+    /// Ends the work that holds the Session's Actions as the shell ends: the running Turn and a
+    /// command typed in shell mode. A command of theirs would keep the worktree it works in from
+    /// its removal (fixtures/background/worktree-shell-120x40.json, command-remove and
+    /// shell-remove). The work in the background ends as the Actions are dropped.
+    pub(in super::super) fn leave_work(&mut self) {
+        self.leave_turn();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        self.leave_user_shell(deadline);
+        while !self.turns.interrupted_ended() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Stops the running Turn for a Session that has been handed over: its tool work ends and it
     /// records nothing more, so that the copy holds the Turn as it was left.
     fn leave_turn(&mut self) {

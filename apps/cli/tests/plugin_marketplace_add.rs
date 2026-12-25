@@ -6,269 +6,19 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "plugin_marketplace_add/run.rs"]
+mod run;
 
 use std::fs::{self, File};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use common::json::{quote, Json};
-use common::plugin::ryuzi_names;
+use common::json::Json;
 use common::FreshDirs;
-
-/// Fresh directories whose workspace is trusted.
-fn trusted() -> FreshDirs {
-    let dirs = FreshDirs::new();
-    let key = dirs.workspace.to_string_lossy().replace('\\', "/");
-    fs::write(
-        dirs.dir("config").join(".ryuzi.json"),
-        format!(
-            "{{\"projects\": {{{}: {{\"hasTrustDialogAccepted\": true}}}}}}",
-            quote(&key)
-        ),
-    )
-    .unwrap();
-    dirs
-}
-
-/// What a launch with `argv` printed: stdout, stderr and the exit status. As in the recordings,
-/// no `XDG_CONFIG_HOME` names another place for the git ignore file, stdin is closed at once and
-/// no variable says the terminal shows Unicode.
-fn launch(dirs: &FreshDirs, argv: &[String]) -> (String, String, i64) {
-    let mut command = dirs.command(argv);
-    command
-        .env_remove("XDG_CONFIG_HOME")
-        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
-        .envs(dirs.git_guard())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().expect("launch the packaged binary");
-    let _ = child.stdin.take().unwrap().write_all(b"");
-    let output = child.wait_with_output().unwrap();
-    (
-        shown(dirs, &String::from_utf8(output.stdout).unwrap()),
-        shown(dirs, &String::from_utf8(output.stderr).unwrap()),
-        output.status.code().expect("an exit status").into(),
-    )
-}
-
-/// The paths of a run that the recordings name by a placeholder.
-fn places(dirs: &FreshDirs) -> [(&'static str, PathBuf); 3] {
-    [
-        ("{ws}", dirs.workspace.clone()),
-        ("{profileDir}", dirs.dir("config").to_path_buf()),
-        ("{home}", dirs.harness().to_path_buf()),
-    ]
-}
-
-/// A run's text with its paths as placeholders, and each time as `{isoTime}`.
-fn shown(dirs: &FreshDirs, text: &str) -> String {
-    let mut text = text.to_owned();
-    for (name, path) in places(dirs) {
-        let path = path.to_string_lossy();
-        text = text
-            .replace(&path.replace('\\', "\\\\"), name)
-            .replace(&*path, name);
-    }
-    // 2026-01-01T00:00:00.000Z
-    let shape = |at: &str| {
-        at.len() == 24
-            && at.bytes().enumerate().all(|(i, byte)| match i {
-                4 | 7 => byte == b'-',
-                10 => byte == b'T',
-                13 | 16 => byte == b':',
-                19 => byte == b'.',
-                23 => byte == b'Z',
-                _ => byte.is_ascii_digit(),
-            })
-    };
-    let mut at = 0;
-    while at < text.len() {
-        if text.get(at..at + 24).is_some_and(shape) {
-            text.replace_range(at..at + 24, "{isoTime}");
-        }
-        at += 1;
-    }
-    text
-}
-
-/// A recording's seed or argument with this run's paths; a path inside a JSON string, which the
-/// recording follows with an escaped backslash, is escaped.
-fn placed(dirs: &FreshDirs, text: &str) -> String {
-    let mut text = ryuzi_names(text).replace("{isoTime}", "2026-01-01T00:00:00.000Z");
-    text = text.replace("{seedTime}", "2026-01-01T00:00:00.000Z");
-    let forward = dirs.workspace.to_string_lossy().replace('\\', "/");
-    text = text.replace("{wsFwd}", &forward);
-    for (name, path) in places(dirs) {
-        let path = path.to_string_lossy();
-        text = text
-            .replace(
-                &format!("{name}\\\\"),
-                &format!("{}\\\\", path.replace('\\', "\\\\")),
-            )
-            .replace(name, &path);
-    }
-    text
-}
-
-/// The comparator's words with Ryuzi's names.
-fn ryuzis(text: &str) -> String {
-    ryuzi_names(text)
-        .replace(".claude/", ".ryuzi/")
-        .replace(".claude\\", ".ryuzi\\")
-        .replace("Claude Code", "Ryuzi")
-        .replace("claude plugin ", "ryuzi plugin ")
-        .replace("claude.ai account", "hosted account")
-}
-
-/// Where the recording's file `name` is in this run.
-fn path_of(dirs: &FreshDirs, name: &str) -> PathBuf {
-    let name = ryuzi_names(name);
-    let (top, rest) = name.split_once('/').unwrap();
-    match top {
-        "ws" => dirs.workspace.join(rest.replace(".claude/", ".ryuzi/")),
-        "profile" => dirs.dir("config").join(rest),
-        ".config" => dirs.dir("home").join(".config").join(rest),
-        _ => panic!("unknown place {name}"),
-    }
-}
-
-fn write(path: &Path, text: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
-
-/// Every file of the run's workspace, profile and `.config`, but the trust record.
-fn files(dirs: &FreshDirs) -> Vec<(PathBuf, String)> {
-    let mut found = Vec::new();
-    for root in [
-        dirs.workspace.clone(),
-        dirs.dir("config").to_path_buf(),
-        dirs.dir("home").join(".config"),
-    ] {
-        if !root.is_dir() {
-            continue;
-        }
-        for entry in common::entries_of(&root) {
-            let path = root.join(&entry);
-            if path.is_file() && entry != ".ryuzi.json" {
-                let bytes = fs::read(&path).unwrap();
-                found.push((path, String::from_utf8_lossy(&bytes).into_owned()));
-            }
-        }
-    }
-    found
-}
-
-/// Writes the directory marketplace of the project-install recording into `workspace/folder`.
-fn market(dirs: &FreshDirs, folder: &str) {
-    let fixture = common::fixture("extensions/plugin-marketplace-project-install-bytes-print.json");
-    let Json::Object(files) = &fixture["contributions"]["market"] else {
-        panic!("no market")
-    };
-    for (name, text) in files {
-        let relative = ryuzi_names(name.strip_prefix("market/").unwrap());
-        write(&dirs.workspace.join(folder).join(relative), text.str());
-    }
-}
-
-/// The text a recording gives as `value`: itself, or `as in fixtures/{file}#{pointer}`.
-fn referred(value: &Json) -> String {
-    let text = value.str();
-    let Some(reference) = text.strip_prefix("as in fixtures/") else {
-        return text.to_owned();
-    };
-    let (file, pointer) = reference.split_once('#').unwrap();
-    let fixture = common::fixture(file);
-    let found = pointer
-        .split('/')
-        .skip(1)
-        .fold(&fixture, |found, part| match found {
-            Json::Array(items) => &items[part.parse::<usize>().unwrap()],
-            _ => &found[part],
-        });
-    found.str().to_owned()
-}
-
-/// `value` as a number of characters.
-fn count(value: &Json) -> usize {
-    value.integer().try_into().unwrap()
-}
-
-/// The characters of `line` in the recording's half-open `offset`, moved left by `shift`.
-fn at(line: &str, offset: &Json, shift: usize) -> String {
-    let (from, to) = (count(&offset[0]) - shift, count(&offset[1]) - shift);
-    line.chars().skip(from).take(to - from).collect()
-}
-
-/// What the recording's `{prefix, omitted: {length, markers}}` says of `text`: it starts with the
-/// prefix, and as much again as was omitted follows, with the markers. `renamed` is how many
-/// characters Ryuzi's names are shorter in the omitted part.
-fn assert_omitted(text: &str, expect: &Json, renamed: usize) {
-    let prefix = ryuzis(expect["prefix"].str());
-    let rest = text
-        .strip_prefix(&prefix)
-        .unwrap_or_else(|| panic!("{text:?} does not start with {prefix:?}"));
-    let omitted = &expect["omitted"];
-    assert_eq!(
-        rest.chars().count(),
-        count(&omitted["length"]) - renamed,
-        "{rest:?}"
-    );
-    for marker in omitted["markers"].strings() {
-        assert!(rest.contains(&ryuzis(&marker)), "{marker:?} in {rest:?}");
-    }
-}
-
-/// The guidance that ends the warning of a settings file that does not load, in Ryuzi's words.
-/// The four recordings give its length and one marker; the options recording gives it whole.
-fn guidance(expect: &Json) -> String {
-    let options = common::fixture("extensions/plugin-marketplace-add-options-print.json");
-    let case = options["cases"]
-        .array()
-        .iter()
-        .find(|case| case["name"].str() == "more-project-array-again")
-        .unwrap();
-    let stdout = case["launches"][0]["stdoutUtf8"].str();
-    let (_, guidance) = stdout
-        .split_once("(it is not a JSON object)")
-        .expect("the warning");
-    let guidance = guidance.strip_suffix('\n').unwrap();
-    assert_eq!(guidance.chars().count(), count(&expect["length"]));
-    assert_eq!(
-        count(&expect["offset"][1]) - count(&expect["offset"][0]),
-        count(&expect["length"])
-    );
-    for marker in expect["markers"].strings() {
-        assert!(guidance.contains(&marker));
-    }
-    ryuzis(guidance)
-}
-
-/// Compares stdout with the recording's first line and, if it has one, its warning.
-fn assert_stdout(stdout: &str, expect: &Json) {
-    let lines: Vec<&str> = stdout.split_inclusive('\n').collect();
-    let mut expected = 0;
-    if let Some(first) = expect.get("stdoutUtf8") {
-        assert_eq!(lines[0], ryuzis(&referred(first)));
-        expected = 1;
-    }
-    if let Some(warning) = expect.get("warning") {
-        assert_eq!(count(&warning["line"]), 2);
-        assert_eq!(
-            lines[1],
-            format!(
-                "{}{}\n",
-                ryuzis(warning["prefix"].str()),
-                guidance(&warning["guidance"])
-            )
-        );
-        expected = 2;
-    }
-    assert_eq!(lines.len(), expected, "{stdout:?}");
-}
+use run::{
+    assert_omitted, assert_stdout, at, count, files, json_of, keys, launch, market, path_of,
+    placed, referred, ryuzis, seed_known, shown, state, trusted, write,
+};
 
 /// What a case's launches did: the streams and exit status of each, the files they created or
 /// changed, those they removed, and which of the plugin folders are there.
@@ -364,15 +114,7 @@ fn assert_options(group: &str, cases: usize) {
             continue;
         }
         compared += 1;
-        let (did, mut recorded) = replay(&fixture, case);
-        // Ryuzi fetches nothing (f10-extensions-and-hooks R56), so a source it would have to
-        // fetch is refused in its own words; the recording's are a failed fetch's.
-        if name == "link-unreachable" {
-            recorded.launches[0].1 =
-                "× Failed to add marketplace: Ryuzi does not fetch a marketplace from an \
-                 address; it adds one only from a folder\n"
-                    .to_owned();
-        }
+        let (did, recorded) = replay(&fixture, case);
         assert_eq!(did, recorded, "{name}");
     }
     assert_eq!(compared, cases, "{group}");
@@ -380,18 +122,7 @@ fn assert_options(group: &str, cases: usize) {
 
 /// The cases of plugin-marketplace-add-forms-print.json that Ryuzi answers otherwise. The gap of
 /// f10-extensions-and-hooks R55 in the ledger names them.
-const OTHERWISE: [&str; 15] = [
-    // A marketplace from a file (R56).
-    "form-manifest-file",
-    // Words the form does not take are an unsupported invocation.
-    "form-empty",
-    "form-two",
-    "form-none",
-    "form-dashes",
-    "form-bogus",
-    "form-json-value",
-    "resolve-empty",
-    "resolve-dash-owner",
+const OTHERWISE: [&str; 6] = [
     // `additionalMarketplaces` is not read as `extraKnownMarketplaces`.
     "user-alias",
     "user-both",
@@ -582,30 +313,12 @@ fn assert_issues(mut rest: &str, issues: &[Json], name: &str) {
     assert_eq!(rest, "", "{name}");
 }
 
-/// The bytes and modification time of a file, if it is there.
-fn state(path: &Path) -> Option<(Vec<u8>, SystemTime)> {
-    let bytes = fs::read(path).ok()?;
-    Some((bytes, fs::metadata(path).unwrap().modified().unwrap()))
-}
-
 /// Moves every file's modification time into the past, so that a write shows.
 fn age(dirs: &FreshDirs) {
     let past = SystemTime::now() - Duration::from_secs(3600);
     for (path, _) in files(dirs) {
         let file = File::options().write(true).open(path).unwrap();
         file.set_modified(past).unwrap();
-    }
-}
-
-/// A JSON file of the run.
-fn json_of(path: &Path) -> Json {
-    Json::parse(&fs::read_to_string(path).unwrap())
-}
-
-fn keys(value: &Json) -> Vec<String> {
-    match value {
-        Json::Object(members) => members.iter().map(|(name, _)| name.clone()).collect(),
-        other => panic!("not an object: {other:?}"),
     }
 }
 
@@ -741,23 +454,6 @@ fn every_case_of_the_rewrites_recording_matches() {
         }
     }
     assert_eq!(compared, 5);
-}
-
-/// The marketplace c10-market as added before: `known_marketplaces.json` and the user settings
-/// of plugin-cache-name-forms-print.json.
-fn seed_known(dirs: &FreshDirs, with_settings: bool) {
-    let fixture = common::fixture("extensions/plugin-cache-name-forms-print.json");
-    let known = &fixture["contributions"]["known"];
-    write(
-        &dirs.dir("config").join("plugins/known_marketplaces.json"),
-        &placed(dirs, known["plugins/known_marketplaces.json"].str()),
-    );
-    if with_settings {
-        write(
-            &dirs.dir("config").join("settings.json"),
-            &placed(dirs, known["settings.json"].str()),
-        );
-    }
 }
 
 /// The install record of c10-plugin 1.0.0 and its copy in the cache.

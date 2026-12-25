@@ -126,7 +126,7 @@ fn the_question_of_a_run_that_stopped_is_withdrawn() {
         reply: std::sync::mpsc::channel().0,
     })));
     conversation.agents.ask_of_workflow("a1", "writer");
-    conversation.poll_agents(&mut Vec::new());
+    conversation.poll_agents(Instant::now(), &mut Vec::new());
     assert!(conversation.panel.is_none());
 }
 

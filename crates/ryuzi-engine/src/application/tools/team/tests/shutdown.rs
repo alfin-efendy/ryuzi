@@ -391,7 +391,7 @@ fn print_mode_answers_a_request_to_a_name_as_sent() {
 fn a_sub_agent_sends_no_protocol_message() {
     let within = r#"{"description":"Check","prompt":"Check it.","run_in_background":false}"#;
     let mut memory = Memory::default();
-    let mut actions = lead(&mut memory, Vec::new(), true);
+    let mut actions = waiting_lead(&mut memory);
     launch(&mut actions, SPAWN, Vec::new());
     let team = actions.agents.team.clone();
     let id = team.members()[0].id.clone();

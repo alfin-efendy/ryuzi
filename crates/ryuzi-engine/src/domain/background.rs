@@ -965,6 +965,13 @@ fn job_directory(job: &Value) -> &str {
     above_worktrees(cwd).unwrap_or(cwd)
 }
 
+/// Whether the job `job` belongs to the Workspace `workspace` itself: the agent view starts on
+/// such a Session (agent-view-open-120x40.json, `arrows`; agents-filters-120x40.json).
+pub fn started_in(job: &Value, workspace: &str) -> bool {
+    let directory = job_directory(job);
+    within(workspace, directory) && within(directory, workspace)
+}
+
 /// The folder above the `.ryuzi\worktrees` folder that `path` lies in, if it lies in one.
 pub(crate) fn above_worktrees(path: &str) -> Option<&str> {
     let marker = |at: usize| {
@@ -1383,6 +1390,24 @@ pub fn is_session_id(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folder a Session was started in, the one above its worktree or its own one is the
+    /// Workspace itself: a folder below or above it is another one.
+    #[test]
+    fn a_session_is_of_the_workspace_it_was_started_in() {
+        let ws = r"C:\Home\ws";
+        for (job, want) in [
+            (json!({"cwd": r"c:\home\ws\"}), true),
+            (json!({"cwd": r"C:\Home\ws\.ryuzi\worktrees\one"}), true),
+            (json!({"cwd": r"C:\Home\ws2", "originCwd": ws}), true),
+            (json!({"cwd": ws, "originCwd": r"C:\Home\ws2"}), false),
+            (json!({"cwd": r"C:\Home\ws2"}), false),
+            (json!({"cwd": r"C:\Home\ws\below"}), false),
+            (json!({"cwd": r"C:\Home"}), false),
+        ] {
+            assert_eq!(started_in(&job, ws), want, "{job}");
+        }
+    }
 
     /// chunk-06334fgv.js `Cn` and `St`: a conversation goes on under its own id only when its
     /// value is a whole lowercase id and nothing holds it; a background registration or worker

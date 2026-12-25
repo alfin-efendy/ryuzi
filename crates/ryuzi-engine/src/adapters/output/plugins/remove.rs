@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use super::{
     inside, install_path, installed_plugins, known_marketplaces, manifest_path, no_profile,
-    plugins_dir, read, read_json, skills_folder, write_json, Market, Refusal,
+    plugins_dir, read, read_json, refusal, skills_folder, write_json, Market, Place, Refusal,
 };
 use crate::adapters::output::{process, profile, settings};
 use crate::domain::plugin::name::{self, Operand};
@@ -68,10 +68,12 @@ impl Installs {
             .filter(|key| named.contains(key) && seen.insert(*key))
             .filter_map(|key| {
                 let (plugin, market) = key.rsplit_once('@')?;
-                // A plugin is read from its marketplace; without one, from its install's copy.
-                let root = match Market::known(&known, market) {
-                    Some(market) => market.plugin_root(plugin)?,
-                    None => install_path(table?.get(key)?)?,
+                // As a session reads it: from the user's marketplace, else from its install's copy.
+                let place = Market::known(&known, market).map(|market| market.place(plugin));
+                let root = match place {
+                    Some(Place::Folder(root)) => root,
+                    Some(Place::Gone) => return None,
+                    Some(Place::Copy) | None => install_path(key, table?.get(key)?, workspace)?,
                 };
                 let source = Source::Market(market.to_owned());
                 read(&root, source, key.to_owned(), false).ok()?;
@@ -338,19 +340,10 @@ fn take_records(
 /// none but the options (cases `review/u-data-in-use` and `review/u-read-only-options`): this says
 /// whether some are left.
 fn clean_up(folder: &Path, removed: &Removed, keep_data: bool) -> bool {
-    let used = |copy: &Path| {
-        let records = removed.table.values().filter_map(Value::as_array).flatten();
-        let mut paths = records.filter_map(|record| record.get("installPath")?.as_str());
-        paths.any(|path| Path::new(path) == copy)
-    };
     let mut options_left = false;
     for (key, copies) in &removed.gone {
         for copy in copies {
-            // Through a link the mark would land in a folder that is not the cache's.
-            let plain = fs::symlink_metadata(copy).is_ok_and(|found| found.is_dir());
-            if plain && inside(copy, &folder.join("cache")) && !used(copy) {
-                let _ = fs::write(copy.join(".orphaned_at"), process::now_ms().to_string());
-            }
+            mark_unused(folder, &removed.table, copy);
         }
         if let Some(user) = settings::user_settings_file() {
             let deleted =
@@ -364,6 +357,55 @@ fn clean_up(folder: &Path, removed: &Removed, keep_data: bool) -> bool {
         }
     }
     options_left
+}
+
+/// Marks the cache copy `copy` with the time, unless a record of `table`, the records' `plugins`
+/// object, names it.
+pub(super) fn mark_unused(folder: &Path, table: &Map<String, Value>, copy: &Path) {
+    let records = table.values().filter_map(Value::as_array).flatten();
+    let mut paths = records.filter_map(|record| record.get("installPath")?.as_str());
+    let used = paths.any(|path| Path::new(path) == copy);
+    // Through a link the mark would land in a folder that is not the cache's.
+    let plain = fs::symlink_metadata(copy).is_ok_and(|found| found.is_dir());
+    if plain && inside(copy, &folder.join("cache")) && !used {
+        let _ = fs::write(copy.join(".orphaned_at"), process::now_ms().to_string());
+    }
+}
+
+/// Uninstalls every plugin whose key ends with `ending`, `@` and a marketplace's name, at every
+/// scope and in every Workspace, as removing the marketplace does. The keys, in the file's order.
+pub(super) fn uninstall_market(folder: &Path, ending: &str) -> Result<Vec<String>, Refusal> {
+    let file = folder.join(RECORDS);
+    let mut installed = installed_plugins(&file)?.object;
+    if remove::newer(&installed).is_some() {
+        return Ok(Vec::new());
+    }
+    let Some(Value::Object(table)) = installed.get("plugins") else {
+        return Ok(Vec::new());
+    };
+    let mut table = table.clone();
+    let keys = table.keys().filter(|key| key.ends_with(ending)).cloned();
+    let keys: Vec<String> = keys.collect();
+    if keys.is_empty() {
+        return Ok(keys);
+    }
+    let mut gone = Vec::new();
+    for key in &keys {
+        let records = table.get(key).and_then(Value::as_array);
+        let copies = records
+            .into_iter()
+            .flatten()
+            .filter_map(|record| record.get("installPath")?.as_str())
+            .map(PathBuf::from)
+            .collect();
+        drop_entry(&mut table, key);
+        gone.push((key.clone(), copies));
+    }
+    installed.insert("version".into(), Value::from(2));
+    installed.insert("plugins".into(), Value::Object(table.clone()));
+    write_json(&file, &installed).map_err(refusal)?;
+    clean_up(folder, &Removed { table, gone }, false);
+    Ok(keys)
 }
 
 /// Takes the entry for the plugin `key` out of `enabled`, also when only its case differs and no

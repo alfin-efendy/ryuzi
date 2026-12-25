@@ -113,6 +113,10 @@ fn the_other_keys_of_the_footer_stay_beside_a_runs_row() {
     shell.key(Key::Enter);
     assert!(shell.conversation.agent_view().is_some());
     shell.key(Key::Esc);
+    assert!(shell.conversation.agent_view().is_some());
+    assert_eq!(selected(&shell).1, None);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
     assert!(shell.conversation.agent_view().is_none());
     assert_eq!(selected(&shell).1, None);
     shell.key(Key::Down);
@@ -122,10 +126,10 @@ fn the_other_keys_of_the_footer_stay_beside_a_runs_row() {
     assert!(!shell.conversation.run_selected());
 }
 
-/// The rows of the agents the stop chord stopped take no key, so neither Down nor Up puts the
-/// pointer on one, where no key would take it away again.
+/// The row of an agent the stop chord stopped is one of the list's, as that of one `x` stopped:
+/// the pointer goes over it to the runs' rows and back, and `x` there clears it.
 #[test]
-fn up_from_the_first_row_passes_the_stopped_agents_rows_by() {
+fn up_from_the_first_row_reaches_a_stopped_agents_row_until_x_clears_it() {
     let mut boot = Boot::default();
     let (mut shell, _record, _release) = held_kill_agent(&mut boot);
     let now = Instant::now();
@@ -135,8 +139,14 @@ fn up_from_the_first_row_passes_the_stopped_agents_rows_by() {
     assert!(shell.screen()[39].contains("stopped · "));
     list(&mut shell, &["first-run"]);
     shell.key(Key::Down);
+    assert_eq!(selected(&shell).1.as_deref(), Some("main"));
+    shell.key(Key::Down);
+    assert_eq!(selected(&shell), on(CLEAR, "general-purpose"));
+    shell.key(Key::Down);
     assert_eq!(selected(&shell), on(STOP, "first-run"));
     shell.key(Key::Up);
+    assert_eq!(selected(&shell), on(CLEAR, "general-purpose"));
+    shell.key(Key::Char('x'));
     assert_eq!(selected(&shell).1, None);
     shell.key(Key::Down);
     assert_eq!(selected(&shell), on(STOP, "first-run"));

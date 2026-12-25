@@ -27,6 +27,14 @@ impl Conversation {
                     self.panel = None;
                 }
             }
+            Some(Panel::WorktreeExit(dialog)) => {
+                if dialog.key(key) {
+                    let typed = dialog.typed.take();
+                    let result = Vec::new();
+                    transcript.extend(typed.map(|line| Entry::Submitted { line, result }));
+                    self.panel = None;
+                }
+            }
             Some(Panel::Offer(offer)) => {
                 if let Some(answer) = offer.key(key) {
                     self.panel = None;
