@@ -450,14 +450,19 @@ fn clear_goes_on_in_the_worktree() {
     Bench::new("clear-stay").replay("clear-stay");
 }
 
-/// A worktree with nothing to lose goes without a question, unless the Session has a name; one
-/// the Session entered by `path` stays.
+/// A worktree with nothing to lose goes without a question, unless the Session has a name; a file
+/// git ignores is nothing to lose. One the Session entered by `path` stays.
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_worktree_with_nothing_to_lose_goes_unasked() {
     for case in ["clean", "clean-ctrlc", "named-clean"] {
         Bench::new(case).replay(case);
     }
+    let bench = Bench::new("ignored");
+    std::fs::write(bench.ws.join(".gitignore"), "secret.env\n").unwrap();
+    bench.git(&["add", ".gitignore"]);
+    bench.git(&["commit", "-q", "-m", "ignore"]);
+    bench.replay("ignored");
     let bench = Bench::new("path-dirty");
     let other = [
         "worktree",
