@@ -1222,7 +1222,7 @@ impl Conversation {
         let keep = move |task: &tools::Background, outgoing: &Outgoing| -> Box<dyn Transcript> {
             let since = task.shell.started;
             let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
-            let said = Arc::new(Mutex::new(said));
+            let said = Arc::new(Mutex::new(said.of_a_teammate()));
             let _ = send.send((task.task.id.clone(), said.clone()));
             Box::new(Watched { said, kept: None })
         };

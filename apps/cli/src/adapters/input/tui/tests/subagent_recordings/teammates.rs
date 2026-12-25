@@ -441,6 +441,43 @@ fn a_teammates_view_goes_on_with_each_turn() {
     run.compare_view(&shell.screen(), "detail-close", rows());
 }
 
+/// F12 R62: the view of a teammate holds the end of its conversation, whose last 50 messages are
+/// one content block each in the recording: 24 Reads of 30 and the reply after them, under the
+/// task (mate-many-run-1).
+#[test]
+fn a_teammates_view_holds_its_last_messages() {
+    let run = RowEnds::mate("mate-many-run-1");
+    let calls: Vec<String> = (1..=30).map(|call| format!("toolu_m{call}")).collect();
+    let mut turns = vec![run.main(0), run.main(1)];
+    turns.extend(vec![vec![]; 1 + calls.len()]);
+    turns.push(run.main(2));
+    let mut provider = row_provider(1200, turns);
+    let asked = std::iter::once(MATE_TASK).chain(calls.iter().map(String::as_str));
+    for (index, prompt) in asked.enumerate() {
+        let reply = provider.hold_prompt(prompt);
+        reply.send(run.child("MATE_ALPHA", index)).unwrap();
+    }
+    let mut boot = Boot::default();
+    let (mut shell, record, _open) = row_shell_with(&mut boot, provider, true);
+    for part in 1..=30 {
+        let part = format!(r"D:\p\ws\part{part:02}.txt");
+        put_file(&record.files, Path::new(&part), b"one line\n");
+    }
+    shell.enter("Start the work.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 34);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    let rows = || (1..=3).chain(7..=17);
+    run.compare_view(&shell.screen(), "view", rows());
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "detail", 2..=36);
+    shell.key(Key::CtrlHome);
+    run.compare_view(&shell.screen(), "detail-top", 5..=36);
+    shell.key(Key::CtrlO);
+    run.compare_view(&shell.screen(), "detail-close", rows());
+}
+
 /// The classic renderer, which no recording has, draws a teammate's view under its transcript,
 /// what names it first.
 #[test]

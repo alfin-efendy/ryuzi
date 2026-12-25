@@ -14,6 +14,10 @@ use crate::application::tools::{RecordDetail, Report};
 use std::collections::HashMap;
 use std::path::Path;
 
+/// How many content blocks at the end of a teammate's conversation are kept for its view: there
+/// the last 50 messages, of one block each (teammate-view-tools-120x40.json, mate-many-run-1).
+const MATE_BLOCKS: usize = 50;
+
 /// What a background agent said and did so far, as the Turn loop records it: kept for its view,
 /// whether or not the Session keeps a journal.
 pub(super) struct Said {
@@ -22,6 +26,11 @@ pub(super) struct Said {
     /// The clock its replies are timed by.
     preferences: Preferences,
     records: Vec<Record>,
+    /// How many records came, with those dropped since.
+    came: usize,
+    /// Whether they are a teammate's, which lives as long as its Session: only the last
+    /// [`MATE_BLOCKS`] stay.
+    mate: bool,
     /// The time and Model of each shown text block of a reply, as it came.
     labels: Vec<String>,
     /// The change each Write or Edit made, by its call's ID.
@@ -61,6 +70,8 @@ impl Said {
             model: model.unwrap_or_else(|| outgoing.model().id),
             preferences: preferences.clone(),
             records: Vec::new(),
+            came: 0,
+            mate: false,
             labels: Vec::new(),
             changes: HashMap::new(),
             started,
@@ -69,6 +80,11 @@ impl Said {
             tokens: 0,
             called: false,
         }
+    }
+
+    /// The same of a teammate, bounded.
+    pub(super) fn of_a_teammate(self) -> Self {
+        Self { mate: true, ..self }
     }
 
     /// The count of the sub-agent's footer row.
@@ -110,12 +126,42 @@ impl Said {
         }
         if let Message::AssistantBlocks(blocks) = message {
             let label = format!("{} {}", self.preferences.clock(true), self.model);
-            let shown = |block: &&Content| matches!(block, Content::Text(text) if !is_blank(text));
-            let shown = blocks.iter().filter(shown).count();
-            self.labels.extend(std::iter::repeat_n(label, shown));
+            (self.labels).extend(std::iter::repeat_n(label, shown_texts(blocks)));
         }
         self.records.push(Record::Message(message.clone()));
+        self.came += 1;
+        if self.mate {
+            self.drop_first();
+        }
         self.since = Instant::now();
+    }
+
+    /// Drops the first messages while those after them hold [`MATE_BLOCKS`], with the labels and
+    /// the changes kept for them.
+    fn drop_first(&mut self) {
+        let size = |record: &Record| match record {
+            Record::Message(Message::UserBlocks(blocks) | Message::AssistantBlocks(blocks)) => {
+                blocks.len()
+            }
+            _ => 1,
+        };
+        let mut held: usize = self.records.iter().map(size).sum();
+        while held - size(&self.records[0]) >= MATE_BLOCKS {
+            held -= size(&self.records[0]);
+            match self.records.remove(0) {
+                Record::Message(Message::AssistantBlocks(blocks)) => {
+                    self.labels.drain(..shown_texts(&blocks));
+                }
+                Record::Message(Message::UserBlocks(blocks)) => {
+                    for block in &blocks {
+                        if let Content::ToolResult(result) = block {
+                            self.changes.remove(&result.tool_use_id);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// The text of the last reply, which a completed sub-agent reports.
@@ -132,6 +178,12 @@ impl Said {
             blocks.iter().filter_map(text).collect()
         })
     }
+}
+
+/// How many text blocks of the reply `blocks` the view shows, each with a label.
+fn shown_texts(blocks: &[Content]) -> usize {
+    let shown = |block: &&Content| matches!(block, Content::Text(text) if !is_blank(text));
+    blocks.iter().filter(shown).count()
 }
 
 /// Keeps each message of a sub-agent for its view on the way to what the Session keeps of it.
@@ -216,7 +268,7 @@ impl Conversation {
         let mate = self.agents.mates.lists(id);
         let said = self.agents.said_by(id);
         let old = &self.agents.viewed;
-        let records = said.as_ref().map_or(0, |said| said.records.len());
+        let records = said.as_ref().map_or(0, |said| said.came);
         let resting = self.agents.at_rest(task);
         if (&old.id, old.records, old.resting) == (id, records, resting) {
             return false;
@@ -411,6 +463,54 @@ impl Conversation {
 mod tests {
     use super::*;
     use crate::adapters::output::credentials::Memory;
+
+    /// The view of a teammate holds the last blocks of its conversation, each reply with the time
+    /// it came and each result with its change, however long the teammate goes on.
+    #[test]
+    fn a_teammates_records_go_with_their_labels_and_changes() {
+        let mut said = Said {
+            model: "opus".into(),
+            preferences: Preferences::default(),
+            records: Vec::new(),
+            came: 0,
+            mate: true,
+            labels: Vec::new(),
+            changes: HashMap::new(),
+            started: Instant::now(),
+            since: Instant::now(),
+            look: spinner::Look::default(),
+            tokens: 0,
+            called: false,
+        };
+        // Each round is a reply of three blocks, one of them with nothing to show, and a result.
+        for round in 0..40 {
+            said.preferences = Preferences::stopped("24-hour-utc", "", round * 60_000);
+            let id = format!("toolu_{round}");
+            let call = ToolUse {
+                id: id.clone(),
+                name: "Write".into(),
+                input: Default::default(),
+            };
+            let text = |text: &str| Content::Text(text.into());
+            let reply = vec![text(" "), text("Written."), Content::ToolUse(call)];
+            said.push(&Message::AssistantBlocks(reply), None);
+            let change = tools::Change {
+                path: "note.txt".into(),
+                before: None,
+                after: Vec::new(),
+                cell: None,
+            };
+            said.changes.insert(id.clone(), change);
+            let result = Content::ToolResult(ToolResult::ran(&id, "Done.", None));
+            said.push(&Message::UserBlocks(vec![result]), None);
+        }
+        // Thirteen rounds hold 52 blocks, and those after the first of them's reply 49.
+        assert_eq!((said.came, said.records.len()), (80, 26));
+        assert_eq!(said.labels.len(), 13);
+        assert!(said.labels[0].starts_with("00:27"), "{:?}", said.labels);
+        let kept = |round: u64| said.changes.contains_key(&format!("toolu_{round}"));
+        assert_eq!((said.changes.len(), kept(26), kept(27)), (13, false, true));
+    }
 
     /// A call the main transcript shows no row for while it runs has none in the view either.
     #[test]
