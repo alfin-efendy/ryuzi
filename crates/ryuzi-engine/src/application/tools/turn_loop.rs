@@ -458,6 +458,7 @@ pub fn run_with_hooks<E: Effects>(
             // A call that ended before its check was read leaves no mark for the next one.
             actions.dangerous_removal = false;
             actions.safety_check = false;
+            actions.agreed = None;
             // The hooks come before the decision: it is made on the rules as they are once the
             // hooks have ended, which the user may have changed while one ran. A mode changed
             // meanwhile is told by the revision read before them.

@@ -98,10 +98,12 @@ pub fn call_title(call: &ToolUse) -> String {
 pub fn about(name: &str) -> &'static str {
     match name == EXIT.name {
         true => {
-            "Exits a worktree session created by EnterWorktree and restores the original working              directory"
+            "Exits a worktree session created by EnterWorktree and restores the original working \
+             directory"
         }
         false => {
-            "Creates an isolated worktree (via git or configured hooks) and switches the session              into it"
+            "Creates an isolated worktree (via git or configured hooks) and switches the session \
+             into it"
         }
     }
 }
