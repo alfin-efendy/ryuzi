@@ -60,6 +60,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 2 | 41 Read workflow metadata without running the script | task | 30 | M | high | review |
 | 2 | 42 Workflow scripts coordinate asynchronous calls and progress | task | 30 | M | high | review |
 | 2 | 63 Host the background Session in a Windows pseudo-console | story | 16 | M | high | review |
+| 2 | 84 Run durable scheduled jobs in a later Session | story | 33 | M | high | review |
 | 3 | 02 A background sub-agent launches, notifies and respects the limits | story | 01, 39 | M | high | review |
 | 3 | 05 --agents and --agent define and run agent types | story | 03 | M | low | review |
 | 3 | 09 ListAgents and SendMessage expose local recipients | story | 39 | M | high | review |
@@ -201,7 +202,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R70 | 31 |
 | R71 | 32 |
 | R72 | 37 |
-| R73 | 33 |
+| R73 | 33, 84 |
 | R74 | 34 |
 | R75 | 35 |
 | R78 | 26, 83 |
