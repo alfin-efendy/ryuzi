@@ -608,29 +608,7 @@ fn replay_reopened_case(recorded: &serde_json::Value, renderer: &str) {
     let ws = probe.dir(r"home\ws");
     probe.seed_profile(&[&ws]);
     probe.write_settings(&recorded["userSettings"].to_string());
-    let replies = recorded["replies"].as_array().unwrap();
-    let scripts: Vec<String> = replies
-        .iter()
-        .enumerate()
-        .map(|(i, reply)| {
-            let path = probe.dir("mock").join(format!("reopened-{i}.sse"));
-            let reply = reply.as_str().unwrap();
-            let full = reply.strip_suffix(" (its usage reports 190000 input tokens)");
-            let mut script = common::mock::text_script("reply", full.unwrap_or(reply));
-            if full.is_some() {
-                // Ryuzi compacts once the chosen window of 200000 tokens is reached.
-                script = script.replace(r#""input_tokens":12"#, r#""input_tokens":200000"#);
-                assert!(script.contains("200000"));
-            }
-            fs::write(&path, script).unwrap();
-            path.display().to_string()
-        })
-        .collect();
-    let queue: Vec<&str> = scripts
-        .iter()
-        .flat_map(|path| ["--queue-events", path.as_str()])
-        .collect();
-    let mock = MockProvider::start_with(&probe.dir("mock"), &queue);
+    let mock = replying(&probe, &ws, &recorded["replies"]);
     let env = [
         ("ANTHROPIC_BASE_URL", mock.base_url()),
         ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
@@ -820,8 +798,42 @@ fn replay_reopened_case(recorded: &serde_json::Value, renderer: &str) {
     }
 
     // What the request after the restore holds, as recorded: the last summary and the kept reply.
-    let received = mock.finish();
-    let recorded = recorded["requests"].as_array().unwrap();
+    assert_last_request(&mock.finish(), &recorded["requests"], name);
+}
+
+/// A mock that gives the recorded `replies` in order. One that names a file is a Read call of it.
+fn replying(probe: &Probe, ws: &std::path::Path, replies: &serde_json::Value) -> MockProvider {
+    let mut queue = Vec::new();
+    for (i, reply) in replies.as_array().unwrap().iter().enumerate() {
+        let reply = reply.as_str().unwrap();
+        let full = reply.strip_suffix(" (its usage reports 190000 input tokens)");
+        let reply = full.unwrap_or(reply);
+        let mut script = match reply.strip_prefix("Read ") {
+            Some(name) => {
+                let file = ws.join(name);
+                fs::write(&file, "TOOL-CONTENT\n").unwrap();
+                let input = serde_json::json!({ "file_path": file }).to_string();
+                common::mock::tool_use_script("read", &format!("toolu_{i}"), "Read", &input)
+            }
+            None => common::mock::text_script("reply", reply),
+        };
+        if full.is_some() {
+            // Ryuzi compacts once the chosen window of 200000 tokens is reached.
+            script = script.replace(r#""input_tokens":12"#, r#""input_tokens":200000"#);
+            assert!(script.contains("200000"));
+        }
+        let path = probe.dir("mock").join(format!("reply-{i}.sse"));
+        fs::write(&path, script).unwrap();
+        queue.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let queue: Vec<&str> = queue.iter().map(String::as_str).collect();
+    MockProvider::start_with(&probe.dir("mock"), &queue)
+}
+
+/// The last of the requests `received` holds the prompts, replies and summaries that the last one
+/// `recorded` does, message by message.
+fn assert_last_request(received: &[common::json::Json], recorded: &serde_json::Value, name: &str) {
+    let recorded = recorded.as_array().unwrap();
     assert_eq!(received.len(), recorded.len(), "{name}");
     let sent = received.last().unwrap()["bodyUtf8"].str();
     let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
@@ -853,6 +865,130 @@ fn replay_reopened_case(recorded: &serde_json::Value, renderer: &str) {
         .filter(|line| !line.starts_with("system: "))
         .collect();
     assert_eq!(sent, want, "{name}");
+}
+
+/// compact-reopen-edges-120x40.json: a Session that compacted between the rounds of a Turn is
+/// reopened with the screen it had. In a Session that compacted automatically and in the reopened
+/// one, `/rewind` offers the recorded prompts, and restoring the oldest gives the recorded screen
+/// and request. The snapshots after `/tui` are not Ryuzi's, which keeps the conversation it shows.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_session_that_compacted_automatically_is_restored_and_reopened_as_recorded() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/compact-reopen-edges-120x40.json"
+    ))
+    .unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    assert_eq!(launches.len(), 4);
+    for recorded in launches {
+        replay_automatic_case(recorded);
+    }
+}
+
+fn replay_automatic_case(recorded: &serde_json::Value) {
+    use common::shell::{sleep, tree, wait_gone};
+    let name = recorded["name"].as_str().unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&recorded["userSettings"].to_string());
+    let mock = replying(&probe, &ws, &recorded["replies"]);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let say = |label: &str, line: &str, reply: &str| {
+        vec![
+            text(&format!("type-{label}"), line),
+            keys(&format!("send-{label}"), &["Enter"]),
+            wait_for(&format!("end-{label}"), reply),
+            wait_gone(&format!("idle-{label}"), "esc to interrupt"),
+            sleep(label, 500),
+        ]
+    };
+    let list = || {
+        vec![
+            text("type-rewind", "/rewind"),
+            keys("send-rewind", &["Enter"]),
+            wait_for("rewind", "(current)"),
+        ]
+    };
+    let close = || vec![keys("escape", &["Esc"]), wait_gone("escaped", "(current)")];
+    let launch = |argv: &[&str], mut steps: Vec<common::shell::Step>| {
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(argv, &ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 0, "{name} {argv:?}");
+        capture
+    };
+
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(say("one", "First prompt.", "Reply one."));
+    steps.extend(say("two", "Second prompt.", "Reply two."));
+    steps.extend(say("third", "Third prompt.", "Reply three."));
+    steps.extend(list());
+    let restores = name.ends_with("-auto");
+    if restores {
+        let oldest = match name.starts_with("fullscreen") {
+            true => "First prompt.",
+            false => "Third prompt.",
+        };
+        steps.extend([
+            keys("up", &["Up"; 6]),
+            wait_for("oldest", &format!("  ❯ {oldest}")),
+            keys("choose", &["Enter"]),
+            wait_for("choices", "Restore conversation"),
+            // The digit chooses at once here.
+            text("restore", "1"),
+            wait_gone("chosen", "Restore conversation"),
+            sleep("restored", 500),
+            keys("clear", &["Ctrl+A", "Ctrl+K"]),
+        ]);
+        steps.extend(say("later", "Later prompt.", "Reply later."));
+    } else {
+        steps.extend(close());
+    }
+    let first = launch(&[], steps);
+    let last = if restores {
+        "Reply later."
+    } else {
+        "Reply three."
+    };
+    let mut steps = vec![wait_for("composer", last), sleep("continued", 500)];
+    steps.extend(list());
+    steps.extend(close());
+    let second = launch(&["--continue"], steps);
+
+    let journal = tree(&probe.profile.join("projects"))
+        .into_iter()
+        .find(|file| file.ends_with(".jsonl"))
+        .unwrap();
+    let runs = recorded["runs"].as_array().unwrap();
+    for (run, capture) in runs.iter().zip([&first, &second]) {
+        for snapshot in run["snapshots"].as_array().unwrap() {
+            let label = snapshot["label"].as_str().unwrap();
+            if label.contains("switched") {
+                continue;
+            }
+            let shown: Vec<String> = (0..SIZE.1).map(|i| row(capture.screen(label), i)).collect();
+            let mut want = vec![String::new(); SIZE.1];
+            for (at, line) in snapshot["rows"].as_object().unwrap() {
+                want[at.parse::<usize>().unwrap()] = line.as_str().unwrap().to_owned();
+            }
+            if matches!(label, "rewind" | "oldest") {
+                assert_eq!(offered(&shown), offered(&want), "{name} {label}");
+                continue;
+            }
+            // The file that the reference attaches again, as in auto-compact-screen-120x40.json.
+            want.retain(|line| line.trim_start_matches("  ⎿ \u{a0}") != "Read notes1.txt (1 line)");
+            let shown = conversation(shown, &journal.replace('/', "\\"));
+            let want = conversation(want, "{transcriptPathRest}");
+            assert_eq!(shown, want, "{name} {label}");
+        }
+    }
+    let received = mock.finish();
+    if restores {
+        assert_last_request(&received, &recorded["requests"], name);
+    }
 }
 
 /// The entries the `/rewind` panel on the screen `rows` lists, without the numbers of the

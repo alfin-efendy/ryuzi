@@ -1495,7 +1495,14 @@ fn compacted_between_rounds<'a>(
     let held = escape.then(|| [asked, "a.txt"].map(|asked| provider.hold_prompt(asked)));
     let turns = match escape {
         // The held replies take the places of the empty ones.
-        true => vec![text("One."), read("a.txt"), vec![], vec![], text("After.")],
+        true => vec![
+            text("One."),
+            read("a.txt"),
+            vec![],
+            vec![],
+            text("After."),
+            text("Again."),
+        ],
         false => vec![
             text("One."),
             read("a.txt"),
@@ -1595,8 +1602,9 @@ enum Automatic {
 }
 
 /// The journal keeps a checkpoint at each automatic summary, which no point stands for. A prompt
-/// after one is still restored from its own checkpoint, live and in the reopened Session: with its
-/// files, and with the summary and the Turns before it as the conversation the journal goes on with.
+/// after one is still restored from its own checkpoint, live, in the reopened Session, which shows
+/// the same transcript, and after `/tui` there: with its files, and with the summary and the Turns
+/// before it as the conversation the journal goes on with.
 fn restores_after_automatic(kind: Automatic) {
     let after: &[&str] = match kind {
         Automatic::Prompt | Automatic::Scheduled => &["Bravo.", "Charlie.", "Delta."],
@@ -1604,24 +1612,25 @@ fn restores_after_automatic(kind: Automatic) {
         Automatic::Twice => &["Again.", "Charlie.", "Delta."],
     };
     for renderer in [Renderer::Fullscreen, Renderer::Classic] {
-        for reopen in [false, true] {
+        for reopened in [None, Some(Renderer::Fullscreen), Some(Renderer::Classic)] {
             for up in 1..=after.len() {
-                restore_after_automatic(kind, after, renderer, reopen, up);
+                restore_after_automatic(kind, after, renderer, reopened, up);
             }
         }
     }
 }
 
 /// Restores the files and the conversation at the `up`th prompt from the end, of those `after` the
-/// compaction, and sends a prompt.
+/// compaction, and sends a prompt: in the Session itself, or once it was reopened in the same
+/// `renderer` and then changed to the one `reopened` names.
 fn restore_after_automatic(
     kind: Automatic,
     after: &[&str],
     renderer: Renderer,
-    reopen: bool,
+    reopened: Option<Renderer>,
     up: usize,
 ) {
-    let case = format!("{kind:?} {renderer:?} {reopen} {up}");
+    let case = format!("{kind:?} {renderer:?} {reopened:?} {up}");
     let scratch = Scratch::new(&format!("auto-compact-restore-{kind:?}"));
     let root = &scratch.0;
     std::fs::create_dir_all(root.join(".ryuzi")).unwrap();
@@ -1655,12 +1664,18 @@ fn restore_after_automatic(
     };
     provider.prompt_tokens = full.iter().map(|p| (p.to_string(), 100_000)).collect();
     let mut turns = vec![text("One."), text("Two.")];
-    if kind == Automatic::Rounds {
-        turns.push(vec![read_call("read", notes.to_str().unwrap())]);
-    }
     let [first, last] = ["Part one.", "Part two."];
     let summary = |part: &str| text(&format!("<summary>{part}</summary>"));
-    turns.extend([summary(first), text("Three.")]);
+    if kind == Automatic::Rounds {
+        let mid = root.join("mid.txt");
+        turns.push(vec![read_call("read", notes.to_str().unwrap())]);
+        turns.push(summary(first));
+        turns.push(vec![read_call("again", notes.to_str().unwrap())]);
+        turns.push(vec![write_call("mid", mid.to_str().unwrap(), "mid\n")]);
+    } else {
+        turns.push(summary(first));
+    }
+    turns.push(text("Three."));
     if kind == Automatic::Twice {
         turns.extend([summary(last), text("Four.")]);
     }
@@ -1679,9 +1694,8 @@ fn restore_after_automatic(
         } else {
             shell.prompt(line);
         }
-        let files = record.files.lock().unwrap();
-        if let Some((_, bytes)) = files.iter().find(|(path, _)| *path == new) {
-            std::fs::write(&new, bytes).unwrap();
+        for (path, bytes) in record.files.lock().unwrap().iter() {
+            std::fs::write(path, bytes).unwrap();
         }
     }
     let requests = record.provider.requests();
@@ -1693,10 +1707,28 @@ fn restore_after_automatic(
     );
     assert_eq!(std::fs::read_to_string(&new).unwrap(), "two\n", "{case}");
     let mut second = Boot::default();
-    if reopen {
+    if let Some(renderer_after) = reopened {
+        let mut live = std::mem::take(&mut shell.transcript);
         drop(shell);
         shell = shell_on(&mut second, anthropic().turns(vec![text("After.")])).0;
         open_in(&mut shell, &path, renderer);
+        let mut again = shell.transcript.clone();
+        if kind == Automatic::Scheduled {
+            // Where the live Session says that a job runs, the reopened one shows its prompt.
+            let same = |entry: &Entry| match entry {
+                Entry::Summary(_) => false,
+                Entry::Row(row) => !row.starts_with("∷ Running scheduled task"),
+                Entry::Submitted { line, .. } => line != "Bravo.",
+                _ => true,
+            };
+            live.retain(same);
+            again.retain(same);
+        }
+        assert_eq!(again, live, "{case}");
+        shell.composer.set_renderer(renderer_after);
+        shell
+            .conversation
+            .set_classic(renderer_after == Renderer::Classic);
     }
 
     shell.enter("/rewind");
@@ -1742,7 +1774,11 @@ fn restore_after_automatic(
         Message::User(line) => Some(line.as_str()),
         _ => None,
     });
-    let summary = if kind == Automatic::Twice { last } else { first };
+    let summary = if kind == Automatic::Twice {
+        last
+    } else {
+        first
+    };
     let want = [summary].into_iter().chain(after[..at].iter().copied());
     let want: Vec<&str> = want.chain(["After."]).collect();
     assert_eq!(kept.collect::<Vec<_>>(), want, "{case}");
@@ -1769,6 +1805,7 @@ fn rewind_after_two_automatic_compactions_uses_the_later_prompts_checkpoint() {
 }
 
 /// Esc takes back a prompt that a compaction went before: the journal goes on after the summary.
+/// Reopened, the Session shows the same, and a command that ran next is no point.
 #[test]
 fn a_prompt_taken_back_after_its_compaction_leaves_the_summary() {
     for renderer in [Renderer::Fullscreen, Renderer::Classic] {
@@ -1807,9 +1844,12 @@ fn a_prompt_taken_back_after_its_compaction_leaves_the_summary() {
         drop(reply);
         assert_eq!(shell.composer.draft().text(), "Third.", "{renderer:?}");
         shell.key(Key::CtrlU);
+        shell.enter("/context");
+        shell.wait(|shell| !shell.conversation.busy());
         shell.prompt("After.");
+        let live = std::mem::take(&mut shell.transcript);
         drop(shell);
-        let (_, records) = Writer::open(path, root, Entrypoint::Shell).unwrap();
+        let (_, records) = Writer::open(path.clone(), root, Entrypoint::Shell).unwrap();
         let history = journal::reopen(records).history;
         assert!(
             matches!(&history[..], [Message::Summary(_), Message::AssistantBlocks(two),
@@ -1817,6 +1857,31 @@ fn a_prompt_taken_back_after_its_compaction_leaves_the_summary() {
                 if *two == text("Two.") && after == "After."),
             "{renderer:?}: {history:#?}"
         );
+        let mut boot = Boot::default();
+        let provider = anthropic().shared();
+        let places = Places {
+            working: vec![root.clone()],
+            home: None,
+        };
+        let (mut shell, _) = tool_shell_with(
+            &mut boot,
+            provider,
+            Policy::default(),
+            None,
+            places,
+            Vec::new(),
+            true,
+        );
+        open_in(&mut shell, &path, renderer);
+        assert_eq!(shell.transcript, live, "{renderer:?}");
+        shell.enter("/rewind");
+        let screen = shell.screen();
+        let panel = screen.iter().position(|row| row == "  Rewind").unwrap();
+        let prompts = ["    First.", "    Second.", "    /context", "    After."];
+        let listed = screen[panel..]
+            .iter()
+            .filter(|row| prompts.contains(&row.as_str()));
+        assert_eq!(listed.collect::<Vec<_>>(), ["    After."], "{renderer:?}");
     }
 }
 
@@ -1844,6 +1909,22 @@ fn classic_escape_after_a_compaction_between_rounds_shows_it() {
             .any(|row| row == "  Nothing to rewind to yet."),
         "{screen:#?}"
     );
+    // The next prompt's checkpoint comes after the summary's.
+    shell.key(Key::Esc);
+    shell.prompt("Later.");
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Enter, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(shell.composer.draft().text(), "Later.");
+    shell.key(Key::CtrlU);
+    shell.prompt("After.");
+    drop(shell);
+    let path = scratch.0.join("session.jsonl");
+    let (_, records) = Writer::open(path, &scratch.0, Entrypoint::Shell).unwrap();
+    let history = journal::reopen(records).history;
+    assert!(matches!(history[0], Message::Summary(_)), "{history:#?}");
+    assert!(!history.contains(&user("Later.")), "{history:#?}");
 }
 
 /// The later Turns are cut from the history by the journal. When it cannot be read, or keeps
@@ -1950,6 +2031,55 @@ fn a_rebuilt_screen_of_a_reopened_session_keeps_its_compaction() {
         assert!(matches!(messages[0], Message::Summary(_)));
         assert_eq!(messages[1], Message::AssistantBlocks(text("Two")));
         assert_eq!(messages[2], user("Charlie"));
+    }
+}
+
+/// `/resume` in a running Session, itself compacted, opens a compacted one as a launch does: the
+/// screen it had, and its own points.
+#[test]
+fn resume_in_a_running_session_opens_a_compacted_one() {
+    for renderer in [Renderer::Classic, Renderer::Fullscreen] {
+        let scratch = Scratch::new("compact-resumed-inside");
+        let mut boot = Boot::default();
+        let turns = ["One", "Two", SUMMARY, "Three", "Four", SUMMARY, "Five"].map(text);
+        let (mut shell, record) = tool_shell(&mut boot, turns.into(), allow_bash(), None);
+        shell.workspace = scratch.0.clone();
+        shell.session_data = Some(scratch.0.join("data"));
+        shell.composer.set_renderer(renderer);
+        assert!(shell.clear("/clear".into()));
+        let session = shell.session.clone();
+        for line in ["Alpha", "Bravo", "/compact", "Charlie"] {
+            shell.prompt(line);
+        }
+        let shown = shell.transcript.clone();
+        assert!(shell.clear("/clear".into()));
+        for line in ["Delta", "/compact"] {
+            shell.prompt(line);
+        }
+        let source = Resume::Argument {
+            line: format!("/resume {session}"),
+            value: session,
+        };
+        let resumed = shell.resume_selected(source, None, |_, _| {
+            Ok(super::super::dialogs::Answer::Proceed)
+        });
+        assert!(resumed.unwrap());
+        assert_eq!(shell.transcript, shown, "{renderer:?}");
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.composer.draft().text(), "/compact ", "{renderer:?}");
+        shell.key(Key::CtrlU);
+        shell.prompt("Echo");
+        let requests = record.provider.requests();
+        let messages = &requests.last().unwrap().messages;
+        assert!(matches!(messages[0], Message::Summary(_)), "{messages:#?}");
+        assert_eq!(
+            messages[1..],
+            [Message::AssistantBlocks(text("Two")), user("Echo")],
+            "{renderer:?}"
+        );
     }
 }
 

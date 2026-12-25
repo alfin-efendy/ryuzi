@@ -443,6 +443,17 @@ fn last_compaction(records: &[Record]) -> Option<usize> {
     records.iter().rposition(summary)
 }
 
+/// Whether `records` end with the results of a round of calls, whose Turn goes on: a compaction
+/// there draws nothing in the fullscreen renderer, and the group its reads are in goes on
+/// (fixtures/context/compact-reopen-edges-120x40.json, fullscreen-rounds).
+fn ends_a_round(records: &[Record]) -> bool {
+    let Some(Record::Message(Message::UserBlocks(blocks))) = records.last() else {
+        return false;
+    };
+    blocks.iter().any(|b| matches!(b, Content::ToolResult(_)))
+        && !(blocks.iter()).any(|b| matches!(b, Content::Text(text) if text == USER_INTERRUPT))
+}
+
 /// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
 /// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
 /// denied or refused call; a call the user interrupted, or whose result the journal never got,
@@ -480,15 +491,26 @@ fn transcript(
         .enumerate()
         .peekable();
     let mut turn = None;
+    // The last checkpoint, a point or not: the changes since then are kept under it.
+    let mut last = None;
     for (at, record) in records.iter().enumerate() {
         if let Record::Prompt { model, .. } = record {
             turn = Some((entries.len(), super::resume::model_id(model)));
         }
         let checkpoint = checkpoints.next_if(|&(_, position)| position == at);
+        last = checkpoint.map(|(index, _)| index).or(last);
+        // /compact checkpoints its summary immediately before the command. The summary of an
+        // automatic compaction is no point: the prompt after it has its own.
+        let command = match (record, records.get(at + 1)) {
+            (Record::Message(Message::Summary(_)), Some(next @ Record::Command { line, .. })) => {
+                (line.split_whitespace().next() == Some("/compact")).then_some(next)
+            }
+            _ => None,
+        };
         if let Record::Message(Message::Summary(summary)) = record {
             if starts_at == Some(at) {
                 let history = journal::history(&records[..at]);
-                let command = checkpoint.map(|(index, _)| index);
+                let command = command.and(last);
                 let end = entries.len();
                 let start = super::rewind::replace_compacted(
                     &mut entries,
@@ -502,18 +524,12 @@ fn transcript(
                 if let Some((from, _)) = &mut turn {
                     *from = (*from).max(start) - start + super::rewind::COMPACTED_HEAD;
                 }
-            } else {
+            } else if !ends_a_round(&records[..at]) {
                 entries.push(Entry::Summary(summary.clone()));
             }
         }
         if let Some((index, _)) = checkpoint {
-            // /compact checkpoints its summary immediately before the command. The summary of an
-            // automatic compaction is no point: the prompt after it has its own.
-            let source = match (record, records.get(at + 1)) {
-                (Record::Message(Message::Summary(_)), Some(next @ Record::Command { .. })) => next,
-                _ => record,
-            };
-            let line = match source {
+            let line = match command.unwrap_or(record) {
                 Record::Prompt {
                     message: Message::User(line) | Message::ExpandedPrompt { line, .. },
                     ..
@@ -639,10 +655,9 @@ fn transcript(
                             shown.describe(call, places);
                             shown.phase = Phase::Running;
                             let kept = agent.as_ref().and_then(|run| run.changes.get(&call.id));
-                            shown.change = kept.cloned().or_else(|| {
-                                let point = points.last()?;
-                                recorder.recorded_change(point.index, call)
-                            });
+                            shown.change = kept
+                                .cloned()
+                                .or_else(|| recorder.recorded_change(last?, call));
                             calls.push(shown);
                         }
                         _ => {}
