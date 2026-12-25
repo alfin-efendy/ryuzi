@@ -1468,9 +1468,19 @@ fn recorded_peer() {
     }
 }
 
+/// The variables of a tool server's large results. They name no product, so the recordings set
+/// them under the names Ryuzi reads (ADR 0004).
+const RESULT_VARIABLES: [&str; 3] = [
+    "MAX_MCP_OUTPUT_TOKENS",
+    "ENABLE_MCP_LARGE_OUTPUT_FILES",
+    "MCP_TRUNCATION_PROMPT_OVERRIDE",
+];
+
 fn replay_stdio(case: &Value, name: &str, script: &Value, calls: &[Value], done: &str) -> ToolRun {
+    let recorded = |name| Some((name, case["environment"][name].as_str()?.to_owned()));
     let setup = Setup {
         trusted: true,
+        env: RESULT_VARIABLES.into_iter().filter_map(recorded).collect(),
         ..Setup::default()
     };
     ToolRun::new_with_argv(
@@ -2140,6 +2150,199 @@ fn mcp_image_result_over_the_limit_print() {
         })
         .unwrap_or_else(|| panic!("{note}"));
     assert_eq!(fs::read(source).unwrap(), wide);
+}
+
+/// Runs a stdio case of the large results' fixtures and checks it against its recording: the
+/// text the Model got, masked, where the words around the recorded facts are Ryuzi's own.
+fn result_case(case: &Value) -> String {
+    let tool = mcp_result::tool(case);
+    let peer = &list_changed_fixture()["peer"];
+    let script = json!({
+        "server/discover":{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"}},
+        "initialize":{"jsonrpc":"2.0","result":{"protocolVersion":peer["protocolVersion"],
+            "capabilities":{"tools":{}},"serverInfo":peer["serverInfo"]}},
+        "tools/list":{"jsonrpc":"2.0","result":{"tools":[{"name":tool,
+            "description":"Return a result.","inputSchema":{"type":"object","properties":{}}}]}},
+        "tools/call":{"jsonrpc":"2.0","result":mcp_result::answer(case)}
+    });
+    let call = json!({"type":"tool_use","id":mcp_result::id(case),
+        "name":case["peerCall"]["tool"],"input":case["peerCall"]["input"]});
+    let run = replay_stdio(case, "probe", &script, &[call], "Done.");
+    let name = &case["name"];
+    assert_eq!(run.stderr(), case["stderrUtf8"], "{name}");
+    assert_eq!(json!(run.code()), case["exitCode"], "{name}");
+    fields(
+        &serde_json::from_str(run.stdout()).unwrap(),
+        &case["result"],
+    );
+    let log = lines(&fs::read_to_string(run.dirs.harness().join("recorded.jsonl")).unwrap());
+    let received: Vec<_> = log.iter().map(|line| line["method"].clone()).collect();
+    assert_eq!(json!(received), case["peerReceived"], "{name}");
+    let requests: Vec<_> = (0..run.requests.len())
+        .map(|i| (run.requests[i]["path"].str().to_owned(), body(&run, i)))
+        .collect();
+    mcp_result::check(case, &requests, run.dirs.dir("config"))
+}
+
+/// Runs the stdio cases `names`, each as its own process.
+fn result_cases(names: &[&str]) -> Vec<String> {
+    let cases = mcp_result::named("stdio", names);
+    cases.iter().map(result_case).collect()
+}
+
+/// At the default limit of 25,000 tokens, a text of up to 50,000 characters goes as it is and a
+/// longer one is saved, the Provider asked for its tokens only from 12,500 estimated ones on.
+const RESULT_DEFAULT: [&str; 6] = [
+    "a-small", "p-49999", "p-50000", "p-50001", "a-ask", "a-huge",
+];
+/// The Provider's count of 12 against limits of 13, 12 and 11: a count that is the limit is kept.
+const RESULT_COUNT: [&str; 3] = ["a-count-under", "a-count-at", "a-count-over"];
+/// The estimates half the limit and four times the limit, and the next ones: only between them
+/// is the Provider asked.
+const RESULT_ESTIMATE: [&str; 4] = [
+    "a-low-edge-under",
+    "a-low-edge-over",
+    "a-high-edge-under",
+    "a-high-edge-over",
+];
+/// MAX_MCP_OUTPUT_TOKENS: a number above 0 replaces the limit.
+const RESULT_LIMIT_SET: [&str; 7] = [
+    "b-below",
+    "b-above",
+    "b-fraction",
+    "b-padded",
+    "m-25000-ask",
+    "m-1000-ask",
+    "p-high-limit",
+];
+/// MAX_MCP_OUTPUT_TOKENS: 0, a word and a negative number leave the default; the most characters
+/// of a result stay 50,000 however high the limit is.
+const RESULT_LIMIT_LEFT: [&str; 4] = ["b-zero", "b-word", "b-negative", "p-high-limit-huge"];
+const RESULT_TWO_TEXTS: [&str; 3] = ["c-two", "c-two-small", "p-two-blocks"];
+const RESULT_ERRORS: [&str; 2] = ["c-error", "c-error-huge"];
+/// ENABLE_MCP_LARGE_OUTPUT_FILES: the values that turn the saving off.
+const RESULT_CUT: [&str; 8] = [
+    "e-false",
+    "e-false-huge",
+    "e-false-two",
+    "v-upper",
+    "v-space",
+    "e-zero",
+    "e-word",
+    "v-off",
+];
+/// ENABLE_MCP_LARGE_OUTPUT_FILES: values that leave it on.
+const RESULT_SAVED: [&str; 5] = ["e-true", "v-one", "v-empty", "v-yes", "v-on"];
+/// MCP_TRUNCATION_PROMPT_OVERRIDE unset, `legacy` and another value, for each shape of a file.
+const RESULT_GUIDANCE: [[&str; 3]; 3] = [
+    ["a-count-over", "f-legacy", "f-other"],
+    ["f-none-lines", "f-legacy-lines", "f-other-lines"],
+    ["c-two", "f-legacy-two", "f-other-two"],
+];
+/// A picture beside a text within the limit.
+const RESULT_PICTURE: [&str; 6] = [
+    "g-image-small",
+    "i-under",
+    "i-ask",
+    "i-text-under",
+    "i-count-over",
+    "i-text-over-image-ask",
+];
+/// A picture beside a text over the limit.
+const RESULT_PICTURE_OVER: [&str; 4] =
+    ["i-ask-over", "g-image", "g-image-default", "e-false-image"];
+
+#[test]
+fn mcp_result_at_the_default_limit_print() {
+    result_cases(&RESULT_DEFAULT);
+}
+
+#[test]
+fn mcp_result_whose_count_is_under_at_and_over_the_limit_print() {
+    result_cases(&RESULT_COUNT);
+}
+
+#[test]
+fn mcp_result_is_counted_only_between_two_estimates_print() {
+    result_cases(&RESULT_ESTIMATE);
+}
+
+#[test]
+fn mcp_result_limit_is_the_variables_number_print() {
+    result_cases(&RESULT_LIMIT_SET);
+}
+
+#[test]
+fn mcp_result_limit_stays_the_default_without_a_number_print() {
+    result_cases(&RESULT_LIMIT_LEFT);
+}
+
+#[test]
+fn mcp_result_of_two_texts_is_saved_as_json_print() {
+    result_cases(&RESULT_TWO_TEXTS);
+}
+
+#[test]
+fn mcp_result_that_is_an_error_is_never_counted_or_saved_print() {
+    result_cases(&RESULT_ERRORS);
+}
+
+#[test]
+fn mcp_result_is_cut_with_the_saving_off_print() {
+    result_cases(&RESULT_CUT);
+}
+
+#[test]
+fn mcp_result_is_saved_with_the_saving_on_print() {
+    result_cases(&RESULT_SAVED);
+}
+
+/// `legacy` gives the words of an unset variable, and any other value the shorter ones, about the
+/// same file.
+#[test]
+fn mcp_result_guidance_follows_its_variable_print() {
+    for names in RESULT_GUIDANCE {
+        let texts = result_cases(&names);
+        assert_eq!(texts[0], texts[1], "{names:?}");
+        assert!(texts[2].len() < texts[0].len(), "{names:?}: {texts:?}");
+    }
+}
+
+#[test]
+fn mcp_result_with_a_picture_within_the_limit_print() {
+    result_cases(&RESULT_PICTURE);
+}
+
+#[test]
+fn mcp_result_with_a_picture_over_the_limit_is_cut_print() {
+    result_cases(&RESULT_PICTURE_OVER);
+}
+
+/// Every stdio case of the three fixtures is one of the groups above.
+#[test]
+fn mcp_result_groups_hold_every_recorded_stdio_case() {
+    let mut tested: Vec<&str> = [
+        &RESULT_DEFAULT[..],
+        &RESULT_COUNT,
+        &RESULT_ESTIMATE,
+        &RESULT_LIMIT_SET,
+        &RESULT_LIMIT_LEFT,
+        &RESULT_TWO_TEXTS,
+        &RESULT_ERRORS,
+        &RESULT_CUT,
+        &RESULT_SAVED,
+        RESULT_GUIDANCE.as_flattened(),
+        &RESULT_PICTURE,
+        &RESULT_PICTURE_OVER,
+    ]
+    .concat();
+    tested.sort_unstable();
+    tested.dedup();
+    let cases = mcp_result::cases("stdio");
+    let mut recorded: Vec<_> = cases.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    recorded.sort_unstable();
+    recorded.dedup();
+    assert_eq!(tested, recorded);
 }
 
 fn system_text(request: &Value) -> &str {
