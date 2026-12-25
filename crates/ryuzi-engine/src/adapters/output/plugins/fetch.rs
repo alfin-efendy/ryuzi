@@ -624,10 +624,10 @@ impl<'a> Fetch<'a> {
                 if !address::may_lead_to(&first, &next) {
                     return Err(Refusal::Fetch {
                         words: format!(
-                            "Marketplace catalog redirected to a disallowed URL and was refused \u{2014} \
-                             a server-chosen cross-origin redirect must use https:// and must not \
-                             point at a loopback, link-local, or cloud-metadata host (only a hop \
-                             that stays on the origin you started from is exempt): {}",
+                            "Marketplace catalog redirected to a disallowed URL and was refused \
+                             \u{2014} a server-chosen cross-origin redirect must use https:// and \
+                             must not point at a loopback, link-local, or cloud-metadata host \
+                             (only a hop that stays on the origin you started from is exempt): {}",
                             address::printed(next.as_str())
                         ),
                         code: None,

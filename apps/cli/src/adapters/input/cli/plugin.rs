@@ -589,8 +589,8 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
         ),
         Refusal::Listed { name, listed, from } if name == listed => format!(
             "Cannot add marketplace \"{name}\" from this source: your settings list \"{listed}\" \
-             under extraKnownMarketplaces with another source ({from}). Add it from that source, or \
-             change that entry if it is wrong."
+             under extraKnownMarketplaces with another source ({from}). Add it from that source, \
+             or change that entry if it is wrong."
         ),
         Refusal::Listed { name, listed, from } => format!(
             "Cannot add marketplace \"{name}\" from this source: your settings list \"{listed}\" \

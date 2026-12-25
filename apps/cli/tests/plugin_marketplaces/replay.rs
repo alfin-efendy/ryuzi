@@ -60,8 +60,8 @@ pub fn ryuzis(text: &str) -> String {
             "Available marketplaces: ",
         )
         .replace(
-            "Anthropic Directory (built in) could not be refreshed and was skipped (see --debug)
-",
+            "Anthropic Directory (built in) could not be refreshed and was skipped (see \
+             --debug)\n",
             "",
         )
         .replace(".claude/", ".ryuzi/")

@@ -246,10 +246,7 @@ fn ctrl_c_ends_a_clone_and_leaves_nothing() {
             };
             *which = Some(reader.into_inner());
         }
-        let answer = b"HTTP/1.1 204 No Content
-Connection: close
-
-";
+        let answer = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
         harness.unwrap().write_all(answer).unwrap();
         // Until git's side of the connection is gone.
         let _ = git.unwrap().read_to_end(&mut Vec::new());

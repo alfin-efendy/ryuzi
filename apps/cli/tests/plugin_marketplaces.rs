@@ -47,11 +47,8 @@ fn deviate(name: &str, recorded: &mut Outcome) {
         // Without the vendor's built-in directory there is nothing to list or to refresh.
         "list-none" => say(
             0,
-            "Configured marketplaces:
-
-",
-            "No marketplaces configured
-",
+            "Configured marketplaces:\n\n",
+            "No marketplaces configured\n",
         ),
         "update-none" => {
             say(
@@ -71,18 +68,9 @@ fn deviate(name: &str, recorded: &mut Outcome) {
         // An install that is refused writes nothing; the comparator leaves an empty member.
         "url-install" | "file-elsewhere" => {
             let settings = recorded.files.get_mut("profile/settings.json").unwrap();
-            assert!(
-                settings.contains(
-                    "  \"enabledPlugins\": {},
-"
-                ),
-                "{name}"
-            );
-            *settings = settings.replace(
-                "  \"enabledPlugins\": {},
-",
-                "",
-            );
+            let empty = "  \"enabledPlugins\": {},\n";
+            assert!(settings.contains(empty), "{name}");
+            *settings = settings.replace(empty, "");
         }
         // The comparator keeps a copy of the version a plugin has in its moved marketplace, which
         // no install names. Ryuzi loads the plugin from the marketplace's folder.
@@ -96,12 +84,9 @@ fn deviate(name: &str, recorded: &mut Outcome) {
         // the checkout needs, which only the recording's conditions do.
         "sparse-outside" => say(
             0,
-            "
-No lazy fetch from the promisor remote was attempted: GIT_ALLOW_PROTOCOL admits \
-             neither https nor ssh.
-",
-            "
-",
+            "\nNo lazy fetch from the promisor remote was attempted: GIT_ALLOW_PROTOCOL admits \
+             neither https nor ssh.\n",
+            "\n",
         ),
         _ => {}
     }

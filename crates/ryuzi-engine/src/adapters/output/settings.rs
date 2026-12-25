@@ -502,9 +502,9 @@ pub enum Unloadable {
 /// Declares the marketplace `name` from `source` in the settings file `file`'s
 /// `extraKnownMarketplaces`, keeping every other key in its place
 /// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). A declaration
-/// from the same source stays as it is, with what else it holds. An `extraKnownMarketplaces` that is not an object starts anew (evidence
-/// 658ce079-33e2-4c9d-bda6-35eca8539af4: c47, d13, d14). See `change_plugins` for the file's other
-/// forms.
+/// from the same source stays as it is, with what else it holds. An `extraKnownMarketplaces` that is
+/// not an object starts anew (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4: c47, d13, d14). See
+/// `change_plugins` for the file's other forms.
 pub fn add_marketplace(file: &Path, name: &str, source: &Value) -> io::Result<Option<Unloadable>> {
     change_plugins(file, |settings| {
         let known = settings

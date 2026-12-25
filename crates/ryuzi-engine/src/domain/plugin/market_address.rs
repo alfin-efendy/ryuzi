@@ -564,11 +564,7 @@ mod tests {
         assert!(words("fatal: CONNECT tunnel failed, response 403")
             .contains("HTTPS authentication failed."));
         assert_eq!(
-            words(
-                "Cloning into 'x'...
-fatal: 'D:/run-4032/a.git' is no repository
-"
-            ),
+            words("Cloning into 'x'...\nfatal: 'D:/run-4032/a.git' is no repository\n"),
             "Failed to clone marketplace repository: fatal: 'D:/run-4032/a.git' is no repository"
         );
         assert_eq!(
