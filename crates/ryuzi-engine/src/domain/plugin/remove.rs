@@ -1,0 +1,341 @@
+//! Which installed plugin `plugin uninstall` removes, which auto-installed ones nothing needs, and
+//! what `plugin restore-set-aside` gives back (fixtures/extensions/plugin-uninstall-print.json,
+//! plugin-prune-print.json and plugin-restore-set-aside-print.json). A plugin's key is
+//! `{name}@{market}`.
+
+use std::collections::HashSet;
+
+use serde_json::{Map, Value};
+
+use super::{deciding, EnabledPlugins, Scope};
+
+/// An install record, as far as a removal reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    pub key: String,
+    pub scope: Scope,
+    /// Whether it counts in this Workspace; a user record counts in every one.
+    pub here: bool,
+    /// Installed as another plugin's dependency.
+    pub auto: bool,
+    pub version: String,
+}
+
+/// A plugin that an `enabledPlugins` value names, on or off, and that loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loaded {
+    pub key: String,
+    /// The keys its manifest depends on, and those it can do without.
+    pub dependencies: Vec<String>,
+    pub optional: Vec<String>,
+}
+
+/// The name part of a plugin's key.
+pub fn name(key: &str) -> &str {
+    key.rsplit_once('@').map_or(key, |(name, _)| name)
+}
+
+/// The keys the list `field` of a manifest names. A dependency is `name`, `name@market` (either
+/// with a `@^` version after it) or an object with `name` and `marketplace`; one without a
+/// marketplace is in `market`, the marketplace of the plugin that has it.
+pub fn dependencies(manifest: &Value, field: &str, market: &str) -> Vec<String> {
+    let entries = manifest.get(field).and_then(Value::as_array);
+    entries
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let (name, of) = match entry {
+                Value::String(text) => {
+                    let mut parts = text.split('@');
+                    let name = parts.next()?;
+                    (name, parts.next().filter(|part| !part.starts_with('^')))
+                }
+                _ => (
+                    entry.get("name")?.as_str()?,
+                    entry.get("marketplace").and_then(Value::as_str),
+                ),
+            };
+            (!name.is_empty()).then(|| format!("{name}@{}", of.unwrap_or(market)))
+        })
+        .collect()
+}
+
+/// Why `plugin uninstall` removes nothing at the scope asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrong {
+    NotFound,
+    /// Known, but with no install at the scope and none to name at another.
+    NotAtScope,
+    /// Installed at this other scope.
+    OtherScope(Scope),
+    /// Installed for the project, and the project's settings file turns it on.
+    EnabledAtProject,
+}
+
+/// The key `operand` (`name@market`, or a bare name, in any case) names for an uninstall at
+/// `scope`.
+pub fn target(
+    operand: &str,
+    scope: Scope,
+    records: &[Record],
+    values: &EnabledPlugins,
+    loaded: &[Loaded],
+) -> Result<String, Wrong> {
+    let full = operand.contains('@');
+    let part = |key: &str| if full { key } else { name(key) }.to_owned();
+    // The keys that match, the exact spelling first.
+    let matching = |keys: Vec<&str>| -> Vec<String> {
+        let folded = operand.to_lowercase();
+        let mut keys: Vec<String> = keys
+            .into_iter()
+            .filter(|key| part(key).to_lowercase() == folded)
+            .map(str::to_owned)
+            .collect();
+        keys.sort_by_key(|key| part(key) != operand);
+        keys
+    };
+    let installed = |key: &str, scope: Scope| {
+        records
+            .iter()
+            .any(|record| record.key == key && record.scope == scope && record.here)
+    };
+    let known = matching(loaded.iter().map(|plugin| plugin.key.as_str()).collect());
+    let key = match known.first() {
+        Some(key) if full && records.iter().any(|record| &record.key == key) => key.clone(),
+        // A plugin that loads is looked for under the names the scope's own settings give it.
+        Some(loaded) => {
+            let entries = values.iter().filter(|(file, _)| *file == scope);
+            let mut keys = matching(
+                entries
+                    .flat_map(|(_, entries)| entries.iter().map(|(key, _)| key.as_str()))
+                    .collect(),
+            );
+            keys.push(match full {
+                true => loaded.clone(),
+                false => operand.to_owned(),
+            });
+            let at_scope = keys.iter().find(|key| installed(key, scope));
+            at_scope.unwrap_or(&keys[0]).clone()
+        }
+        None => {
+            let keys = matching(records.iter().map(|record| record.key.as_str()).collect());
+            let at_scope = keys.iter().find(|key| installed(key, scope));
+            at_scope.or(keys.first()).cloned().ok_or(Wrong::NotFound)?
+        }
+    };
+    if installed(&key, scope) {
+        return Ok(key);
+    }
+    let other = [Scope::Local, Scope::Project, Scope::User]
+        .into_iter()
+        .filter(|&other| other != scope)
+        .find(|&other| {
+            records
+                .iter()
+                .any(|record| record.key == key && record.scope == other)
+        });
+    Err(match other {
+        Some(Scope::Project) if on(values, Scope::Project).any(|on| on == key) => {
+            Wrong::EnabledAtProject
+        }
+        Some(other) => Wrong::OtherScope(other),
+        None => Wrong::NotAtScope,
+    })
+}
+
+/// The keys the settings file of `scope` turns on.
+fn on(values: &EnabledPlugins, scope: Scope) -> impl Iterator<Item = &str> {
+    values
+        .iter()
+        .filter(move |(file, _)| *file == scope)
+        .flat_map(|(_, entries)| entries.iter())
+        .filter(|(_, on)| *on)
+        .map(|(key, _)| key.as_str())
+}
+
+/// The auto-installed plugins of a scope that nothing needs, or why there are none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unused {
+    /// The scope has no auto-installed plugin.
+    NoneAuto,
+    /// These installed plugins do not load, so what they need is not known.
+    Unloadable(Vec<String>),
+    /// Each of this many auto-installed plugins is needed.
+    AllNeeded(usize),
+    /// The unused ones: each one's key and version.
+    Orphans(Vec<(String, String)>),
+}
+
+/// What is unused at `scope`. A plugin is needed when a plugin installed by hand at the scope, or
+/// one the scope's settings turn on, depends on it, directly or through another; a local scope
+/// counts the project's installs and settings too.
+pub fn unused(
+    scope: Scope,
+    records: &[Record],
+    values: &EnabledPlugins,
+    loaded: &[Loaded],
+) -> Unused {
+    let at: Vec<&Record> = records
+        .iter()
+        .filter(|record| record.scope == scope && record.here)
+        .collect();
+    let (auto, manual): (Vec<&Record>, Vec<&Record>) =
+        at.iter().copied().partition(|record| record.auto);
+    if auto.is_empty() {
+        return Unused::NoneAuto;
+    }
+    let plugin = |key: &str| loaded.iter().find(|plugin| plugin.key == key);
+    let unloadable: Vec<String> = manual
+        .iter()
+        .chain(&auto)
+        .filter(|record| plugin(&record.key).is_none())
+        .map(|record| record.key.clone())
+        .collect();
+    if !unloadable.is_empty() {
+        return Unused::Unloadable(unloadable);
+    }
+    let shared: &[Scope] = match scope {
+        Scope::Local => &[Scope::Local, Scope::Project],
+        Scope::Project => &[Scope::Project],
+        Scope::User => &[Scope::User],
+    };
+    let mut wanted: Vec<&str> = manual.iter().map(|record| record.key.as_str()).collect();
+    wanted.extend(
+        shared
+            .iter()
+            .flat_map(|&file| on(values, file))
+            .filter(|key| !at.iter().any(|record| record.key == *key)),
+    );
+    if scope == Scope::Local {
+        let project = records
+            .iter()
+            .filter(|record| record.scope == Scope::Project && record.here);
+        wanted.extend(project.map(|record| record.key.as_str()));
+    }
+    let mut needed = HashSet::new();
+    while let Some(key) = wanted.pop() {
+        if !needed.insert(key) {
+            continue;
+        }
+        if let Some(plugin) = plugin(key) {
+            wanted.extend(plugin.dependencies.iter().map(String::as_str));
+            let optional = plugin.optional.iter().map(String::as_str);
+            wanted.extend(optional.filter(|key| records.iter().any(|record| record.key == *key)));
+        }
+    }
+    let orphans: Vec<(String, String)> = auto
+        .iter()
+        .filter(|record| !needed.contains(record.key.as_str()))
+        .map(|record| (record.key.clone(), record.version.clone()))
+        .collect();
+    match orphans.is_empty() {
+        true => Unused::AllNeeded(auto.len()),
+        false => Unused::Orphans(orphans),
+    }
+}
+
+/// The names of the plugins that are on and depend on `key`.
+pub fn dependents(key: &str, values: &EnabledPlugins, loaded: &[Loaded]) -> Vec<String> {
+    loaded
+        .iter()
+        .filter(|plugin| plugin.key != key)
+        .filter(|plugin| plugin.dependencies.iter().any(|needed| needed == key))
+        .filter(|plugin| deciding(values, &plugin.key).is_some_and(|(_, on)| on))
+        .map(|plugin| name(&plugin.key).to_owned())
+        .collect()
+}
+
+/// What starts the `pluginConfigs` key of options set aside: `.set-aside/{holder}/{plugin}`.
+const SET_ASIDE: &str = ".set-aside/";
+
+/// Gives back the options set aside for `plugin` in `configs`, a settings file's `pluginConfigs`,
+/// or deletes them with `discard`; says how many entries there were. Of two set aside for one key,
+/// the later holder's values win, and a value the key has now wins over both.
+pub fn restore(configs: &mut Map<String, Value>, plugin: &str, discard: bool) -> usize {
+    let below = format!("{plugin}/");
+    let mut held: Vec<(String, String)> = configs
+        .keys()
+        .filter_map(|key| {
+            let (_, id) = key.strip_prefix(SET_ASIDE)?.split_once('/')?;
+            (id == plugin || id.starts_with(&below)).then(|| (key.clone(), id.to_owned()))
+        })
+        .collect();
+    held.sort();
+    let mut kept: Map<String, Value> = Map::new();
+    for (key, id) in &held {
+        let Some(value) = configs.get(key).cloned() else {
+            continue;
+        };
+        match kept.get_mut(id) {
+            Some(earlier) => merge(earlier, value, true),
+            None => {
+                kept.insert(id.clone(), value);
+            }
+        }
+    }
+    configs.retain(|key, _| !held.iter().any(|(set_aside, _)| set_aside == key));
+    if !discard {
+        for (id, value) in kept {
+            match configs.get_mut(&id) {
+                Some(current) => {
+                    merge(current, value, false);
+                    *current = in_schema_order(current.take());
+                }
+                None => {
+                    configs.insert(id, in_schema_order(value));
+                }
+            }
+        }
+    }
+    held.len()
+}
+
+/// Adds `from` to the plugin's entry `into`: its options, and each MCP server's members, one by
+/// one. A value `into` has stays unless `over`, and keeps its place either way.
+fn merge(into: &mut Value, from: Value, over: bool) {
+    let (Value::Object(into), Value::Object(from)) = (into, from) else {
+        return;
+    };
+    for (member, value) in from {
+        match (into.get_mut(&member), value) {
+            (Some(Value::Object(options)), Value::Object(value)) if member == "options" => {
+                fill(options, value, over)
+            }
+            (Some(Value::Object(servers)), Value::Object(value)) if member == "mcpServers" => {
+                for (server, config) in value {
+                    match (servers.get_mut(&server), config) {
+                        (Some(Value::Object(found)), Value::Object(config)) => {
+                            fill(found, config, over)
+                        }
+                        (_, config) => fill(servers, Map::from_iter([(server, config)]), over),
+                    }
+                }
+            }
+            (_, value) => fill(into, Map::from_iter([(member, value)]), over),
+        }
+    }
+}
+
+/// Adds the members of `from` to `into`. A member `into` has stays unless `over`, and keeps its
+/// place either way.
+fn fill(into: &mut Map<String, Value>, from: Map<String, Value>, over: bool) {
+    for (member, value) in from {
+        if over || !into.contains_key(&member) {
+            into.insert(member, value);
+        }
+    }
+}
+
+/// A given back entry with `mcpServers` before `options`, as the settings schema has them.
+fn in_schema_order(entry: Value) -> Value {
+    let Value::Object(entry) = entry else {
+        return entry;
+    };
+    let mut entries: Vec<(String, Value)> = entry.into_iter().collect();
+    entries.sort_by_key(|(key, _)| match key.as_str() {
+        "mcpServers" => 0,
+        "options" => 1,
+        _ => 2,
+    });
+    Value::Object(entries.into_iter().collect())
+}

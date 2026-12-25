@@ -115,6 +115,8 @@ pub enum Invocation {
     MarketplaceAdd {
         source: String,
     },
+    /// `plugin uninstall`, `prune` or `restore-set-aside`.
+    PluginRemoval(plugin::removal::Removal),
     /// `plugin install <plugin>@<market>`, at the scope `--scope` names.
     PluginInstall {
         plugin: String,

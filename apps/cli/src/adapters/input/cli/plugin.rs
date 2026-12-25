@@ -1,7 +1,10 @@
 //! The `plugin` forms the comparator's CLI answers offline: adding a directory marketplace and
 //! installing a plugin from it, with the lines they print
 //! (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, case 'marketplace install
-//! from the CLI'); and `--plugin-dir`, which loads a plugin folder for one launch.
+//! from the CLI'), and removing one (`removal`); and `--plugin-dir`, which loads a plugin folder
+//! for one launch.
+
+pub mod removal;
 
 use std::path::Path;
 
@@ -11,11 +14,16 @@ use crate::adapters::output::settings::Unloadable;
 use crate::domain::plugin::name::{self, Unbacked};
 use crate::domain::plugin::{self as plugins, Scope};
 
-/// The `plugin` (or `plugins`) forms: `marketplace add <source>` and `install <plugin>[@<market>]`,
-/// with `--scope user` or `--scope project` after it. Any other form, the `local` scope among them,
-/// is not implemented yet.
+/// The `plugin` (or `plugins`) forms: `marketplace add <source>`, `install <plugin>[@<market>]`
+/// with `--scope user` or `--scope project` after it, and the removal forms (`removal::parse`).
+/// Any other form, an install at the `local` scope among them, is not implemented yet.
 pub fn parse(rest: &[&str]) -> Invocation {
     let operand = |value: &&str| !value.is_empty() && !value.starts_with('-');
+    if let [verb, words @ ..] = rest {
+        if let Some(invocation) = removal::parse(verb, words) {
+            return invocation;
+        }
+    }
     match rest {
         ["marketplace", "add", source] if operand(source) => Invocation::MarketplaceAdd {
             source: (*source).to_owned(),
@@ -361,12 +369,22 @@ mod tests {
         ));
         for rest in [
             &["install", "p@m", "--scope", "local"][..],
-            &["uninstall", "p@m"],
+            &["update", "p@m"],
+            &["uninstall", "p@m", "--help"],
             &["marketplace", "add"],
             &["marketplace", "list"],
         ] {
             assert!(matches!(parse(rest), Invocation::Unsupported), "{rest:?}");
         }
+        assert!(matches!(
+            parse(&["rm", "p@m", "-slocal", "-y"]),
+            Invocation::PluginRemoval(removal::Removal::Uninstall {
+                scope: Scope::Local,
+                yes: true,
+                json: false,
+                ..
+            })
+        ));
     }
 
     #[test]

@@ -553,6 +553,31 @@ pub fn changeable(file: &Path) -> io::Result<()> {
     }
 }
 
+/// Applies `edit` to the object `member` of the settings file `file`, an empty one when the file
+/// has none, and writes the file as a `plugin` form changes it (`change_plugins`) when `edit`
+/// returns true. A file that is not JSON is an error of the kind `InvalidData`, and nothing is
+/// written.
+pub fn change_member(
+    file: &Path,
+    member: &str,
+    edit: impl FnOnce(&mut Map<String, Value>) -> bool,
+) -> io::Result<()> {
+    let settings: Value = match fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Null,
+        Err(error) => return Err(error),
+    };
+    let found = settings.get(member).and_then(Value::as_object);
+    let mut entries = found.cloned().unwrap_or_default();
+    if edit(&mut entries) {
+        change_plugins(file, |settings| {
+            settings.insert(member.to_owned(), Value::Object(entries));
+        })?;
+    }
+    Ok(())
+}
+
 /// Applies `edit` to the settings file `file` as the comparator's `plugin` forms change it, and
 /// says why the file does not load afterwards, if it does not. A missing file, or one that holds
 /// JSON that is neither an object nor an array, is an empty object (d19). One that holds an array

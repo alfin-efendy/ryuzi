@@ -9,6 +9,7 @@
 pub mod json;
 pub mod market;
 pub mod name;
+pub mod remove;
 
 use std::path::PathBuf;
 

@@ -9,6 +9,8 @@
 //! where it lies. The plugin files are read as the comparator's runtime reads JSON
 //! (`plugin::json`).
 
+pub mod remove;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
