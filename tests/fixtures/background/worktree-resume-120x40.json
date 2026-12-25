@@ -52,7 +52,7 @@
       "guidance": "What follows the first sentence of a tool's result and the second line of an environment update are texts for the Model; Ryuzi's own words take their place (ADR 0025, ADR 0079)."
     }
   },
-  "summary": "A Session whose window was closed while it was in a worktree goes on there with `--resume <id>`: the header, `!` commands, /status and the tools have the worktree's folder, ExitWorktree brings the Session back, and /exit asks about the worktree. At an ordinary end the shell ends the stay: after Keep, or for a worktree entered with `path`, `--resume <id>` alone starts in the launch folder, and the last lines give `--worktree \"<name>\" --resume <id>`, which goes on in the worktree. A worktree that is gone, one that cannot be entered and one that cannot be verified each have a notice in the transcript, and the shell works in the launch folder.",
+  "summary": "A Session whose window was closed while it was in a worktree goes on there with `--resume <id>`: the header, `!` commands, /status and the tools have the worktree's folder, ExitWorktree brings the Session back, and /exit asks about the worktree. At an ordinary end the shell ends the stay: after Keep, or for a worktree entered with `path`, `--resume <id>` alone starts in the launch folder, and the last lines give `--worktree \"<name>\" --resume <id>`, which goes on in the worktree. A worktree that is gone, one that cannot be entered and one that cannot be verified each have a notice in the transcript, and the shell works in the launch folder. A Session in no worktree that `/resume` opens from one in a worktree works in the folder the shell was started in, also after a launch with -w; the journal of the one that was left goes on naming its worktree.",
   "cases": {
     "kept": {
       "note": "AC1. Keep at the question ends the Session's stay: `--resume` alone starts in {ws}, and the Session is told so with its next prompt.",
@@ -7331,6 +7331,689 @@
                 },
                 null
               ]
+            }
+          }
+        }
+      ]
+    },
+    "away-enter": {
+      "note": "`/resume <id>` of a Session in no worktree, from one that EnterWorktree took to a worktree: it works in {ws}, and the end asks nothing about the worktree, which the journal of the one that was left goes on naming.",
+      "queue": [
+        {"text": "DONE-1"},
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {"text": "DONE-2"},
+        {"text": "SHELL-1"},
+        {"text": "SPARE-1"},
+        {"text": "SPARE-2"},
+        {"text": "SPARE-3"}
+      ],
+      "runs": 1,
+      "runPathCells": 71,
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+          "steps": [
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {"1": "Resume this session with:", "2": "claude --resume {session1}"},
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [[{"user": "Say it."}, {"environment": "{run}\\ws"}]],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+            "branches": ["main first"],
+            "folders": {},
+            "worktreeState": {"{session1}": []}
+          }
+        },
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+          "steps": [
+            {
+              "label": "opened",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "work",
+              "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Work in a worktree.",
+                "8": "● Creating worktree(c12wt)",
+                "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+                "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+                "12": "● DONE-2",
+                "14": "✻ {verb} for {time} · done {clock}",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "resume",
+              "input": [{"text": "/resume {session1}"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "shell-away",
+              "input": [{"text": "!pwd"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "12": "! pwd",
+                "13": "  ⎿  {runPosix}/ws",
+                "15": "● SHELL-1",
+                "17": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": "Resume this session with:",
+                "2": "claude --worktree \"c12wt\" --resume {session1}"
+              },
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [
+            [{"user": "Work in a worktree."}, {"environment": "{run}\\ws"}],
+            [],
+            [
+              {
+                "result": "toolu_w_enter1",
+                "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+              },
+              {
+                "system": "# Environment update\n - Primary working directory: {run}\\ws\\.claude\\worktrees\\c12wt (was {run}\\ws)\n - This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT `cd` to the original repository root.\n - The git stash stack is shared with the main checkout and all other worktrees, and other Claude sessions may push or pop it concurrently. Never use bare `git stash` / `git stash pop` — you could pop another session's changes. Prefer a temporary WIP commit to set work aside; if you must stash, use `git stash push -u -m \"<unique-tag>\"`, immediately capture your entry's SHA via `git stash list --format='%H %gs'`, restore with `git stash apply <sha>` (not pop), and afterwards drop the entry, re-finding its current `stash@{n}` by tag first."
+              }
+            ],
+            [
+              {"user": "<bash-input>pwd</bash-input>\n"},
+              {"user": "<bash-stdout>{runPosix}/ws</bash-stdout><bash-stderr></bash-stderr>"}
+            ]
+          ],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": [
+              "worktree {runSlash}/ws",
+              "HEAD {commit1}",
+              "branch refs/heads/main",
+              "",
+              "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+              "HEAD {commit1}",
+              "branch refs/heads/worktree-c12wt",
+              "locked claude session c12wt (pid {pid})",
+              ""
+            ],
+            "branches": ["main first", "worktree-c12wt first"],
+            "folders": {"c12wt": [".git", "README.md"]},
+            "worktreeState": {
+              "{session2}": [
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}",
+                  "extensionRoot": "{run}\\ws"
+                }
+              ],
+              "{session1}": []
+            }
+          }
+        }
+      ]
+    },
+    "away-w": {
+      "note": "The same from a launch with -w that is in its worktree: {ws}, where the shell was started.",
+      "queue": [
+        {"text": "DONE-1"},
+        {"text": "DONE-2"},
+        {"text": "SHELL-1"},
+        {"text": "SPARE-1"},
+        {"text": "SPARE-2"},
+        {"text": "SPARE-3"}
+      ],
+      "runs": 1,
+      "runPathCells": 67,
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+          "steps": [
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {"1": "Resume this session with:", "2": "claude --resume {session1}"},
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [[{"user": "Say it."}, {"environment": "{run}\\ws"}]],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+            "branches": ["main first"],
+            "folders": {},
+            "worktreeState": {"{session1}": []}
+          }
+        },
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write", "-w", "c12wt"],
+          "steps": [
+            {
+              "label": "opened",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "work",
+              "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+                "6": "❯ Work in a worktree.",
+                "8": "● DONE-2",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "resume",
+              "input": [{"text": "/resume {session1}"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "shell-away",
+              "input": [{"text": "!pwd"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "12": "! pwd",
+                "13": "  ⎿  {runPosix}/ws",
+                "15": "● SHELL-1",
+                "17": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": "Resume this session with:",
+                "2": "claude --worktree \"c12wt\" --resume {session1}"
+              },
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [
+            [
+              {"user": "Work in a worktree."},
+              {"environment": "{run}\\ws\\.claude\\worktrees\\c12wt"}
+            ],
+            [
+              {"user": "<bash-input>pwd</bash-input>\n"},
+              {"user": "<bash-stdout>{runPosix}/ws</bash-stdout><bash-stderr></bash-stderr>"}
+            ]
+          ],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": [
+              "worktree {runSlash}/ws",
+              "HEAD {commit1}",
+              "branch refs/heads/main",
+              "",
+              "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+              "HEAD {commit1}",
+              "branch refs/heads/worktree-c12wt",
+              "locked claude session c12wt (pid {pid})",
+              ""
+            ],
+            "branches": ["main first", "worktree-c12wt first"],
+            "folders": {"c12wt": [".git", "README.md"]},
+            "worktreeState": {
+              "{session2}": [
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}"
+                },
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}"
+                }
+              ],
+              "{session1}": []
+            }
+          }
+        }
+      ]
+    },
+    "away-w-kept": {
+      "note": "The same once ExitWorktree keep left the worktree of -w.",
+      "queue": [
+        {"text": "DONE-1"},
+        {"toolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "keep"}}},
+        {"text": "DONE-2"},
+        {"text": "SHELL-1"},
+        {"text": "SPARE-1"},
+        {"text": "SPARE-2"},
+        {"text": "SPARE-3"}
+      ],
+      "runs": 1,
+      "runPathCells": 72,
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+          "steps": [
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {"1": "Resume this session with:", "2": "claude --resume {session1}"},
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [[{"user": "Say it."}, {"environment": "{run}\\ws"}]],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+            "branches": ["main first"],
+            "folders": {},
+            "worktreeState": {"{session1}": []}
+          }
+        },
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write", "-w", "c12wt"],
+          "steps": [
+            {
+              "label": "opened",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "work",
+              "input": [{"text": "Leave it."}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+                "6": "❯ Leave it.",
+                "8": "● Exiting worktree",
+                "9": "  ⎿  Kept worktree (branch worktree-c12wt)",
+                "10": "     Returned to {run}\\ws",
+                "12": "● DONE-2",
+                "14": "✻ {verb} for {time} · done {clock}",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "resume",
+              "input": [{"text": "/resume {session1}"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "shell-away",
+              "input": [{"text": "!pwd"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "12": "! pwd",
+                "13": "  ⎿  {runPosix}/ws",
+                "15": "● SHELL-1",
+                "17": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": "Resume this session with:",
+                "2": "claude --worktree \"c12wt\" --resume {session1}"
+              },
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [
+            [{"user": "Leave it."}, {"environment": "{run}\\ws\\.claude\\worktrees\\c12wt"}],
+            [
+              {
+                "result": "toolu_w_exit1",
+                "content": "Exited worktree. Your work is preserved at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{run}\\ws”."
+              },
+              {
+                "system": "# Environment update\n - Primary working directory: {run}\\ws (was {run}\\ws\\.claude\\worktrees\\c12wt)\n - The primary working directory is no longer a git worktree."
+              }
+            ],
+            [
+              {"user": "<bash-input>pwd</bash-input>\n"},
+              {"user": "<bash-stdout>{runPosix}/ws</bash-stdout><bash-stderr></bash-stderr>"}
+            ]
+          ],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": [
+              "worktree {runSlash}/ws",
+              "HEAD {commit1}",
+              "branch refs/heads/main",
+              "",
+              "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+              "HEAD {commit1}",
+              "branch refs/heads/worktree-c12wt",
+              ""
+            ],
+            "branches": ["main first", "worktree-c12wt first"],
+            "folders": {"c12wt": [".git", "README.md"]},
+            "worktreeState": {
+              "{session2}": [
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}"
+                },
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}"
+                },
+                null,
+                null
+              ],
+              "{session1}": []
+            }
+          }
+        }
+      ]
+    },
+    "away-w-gone": {
+      "note": "The same once ExitWorktree removed it.",
+      "queue": [
+        {"text": "DONE-1"},
+        {"toolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "remove"}}},
+        {"text": "DONE-2"},
+        {"text": "SHELL-1"},
+        {"text": "SPARE-1"},
+        {"text": "SPARE-2"},
+        {"text": "SPARE-3"}
+      ],
+      "runs": 1,
+      "runPathCells": 72,
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+          "steps": [
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {"1": "Resume this session with:", "2": "claude --resume {session1}"},
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [[{"user": "Say it."}, {"environment": "{run}\\ws"}]],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+            "branches": ["main first"],
+            "folders": {},
+            "worktreeState": {"{session1}": []}
+          }
+        },
+        {
+          "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write", "-w", "c12wt"],
+          "steps": [
+            {
+              "label": "opened",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "work",
+              "input": [{"text": "Leave it."}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+                "6": "❯ Leave it.",
+                "8": "● Cleaning up worktree",
+                "9": "  ⎿  Removed worktree (branch worktree-c12wt)",
+                "10": "     Returned to {run}\\ws",
+                "12": "● DONE-2",
+                "14": "✻ {verb} for {time} · done {clock}",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "resume",
+              "input": [{"text": "/resume {session1}"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "shell-away",
+              "input": [{"text": "!pwd"}, {"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ Say it.",
+                "8": "● DONE-1",
+                "10": "✻ {verb} for {time} · done {clock}",
+                "12": "! pwd",
+                "13": "  ⎿  {runPosix}/ws",
+                "15": "● SHELL-1",
+                "17": "✻ {verb} for {time} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            },
+            {
+              "label": "question",
+              "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+              "rows": {"1": "Resume this session with:", "2": "claude --resume {session1}"},
+              "cursor": [3, 0]
+            }
+          ],
+          "requests": [
+            [{"user": "Leave it."}, {"environment": "{run}\\ws\\.claude\\worktrees\\c12wt"}],
+            [
+              {
+                "result": "toolu_w_exit1",
+                "content": "Exited and removed worktree at “{run}\\ws\\.claude\\worktrees\\c12wt”. Session is now back in “{run}\\ws”."
+              },
+              {
+                "system": "# Environment update\n - Primary working directory: {run}\\ws (was {run}\\ws\\.claude\\worktrees\\c12wt)\n - The primary working directory is no longer a git worktree."
+              }
+            ],
+            [
+              {"user": "<bash-input>pwd</bash-input>\n"},
+              {"user": "<bash-stdout>{runPosix}/ws</bash-stdout><bash-stderr></bash-stderr>"}
+            ]
+          ],
+          "exitCode": 0,
+          "after": {
+            "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+            "branches": ["main first"],
+            "folders": {},
+            "worktreeState": {
+              "{session2}": [
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}"
+                },
+                {
+                  "originalCwd": "{run}\\ws",
+                  "preEnterOriginalCwd": "{run}\\ws",
+                  "worktreePath": "{run}\\ws\\.claude\\worktrees\\c12wt",
+                  "worktreeName": "c12wt",
+                  "worktreeBranch": "worktree-c12wt",
+                  "originalBranch": "main",
+                  "originalHeadCommit": "{commit1}",
+                  "sessionId": "{session2}"
+                },
+                null,
+                null
+              ],
+              "{session1}": []
             }
           }
         }
