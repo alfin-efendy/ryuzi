@@ -22,7 +22,7 @@ use crate::common::mock::{text_script, MockProvider};
 use crate::common::plugin::ryuzi_names;
 use crate::common::FreshDirs;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key]

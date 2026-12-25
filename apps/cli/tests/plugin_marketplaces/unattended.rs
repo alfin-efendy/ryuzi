@@ -4,12 +4,13 @@
 
 use std::env;
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::replay::{text, Run};
+use super::replay::{text, Run, CREATE_NO_WINDOW};
 use super::{fixture, FILES, GIT};
 
 /// The process on whose console `console_event_helper` raises Ctrl+Break.
@@ -197,4 +198,53 @@ fn a_saved_credential_still_works() {
     for said in left.files.values().chain([&stdout, &stderr]) {
         assert!(!said.contains("s3cr3t-word"), "{said}");
     }
+}
+
+/// Installs from a fetched marketplace in which `linked` has become a link to the same thing
+/// outside its folder: nothing is installed.
+fn assert_not_followed(linked: &str) {
+    let fixture = fixture(GIT);
+    let run = Run::new(&fixture, case(&fixture, "github"));
+    let argv = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    let said = run.said(run.command(&run.argv(0)).output().unwrap());
+    assert_eq!(said.2, 0, "{said:?}");
+    let inside = run
+        .path("profile/plugins/marketplaces/c10-market")
+        .join(linked);
+    let outside = run.dirs.harness().join("outside");
+    match inside.is_dir() {
+        true => fs::rename(&inside, &outside).unwrap(),
+        false => fs::create_dir(&outside).unwrap(),
+    }
+    fs::write(outside.join("private.txt"), "s3cr3t-word").unwrap();
+    let link = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([&inside, &outside].map(|path| path.to_string_lossy().replace('/', "\\")))
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+    assert!(link.status.success(), "{link:?}");
+    let install = argv(&["plugin", "install", "c10-plugin@c10-market"]);
+    let said = run.said(run.command(&install).output().unwrap());
+    assert_eq!(said.2, 1, "{said:?}");
+    let cache = run.path("profile/plugins/cache/c10-market/c10-plugin");
+    let copies = fs::read_dir(cache).map_or(0, Iterator::count);
+    assert_eq!(copies, 0);
+    let records = run.path("profile/plugins/installed_plugins.json");
+    assert!(!records.exists());
+}
+
+#[test]
+fn a_manifest_outside_a_fetched_marketplace_is_not_read() {
+    assert_not_followed(".ryuzi-plugin");
+}
+
+#[test]
+fn an_entry_that_leads_out_of_a_fetched_marketplace_is_not_installed() {
+    assert_not_followed("plugins/c10-plugin");
+}
+
+#[test]
+fn a_plugin_that_links_out_of_a_fetched_marketplace_is_not_installed() {
+    assert_not_followed("plugins/c10-plugin/data");
 }

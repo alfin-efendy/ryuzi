@@ -391,6 +391,11 @@ impl Market {
         }
     }
 
+    /// The folder that a copy of its files may not leave through a link, if there is one.
+    fn bound(&self) -> Option<&Path> {
+        (self.holds == Holds::Fetched).then_some(self.location.as_path())
+    }
+
     /// The commit a fetched marketplace is at.
     fn commit(&self) -> Option<String> {
         let fetched = self.holds == Holds::Fetched;
@@ -686,7 +691,14 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
         Ok(_) => return Err(Refusal::SourceNotFolder(root)),
         Err(_) => return Err(Refusal::SourceMissing(root)),
     }
-    let cache = copy_to_cache(&folder, &root, &market, &name, version.as_deref())?;
+    let cache = copy_to_cache(
+        &folder,
+        &root,
+        found.bound(),
+        &market,
+        &name,
+        version.as_deref(),
+    )?;
     let now = process::iso_time(process::now_ms());
     if let Some(bytes) = unreadable {
         let date = now.get(..10).unwrap_or(&now);
@@ -738,10 +750,12 @@ fn version(root: &Path, entry: Option<String>) -> Option<String> {
         .or(entry)
 }
 
-/// Copies the plugin in `root` to its place in the cache of the `plugins` folder `folder`.
+/// Copies the plugin in `root` to its place in the cache of the `plugins` folder `folder`; a link
+/// in it may not lead out of `bound`.
 fn copy_to_cache(
     folder: &Path,
     root: &Path,
+    bound: Option<&Path>,
     market: &str,
     name: &str,
     version: Option<&str>,
@@ -757,7 +771,7 @@ fn copy_to_cache(
             cache_root.display()
         )));
     }
-    replace_tree(root, &cache).map_err(refusal)?;
+    replace_tree(root, &cache, bound).map_err(refusal)?;
     Ok(cache)
 }
 
@@ -803,7 +817,14 @@ fn update_installed(folder: &Path, market: &str) {
         if records.is_empty() || !name::is_id_part(name) {
             continue;
         }
-        let Ok(cache) = copy_to_cache(folder, &root, market, name, version.as_deref()) else {
+        let Ok(cache) = copy_to_cache(
+            folder,
+            &root,
+            found.bound(),
+            market,
+            name,
+            version.as_deref(),
+        ) else {
             continue;
         };
         for record in records {
@@ -901,7 +922,7 @@ fn inside(path: &Path, root: &Path) -> bool {
 
 /// Makes `to` a copy of the folder `from`: the copy is made beside it first, and only a complete
 /// one takes the place of what was there, stale files and all.
-fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
+fn replace_tree(from: &Path, to: &Path, bound: Option<&Path>) -> io::Result<()> {
     let (Some(parent), Some(name)) = (to.parent(), to.file_name()) else {
         return Err(io::Error::other("no folder to install into"));
     };
@@ -910,7 +931,7 @@ fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
     staging.push(format!(".{}.partial", std::process::id()));
     let staging = parent.join(staging);
     let _ = fs::remove_dir_all(&staging);
-    if let Err(error) = copy_tree(from, &staging, &mut Vec::new()) {
+    if let Err(error) = copy_tree(from, &staging, bound, &mut Vec::new()) {
         let _ = fs::remove_dir_all(&staging);
         return Err(error);
     }
@@ -925,8 +946,13 @@ fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Copies the folder `from` and everything in it to `to`, following links. `copying` holds the
 /// folders being copied, as their real paths: a link to one of them, which would copy without
-/// end, ends the install.
-fn copy_tree(from: &Path, to: &Path, copying: &mut Vec<PathBuf>) -> io::Result<()> {
+/// end, ends the install, and so does a link out of `bound`.
+fn copy_tree(
+    from: &Path,
+    to: &Path,
+    bound: Option<&Path>,
+    copying: &mut Vec<PathBuf>,
+) -> io::Result<()> {
     let real = fs::canonicalize(from)?;
     if copying.contains(&real) {
         return Err(io::Error::other(format!(
@@ -940,8 +966,15 @@ fn copy_tree(from: &Path, to: &Path, copying: &mut Vec<PathBuf>) -> io::Result<(
         let entry = entry?;
         let source = entry.path();
         let target = to.join(entry.file_name());
+        let linked = fs::symlink_metadata(&source)?.is_symlink();
+        if linked && bound.is_some_and(|bound| !stays_in(&source, bound)) {
+            return Err(io::Error::other(format!(
+                "{} links out of its marketplace",
+                source.display()
+            )));
+        }
         if fs::metadata(&source)?.is_dir() {
-            copy_tree(&source, &target, copying)?;
+            copy_tree(&source, &target, bound, copying)?;
         } else {
             fs::copy(&source, &target)?;
         }
@@ -1039,7 +1072,7 @@ mod tests {
         fs::write(elsewhere.join("b.md"), "b").unwrap();
         link_folder(&elsewhere, &from.join("linked"));
         let to = scratch.0.join("copy");
-        copy_tree(&from, &to, &mut Vec::new()).unwrap();
+        copy_tree(&from, &to, None, &mut Vec::new()).unwrap();
         assert_eq!(
             fs::read_to_string(to.join("inner").join("a.md")).unwrap(),
             "a"
@@ -1049,7 +1082,7 @@ mod tests {
             "b"
         );
         link_folder(&from, &from.join("inner").join("up"));
-        let error = copy_tree(&from, &scratch.0.join("again"), &mut Vec::new()).unwrap_err();
+        let error = copy_tree(&from, &scratch.0.join("again"), None, &mut Vec::new()).unwrap_err();
         assert!(
             error.to_string().ends_with("links to a folder it is in"),
             "{error}"
