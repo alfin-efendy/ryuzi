@@ -284,14 +284,13 @@ impl<E: Effects> Actions<E> {
     /// Converts each block of a tool server's result on its own, in the server's order: a text
     /// stays, and a picture is saved as it came, then sent fitted to the limits and followed by
     /// the text that names the saved file (chunk-bh762e2f.js `qa`, `$p`; ADR 0095). The
-    /// pictures come back as the blocks the Model gets. None when the result holds a block that
-    /// is neither: the result is then refused with that block's type, as before. A picture of
-    /// another format than the four, or whose data is not base64, fails the whole result with
-    /// the reason, which is the error's text.
+    /// blocks come back as the ones the Model gets; none when the result holds no picture. A
+    /// block that is neither a text nor a picture refuses the result with its type, as it does
+    /// without a picture, and data that is not base64 fails the whole result with the reason.
     fn mcp_image(
         &mut self,
         server: &str,
-        blocks: &mut Vec<Value>,
+        blocks: &[Value],
     ) -> Result<Option<Vec<ResultBlock>>, String> {
         if !blocks.iter().any(|block| block["type"] == "image") {
             return Ok(None);
@@ -531,7 +530,7 @@ impl<E: Effects> Actions<E> {
                 .retain(|block| block["type"].as_str().is_none_or(|kind| kind != "image"));
             None
         } else {
-            match self.mcp_image(&server, &mut reply.content) {
+            match self.mcp_image(&server, &reply.content) {
                 Ok(blocks) => blocks,
                 Err(message) if message.starts_with("MCP server ") => {
                     reply = CallResult {
