@@ -1424,6 +1424,7 @@ fn other_call(entry: &Entry) -> Option<bool> {
 
 /// Counts what `entry` adds to a focus summary, and gives the messages of the reference it stands
 /// for: a group is one, any other call is one and its result. None for an entry no summary holds.
+/// The errors of tools Ryuzi lacks that joined a call's rows are failed calls of their own.
 fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
     if let Entry::Group(members) = entry {
         counts.add(members.iter());
@@ -1438,7 +1439,16 @@ fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
         counts.failed += usize::from(other_call(entry)?);
         counts.others += 1;
     }
-    Some(2)
+    let missing = match entry {
+        Entry::Rows(rows)
+        | Entry::SuccessfulCall(rows)
+        | Entry::FileChange { rows, .. }
+        | Entry::FileError { rows, .. } => results::joined_errors(rows).len(),
+        _ => 0,
+    };
+    counts.others += missing;
+    counts.failed += missing;
+    Some(2 + 2 * missing)
 }
 
 /// What the focus view knows of the running Turn.
@@ -3414,10 +3424,11 @@ impl Frame<'_> {
             Some((at - before.count(), at + after.count()))
         };
         let (first, last) = run(|entry| sum(entry, &mut Default::default()).is_some())?;
-        let other = entries[first..=last]
-            .iter()
-            .any(|entry| other_call(entry).is_some());
-        if other || self.live_after(last) == Some(LiveCall::Other) {
+        let mut counts = grouped::Counts::default();
+        for entry in &entries[first..=last] {
+            sum(entry, &mut counts);
+        }
+        if counts.others > 0 || self.live_after(last) == Some(LiveCall::Other) {
             return Some((first, last));
         }
         run(|entry| changed_lines(entry).is_some())

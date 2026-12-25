@@ -247,6 +247,38 @@ fn a_file_change_beside_another_tools_call_shares_its_summary() {
     );
 }
 
+/// The error of a tool Ryuzi lacks joins the rows of the call before it, which the summary
+/// replaces, so that it counts as the failed call it is (chunk-xghz0rbr.js, `Ae`). No recording
+/// shows one in the focus view.
+#[test]
+fn a_missing_tool_after_a_summed_call_is_counted_with_it() {
+    let missing = || {
+        let error = "<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>";
+        ("MultiEdit", json!({}), error, true)
+    };
+    let skill = (
+        "Skill",
+        json!({"skill": "probe"}),
+        "Launching skill: probe",
+        false,
+    );
+    let rows = summed(&[skill, missing()]);
+    assert_eq!(rows[2], "  Called 2 tools · 1 failed");
+    assert_eq!(rows[6], "✻ 3 messages hidden (/focus to show)");
+
+    let edit = (
+        "Edit",
+        json!({
+            "file_path": format!(r"{RUN}\ws\note.txt"), "old_string": "x\ny", "new_string": "z",
+        }),
+        "<tool_use_error>String to replace not found in file.</tool_use_error>",
+        true,
+    );
+    let rows = summed(&[edit, missing()]);
+    assert_eq!(rows[2], "  Edited 1 file +1 -2, called 1 tool · 2 failed");
+    assert_eq!(rows[6], "✻ 3 messages hidden (/focus to show)");
+}
+
 /// While a call runs it is counted with those before it, and a running Read stands for them all.
 #[test]
 fn running_calls_are_counted_with_those_that_ended() {
